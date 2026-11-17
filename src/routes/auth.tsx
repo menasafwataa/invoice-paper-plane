@@ -79,6 +79,7 @@ function AuthPage() {
       const msg = err instanceof Error ? err.message : "";
       if (/invalid login/i.test(msg)) toast.error("البريد أو كلمة المرور غير صحيحة");
       else if (/not confirmed/i.test(msg)) toast.error("أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك");
+      else if (/not allowed|invalid/i.test(msg) && /email/i.test(msg)) toast.error("عنوان البريد غير صالح — استخدم بريداً حقيقياً");
       else if (/already registered/i.test(msg)) toast.error("هذا البريد مسجل بالفعل — سجّل الدخول");
       else if (/password/i.test(msg)) toast.error("كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل");
       else toast.error("تعذر إتمام العملية، حاول مرة أخرى");
