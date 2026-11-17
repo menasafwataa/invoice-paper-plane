@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 export function PageHeader({ title, back, actions, subtitle }: { title: string; back?: boolean; actions?: ReactNode; subtitle?: ReactNode }) {
   const router = useRouter();
@@ -9,11 +10,11 @@ export function PageHeader({ title, back, actions, subtitle }: { title: string; 
       {back && (
         <button
           type="button"
-          aria-label="رجوع"
+          aria-label={t("رجوع")}
           onClick={() => (window.history.length > 1 ? router.history.back() : router.navigate({ to: "/" }))}
           className="-ms-1 grid size-9 place-items-center rounded-full text-foreground hover:bg-secondary"
         >
-          <ChevronRight className="size-5" />
+          <ChevronRight className="size-5 ltr:rotate-180" />
         </button>
       )}
       <div className="min-w-0 flex-1">
@@ -36,7 +37,7 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 export function PagePending() {
   return (
     <div className="grid min-h-[50vh] place-items-center">
-      <div className="size-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary" aria-label="جارٍ التحميل" />
+      <div className="size-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary" aria-label={t("جارٍ التحميل")} />
     </div>
   );
 }
