@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { HandCoins, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { partyBalance, statementRows } from "@/lib/accounting";
-import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { openWhatsapp, printHtml, statementHtml } from "@/lib/share";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
