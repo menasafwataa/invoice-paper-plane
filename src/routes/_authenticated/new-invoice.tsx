@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Minus, Plus, ScanLine, Trash2 } from "lucide-react";
-import { invoicesQuery, partiesQuery, paymentsQuery, productsQuery, saveInvoice, settingsQuery } from "@/lib/data";
+import { Minus, PackagePlus, Plus, ScanLine, Sparkles, Trash2 } from "lucide-react";
+import { createProducts, invoicesQuery, partiesQuery, paymentsQuery, productsQuery, saveInvoice, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, partyBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
@@ -101,6 +101,20 @@ function NewInvoice() {
 
   const ps = productSearch.trim().toLowerCase();
   const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps)).slice(0, 8) : [];
+  const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) : undefined;
+
+  /** Adds a line for a product that does not exist yet; it is created when the invoice is saved. */
+  const addNewProduct = () => {
+    const name = productSearch.trim();
+    if (!name) return;
+    setProductSearch("");
+    setItems((cur) => {
+      const ex = cur.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase());
+      if (ex) return cur.map((it) => (it === ex ? { ...it, qty: it.qty + 1, total: (it.qty + 1) * it.price } : it));
+      return [...cur, { product_id: null, product_name: name, unit: "قطعة", qty: 1, price: 0, total: 0 }];
+    });
+    toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
+  };
 
   const priceFor = (p: Product) => partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
 
@@ -149,12 +163,27 @@ function NewInvoice() {
     }
     const name = partyName.trim();
     if (!name) {
-      toast.error(t("اكتب اسم {v0} أولاً", { v0: isPurchase ? "المورد" : "العميل" }));
+      toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
       return;
     }
     setSaving(true);
     try {
       const methodLabel = isSale && method !== "cash" && method !== "credit" ? t("طريقة التحصيل: {label}", { label: t(METHODS.find((m) => m.key === method)?.label ?? "") }) : "";
+      // Create products typed in this invoice that are not in the list yet, so stock and prices follow them.
+      const newLines = items.filter((it) => !it.product_id && it.product_name.trim());
+      let finalItems = items;
+      if (newLines.length) {
+        const created = await createProducts(
+          newLines.map((it) => ({
+            name: it.product_name.trim(),
+            unit: it.unit || "قطعة",
+            cost_price: isPurchase ? it.price : 0,
+            sale_price: isPurchase ? 0 : it.price,
+          })),
+        );
+        const ids = new Map(created.map((c) => [c.name.trim().toLowerCase(), c.id]));
+        finalItems = items.map((it) => (it.product_id ? it : { ...it, product_id: ids.get(it.product_name.trim().toLowerCase()) ?? null }));
+      }
       const inv = await saveInvoice(
         {
           invoice_type: type,
@@ -166,7 +195,7 @@ function NewInvoice() {
           paid_amount: type === "sale_return" || type === "purchase_return" ? 0 : paidNow,
           notes: [notes.trim(), methodLabel].filter(Boolean).join(" — ") || null,
         },
-        items,
+        finalItems,
       );
       await qc.invalidateQueries();
       toast.success(t("تم حفظ الفاتورة"));
@@ -222,7 +251,7 @@ function NewInvoice() {
         <Input
           className="h-11 bg-card"
           value={partyName}
-          placeholder={t("اكتب أو ابحث عن اسم {v0}...", { v0: isPurchase ? "المورد" : "العميل" })}
+          placeholder={isPurchase ? t("اكتب أو ابحث عن اسم المورد...") : t("اكتب أو ابحث عن اسم العميل...")}
           onFocus={() => setShowParties(true)}
           onBlur={() => setTimeout(() => setShowParties(false), 150)}
           onChange={(e) => {
@@ -254,7 +283,7 @@ function NewInvoice() {
           </div>
         )}
         {partyName.trim() && !exact && (
-          <p className="mt-1.5 text-xs text-muted-foreground">{t("سيتم إضافة \"")}{partyName.trim()}{t("\" كـ")} {isPurchase ? t("مورد جديد") : t("عميل جديد")}  {t("تلقائياً")}</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{isPurchase ? t("سيتم إضافة \"{name}\" كمورد جديد تلقائياً", { name: partyName.trim() }) : t("سيتم إضافة \"{name}\" كعميل جديد تلقائياً", { name: partyName.trim() })}</p>
         )}
       </div>
 
@@ -266,8 +295,16 @@ function NewInvoice() {
             <ScanLine className="size-5" />
           </Button>
         </div>
-        {productMatches.length > 0 && (
+        {ps && (productMatches.length > 0 || !exactProduct) && (
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+            {!exactProduct && (
+              <li>
+                <button type="button" onClick={addNewProduct} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
+                  <PackagePlus className="size-4 shrink-0" />
+                  <span className="text-sm font-semibold">{t("إضافة \"{name}\" كصنف جديد", { name: productSearch.trim() })}</span>
+                </button>
+              </li>
+            )}
             {productMatches.map((p) => (
               <li key={p.id}>
                 <button type="button" onClick={() => addProduct(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
@@ -278,14 +315,21 @@ function NewInvoice() {
             ))}
           </ul>
         )}
-        {ps && productMatches.length === 0 && <p className="mt-1.5 text-xs text-muted-foreground">{t("لا يوجد صنف بهذا الاسم — أضفه من شاشة الأصناف")}</p>}
+
       </div>
 
       <div className="space-y-2">
         {items.map((it, idx) => (
           <div key={`${it.product_id}-${idx}`} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-start justify-between gap-2">
-              <p className="text-sm font-bold">{it.product_name}</p>
+              <p className="text-sm font-bold">
+                {it.product_name}
+                {!it.product_id && (
+                  <span className="ms-2 inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary-deep">
+                    <Sparkles className="size-3" /> {t("صنف جديد")}
+                  </span>
+                )}
+              </p>
               <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
                 <Trash2 className="size-4" />
               </button>

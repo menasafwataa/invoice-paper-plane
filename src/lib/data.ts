@@ -103,6 +103,16 @@ export async function upsertProduct(id: string | null, payload: Omit<Product, "i
   if (error) throw error;
 }
 
+/** Creates products typed directly in an invoice; returns their ids by name. */
+export async function createProducts(rows: Array<{ name: string; unit: string; cost_price: number; sale_price: number }>) {
+  const { data, error } = await supabase
+    .from("products")
+    .insert(rows.map((r) => ({ ...r, code: null, qty: 0, min_qty: 0 })))
+    .select("id, name");
+  if (error) throw error;
+  return (data ?? []) as Array<{ id: string; name: string }>;
+}
+
 export async function deleteRow(table: TableName, id: string) {
   const { error } = await supabase.from(table).delete().eq("id", id);
   if (error) throw error;
