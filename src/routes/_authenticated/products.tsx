@@ -148,8 +148,8 @@ function ProductsPage() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent dir="rtl" className="max-h-[90vh] max-w-sm overflow-y-auto">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
             {FIELDS.map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>

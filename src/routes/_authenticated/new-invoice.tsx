@@ -236,7 +236,7 @@ function NewInvoice() {
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
             {matched.slice(0, 8).map((p) => (
               <li key={p.id}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-right last:border-0 hover:bg-secondary">
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
                   <p className="text-sm font-semibold">{p.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))}
@@ -270,7 +270,7 @@ function NewInvoice() {
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
             {productMatches.map((p) => (
               <li key={p.id}>
-                <button type="button" onClick={() => addProduct(p)} className="w-full border-b border-border px-3 py-2.5 text-right last:border-0 hover:bg-secondary">
+                <button type="button" onClick={() => addProduct(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
                   <p className="text-sm font-semibold">{p.name}</p>
                   <p className="text-xs text-muted-foreground">{t("متوفر:")} {formatMoney(p.qty)} {p.unit}  {t("• سعر:")} {formatMoney(priceFor(p))}</p>
                 </button>

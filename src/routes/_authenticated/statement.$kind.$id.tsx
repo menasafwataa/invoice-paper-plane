@@ -104,7 +104,7 @@ function Statement() {
 
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
-          <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-left">{t("الرصيد")}</span>
+          <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
         {rows.map((r, i) => {
           const body = (
@@ -114,7 +114,7 @@ function Statement() {
                 {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
               </div>
               <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
-              <span className="w-20 text-left text-sm font-semibold">{formatMoney(r.balance)}</span>
+              <span className="w-20 text-end text-sm font-semibold">{formatMoney(r.balance)}</span>
             </>
           );
           const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
@@ -135,8 +135,8 @@ function Statement() {
       </div>
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent dir="rtl" className="max-w-sm">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <Input autoFocus placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />

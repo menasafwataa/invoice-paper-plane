@@ -54,7 +54,7 @@ function ProductMovement() {
                 <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${m.number}` : ""}</p>
                 <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
               </div>
-              <div className="text-left">
+              <div className="text-end">
                 {m.inQty > 0 && <p className="font-bold text-success">+{formatMoney(m.inQty)}</p>}
                 {m.outQty > 0 && <p className="font-bold text-destructive">-{formatMoney(m.outQty)}</p>}
                 <p className="text-xs text-muted-foreground">{formatMoney(m.total)}</p>
@@ -75,12 +75,12 @@ function ProductMovement() {
       <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-right shadow-card">
+          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
               <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatMoney(p.qty)} {p.unit}</p>
             </div>
-            <ChevronLeft className="size-5 text-muted-foreground" />
+            <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
         ))}
         {list.length === 0 && <EmptyState>{t("لا توجد أصناف")}</EmptyState>}

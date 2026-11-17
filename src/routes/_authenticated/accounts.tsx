@@ -36,7 +36,7 @@ function Accounts() {
               <p className="font-bold">{t(i.title)}</p>
               <p className="text-xs text-muted-foreground">{t(i.sub)}</p>
             </div>
-            <ChevronLeft className="size-5 text-muted-foreground" />
+            <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </Link>
         ))}
       </div>

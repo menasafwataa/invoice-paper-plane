@@ -46,7 +46,7 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => 
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
         <div className="h-40 w-72 rounded-2xl border-4 border-primary-foreground/80" />
       </div>
-      <button type="button" aria-label={t("إغلاق")} onClick={onClose} className="absolute top-4 left-4 grid size-11 place-items-center rounded-full bg-foreground/60 text-primary-foreground">
+      <button type="button" aria-label={t("إغلاق")} onClick={onClose} className="absolute top-4 start-4 grid size-11 place-items-center rounded-full bg-foreground/60 text-primary-foreground">
         <X className="size-6" />
       </button>
       <div className="absolute inset-x-0 bottom-8 px-6 text-center">

@@ -126,8 +126,8 @@ function PartiesPage() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent dir="rtl" className="max-w-sm">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
