@@ -14,13 +14,348 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      app_settings: {
+        Row: {
+          address: string | null
+          app_pin_hash: string | null
+          created_at: string
+          currency: string
+          invoice_footer: string | null
+          phone: string | null
+          pricing_mode: string
+          rep_name: string | null
+          rep_phone: string | null
+          store_name: string
+          user_id: string
+          whatsapp_country_code: string
+        }
+        Insert: {
+          address?: string | null
+          app_pin_hash?: string | null
+          created_at?: string
+          currency?: string
+          invoice_footer?: string | null
+          phone?: string | null
+          pricing_mode?: string
+          rep_name?: string | null
+          rep_phone?: string | null
+          store_name?: string
+          user_id?: string
+          whatsapp_country_code?: string
+        }
+        Update: {
+          address?: string | null
+          app_pin_hash?: string | null
+          created_at?: string
+          currency?: string
+          invoice_footer?: string | null
+          phone?: string | null
+          pricing_mode?: string
+          rep_name?: string | null
+          rep_phone?: string | null
+          store_name?: string
+          user_id?: string
+          whatsapp_country_code?: string
+        }
+        Relationships: []
+      }
+      customers: {
+        Row: {
+          address: string | null
+          created_at: string
+          id: string
+          name: string
+          opening_balance: number
+          phone: string | null
+          user_id: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          name: string
+          opening_balance?: number
+          phone?: string | null
+          user_id?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          name?: string
+          opening_balance?: number
+          phone?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      expenses: {
+        Row: {
+          amount: number
+          category: string
+          created_at: string
+          description: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          amount?: number
+          category?: string
+          created_at?: string
+          description: string
+          id?: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          created_at?: string
+          description?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      invoice_items: {
+        Row: {
+          created_at: string
+          id: string
+          invoice_id: string
+          price: number
+          product_id: string | null
+          product_name: string
+          qty: number
+          total: number
+          unit: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invoice_id: string
+          price?: number
+          product_id?: string | null
+          product_name: string
+          qty?: number
+          total?: number
+          unit?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          price?: number
+          product_id?: string | null
+          product_name?: string
+          qty?: number
+          total?: number
+          unit?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_items_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoices: {
+        Row: {
+          created_at: string
+          discount: number
+          id: string
+          invoice_type: string
+          notes: string | null
+          number: string | null
+          paid_amount: number
+          party_id: string | null
+          party_name: string | null
+          party_phone: string | null
+          stock_applied: boolean
+          subtotal: number
+          total: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          discount?: number
+          id?: string
+          invoice_type: string
+          notes?: string | null
+          number?: string | null
+          paid_amount?: number
+          party_id?: string | null
+          party_name?: string | null
+          party_phone?: string | null
+          stock_applied?: boolean
+          subtotal?: number
+          total?: number
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          discount?: number
+          id?: string
+          invoice_type?: string
+          notes?: string | null
+          number?: string | null
+          paid_amount?: number
+          party_id?: string | null
+          party_name?: string | null
+          party_phone?: string | null
+          stock_applied?: boolean
+          subtotal?: number
+          total?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      payments: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          notes: string | null
+          party_id: string | null
+          party_name: string | null
+          party_type: string
+          user_id: string
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          id?: string
+          notes?: string | null
+          party_id?: string | null
+          party_name?: string | null
+          party_type: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          notes?: string | null
+          party_id?: string | null
+          party_name?: string | null
+          party_type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      products: {
+        Row: {
+          code: string | null
+          cost_price: number
+          created_at: string
+          id: string
+          min_qty: number
+          name: string
+          qty: number
+          sale_price: number
+          unit: string
+          user_id: string
+        }
+        Insert: {
+          code?: string | null
+          cost_price?: number
+          created_at?: string
+          id?: string
+          min_qty?: number
+          name: string
+          qty?: number
+          sale_price?: number
+          unit?: string
+          user_id?: string
+        }
+        Update: {
+          code?: string | null
+          cost_price?: number
+          created_at?: string
+          id?: string
+          min_qty?: number
+          name?: string
+          qty?: number
+          sale_price?: number
+          unit?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      suppliers: {
+        Row: {
+          address: string | null
+          created_at: string
+          id: string
+          name: string
+          opening_balance: number
+          phone: string | null
+          user_id: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          name: string
+          opening_balance?: number
+          phone?: string | null
+          user_id?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          name?: string
+          opening_balance?: number
+          phone?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      delete_invoice: { Args: { p_id: string }; Returns: undefined }
+      invoice_stock_sign: { Args: { p_type: string }; Returns: number }
+      restore_backup: { Args: { p_data: Json }; Returns: number }
+      save_invoice: {
+        Args: { p_invoice: Json; p_items: Json }
+        Returns: {
+          created_at: string
+          discount: number
+          id: string
+          invoice_type: string
+          notes: string | null
+          number: string | null
+          paid_amount: number
+          party_id: string | null
+          party_name: string | null
+          party_phone: string | null
+          stock_applied: boolean
+          subtotal: number
+          total: number
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       [_ in never]: never
