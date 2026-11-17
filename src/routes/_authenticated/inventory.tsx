@@ -1,0 +1,86 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { AlertTriangle, Printer } from "lucide-react";
+import { productsQuery, settingsQuery } from "@/lib/data";
+import { formatMoney } from "@/lib/format";
+import { inventoryHtml, printHtml } from "@/lib/share";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+
+export const Route = createFileRoute("/_authenticated/inventory")({
+  head: () => ({
+    meta: [
+      { title: "المخزون — المندوب" },
+      { name: "description", content: "كميات الأصناف وقيمة المخزون والأصناف التي وصلت حد الطلب." },
+      { property: "og:title", content: "المخزون — المندوب" },
+      { property: "og:description", content: "كميات الأصناف وقيمة المخزون." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery())]),
+  component: Inventory,
+});
+
+function Inventory() {
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const [search, setSearch] = useState("");
+  const s = search.trim().toLowerCase();
+  const filtered = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  const low = products.filter((p) => Number(p.qty) <= Number(p.min_qty));
+  const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
+
+  const print = () =>
+    printHtml(
+      inventoryHtml(settings.store_name, products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) })), settings.currency),
+    );
+
+  return (
+    <div>
+      <PageHeader title="المخزون" />
+      <div className="grid grid-cols-3 gap-2">
+        <Stat label="عدد الأصناف" value={String(products.length)} />
+        <Stat label="قيمة المخزون" value={formatMoney(value)} />
+        <Stat label="أصناف منخفضة" value={String(low.length)} danger={low.length > 0} />
+      </div>
+      <Button className="mt-3 w-full" variant="info" onClick={print} disabled={products.length === 0}>
+        <Printer /> طباعة تقرير المخزون
+      </Button>
+      <div className="mt-3">
+        <SearchBox value={search} onChange={setSearch} placeholder="بحث عن صنف..." />
+      </div>
+      {low.length > 0 && (
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
+          <AlertTriangle className="size-4" /> تنبيه: {low.length} صنف وصل حد الطلب
+        </div>
+      )}
+      <div className="mt-3 space-y-2">
+        {filtered.map((p) => {
+          const isLow = Number(p.qty) <= Number(p.min_qty);
+          return (
+            <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{p.name}</p>
+                <p className="text-xs text-muted-foreground">{p.unit} • بيع: {formatMoney(p.sale_price)}</p>
+              </div>
+              <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatMoney(p.qty)}</span>
+            </Link>
+          );
+        })}
+        {filtered.length === 0 && <EmptyState>لا توجد أصناف — أضفها من شاشة الأصناف</EmptyState>}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
+  return (
+    <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
+    </div>
+  );
+}
