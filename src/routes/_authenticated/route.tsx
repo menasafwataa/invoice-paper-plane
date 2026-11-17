@@ -49,7 +49,9 @@ function AppLayout() {
       sessionStorage.removeItem(unlockKey);
       setUnlocked(false);
     };
-    const touch = () => (lastActive.current = Date.now());
+    const touch = () => {
+      lastActive.current = Date.now();
+    };
     const onVisible = () => {
       if (document.visibilityState === "hidden") return touch();
       if (shouldAutoLock(timeout, Date.now() - lastActive.current)) lock();
