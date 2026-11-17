@@ -20,8 +20,12 @@ export type Database = {
           app_pin_hash: string | null
           created_at: string
           currency: string
+          currency_code: string | null
           invoice_footer: string | null
+          language: string
+          lock_timeout_minutes: number
           phone: string | null
+          pin_for_delete: boolean
           pricing_mode: string
           rep_name: string | null
           rep_phone: string | null
@@ -34,8 +38,12 @@ export type Database = {
           app_pin_hash?: string | null
           created_at?: string
           currency?: string
+          currency_code?: string | null
           invoice_footer?: string | null
+          language?: string
+          lock_timeout_minutes?: number
           phone?: string | null
+          pin_for_delete?: boolean
           pricing_mode?: string
           rep_name?: string | null
           rep_phone?: string | null
@@ -48,8 +56,12 @@ export type Database = {
           app_pin_hash?: string | null
           created_at?: string
           currency?: string
+          currency_code?: string | null
           invoice_footer?: string | null
+          language?: string
+          lock_timeout_minutes?: number
           phone?: string | null
+          pin_for_delete?: boolean
           pricing_mode?: string
           rep_name?: string | null
           rep_phone?: string | null
