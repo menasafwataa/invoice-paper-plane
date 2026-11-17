@@ -9,6 +9,8 @@ import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/product-movement")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
   head: () => ({
@@ -39,11 +41,11 @@ function ProductMovement() {
     const totalOut = moves.reduce((s, m) => s + m.outQty, 0);
     return (
       <div>
-        <PageHeader back title={selected.name} subtitle="حركة الصنف" />
+        <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
         <div className="grid grid-cols-3 gap-2">
-          <Mini label="داخل" value={formatMoney(totalIn)} cls="text-success" />
-          <Mini label="خارج" value={formatMoney(totalOut)} cls="text-destructive" />
-          <Mini label="الرصيد الحالي" value={`${formatMoney(selected.qty)} ${selected.unit}`} cls="text-primary" />
+          <Mini label={t("داخل")} value={formatMoney(totalIn)} cls="text-success" />
+          <Mini label={t("خارج")} value={formatMoney(totalOut)} cls="text-destructive" />
+          <Mini label={t("الرصيد الحالي")} value={`${formatMoney(selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
         <div className="mt-3 space-y-2">
           {moves.map((m, i) => (
@@ -52,14 +54,14 @@ function ProductMovement() {
                 <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${m.number}` : ""}</p>
                 <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
               </div>
-              <div className="text-left">
+              <div className="text-end">
                 {m.inQty > 0 && <p className="font-bold text-success">+{formatMoney(m.inQty)}</p>}
                 {m.outQty > 0 && <p className="font-bold text-destructive">-{formatMoney(m.outQty)}</p>}
                 <p className="text-xs text-muted-foreground">{formatMoney(m.total)}</p>
               </div>
             </Link>
           ))}
-          {moves.length === 0 && <EmptyState>لا توجد حركات لهذا الصنف</EmptyState>}
+          {moves.length === 0 && <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>}
         </div>
       </div>
     );
@@ -69,19 +71,19 @@ function ProductMovement() {
   const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
   return (
     <div>
-      <PageHeader back title="حركة الصنف" />
-      <SearchBox value={search} onChange={setSearch} placeholder="ابحث عن صنف..." />
+      <PageHeader back title={t("حركة الصنف")} />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-right shadow-card">
+          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
-              <p className="text-xs text-muted-foreground">الرصيد: {formatMoney(p.qty)} {p.unit}</p>
+              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatMoney(p.qty)} {p.unit}</p>
             </div>
-            <ChevronLeft className="size-5 text-muted-foreground" />
+            <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
         ))}
-        {list.length === 0 && <EmptyState>لا توجد أصناف</EmptyState>}
+        {list.length === 0 && <EmptyState>{t("لا توجد أصناف")}</EmptyState>}
       </div>
     </div>
   );

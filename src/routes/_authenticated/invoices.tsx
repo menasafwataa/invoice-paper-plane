@@ -9,6 +9,8 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/invoices")({
   head: () => ({
     meta: [
@@ -59,18 +61,18 @@ function InvoicesPage() {
   return (
     <div>
       <PageHeader
-        title="الفواتير"
+        title={t("الفواتير")}
         actions={
-          <Button asChild size="icon" className="rounded-xl" aria-label="فاتورة بيع جديدة">
+          <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
             <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
           </Button>
         }
       />
-      <SearchBox value={search} onChange={setSearch} placeholder="بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ" />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>
-            {f.label}
+            {t(f.label)}
           </Button>
         ))}
       </div>
@@ -82,12 +84,12 @@ function InvoicesPage() {
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
               </span>
               <p className="mt-1 text-sm font-bold">{inv.number}</p>
-              <p className="truncate text-xs text-muted-foreground">{inv.party_name || "نقدي"} • {formatDateTime(inv.created_at)}</p>
+              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
             </div>
             <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         ))}
-        {filtered.length === 0 && <EmptyState>لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.</EmptyState>}
+        {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
       </div>
     </div>
   );

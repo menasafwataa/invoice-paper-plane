@@ -5,13 +5,15 @@ import { toast } from "sonner";
 import { HandCoins, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { partyBalance, statementRows } from "@/lib/accounting";
-import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { openWhatsapp, printHtml, statementHtml } from "@/lib/share";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   head: () => ({
@@ -50,24 +52,24 @@ function Statement() {
   if (!party) {
     return (
       <div>
-        <PageHeader back title="كشف حساب" />
-        <EmptyState>لم يتم العثور على الحساب</EmptyState>
+        <PageHeader back title={t("كشف حساب")} />
+        <EmptyState>{t("لم يتم العثور على الحساب")}</EmptyState>
       </div>
     );
   }
   const rows = statementRows(party.id, party.opening_balance, invoices, payments, partyType);
   const balance = partyBalance(party.id, party.opening_balance, invoices, payments, partyType);
-  const title = `كشف حساب — ${settings.store_name}`;
+  const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
 
   const text = () =>
     `${title}\n${party.name}\n------------------------\n` +
-    rows.map((r) => `${r.date ? new Date(r.date).toLocaleDateString("ar-EG") + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    `\n------------------------\nالرصيد النهائي: ${formatMoney(balance)} ${settings.currency}`;
+    rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
 
   const pay = async () => {
     const v = parseNumber(amount);
     if (v <= 0) {
-      toast.error("اكتب مبلغاً صحيحاً");
+      toast.error(t("اكتب مبلغاً صحيحاً"));
       return;
     }
     setSaving(true);
@@ -77,9 +79,9 @@ function Statement() {
       setPayOpen(false);
       setAmount("");
       setNote("");
-      toast.success("تم حفظ السند");
+      toast.success(t("تم حفظ السند"));
     } catch {
-      toast.error("تعذر حفظ السند");
+      toast.error(t("تعذر حفظ السند"));
     } finally {
       setSaving(false);
     }
@@ -89,20 +91,20 @@ function Statement() {
 
   return (
     <div className="pb-20">
-      <PageHeader back title={party.name} subtitle="كشف حساب" />
+      <PageHeader back title={party.name} subtitle={t("كشف حساب")} />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
-        <p className="text-sm text-muted-foreground">{isSupplier ? "المستحق للمورد" : "المستحق على العميل"}</p>
+        <p className="text-sm text-muted-foreground">{isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
         <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <Button variant="success" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? "سند صرف" : "سند قبض"}</Button>
-        <Button onClick={() => printHtml(statementHtml(title, party.name, rows, balance, settings.currency))}><Printer /> طباعة</Button>
-        <Button variant="whatsapp" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle /> واتساب</Button>
+        <Button variant="success" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
+        <Button onClick={() => printHtml(statementHtml(title, party.name, rows, balance, settings.currency))}><Printer />  {t("طباعة")}</Button>
+        <Button variant="whatsapp" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
       </div>
 
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
-          <span>البيان</span><span>الحركة</span><span className="w-20 text-left">الرصيد</span>
+          <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
         {rows.map((r, i) => {
           const body = (
@@ -112,7 +114,7 @@ function Statement() {
                 {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
               </div>
               <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
-              <span className="w-20 text-left text-sm font-semibold">{formatMoney(r.balance)}</span>
+              <span className="w-20 text-end text-sm font-semibold">{formatMoney(r.balance)}</span>
             </>
           );
           const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
@@ -122,26 +124,26 @@ function Statement() {
             <div key={i} className={cls}>{body}</div>
           );
         })}
-        {rows.length === 0 && <EmptyState>لا توجد حركات</EmptyState>}
+        {rows.length === 0 && <EmptyState>{t("لا توجد حركات")}</EmptyState>}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
-          <span className="font-semibold">الرصيد النهائي</span>
+          <span className="font-semibold">{t("الرصيد النهائي")}</span>
           <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balance)} {settings.currency}</span>
         </div>
       </div>
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent dir="rtl" className="max-w-sm">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{isSupplier ? "سند صرف للمورد" : "سند قبض من العميل"}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
-            <Input autoFocus placeholder="المبلغ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <Input placeholder="ملاحظات (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Input autoFocus placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={pay} disabled={saving}>{saving ? "..." : "حفظ"}</Button>
-            <Button variant="outline" onClick={() => setPayOpen(false)}>إلغاء</Button>
+            <Button onClick={pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={() => setPayOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

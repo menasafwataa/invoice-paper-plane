@@ -1,0 +1,80 @@
+/**
+ * Lightweight translations. Arabic text is the key: t("حفظ") returns the active
+ * language's translation (from src/lib/locales/<code>.json) or the Arabic text itself.
+ * Placeholders use {name}: t("فاتورة {n}", { n: "S-1" }).
+ */
+export type Lang = (typeof LANGUAGES)[number]["code"];
+
+export const LANGUAGES = [
+  { code: "ar", name: "العربية", locale: "ar-EG", dir: "rtl" },
+  { code: "en", name: "English", locale: "en-US", dir: "ltr" },
+  { code: "fr", name: "Français", locale: "fr-FR", dir: "ltr" },
+  { code: "es", name: "Español", locale: "es-ES", dir: "ltr" },
+  { code: "de", name: "Deutsch", locale: "de-DE", dir: "ltr" },
+  { code: "it", name: "Italiano", locale: "it-IT", dir: "ltr" },
+  { code: "pt", name: "Português", locale: "pt-BR", dir: "ltr" },
+  { code: "tr", name: "Türkçe", locale: "tr-TR", dir: "ltr" },
+  { code: "ru", name: "Русский", locale: "ru-RU", dir: "ltr" },
+  { code: "fa", name: "فارسی", locale: "fa-IR", dir: "rtl" },
+  { code: "ur", name: "اردو", locale: "ur-PK", dir: "rtl" },
+  { code: "hi", name: "हिन्दी", locale: "hi-IN", dir: "ltr" },
+  { code: "id", name: "Bahasa Indonesia", locale: "id-ID", dir: "ltr" },
+  { code: "zh", name: "中文", locale: "zh-CN", dir: "ltr" },
+] as const;
+
+const STORAGE_KEY = "app-lang";
+const loaders = import.meta.glob<{ default: Record<string, string> }>("./locales/*.json");
+
+let current: Lang = "ar";
+let dict: Record<string, string> = {};
+const listeners = new Set<() => void>();
+
+export const isLang = (v: unknown): v is Lang => LANGUAGES.some((l) => l.code === v);
+export const getLang = (): Lang => current;
+export const langInfo = (code: Lang = current) => LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
+export const getLocale = () => langInfo().locale;
+export const getDir = () => langInfo().dir;
+
+export function t(key: string, vars?: Record<string, string | number | null | undefined>): string {
+  let s = dict[key] || key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));
+  return s;
+}
+
+function applyDocument() {
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = current;
+  document.documentElement.dir = getDir();
+}
+
+/** Switches the language (loads its words first) and re-renders the app. */
+export async function setLang(code: Lang): Promise<void> {
+  if (!isLang(code)) code = "ar";
+  const loader = loaders[`./locales/${code}.json`];
+  const next = code === "ar" || !loader ? {} : (await loader()).default;
+  dict = next;
+  current = code;
+  try {
+    localStorage.setItem(STORAGE_KEY, code);
+  } catch {
+    /* private mode */
+  }
+  applyDocument();
+  listeners.forEach((l) => l());
+}
+
+/** Restores the language saved on this device (call once after hydration). */
+export function initLangFromDevice(): Promise<void> {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+  return isLang(saved) && saved !== current ? setLang(saved) : Promise.resolve(applyDocument());
+}
+
+export function subscribeLang(cb: () => void) {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}

@@ -6,6 +6,8 @@ import { partyBalance } from "@/lib/accounting";
 import { formatDate, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
     meta: [
@@ -65,10 +67,10 @@ function Home() {
   const payable = suppliers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "supplier"), 0);
 
   const stats = [
-    { label: "مبيعات اليوم", value: today, cls: "border-s-primary text-primary" },
-    { label: "مبيعات الشهر", value: month, cls: "border-s-info text-info" },
-    { label: "مستحقات العملاء", value: receivable, cls: "border-s-destructive text-destructive" },
-    { label: "مستحقات الموردين", value: payable, cls: "border-s-warning text-warning" },
+    { label: t("مبيعات اليوم"), value: today, cls: "border-s-primary text-primary" },
+    { label: t("مبيعات الشهر"), value: month, cls: "border-s-info text-info" },
+    { label: t("مستحقات العملاء"), value: receivable, cls: "border-s-destructive text-destructive" },
+    { label: t("مستحقات الموردين"), value: payable, cls: "border-s-warning text-warning" },
   ];
 
   return (
@@ -78,14 +80,15 @@ function Home() {
           <Store className="size-6" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-extrabold leading-tight">{settings.store_name || "مبيعاتي"}</h1>
+          <h1 className="truncate text-2xl font-extrabold leading-tight">{settings.store_name || t("مبيعاتي")}</h1>
           {settings.rep_name ? (
             <p className="truncate text-sm font-semibold text-info">
-              المندوب: {settings.rep_name}
+              
+              {t("المندوب:")} {settings.rep_name}
               {settings.rep_phone ? ` — ${settings.rep_phone}` : ""}
             </p>
           ) : (
-            <p className="text-sm text-muted-foreground">برنامج مبيعات المندوب</p>
+            <p className="text-sm text-muted-foreground">{t("برنامج مبيعات المندوب")}</p>
           )}
         </div>
       </header>
@@ -99,7 +102,7 @@ function Home() {
         ))}
       </div>
 
-      <h2 className="mt-6 mb-2.5 text-base font-bold">الإجراءات السريعة</h2>
+      <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
       <div className="grid grid-cols-3 gap-2.5">
         {ACTIONS.map((a) => {
           const body = (
@@ -107,8 +110,8 @@ function Home() {
               <span className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}>
                 <a.icon className="size-5" />
               </span>
-              <span className="text-xs font-semibold leading-tight">{a.title}</span>
-              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{a.sub}</span>
+              <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{t(a.sub)}</span>
             </>
           );
           const cls = "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
@@ -119,15 +122,15 @@ function Home() {
       </div>
 
       <div className="mt-6 mb-2.5 flex items-center justify-between">
-        <h2 className="text-base font-bold">أحدث الفواتير</h2>
-        <Link to="/invoices" className="text-sm text-primary">عرض الكل</Link>
+        <h2 className="text-base font-bold">{t("أحدث الفواتير")}</h2>
+        <Link to="/invoices" className="text-sm text-primary">{t("عرض الكل")}</Link>
       </div>
       <div className="space-y-2">
         {invoices.slice(0, 5).map((inv) => (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {inv.number} — {inv.party_name || "نقدي"}
+                {inv.number} — {inv.party_name || t("نقدي")}
               </p>
               <p className="text-xs text-muted-foreground">
                 {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
@@ -136,7 +139,7 @@ function Home() {
             <span className="font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         ))}
-        {invoices.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">لا توجد فواتير بعد — ابدأ بفاتورة بيع.</p>}
+        {invoices.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}</p>}
       </div>
     </div>
   );

@@ -9,6 +9,8 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/inventory")({
   head: () => ({
     meta: [
@@ -40,21 +42,21 @@ function Inventory() {
 
   return (
     <div>
-      <PageHeader title="المخزون" />
+      <PageHeader title={t("المخزون")} />
       <div className="grid grid-cols-3 gap-2">
-        <Stat label="عدد الأصناف" value={String(products.length)} />
-        <Stat label="قيمة المخزون" value={formatMoney(value)} />
-        <Stat label="أصناف منخفضة" value={String(low.length)} danger={low.length > 0} />
+        <Stat label={t("عدد الأصناف")} value={String(products.length)} />
+        <Stat label={t("قيمة المخزون")} value={formatMoney(value)} />
+        <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
       </div>
       <Button className="mt-3 w-full" variant="info" onClick={print} disabled={products.length === 0}>
-        <Printer /> طباعة تقرير المخزون
+        <Printer />  {t("طباعة تقرير المخزون")}
       </Button>
       <div className="mt-3">
-        <SearchBox value={search} onChange={setSearch} placeholder="بحث عن صنف..." />
+        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
       </div>
       {low.length > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
-          <AlertTriangle className="size-4" /> تنبيه: {low.length} صنف وصل حد الطلب
+          <AlertTriangle className="size-4" />  {t("تنبيه:")} {low.length}  {t("صنف وصل حد الطلب")}
         </div>
       )}
       <div className="mt-3 space-y-2">
@@ -64,13 +66,13 @@ function Inventory() {
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{p.unit} • بيع: {formatMoney(p.sale_price)}</p>
+                <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} {formatMoney(p.sale_price)}</p>
               </div>
               <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatMoney(p.qty)}</span>
             </Link>
           );
         })}
-        {filtered.length === 0 && <EmptyState>لا توجد أصناف — أضفها من شاشة الأصناف</EmptyState>}
+        {filtered.length === 0 && <EmptyState>{t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>}
       </div>
     </div>
   );

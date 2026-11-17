@@ -1,6 +1,8 @@
 import type { Invoice, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
+import { t } from "./i18n";
+
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
   return type === "purchase" || type === "sale_return" ? 1 : -1;
@@ -62,11 +64,11 @@ export function statementRows(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    rows.push({ date: p.created_at, label: partyType === "supplier" ? "سند صرف" : "سند قبض", debit: 0, credit: Number(p.amount) });
+    rows.push({ date: p.created_at, label: partyType === "supplier" ? t("سند صرف") : t("سند قبض"), debit: 0, credit: Number(p.amount) });
   }
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const all: Omit<StatementRow, "balance">[] = [];
-  if (Number(opening) !== 0) all.push({ date: "", label: "رصيد افتتاحي", debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
+  if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
   all.push(...rows);
   let running = 0;
   return all.map((r) => {

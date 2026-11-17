@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/reset-password")({
   ssr: false,
   head: () => ({
@@ -41,23 +43,23 @@ function ResetPassword() {
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
     if (error) {
-      toast.error("تعذر تغيير كلمة المرور — استخدم 6 أحرف على الأقل");
+      toast.error(t("تعذر تغيير كلمة المرور — استخدم 6 أحرف على الأقل"));
       return;
     }
-    toast.success("تم تغيير كلمة المرور");
+    toast.success(t("تم تغيير كلمة المرور"));
     navigate({ to: "/", replace: true });
   };
 
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5">
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card">
-        <h1 className="text-xl font-bold">كلمة مرور جديدة</h1>
-        {!ready && <p className="text-sm text-muted-foreground">افتح هذه الصفحة من الرابط المرسل إلى بريدك.</p>}
+        <h1 className="text-xl font-bold">{t("كلمة مرور جديدة")}</h1>
+        {!ready && <p className="text-sm text-muted-foreground">{t("افتح هذه الصفحة من الرابط المرسل إلى بريدك.")}</p>}
         <div className="space-y-1.5">
-          <Label htmlFor="np">كلمة المرور الجديدة</Label>
+          <Label htmlFor="np">{t("كلمة المرور الجديدة")}</Label>
           <Input id="np" type="password" dir="ltr" minLength={6} required value={password} onChange={(e) => setPassword(e.target.value)} className="h-11" />
         </div>
-        <Button type="submit" size="xl" className="w-full" disabled={!ready || busy}>{busy ? "..." : "حفظ"}</Button>
+        <Button type="submit" size="xl" className="w-full" disabled={!ready || busy}>{busy ? "..." : t("حفظ")}</Button>
       </form>
     </div>
   );

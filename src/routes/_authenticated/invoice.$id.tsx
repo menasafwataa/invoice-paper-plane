@@ -5,11 +5,13 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
 import { deleteInvoice, invoiceQuery, settingsQuery } from "@/lib/data";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { invoiceHtml, invoiceText, openWhatsapp, printHtml, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { INVOICE_TYPE_LABELS, isPurchaseSide } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+
+import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/invoice/$id")({
   head: () => ({
@@ -39,9 +41,9 @@ function InvoiceDetail() {
   if (!invoice) {
     return (
       <div>
-        <PageHeader back title="فاتورة" />
-        <EmptyState>لم يتم العثور على الفاتورة</EmptyState>
-        <div className="text-center"><Link to="/invoices" className="text-primary">كل الفواتير</Link></div>
+        <PageHeader back title={t("فاتورة")} />
+        <EmptyState>{t("لم يتم العثور على الفاتورة")}</EmptyState>
+        <div className="text-center"><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
       </div>
     );
   }
@@ -54,10 +56,10 @@ function InvoiceDetail() {
       await deleteInvoice(invoice.id);
       qc.removeQueries({ queryKey: ["invoice", invoice.id] });
       await qc.invalidateQueries();
-      toast.success("تم حذف الفاتورة وإرجاع الكميات للمخزون");
+      toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });
     } catch {
-      toast.error("تعذر حذف الفاتورة");
+      toast.error(t("تعذر حذف الفاتورة"));
     } finally {
       setBusy(false);
     }
@@ -66,10 +68,21 @@ function InvoiceDetail() {
   const pdf = async () => {
     setBusy(true);
     try {
-      const r = await sharePdf(invoiceHtml(invoice, items, settings), `فاتورة-${invoice.number ?? invoice.id.slice(0, 8)}.pdf`);
-      if (r === "downloaded") toast.success("تم تنزيل ملف الفاتورة");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
+      if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+      if (result === "needs-tap") {
+        toast(t("ملف الفاتورة جاهز"), {
+          duration: 30_000,
+          action: {
+            label: t("مشاركة"),
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+            },
+          },
+        });
+      }
     } catch {
-      toast.error("تعذر إنشاء ملف الفاتورة");
+      toast.error(t("تعذر إنشاء ملف الفاتورة"));
     } finally {
       setBusy(false);
     }
@@ -77,12 +90,12 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back title={`فاتورة ${invoice.number ?? ""}`} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
+      <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <p className="text-lg font-bold text-primary">{INVOICE_TYPE_LABELS[invoice.invoice_type]}</p>
-        <p className="mt-1 text-sm text-muted-foreground">رقم: {invoice.number}</p>
-        <p className="text-sm text-muted-foreground">التاريخ: {formatDateTime(invoice.created_at)}</p>
-        <p className="text-sm text-muted-foreground">{purchaseSide ? "المورد" : "العميل"}: {invoice.party_name || "نقدي"}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoice.number}</p>
+        <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
+        <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
       </div>
       <div className="mt-3 space-y-2">
         {items.map((it) => (
@@ -96,29 +109,29 @@ function InvoiceDetail() {
         ))}
       </div>
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
-        <Line label="الإجمالي الفرعي" value={formatMoney(invoice.subtotal)} />
-        <Line label="الخصم" value={formatMoney(invoice.discount)} />
+        <Line label={t("الإجمالي الفرعي")} value={formatMoney(invoice.subtotal)} />
+        <Line label={t("الخصم")} value={formatMoney(invoice.discount)} />
         <div className="flex justify-between border-t border-border pt-2">
-          <span className="font-bold">الصافي</span>
+          <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings.currency}</span>
         </div>
-        {Number(invoice.paid_amount) > 0 && <Line label="المدفوع" value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
-        {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">ملاحظات: {invoice.notes}</p>}
+        {Number(invoice.paid_amount) > 0 && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
+        {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         <div className="mx-auto grid max-w-lg grid-cols-4 gap-2">
           <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(invoiceHtml(invoice, items, settings))}>
-            <Printer /> طباعة
+            <Printer />  {t("طباعة")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings), invoice.party_phone, settings.whatsapp_country_code)}>
-            <MessageCircle /> واتساب
+            <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
-            <FileDown /> مشاركة PDF
+            <FileDown />  {t("مشاركة PDF")}
           </Button>
           <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy}>
-            <Trash2 /> حذف
+            <Trash2 />  {t("حذف")}
           </Button>
         </div>
       </div>
@@ -126,9 +139,9 @@ function InvoiceDetail() {
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="حذف الفاتورة"
-        description="سيتم حذف الفاتورة وإرجاع الكميات للمخزون. هل أنت متأكد؟"
-        confirmLabel="حذف"
+        title={t("حذف الفاتورة")}
+        description={t("سيتم حذف الفاتورة وإرجاع الكميات للمخزون. هل أنت متأكد؟")}
+        confirmLabel={t("حذف")}
         onConfirm={doDelete}
       />
     </div>

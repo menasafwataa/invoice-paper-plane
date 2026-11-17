@@ -10,6 +10,8 @@ import { openWhatsapp, shareText } from "@/lib/share";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
     meta: [
@@ -38,38 +40,38 @@ function Reports() {
   const netSales = r.sales - r.returns;
 
   const text = () => {
-    const period = range === "today" ? "اليوم" : range === "month" ? "هذا الشهر" : "الكل";
+    const period = range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل");
     return (
-      `تقرير ${period} — ${settings.store_name}\n------------------------\n` +
-      `المبيعات: ${formatMoney(r.sales)}\nالمرتجعات: ${formatMoney(r.returns)}\nصافي المبيعات: ${formatMoney(netSales)}\n` +
-      `المشتريات: ${formatMoney(r.purchases)}\nالمصروفات: ${formatMoney(r.expenses)}\n` +
-      `الربح الإجمالي: ${formatMoney(r.grossProfit)}\nصافي الربح: ${formatMoney(r.netProfit)} ${settings.currency}\nعدد الفواتير: ${r.count}`
+      t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
+      t("المبيعات: {v0}\nالمرتجعات: {v1}\nصافي المبيعات: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
+      t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
+      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد الفواتير: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count })
     );
   };
 
   const metrics = [
-    { label: "المبيعات", value: r.sales, icon: TrendingUp, cls: "text-success" },
-    { label: "المرتجعات", value: r.returns, icon: TrendingDown, cls: "text-destructive" },
-    { label: "المشتريات", value: r.purchases, icon: Truck, cls: "text-warning" },
-    { label: "المصروفات", value: r.expenses, icon: Wallet, cls: "text-info" },
-    { label: "نقدي محصّل", value: r.cashIn, icon: Banknote, cls: "text-success" },
-    { label: "آجل مستحق", value: r.creditOut, icon: Hourglass, cls: "text-warning" },
+    { label: t("المبيعات"), value: r.sales, icon: TrendingUp, cls: "text-success" },
+    { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive" },
+    { label: t("المشتريات"), value: r.purchases, icon: Truck, cls: "text-warning" },
+    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info" },
+    { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success" },
+    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning" },
   ];
 
   return (
     <div>
-      <PageHeader title="التقارير" />
+      <PageHeader title={t("التقارير")} />
       <div className="flex gap-1.5">
         {RANGES.map(([k, l]) => (
           <Button key={k} size="chip" variant={range === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setRange(k)}>
-            {l}
+            {t(l)}
           </Button>
         ))}
       </div>
       <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">صافي المبيعات</p>
+        <p className="text-sm opacity-90">{t("صافي المبيعات")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{settings.currency}</span></p>
-        <p className="mt-1 text-xs opacity-80">{r.count} فاتورة بيع</p>
+        <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")}</p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         {metrics.map((m) => (
@@ -80,20 +82,20 @@ function Reports() {
           </div>
         ))}
         <div className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">الربح الإجمالي</p>
+          <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.grossProfit)}</p>
         </div>
         <div className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">صافي الربح (بعد المصروفات)</p>
+          <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
         </div>
       </div>
       <div className="mt-4 flex gap-2">
         <Button variant="whatsapp" className="flex-1" onClick={() => openWhatsapp(text())}>
-          <MessageCircle /> إرسال واتساب
+          <MessageCircle />  {t("إرسال واتساب")}
         </Button>
-        <Button variant="info" className="flex-1" onClick={async () => (await shareText(text())) === "copied" && toast.success("تم نسخ التقرير")}>
-          <Share2 /> مشاركة
+        <Button variant="info" className="flex-1" onClick={async () => (await shareText(text())) === "copied" && toast.success(t("تم نسخ التقرير"))}>
+          <Share2 />  {t("مشاركة")}
         </Button>
       </div>
     </div>
