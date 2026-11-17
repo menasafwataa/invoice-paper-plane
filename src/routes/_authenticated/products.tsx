@@ -153,7 +153,7 @@ function ProductsPage() {
           <div className="grid grid-cols-2 gap-2.5">
             {FIELDS.map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
-                <Label className="text-xs">{label}</Label>
+                <Label className="text-xs">{t(label)}</Label>
                 <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
               </div>
             ))}

@@ -64,7 +64,7 @@ function Reports() {
       <div className="flex gap-1.5">
         {RANGES.map(([k, l]) => (
           <Button key={k} size="chip" variant={range === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setRange(k)}>
-            {l}
+            {t(l)}
           </Button>
         ))}
       </div>
