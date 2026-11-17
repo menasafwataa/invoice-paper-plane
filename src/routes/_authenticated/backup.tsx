@@ -118,7 +118,7 @@ function BackupPage() {
           </div>
           <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخ احتياطي تلقائي")} />
         </div>
-        {last && <p className="mt-2 text-xs text-muted-foreground">{t("آخر نسخة من هذا الجهاز:")} {new Date(last).toLocaleString("ar-EG")}</p>}
+        {last && <p className="mt-2 text-xs text-muted-foreground">{t("آخر نسخة من هذا الجهاز:")} {formatDateTime(new Date(last).toISOString())}</p>}
       </div>
 
       <Button size="xl" className="mt-3 w-full" onClick={() => runBackup(false)} disabled={busy !== null}>
@@ -138,7 +138,7 @@ function BackupPage() {
         {files?.map((f) => (
           <div key={f.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{new Date(f.createdTime).toLocaleString("ar-EG")}</p>
+              <p className="text-sm font-semibold">{formatDateTime(f.createdTime)}</p>
               <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{f.name}</p>
             </div>
             <Button variant="info" size="sm" onClick={() => setConfirmFile(f)} disabled={restoringId !== null}>
@@ -154,7 +154,7 @@ function BackupPage() {
         open={!!confirmFile}
         onOpenChange={(o) => !o && setConfirmFile(null)}
         title={t("استرجاع نسخة")}
-        description={t("سيتم استبدال جميع البيانات الحالية (الأصناف والفواتير والحسابات) ببيانات نسخة {v0}.\n\nهذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟", { v0: confirmFile ? new Date(confirmFile.createdTime).toLocaleString("ar-EG") : "" })}
+        description={t("سيتم استبدال جميع البيانات الحالية (الأصناف والفواتير والحسابات) ببيانات نسخة {date}.\n\nهذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}
         confirmLabel={t("استرجاع")}
         onConfirm={() => confirmFile && doRestore(confirmFile)}
       />

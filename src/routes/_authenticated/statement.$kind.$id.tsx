@@ -63,7 +63,7 @@ function Statement() {
 
   const text = () =>
     `${title}\n${party.name}\n------------------------\n` +
-    rows.map((r) => `${r.date ? new Date(r.date).toLocaleDateString("ar-EG") + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
 
   const pay = async () => {
