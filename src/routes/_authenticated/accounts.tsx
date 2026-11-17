@@ -33,8 +33,8 @@ function Accounts() {
               <i.icon className="size-6" />
             </span>
             <div className="flex-1">
-              <p className="font-bold">{i.title}</p>
-              <p className="text-xs text-muted-foreground">{i.sub}</p>
+              <p className="font-bold">{t(i.title)}</p>
+              <p className="text-xs text-muted-foreground">{t(i.sub)}</p>
             </div>
             <ChevronLeft className="size-5 text-muted-foreground" />
           </Link>

@@ -72,7 +72,7 @@ function InvoicesPage() {
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>
-            {f.label}
+            {t(f.label)}
           </Button>
         ))}
       </div>

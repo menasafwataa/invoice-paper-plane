@@ -154,7 +154,7 @@ function NewInvoice() {
     }
     setSaving(true);
     try {
-      const methodLabel = isSale && method !== "cash" && method !== "credit" ? t("طريقة التحصيل: {label}", { label: METHODS.find((m) => m.key === method)?.label }) : "";
+      const methodLabel = isSale && method !== "cash" && method !== "credit" ? t("طريقة التحصيل: {label}", { label: t(METHODS.find((m) => m.key === method)?.label ?? "") }) : "";
       const inv = await saveInvoice(
         {
           invoice_type: type,
@@ -210,7 +210,7 @@ function NewInvoice() {
                   if (m.key === "cash") setSaleKind("cash");
                 }}
               >
-                {m.label}
+                {t(m.label)}
               </Button>
             ))}
           </div>
