@@ -388,5 +388,8 @@
  "يظهر آخر سعر بيع لهذا التاجر تحت كل صنف، ويمكنك تعديل السعر العام": "The last selling price for this merchant appears under each item, and you can edit the general price",
  "٠١٢٣٤٥٦٧٨٩": "0123456789",
  "• الشراء:": "• Purchase:",
- "• الوحدة:": "• Unit:"
+ "• الوحدة:": "• Unit:",
+ "• بيع:": "• Sale:",
+ "• رصيد:": "• Balance:",
+ "• سعر:": "• Price:"
 }
