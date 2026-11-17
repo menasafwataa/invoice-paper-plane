@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({
     meta: [
@@ -62,7 +64,7 @@ function ProductsPage() {
 
   const save = async () => {
     if (!form.name.trim()) {
-      toast.error("اكتب اسم الصنف");
+      toast.error(t("اكتب اسم الصنف"));
       return;
     }
     setSaving(true);
@@ -78,9 +80,9 @@ function ProductsPage() {
       });
       await qc.invalidateQueries({ queryKey: ["products"] });
       setOpen(false);
-      toast.success("تم حفظ الصنف");
+      toast.success(t("تم حفظ الصنف"));
     } catch {
-      toast.error("تعذر الحفظ");
+      toast.error(t("تعذر الحفظ"));
     } finally {
       setSaving(false);
     }
@@ -90,9 +92,9 @@ function ProductsPage() {
     try {
       await deleteRow("products", p.id);
       await qc.invalidateQueries({ queryKey: ["products"] });
-      toast.success("تم حذف الصنف");
+      toast.success(t("تم حذف الصنف"));
     } catch {
-      toast.error("تعذر الحذف");
+      toast.error(t("تعذر الحذف"));
     }
   };
 
@@ -102,10 +104,10 @@ function ProductsPage() {
       const match = products.find((p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase());
       if (match) {
         setSearch(match.code ?? match.name);
-        toast.success(`تم العثور على: ${match.name}`, { action: { label: "تعديل", onClick: () => openEdit(match) } });
+        toast.success(t("تم العثور على: {name}", { name: match.name }), { action: { label: "تعديل", onClick: () => openEdit(match) } });
       } else {
         setSearch(code);
-        toast(`لا يوجد صنف بالباركود ${code}`, { action: { label: "إضافة", onClick: () => openNew(code) } });
+        toast(t("لا يوجد صنف بالباركود {code}", { code: code }), { action: { label: "إضافة", onClick: () => openNew(code) } });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,12 +119,12 @@ function ProductsPage() {
 
   return (
     <div>
-      <PageHeader back title="الأصناف" actions={<Button onClick={() => openNew()}><Plus /> صنف جديد</Button>} />
+      <PageHeader back title={t("الأصناف")} actions={<Button onClick={() => openNew()}><Plus />  {t("صنف جديد")}</Button>} />
       <SearchBox
         value={search}
         onChange={setSearch}
-        placeholder="بحث بالاسم أو الباركود..."
-        trailing={<button type="button" aria-label="مسح باركود" onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
+        placeholder={t("بحث بالاسم أو الباركود...")}
+        trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
       />
       <div className="mt-3 space-y-2">
         {list.map((p) => {
@@ -131,22 +133,23 @@ function ProductsPage() {
             <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">سعر البيع: {formatMoney(p.sale_price)} • الشراء: {formatMoney(p.cost_price)}</p>
+                <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
-                  المتوفر: {formatMoney(p.qty)} {p.unit}{low ? " — أقل من الحد" : ""}
+                  
+                  {t("المتوفر:")} {formatMoney(p.qty)} {p.unit}{low ? t(" — أقل من الحد") : ""}
                 </p>
               </div>
-              <Button variant="ghost" size="icon" aria-label="تعديل" onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-              <Button variant="ghost" size="icon" aria-label="حذف" onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+              <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
+              <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
             </div>
           );
         })}
-        {list.length === 0 && <EmptyState>لا توجد أصناف — أضف أول صنف</EmptyState>}
+        {list.length === 0 && <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent dir="rtl" className="max-h-[90vh] max-w-sm overflow-y-auto">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? "تعديل صنف" : "صنف جديد"}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
             {FIELDS.map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
@@ -156,13 +159,13 @@ function ProductsPage() {
             ))}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={save} disabled={saving}>{saving ? "..." : "حفظ"}</Button>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
+            <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title="حذف الصنف" description={`حذف "${toDelete?.name ?? ""}"؟`} confirmLabel="حذف" onConfirm={() => toDelete && remove(toDelete)} />
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف الصنف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.name ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
     </div>
   );

@@ -11,6 +11,8 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/expenses")({
   head: () => ({
     meta: [
@@ -39,7 +41,7 @@ function ExpensesPage() {
   const add = async () => {
     const v = parseNumber(amount);
     if (!desc.trim() || v <= 0) {
-      toast.error("اكتب وصفاً ومبلغاً صحيحاً");
+      toast.error(t("اكتب وصفاً ومبلغاً صحيحاً"));
       return;
     }
     setSaving(true);
@@ -48,9 +50,9 @@ function ExpensesPage() {
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       setDesc("");
       setAmount("");
-      toast.success("تم تسجيل المصروف");
+      toast.success(t("تم تسجيل المصروف"));
     } catch {
-      toast.error("تعذر الحفظ");
+      toast.error(t("تعذر الحفظ"));
     } finally {
       setSaving(false);
     }
@@ -61,24 +63,24 @@ function ExpensesPage() {
       await deleteRow("expenses", e.id);
       await qc.invalidateQueries({ queryKey: ["expenses"] });
     } catch {
-      toast.error("تعذر الحذف");
+      toast.error(t("تعذر الحذف"));
     }
   };
 
   return (
     <div>
-      <PageHeader back title="المصروفات" />
+      <PageHeader back title={t("المصروفات")} />
       <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
-        <p className="text-sm opacity-90">إجمالي المصروفات</p>
+        <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
         <p className="font-display text-3xl font-extrabold">{formatMoney(total)}</p>
       </div>
       <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
-        <Input placeholder="وصف المصروف" value={desc} onChange={(e) => setDesc(e.target.value)} />
+        <Input placeholder={t("وصف المصروف")} value={desc} onChange={(e) => setDesc(e.target.value)} />
         <div className="grid grid-cols-2 gap-2">
-          <Input placeholder="المبلغ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <Input placeholder="التصنيف (عام، مواصلات...)" value={category} onChange={(e) => setCategory(e.target.value)} />
+          <Input placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Input placeholder={t("التصنيف (عام، مواصلات...)")} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
-        <Button className="w-full" onClick={add} disabled={saving}><Plus /> {saving ? "..." : "إضافة مصروف"}</Button>
+        <Button className="w-full" onClick={add} disabled={saving}><Plus /> {saving ? "..." : t("إضافة مصروف")}</Button>
       </div>
       <div className="mt-3 space-y-2">
         {expenses.map((e) => (
@@ -88,12 +90,12 @@ function ExpensesPage() {
               <p className="text-xs text-muted-foreground">{e.category} • {formatDateTime(e.created_at)}</p>
             </div>
             <span className="font-bold text-destructive">{formatMoney(e.amount)}</span>
-            <Button variant="ghost" size="icon" aria-label="حذف" onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
+            <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}
-        {expenses.length === 0 && <EmptyState>لا توجد مصروفات</EmptyState>}
+        {expenses.length === 0 && <EmptyState>{t("لا توجد مصروفات")}</EmptyState>}
       </div>
-      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title="حذف المصروف" description={`حذف "${toDelete?.description ?? ""}"؟`} confirmLabel="حذف" onConfirm={() => toDelete && remove(toDelete)} />
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>
   );
 }

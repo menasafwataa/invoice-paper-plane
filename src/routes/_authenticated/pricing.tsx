@@ -10,6 +10,8 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/pricing")({
   head: () => ({
     meta: [
@@ -46,30 +48,30 @@ function Pricing() {
     const failed = await updateSalePrices(prices);
     await qc.invalidateQueries({ queryKey: ["products"] });
     setSaving(false);
-    if (failed) toast.error("تعذر حفظ بعض الأسعار");
+    if (failed) toast.error(t("تعذر حفظ بعض الأسعار"));
     else {
       setEdits({});
-      toast.success("تم حفظ أسعار البيع");
+      toast.success(t("تم حفظ أسعار البيع"));
     }
   };
 
   return (
     <div className="pb-20">
-      <PageHeader back title="ضبط سعر البيع" />
+      <PageHeader back title={t("ضبط سعر البيع")} />
       <div className="grid grid-cols-2 gap-2">
-        <Button variant={mode === "global" ? "default" : "outline"} onClick={() => setMode("global")}>آخر سعر بيع عام</Button>
-        <Button variant={mode === "party" ? "info" : "outline"} onClick={() => setMode("party")}>آخر سعر للتاجر</Button>
+        <Button variant={mode === "global" ? "default" : "outline"} onClick={() => setMode("global")}>{t("آخر سعر بيع عام")}</Button>
+        <Button variant={mode === "party" ? "info" : "outline"} onClick={() => setMode("party")}>{t("آخر سعر للتاجر")}</Button>
       </div>
       {mode === "party" && (
         <div className="mt-3 space-y-1.5">
-          <p className="text-sm font-semibold">اسم التاجر (العميل)</p>
-          <Input list="pricing-customers" className="bg-card" placeholder="اكتب اسم التاجر..." value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+          <p className="text-sm font-semibold">{t("اسم التاجر (العميل)")}</p>
+          <Input list="pricing-customers" className="bg-card" placeholder={t("اكتب اسم التاجر...")} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
           <datalist id="pricing-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
-          {partyName.trim() && !party && <p className="text-xs text-muted-foreground">لا يوجد عميل بهذا الاسم</p>}
+          {partyName.trim() && !party && <p className="text-xs text-muted-foreground">{t("لا يوجد عميل بهذا الاسم")}</p>}
         </div>
       )}
       <p className="mt-3 text-xs text-muted-foreground">
-        {mode === "global" ? "عدّل سعر البيع العام لكل صنف" : "يظهر آخر سعر بيع لهذا التاجر تحت كل صنف، ويمكنك تعديل السعر العام"}
+        {mode === "global" ? t("عدّل سعر البيع العام لكل صنف") : t("يظهر آخر سعر بيع لهذا التاجر تحت كل صنف، ويمكنك تعديل السعر العام")}
       </p>
       <div className="mt-2 space-y-2">
         {products.map((p) => {
@@ -78,27 +80,27 @@ function Pricing() {
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">الشراء: {formatMoney(p.cost_price)} • الوحدة: {p.unit}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} {formatMoney(p.cost_price)}  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
-                  <p className="text-xs font-semibold text-info">{last !== undefined ? `آخر سعر لـ ${party.name}: ${formatMoney(last)}` : "لم يُبع لهذا التاجر"}</p>
+                  <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: formatMoney(last) }) : t("لم يُبع لهذا التاجر")}</p>
                 )}
               </div>
               <Input
                 className="h-10 w-24 text-center"
                 inputMode="decimal"
-                aria-label={`سعر بيع ${p.name}`}
+                aria-label={t("سعر بيع {name}", { name: p.name })}
                 value={edits[p.id] ?? String(p.sale_price)}
                 onChange={(e) => setEdits({ ...edits, [p.id]: e.target.value })}
               />
             </div>
           );
         })}
-        {products.length === 0 && <EmptyState>لا توجد أصناف</EmptyState>}
+        {products.length === 0 && <EmptyState>{t("لا توجد أصناف")}</EmptyState>}
       </div>
       <div className="fixed inset-x-0 bottom-16 z-20 px-4">
         <div className="mx-auto max-w-lg">
           <Button size="xl" className="w-full shadow-float" onClick={saveAll} disabled={saving || Object.keys(edits).length === 0}>
-            <Calculator /> {saving ? "جارٍ الحفظ..." : "حفظ كل الأسعار"}
+            <Calculator /> {saving ? t("جارٍ الحفظ...") : t("حفظ كل الأسعار")}
           </Button>
         </div>
       </div>

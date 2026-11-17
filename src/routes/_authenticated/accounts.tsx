@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft, UserCog, Users } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/accounts")({
   head: () => ({
     meta: [
@@ -23,7 +25,7 @@ function Accounts() {
   ];
   return (
     <div>
-      <PageHeader title="الحسابات" />
+      <PageHeader title={t("الحسابات")} />
       <div className="space-y-2.5">
         {items.map((i) => (
           <Link key={i.kind} to="/parties" search={{ kind: i.kind }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">

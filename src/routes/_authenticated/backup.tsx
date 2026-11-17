@@ -10,6 +10,8 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
@@ -48,9 +50,9 @@ function BackupPage() {
     try {
       const f = await list();
       setFiles(f);
-      if (!quiet && f.length === 0) toast("لا توجد نسخ احتياطية في جوجل درايف بعد");
+      if (!quiet && f.length === 0) toast(t("لا توجد نسخ احتياطية في جوجل درايف بعد"));
     } catch {
-      if (!quiet) toast.error("تعذر جلب قائمة النسخ. تأكد من الاتصال.");
+      if (!quiet) toast.error(t("تعذر جلب قائمة النسخ. تأكد من الاتصال."));
     } finally {
       setBusy(null);
     }
@@ -63,11 +65,11 @@ function BackupPage() {
       const now = new Date().toISOString();
       localStorage.setItem(lastKey, now);
       setLast(now);
-      if (!silent) toast.success("تم رفع نسخة احتياطية إلى جوجل درايف");
+      if (!silent) toast.success(t("تم رفع نسخة احتياطية إلى جوجل درايف"));
       await refresh(true);
       return true;
     } catch {
-      if (!silent) toast.error("تعذر إنشاء النسخة الاحتياطية. تحقق من الاتصال.");
+      if (!silent) toast.error(t("تعذر إنشاء النسخة الاحتياطية. تحقق من الاتصال."));
       return false;
     } finally {
       setBusy(null);
@@ -89,7 +91,7 @@ function BackupPage() {
   const toggleAuto = async (v: boolean) => {
     setAuto(v);
     localStorage.setItem(autoKey, v ? "1" : "0");
-    if (v && (await runBackup(true))) toast.success("سيتم رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة");
+    if (v && (await runBackup(true))) toast.success(t("سيتم رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة"));
   };
 
   const doRestore = async (file: BackupFile) => {
@@ -97,9 +99,9 @@ function BackupPage() {
     try {
       const r = await restore({ data: { fileId: file.id } });
       await qc.invalidateQueries();
-      toast.success(`تم استرجاع البيانات بنجاح (${r.restored} سجل)`);
+      toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
     } catch {
-      toast.error("تعذر استرجاع النسخة. تأكد من الاتصال وصحة ملف النسخة.");
+      toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة ملف النسخة."));
     } finally {
       setRestoringId(null);
     }
@@ -107,30 +109,31 @@ function BackupPage() {
 
   return (
     <div>
-      <PageHeader back title="النسخ الاحتياطي" subtitle="جوجل درايف" />
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("جوجل درايف")} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <p className="font-bold">نسخ احتياطي تلقائي</p>
-            <p className="text-xs text-muted-foreground">رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة</p>
+            <p className="font-bold">{t("نسخ احتياطي تلقائي")}</p>
+            <p className="text-xs text-muted-foreground">{t("رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة")}</p>
           </div>
-          <Switch checked={auto} onCheckedChange={toggleAuto} aria-label="نسخ احتياطي تلقائي" />
+          <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخ احتياطي تلقائي")} />
         </div>
-        {last && <p className="mt-2 text-xs text-muted-foreground">آخر نسخة من هذا الجهاز: {new Date(last).toLocaleString("ar-EG")}</p>}
+        {last && <p className="mt-2 text-xs text-muted-foreground">{t("آخر نسخة من هذا الجهاز:")} {new Date(last).toLocaleString("ar-EG")}</p>}
       </div>
 
       <Button size="xl" className="mt-3 w-full" onClick={() => runBackup(false)} disabled={busy !== null}>
-        {busy === "upload" ? <Loader2 className="animate-spin" /> : <CloudUpload />} رفع نسخة الآن
+        {busy === "upload" ? <Loader2 className="animate-spin" /> : <CloudUpload />}  {t("رفع نسخة الآن")}
       </Button>
       <Button variant="outline" className="mt-2 w-full" onClick={() => refresh(false)} disabled={busy !== null}>
-        <RefreshCw className={busy === "list" ? "animate-spin" : ""} /> تحديث قائمة النسخ
+        <RefreshCw className={busy === "list" ? "animate-spin" : ""} />  {t("تحديث قائمة النسخ")}
       </Button>
 
       <p className="mt-3 rounded-xl bg-warning-soft p-3 text-xs text-accent-foreground">
-        نصيحة: ارفع نسخة جديدة قبل استرجاع نسخة قديمة حتى لا تفقد بياناتك الأخيرة.
+        
+        {t("نصيحة: ارفع نسخة جديدة قبل استرجاع نسخة قديمة حتى لا تفقد بياناتك الأخيرة.")}
       </p>
 
-      <h2 className="mt-4 mb-2 font-bold">النسخ المتاحة للاسترجاع</h2>
+      <h2 className="mt-4 mb-2 font-bold">{t("النسخ المتاحة للاسترجاع")}</h2>
       <div className="space-y-2">
         {files?.map((f) => (
           <div key={f.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -139,20 +142,20 @@ function BackupPage() {
               <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{f.name}</p>
             </div>
             <Button variant="info" size="sm" onClick={() => setConfirmFile(f)} disabled={restoringId !== null}>
-              {restoringId === f.id ? <Loader2 className="animate-spin" /> : <CloudDownload />} استرجاع
+              {restoringId === f.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
             </Button>
           </div>
         ))}
-        {files && files.length === 0 && <EmptyState>لا توجد نسخ بعد — اضغط «رفع نسخة الآن»</EmptyState>}
-        {!files && busy === "list" && <EmptyState>جارٍ التحميل...</EmptyState>}
+        {files && files.length === 0 && <EmptyState>{t("لا توجد نسخ بعد — اضغط «رفع نسخة الآن»")}</EmptyState>}
+        {!files && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
       </div>
 
       <ConfirmDialog
         open={!!confirmFile}
         onOpenChange={(o) => !o && setConfirmFile(null)}
-        title="استرجاع نسخة"
-        description={`سيتم استبدال جميع البيانات الحالية (الأصناف والفواتير والحسابات) ببيانات نسخة ${confirmFile ? new Date(confirmFile.createdTime).toLocaleString("ar-EG") : ""}.\n\nهذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟`}
-        confirmLabel="استرجاع"
+        title={t("استرجاع نسخة")}
+        description={t("سيتم استبدال جميع البيانات الحالية (الأصناف والفواتير والحسابات) ببيانات نسخة {v0}.\n\nهذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟", { v0: confirmFile ? new Date(confirmFile.createdTime).toLocaleString("ar-EG") : "" })}
+        confirmLabel={t("استرجاع")}
         onConfirm={() => confirmFile && doRestore(confirmFile)}
       />
     </div>

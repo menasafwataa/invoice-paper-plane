@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
 
+import { t } from "@/lib/i18n";
+
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -39,7 +41,7 @@ export function ConfirmDialog({
           <AlertDialogAction className={buttonVariants({ variant: destructive ? "destructive" : "default" })} onClick={onConfirm}>
             {confirmLabel}
           </AlertDialogAction>
-          <AlertDialogCancel>إلغاء</AlertDialogCancel>
+          <AlertDialogCancel>{t("إلغاء")}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

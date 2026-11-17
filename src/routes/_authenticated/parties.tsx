@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { t } from "@/lib/i18n";
+
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
   head: () => ({
@@ -58,7 +60,7 @@ function PartiesPage() {
 
   const save = async () => {
     if (!form.name.trim()) {
-      toast.error("اكتب الاسم");
+      toast.error(t("اكتب الاسم"));
       return;
     }
     setSaving(true);
@@ -71,9 +73,9 @@ function PartiesPage() {
       });
       await qc.invalidateQueries({ queryKey: [kind] });
       setOpen(false);
-      toast.success("تم الحفظ");
+      toast.success(t("تم الحفظ"));
     } catch {
-      toast.error("تعذر الحفظ");
+      toast.error(t("تعذر الحفظ"));
     } finally {
       setSaving(false);
     }
@@ -83,9 +85,9 @@ function PartiesPage() {
     try {
       await deleteRow(kind, p.id);
       await qc.invalidateQueries({ queryKey: [kind] });
-      toast.success("تم الحذف");
+      toast.success(t("تم الحذف"));
     } catch {
-      toast.error("تعذر الحذف");
+      toast.error(t("تعذر الحذف"));
     }
   };
 
@@ -96,10 +98,10 @@ function PartiesPage() {
     <div>
       <PageHeader
         back
-        title={isSupplier ? "الموردين" : "العملاء"}
-        actions={<Button onClick={openNew}><Plus /> {isSupplier ? "مورد جديد" : "عميل جديد"}</Button>}
+        title={isSupplier ? t("الموردين") : t("العملاء")}
+        actions={<Button onClick={openNew}><Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}</Button>}
       />
-      <SearchBox value={search} onChange={setSearch} placeholder="بحث بالاسم أو الهاتف..." />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => {
           const bal = partyBalance(p.id, p.opening_balance, invoices, payments, partyType);
@@ -109,32 +111,32 @@ function PartiesPage() {
                 <p className="truncate font-bold">{p.name}</p>
                 {p.phone && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="size-3" /><span dir="ltr">{p.phone}</span></p>}
                 <p className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
-                  {isSupplier ? "المستحق للمورد" : "المستحق على العميل"}: {formatMoney(bal)}
+                  {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {formatMoney(bal)}
                 </p>
               </Link>
-              <Button asChild variant="ghost" size="icon" aria-label="كشف حساب">
+              <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
                 <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}><FileText className="text-info" /></Link>
               </Button>
-              <Button variant="ghost" size="icon" aria-label="تعديل" onClick={() => openEdit(p)}><Pencil className="text-muted-foreground" /></Button>
-              <Button variant="ghost" size="icon" aria-label="حذف" onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+              <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-muted-foreground" /></Button>
+              <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
             </div>
           );
         })}
-        {list.length === 0 && <EmptyState>لا توجد بيانات — أضف أول {isSupplier ? "مورد" : "عميل"}</EmptyState>}
+        {list.length === 0 && <EmptyState>{t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}</EmptyState>}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent dir="rtl" className="max-w-sm">
-          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? "تعديل" : isSupplier ? "مورد جديد" : "عميل جديد"}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
-            <Input placeholder="الاسم *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <Input placeholder="رقم الهاتف" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <Input placeholder="العنوان" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            <Input placeholder="رصيد افتتاحي" inputMode="decimal" value={form.opening} onChange={(e) => setForm({ ...form, opening: e.target.value })} />
+            <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <Input placeholder={t("رصيد افتتاحي")} inputMode="decimal" value={form.opening} onChange={(e) => setForm({ ...form, opening: e.target.value })} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={save} disabled={saving}>{saving ? "..." : "حفظ"}</Button>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
+            <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -142,9 +144,9 @@ function PartiesPage() {
       <ConfirmDialog
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
-        title="حذف"
-        description={`حذف "${toDelete?.name ?? ""}"؟ تبقى فواتيره محفوظة باسمه.`}
-        confirmLabel="حذف"
+        title={t("حذف")}
+        description={t("حذف \"{v0}\"؟ تبقى فواتيره محفوظة باسمه.", { v0: toDelete?.name ?? "" })}
+        confirmLabel={t("حذف")}
         onConfirm={() => toDelete && remove(toDelete)}
       />
     </div>
