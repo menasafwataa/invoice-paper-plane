@@ -1,0 +1,145 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
+import { deleteInvoice, invoiceQuery, settingsQuery } from "@/lib/data";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { invoiceHtml, invoiceText, openWhatsapp, printHtml, sharePdf } from "@/lib/share";
+import { INVOICE_TYPE_LABELS, isPurchaseSide } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+
+export const Route = createFileRoute("/_authenticated/invoice/$id")({
+  head: () => ({
+    meta: [
+      { title: "تفاصيل الفاتورة — المندوب" },
+      { name: "description", content: "عرض بنود الفاتورة وطباعتها ومشاركتها واتساب أو PDF." },
+      { property: "og:title", content: "تفاصيل الفاتورة — المندوب" },
+      { property: "og:description", content: "عرض الفاتورة وطباعتها ومشاركتها." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc }, params }) =>
+    Promise.all([qc.ensureQueryData(invoiceQuery(params.id)), qc.ensureQueryData(settingsQuery())]),
+  component: InvoiceDetail,
+});
+
+function InvoiceDetail() {
+  const { id } = Route.useParams();
+  const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!invoice) {
+    return (
+      <div>
+        <PageHeader back title="فاتورة" />
+        <EmptyState>لم يتم العثور على الفاتورة</EmptyState>
+        <div className="text-center"><Link to="/invoices" className="text-primary">كل الفواتير</Link></div>
+      </div>
+    );
+  }
+  const items = invoice.invoice_items ?? [];
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+
+  const doDelete = async () => {
+    setBusy(true);
+    try {
+      await deleteInvoice(invoice.id);
+      qc.removeQueries({ queryKey: ["invoice", invoice.id] });
+      await qc.invalidateQueries();
+      toast.success("تم حذف الفاتورة وإرجاع الكميات للمخزون");
+      navigate({ to: "/invoices", replace: true });
+    } catch {
+      toast.error("تعذر حذف الفاتورة");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pdf = async () => {
+    setBusy(true);
+    try {
+      const r = await sharePdf(invoiceHtml(invoice, items, settings), `فاتورة-${invoice.number ?? invoice.id.slice(0, 8)}.pdf`);
+      if (r === "downloaded") toast.success("تم تنزيل ملف الفاتورة");
+    } catch {
+      toast.error("تعذر إنشاء ملف الفاتورة");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pb-24">
+      <PageHeader back title={`فاتورة ${invoice.number ?? ""}`} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
+      <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+        <p className="text-lg font-bold text-primary">{INVOICE_TYPE_LABELS[invoice.invoice_type]}</p>
+        <p className="mt-1 text-sm text-muted-foreground">رقم: {invoice.number}</p>
+        <p className="text-sm text-muted-foreground">التاريخ: {formatDateTime(invoice.created_at)}</p>
+        <p className="text-sm text-muted-foreground">{purchaseSide ? "المورد" : "العميل"}: {invoice.party_name || "نقدي"}</p>
+      </div>
+      <div className="mt-3 space-y-2">
+        {items.map((it) => (
+          <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold">{it.product_name}</p>
+              <p className="text-xs text-muted-foreground">{formatMoney(it.qty)} {it.unit} × {formatMoney(it.price)}</p>
+            </div>
+            <span className="font-bold">{formatMoney(it.total)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
+        <Line label="الإجمالي الفرعي" value={formatMoney(invoice.subtotal)} />
+        <Line label="الخصم" value={formatMoney(invoice.discount)} />
+        <div className="flex justify-between border-t border-border pt-2">
+          <span className="font-bold">الصافي</span>
+          <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings.currency}</span>
+        </div>
+        {Number(invoice.paid_amount) > 0 && <Line label="المدفوع" value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
+        {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">ملاحظات: {invoice.notes}</p>}
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
+        <div className="mx-auto grid max-w-lg grid-cols-4 gap-2">
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(invoiceHtml(invoice, items, settings))}>
+            <Printer /> طباعة
+          </Button>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings), invoice.party_phone, settings.whatsapp_country_code)}>
+            <MessageCircle /> واتساب
+          </Button>
+          <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
+            <FileDown /> مشاركة PDF
+          </Button>
+          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy}>
+            <Trash2 /> حذف
+          </Button>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="حذف الفاتورة"
+        description="سيتم حذف الفاتورة وإرجاع الكميات للمخزون. هل أنت متأكد؟"
+        confirmLabel="حذف"
+        onConfirm={doDelete}
+      />
+    </div>
+  );
+}
+
+function Line({ label, value, valueClass = "" }: { label: string; value: string; valueClass?: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={`font-semibold ${valueClass}`}>{value}</span>
+    </div>
+  );
+}
