@@ -146,48 +146,65 @@ export function printHtml(inner: string) {
   setTimeout(go, 600);
 }
 
-/** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
-export async function sharePdf(inner: string, fileName: string): Promise<"shared" | "downloaded"> {
-  const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
-  const host = document.createElement("div");
-  Object.assign(host.style, { position: "fixed", left: "-10000px", top: "0", width: "720px", background: "#ffffff" });
-  host.innerHTML = `<style>${PRINT_CSS}</style>${inner}`;
-  document.body.appendChild(host);
+/**
+ * Renders the document to a PNG data URL. The off-screen position lives on an outer
+ * wrapper only; the captured node sits at 0,0 so the snapshot is not blank.
+ */
+export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number }> {
+  const { toPng } = await import("html-to-image");
+  const wrapper = document.createElement("div");
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: "720px", pointerEvents: "none" });
+  const page = document.createElement("div");
+  Object.assign(page.style, { width: "720px", padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  page.setAttribute("dir", "rtl");
+  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}</style>${inner}`;
+  page.className = "__pdf";
+  wrapper.appendChild(page);
+  document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
-    const dataUrl = await toPng(host, { pixelRatio: 2, backgroundColor: "#ffffff" });
+    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true, width: 720, height: page.scrollHeight };
+    // first pass warms up fonts/images (Safari often returns an empty first frame)
+    await toPng(page, opts).catch(() => undefined);
+    const dataUrl = await toPng(page, opts);
     const img = new Image();
     img.src = dataUrl;
     await img.decode();
-    const pdf = new jsPDF({ unit: "pt", format: "a4" });
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    const imgH = (img.height * pageW) / img.width;
-    let y = 0;
-    pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
-    while (imgH + y > pageH) {
-      y -= pageH;
-      pdf.addPage();
-      pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
-    }
-    const blob = pdf.output("blob");
-    const file = new File([blob], fileName, { type: "application/pdf" });
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: fileName });
-        return "shared";
-      } catch {
-        /* fall through to download */
-      }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return "downloaded";
+    return { dataUrl, width: img.width, height: img.height };
   } finally {
-    host.remove();
+    wrapper.remove();
   }
+}
+
+/** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
+export async function sharePdf(inner: string, fileName: string): Promise<"shared" | "downloaded"> {
+  const [{ dataUrl, width, height }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const pdf = new jsPDF({ unit: "pt", format: "a4" });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const imgH = (height * pageW) / width;
+  let y = 0;
+  pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
+  while (imgH + y > pageH) {
+    y -= pageH;
+    pdf.addPage();
+    pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
+  }
+  const blob = pdf.output("blob");
+  const file = new File([blob], fileName, { type: "application/pdf" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: fileName });
+      return "shared";
+    } catch {
+      /* fall through to download */
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return "downloaded";
 }
