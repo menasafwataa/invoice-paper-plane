@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
 import { deleteInvoice, invoiceQuery, settingsQuery } from "@/lib/data";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { invoiceHtml, invoiceText, openWhatsapp, printHtml, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { INVOICE_TYPE_LABELS, isPurchaseSide } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -66,8 +66,19 @@ function InvoiceDetail() {
   const pdf = async () => {
     setBusy(true);
     try {
-      const r = await sharePdf(invoiceHtml(invoice, items, settings), `فاتورة-${invoice.number ?? invoice.id.slice(0, 8)}.pdf`);
-      if (r === "downloaded") toast.success("تم تنزيل ملف الفاتورة");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings), `فاتورة-${invoice.number ?? invoice.id.slice(0, 8)}.pdf`);
+      if (result === "downloaded") toast.success("تم تنزيل ملف الفاتورة");
+      if (result === "needs-tap") {
+        toast("ملف الفاتورة جاهز", {
+          duration: 30_000,
+          action: {
+            label: "مشاركة",
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success("تم تنزيل ملف الفاتورة");
+            },
+          },
+        });
+      }
     } catch {
       toast.error("تعذر إنشاء ملف الفاتورة");
     } finally {

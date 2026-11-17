@@ -151,7 +151,7 @@ export function printHtml(inner: string) {
  * wrapper only; the captured node sits at 0,0 so the snapshot is not blank.
  */
 export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number }> {
-  const { toPng } = await import("html-to-image");
+  const { toJpeg } = await import("html-to-image");
   const wrapper = document.createElement("div");
   Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: "720px", pointerEvents: "none" });
   const page = document.createElement("div");
@@ -163,10 +163,10 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
-    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true, width: 720, height: page.scrollHeight };
+    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width: 720, height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
-    await toPng(page, opts).catch(() => undefined);
-    const dataUrl = await toPng(page, opts);
+    await toJpeg(page, opts).catch(() => undefined);
+    const dataUrl = await toJpeg(page, opts);
     const img = new Image();
     img.src = dataUrl;
     await img.decode();
@@ -176,35 +176,58 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   }
 }
 
-/** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
-export async function sharePdf(inner: string, fileName: string): Promise<"shared" | "downloaded"> {
+export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
+
+/** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
+export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
   const [{ dataUrl, width, height }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
-  const pdf = new jsPDF({ unit: "pt", format: "a4" });
+  const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const imgH = (height * pageW) / width;
   let y = 0;
-  pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
-  while (imgH + y > pageH) {
+  pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
+  while (imgH + y > pageH + 1) {
     y -= pageH;
     pdf.addPage();
-    pdf.addImage(dataUrl, "PNG", 0, y, pageW, imgH);
+    pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
   }
-  const blob = pdf.output("blob");
-  const file = new File([blob], fileName, { type: "application/pdf" });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: fileName });
-      return "shared";
-    } catch {
-      /* fall through to download */
-    }
-  }
-  const url = URL.createObjectURL(blob);
+  return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+}
+
+export function downloadFile(file: File) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = fileName;
+  a.download = file.name;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * Opens the phone share sheet for the file, or downloads it where sharing files is unsupported.
+ * "needs-tap": the browser wants a fresh tap (building the file took too long) — call again from a click.
+ */
+export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      return "shared";
+    } catch (e) {
+      const name = (e as DOMException)?.name;
+      if (name === "AbortError") return "cancelled";
+      if (name === "NotAllowedError") return "needs-tap";
+      /* other failures: fall through to download */
+    }
+  }
+  downloadFile(file);
   return "downloaded";
+}
+
+/** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
+export async function sharePdf(inner: string, fileName: string): Promise<{ result: ShareResult; file: File }> {
+  const file = await buildPdfFile(inner, fileName);
+  return { result: await shareOrDownloadFile(file), file };
 }
