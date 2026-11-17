@@ -44,7 +44,7 @@ function AppLayout() {
   }, [settings?.language]);
 
   useEffect(() => {
-    if (!hasPin) return;
+    if (!hasPin) return undefined;
     const lock = () => {
       sessionStorage.removeItem(unlockKey);
       setUnlocked(false);
@@ -53,7 +53,10 @@ function AppLayout() {
       lastActive.current = Date.now();
     };
     const onVisible = () => {
-      if (document.visibilityState === "hidden") return touch();
+      if (document.visibilityState === "hidden") {
+        touch();
+        return;
+      }
       if (shouldAutoLock(timeout, Date.now() - lastActive.current)) lock();
       touch();
     };
