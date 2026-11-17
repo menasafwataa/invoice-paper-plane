@@ -104,14 +104,14 @@ function SettingsPage() {
   };
 
   const save = async () => {
-    if (!storeName.trim()) return toast.error(t("اكتب اسم الشركة"));
+    if (!storeName.trim()) return void toast.error(t("اكتب اسم الشركة"));
     const changingPin = !!newPin.trim();
-    if (lockOn && !hasPin && !changingPin) return toast.error(t("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل"));
-    if (changingPin && !PIN_RE.test(newPin.trim())) return toast.error(t("الرقم السري من 4 إلى 8 أرقام"));
-    if (changingPin && newPin.trim() !== newPin2.trim()) return toast.error(t("تأكيد الرقم السري غير مطابق"));
+    if (lockOn && !hasPin && !changingPin) return void toast.error(t("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل"));
+    if (changingPin && !PIN_RE.test(newPin.trim())) return void toast.error(t("الرقم السري من 4 إلى 8 أرقام"));
+    if (changingPin && newPin.trim() !== newPin2.trim()) return void toast.error(t("تأكيد الرقم السري غير مطابق"));
     // Changing or removing an existing PIN needs the current one.
     if (hasPin && (changingPin || !lockOn)) {
-      if ((await hashPin(currentPin.trim(), user.id)) !== s.app_pin_hash) return toast.error(t("الرقم السري الحالي غير صحيح"));
+      if ((await hashPin(currentPin.trim(), user.id)) !== s.app_pin_hash) return void toast.error(t("الرقم السري الحالي غير صحيح"));
     }
     setSaving(true);
     try {
@@ -163,7 +163,7 @@ function SettingsPage() {
 
         <Section icon={<Coins className="size-5 text-warning" />} title={t("العملة")} hint={t("تظهر بجانب المبالغ في الشاشات والفواتير")}>
           <Field label={t("نوع العملة")}>
-            <Select value={currencyCode || undefined} onValueChange={pickCurrency}>
+            <Select value={currencyCode} onValueChange={pickCurrency}>
               <SelectTrigger aria-label={t("نوع العملة")}><SelectValue placeholder={t("اختر العملة")} /></SelectTrigger>
               <SelectContent className="max-h-80">
                 {CURRENCY_CODES.map((c) => (
