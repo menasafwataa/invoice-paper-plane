@@ -1,0 +1,166 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { toast } from "sonner";
+import { Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
+import { formatMoney, parseNumber } from "@/lib/format";
+import type { Product } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { BarcodeScanner } from "@/components/app/BarcodeScanner";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+export const Route = createFileRoute("/_authenticated/products")({
+  head: () => ({
+    meta: [
+      { title: "الأصناف — المندوب" },
+      { name: "description", content: "إدارة الأصناف والأكواد والوحدات وأسعار البيع والشراء وحد الطلب." },
+      { property: "og:title", content: "الأصناف — المندوب" },
+      { property: "og:description", content: "إدارة الأصناف والأسعار." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(productsQuery()),
+  component: ProductsPage,
+});
+
+const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "" };
+type Form = typeof EMPTY;
+const FIELDS: Array<[keyof Form, string, boolean]> = [
+  ["name", "اسم الصنف *", false],
+  ["code", "الكود / الباركود", false],
+  ["unit", "الوحدة", false],
+  ["cost_price", "سعر الشراء", true],
+  ["sale_price", "سعر البيع", true],
+  ["qty", "الكمية", true],
+  ["min_qty", "حد الطلب", true],
+];
+
+function ProductsPage() {
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [toDelete, setToDelete] = useState<Product | null>(null);
+
+  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code }); setOpen(true); };
+  const openEdit = (p: Product) => {
+    setEditing(p);
+    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty) });
+    setOpen(true);
+  };
+
+  const save = async () => {
+    if (!form.name.trim()) return toast.error("اكتب اسم الصنف");
+    setSaving(true);
+    try {
+      await upsertProduct(editing?.id ?? null, {
+        name: form.name.trim(),
+        code: form.code.trim() || null,
+        unit: form.unit.trim() || "قطعة",
+        cost_price: parseNumber(form.cost_price),
+        sale_price: parseNumber(form.sale_price),
+        qty: parseNumber(form.qty),
+        min_qty: parseNumber(form.min_qty),
+      });
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      setOpen(false);
+      toast.success("تم حفظ الصنف");
+    } catch {
+      toast.error("تعذر الحفظ");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (p: Product) => {
+    try {
+      await deleteRow("products", p.id);
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      toast.success("تم حذف الصنف");
+    } catch {
+      toast.error("تعذر الحذف");
+    }
+  };
+
+  const handleScan = useCallback(
+    (code: string) => {
+      setScanning(false);
+      const match = products.find((p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase());
+      if (match) {
+        setSearch(match.code ?? match.name);
+        toast.success(`تم العثور على: ${match.name}`, { action: { label: "تعديل", onClick: () => openEdit(match) } });
+      } else {
+        setSearch(code);
+        toast(`لا يوجد صنف بالباركود ${code}`, { action: { label: "إضافة", onClick: () => openNew(code) } });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [products],
+  );
+
+  const s = search.trim().toLowerCase();
+  const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+
+  return (
+    <div>
+      <PageHeader back title="الأصناف" actions={<Button onClick={() => openNew()}><Plus /> صنف جديد</Button>} />
+      <SearchBox
+        value={search}
+        onChange={setSearch}
+        placeholder="بحث بالاسم أو الباركود..."
+        trailing={<button type="button" aria-label="مسح باركود" onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
+      />
+      <div className="mt-3 space-y-2">
+        {list.map((p) => {
+          const low = Number(p.qty) <= Number(p.min_qty);
+          return (
+            <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{p.name}</p>
+                <p className="text-xs text-muted-foreground">سعر البيع: {formatMoney(p.sale_price)} • الشراء: {formatMoney(p.cost_price)}</p>
+                <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
+                  المتوفر: {formatMoney(p.qty)} {p.unit}{low ? " — أقل من الحد" : ""}
+                </p>
+              </div>
+              <Button variant="ghost" size="icon" aria-label="تعديل" onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
+              <Button variant="ghost" size="icon" aria-label="حذف" onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+            </div>
+          );
+        })}
+        {list.length === 0 && <EmptyState>لا توجد أصناف — أضف أول صنف</EmptyState>}
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent dir="rtl" className="max-h-[90vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-right sm:text-right"><DialogTitle>{editing ? "تعديل صنف" : "صنف جديد"}</DialogTitle></DialogHeader>
+          <div className="grid grid-cols-2 gap-2.5">
+            {FIELDS.map(([key, label, numeric]) => (
+              <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
+                <Label className="text-xs">{label}</Label>
+                <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              </div>
+            ))}
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={save} disabled={saving}>{saving ? "..." : "حفظ"}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title="حذف الصنف" description={`حذف "${toDelete?.name ?? ""}"؟`} confirmLabel="حذف" onConfirm={() => toDelete && remove(toDelete)} />
+      {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+    </div>
+  );
+}

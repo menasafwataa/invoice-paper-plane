@@ -1,0 +1,96 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Plus, Trash2 } from "lucide-react";
+import { deleteRow, expensesQuery, saveExpense } from "@/lib/data";
+import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import type { Expense } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+export const Route = createFileRoute("/_authenticated/expenses")({
+  head: () => ({
+    meta: [
+      { title: "المصروفات — المندوب" },
+      { name: "description", content: "تسجيل المصروفات اليومية حسب التصنيف ومتابعة إجماليها." },
+      { property: "og:title", content: "المصروفات — المندوب" },
+      { property: "og:description", content: "تسجيل المصروفات ومتابعة إجماليها." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(expensesQuery()),
+  component: ExpensesPage,
+});
+
+function ExpensesPage() {
+  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const qc = useQueryClient();
+  const [desc, setDesc] = useState("");
+  const [amount, setAmount] = useState("");
+  const [category, setCategory] = useState("عام");
+  const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState<Expense | null>(null);
+  const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
+
+  const add = async () => {
+    const v = parseNumber(amount);
+    if (!desc.trim() || v <= 0) return toast.error("اكتب وصفاً ومبلغاً صحيحاً");
+    setSaving(true);
+    try {
+      await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v });
+      await qc.invalidateQueries({ queryKey: ["expenses"] });
+      setDesc("");
+      setAmount("");
+      toast.success("تم تسجيل المصروف");
+    } catch {
+      toast.error("تعذر الحفظ");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (e: Expense) => {
+    try {
+      await deleteRow("expenses", e.id);
+      await qc.invalidateQueries({ queryKey: ["expenses"] });
+    } catch {
+      toast.error("تعذر الحذف");
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader back title="المصروفات" />
+      <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
+        <p className="text-sm opacity-90">إجمالي المصروفات</p>
+        <p className="font-display text-3xl font-extrabold">{formatMoney(total)}</p>
+      </div>
+      <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
+        <Input placeholder="وصف المصروف" value={desc} onChange={(e) => setDesc(e.target.value)} />
+        <div className="grid grid-cols-2 gap-2">
+          <Input placeholder="المبلغ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Input placeholder="التصنيف (عام، مواصلات...)" value={category} onChange={(e) => setCategory(e.target.value)} />
+        </div>
+        <Button className="w-full" onClick={add} disabled={saving}><Plus /> {saving ? "..." : "إضافة مصروف"}</Button>
+      </div>
+      <div className="mt-3 space-y-2">
+        {expenses.map((e) => (
+          <div key={e.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{e.description}</p>
+              <p className="text-xs text-muted-foreground">{e.category} • {formatDateTime(e.created_at)}</p>
+            </div>
+            <span className="font-bold text-destructive">{formatMoney(e.amount)}</span>
+            <Button variant="ghost" size="icon" aria-label="حذف" onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
+          </div>
+        ))}
+        {expenses.length === 0 && <EmptyState>لا توجد مصروفات</EmptyState>}
+      </div>
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title="حذف المصروف" description={`حذف "${toDelete?.description ?? ""}"؟`} confirmLabel="حذف" onConfirm={() => toDelete && remove(toDelete)} />
+    </div>
+  );
+}

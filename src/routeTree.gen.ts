@@ -17,9 +17,11 @@ import { Route as AuthenticatedAccountsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
+import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedInvoiceIdRouteImport } from './routes/_authenticated/invoice.$id'
+import { Route as AuthenticatedStatementKindIdRouteImport } from './routes/_authenticated/statement.$kind.$id'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -60,6 +62,11 @@ const AuthenticatedNewInvoiceRoute = AuthenticatedNewInvoiceRouteImport.update({
   path: '/new-invoice',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPartiesRoute = AuthenticatedPartiesRouteImport.update({
+  id: '/parties',
+  path: '/parties',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -75,6 +82,12 @@ const AuthenticatedInvoiceIdRoute = AuthenticatedInvoiceIdRouteImport.update({
   path: '/invoice/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedStatementKindIdRoute =
+  AuthenticatedStatementKindIdRouteImport.update({
+    id: '/statement/$kind/$id',
+    path: '/statement/$kind/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -84,9 +97,11 @@ export interface FileRoutesByFullPath {
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/parties': typeof AuthenticatedPartiesRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
+  '/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
@@ -95,10 +110,12 @@ export interface FileRoutesByTo {
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/parties': typeof AuthenticatedPartiesRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/': typeof AuthenticatedIndexRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
+  '/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -109,10 +126,12 @@ export interface FileRoutesById {
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/invoice/$id': typeof AuthenticatedInvoiceIdRoute
+  '/_authenticated/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -124,9 +143,11 @@ export interface FileRouteTypes {
     | '/inventory'
     | '/invoices'
     | '/new-invoice'
+    | '/parties'
     | '/reports'
     | '/settings'
     | '/invoice/$id'
+    | '/statement/$kind/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -135,10 +156,12 @@ export interface FileRouteTypes {
     | '/inventory'
     | '/invoices'
     | '/new-invoice'
+    | '/parties'
     | '/reports'
     | '/settings'
     | '/'
     | '/invoice/$id'
+    | '/statement/$kind/$id'
   id:
     | '__root__'
     | '/_authenticated'
@@ -148,10 +171,12 @@ export interface FileRouteTypes {
     | '/_authenticated/inventory'
     | '/_authenticated/invoices'
     | '/_authenticated/new-invoice'
+    | '/_authenticated/parties'
     | '/_authenticated/reports'
     | '/_authenticated/settings'
     | '/_authenticated/'
     | '/_authenticated/invoice/$id'
+    | '/_authenticated/statement/$kind/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -218,6 +243,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNewInvoiceRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/parties': {
+      id: '/_authenticated/parties'
+      path: '/parties'
+      fullPath: '/parties'
+      preLoaderRoute: typeof AuthenticatedPartiesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/reports': {
       id: '/_authenticated/reports'
       path: '/reports'
@@ -239,6 +271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInvoiceIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/statement/$kind/$id': {
+      id: '/_authenticated/statement/$kind/$id'
+      path: '/statement/$kind/$id'
+      fullPath: '/statement/$kind/$id'
+      preLoaderRoute: typeof AuthenticatedStatementKindIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -247,10 +286,12 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
+  AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedInvoiceIdRoute: typeof AuthenticatedInvoiceIdRoute
+  AuthenticatedStatementKindIdRoute: typeof AuthenticatedStatementKindIdRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -258,10 +299,12 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
+  AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedInvoiceIdRoute: AuthenticatedInvoiceIdRoute,
+  AuthenticatedStatementKindIdRoute: AuthenticatedStatementKindIdRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

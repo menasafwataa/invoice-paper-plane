@@ -1,0 +1,97 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { ChevronLeft } from "lucide-react";
+import { invoicesQuery, productsQuery } from "@/lib/data";
+import { productMovements } from "@/lib/accounting";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+
+export const Route = createFileRoute("/_authenticated/product-movement")({
+  validateSearch: (s: Record<string, unknown>): { id?: string } => ({ id: typeof s.id === "string" ? s.id : undefined }),
+  head: () => ({
+    meta: [
+      { title: "حركة الصنف — المندوب" },
+      { name: "description", content: "كل حركات الصنف الداخلة والخارجة مع الوصول المباشر للفاتورة." },
+      { property: "og:title", content: "حركة الصنف — المندوب" },
+      { property: "og:description", content: "حركات الأصناف الداخلة والخارجة." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(invoicesQuery())]),
+  component: ProductMovement,
+});
+
+function ProductMovement() {
+  const { id } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const [search, setSearch] = useState("");
+  const selected = id ? products.find((p) => p.id === id) ?? null : null;
+
+  if (selected) {
+    const moves = productMovements(selected.id, invoices);
+    const totalIn = moves.reduce((s, m) => s + m.inQty, 0);
+    const totalOut = moves.reduce((s, m) => s + m.outQty, 0);
+    return (
+      <div>
+        <PageHeader back title={selected.name} subtitle="حركة الصنف" />
+        <div className="grid grid-cols-3 gap-2">
+          <Mini label="داخل" value={formatMoney(totalIn)} cls="text-success" />
+          <Mini label="خارج" value={formatMoney(totalOut)} cls="text-destructive" />
+          <Mini label="الرصيد الحالي" value={`${formatMoney(selected.qty)} ${selected.unit}`} cls="text-primary" />
+        </div>
+        <div className="mt-3 space-y-2">
+          {moves.map((m, i) => (
+            <Link key={i} to="/invoice/$id" params={{ id: m.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${m.number}` : ""}</p>
+                <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
+              </div>
+              <div className="text-left">
+                {m.inQty > 0 && <p className="font-bold text-success">+{formatMoney(m.inQty)}</p>}
+                {m.outQty > 0 && <p className="font-bold text-destructive">-{formatMoney(m.outQty)}</p>}
+                <p className="text-xs text-muted-foreground">{formatMoney(m.total)}</p>
+              </div>
+            </Link>
+          ))}
+          {moves.length === 0 && <EmptyState>لا توجد حركات لهذا الصنف</EmptyState>}
+        </div>
+      </div>
+    );
+  }
+
+  const s = search.trim().toLowerCase();
+  const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  return (
+    <div>
+      <PageHeader back title="حركة الصنف" />
+      <SearchBox value={search} onChange={setSearch} placeholder="ابحث عن صنف..." />
+      <div className="mt-3 space-y-2">
+        {list.map((p) => (
+          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-right shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{p.name}</p>
+              <p className="text-xs text-muted-foreground">الرصيد: {formatMoney(p.qty)} {p.unit}</p>
+            </div>
+            <ChevronLeft className="size-5 text-muted-foreground" />
+          </button>
+        ))}
+        {list.length === 0 && <EmptyState>لا توجد أصناف</EmptyState>}
+      </div>
+    </div>
+  );
+}
+
+function Mini({ label, value, cls }: { label: string; value: string; cls: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-sm font-bold ${cls}`}>{value}</p>
+    </div>
+  );
+}
