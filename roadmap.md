@@ -4,3 +4,4 @@
 - [ ] Settings: currency picker (world currencies)
 - [ ] Settings: protection options (PIN lock, auto-lock timing, lock now, PIN for deleting)
 - [ ] Collections & debts module (التحصيل والمديونية): who owes what, aging, record collection
+- [ ] Ads in app — waiting on user: Google AdSense (needs publisher ID ca-pub-…) or own ad banners
