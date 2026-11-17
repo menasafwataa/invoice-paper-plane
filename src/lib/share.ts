@@ -1,6 +1,7 @@
 import type { AppSettings, Invoice, InvoiceItem } from "./types";
 import { INVOICE_TYPE_LABELS, isPurchaseSide } from "./types";
-import { formatDateTime, formatMoney } from "./format";
+import { formatDate, formatDateTime, formatMoney } from "./format";
+import { getDir, getLang, t } from "./i18n";
 import type { StatementRow } from "./accounting";
 
 export function escapeHtml(s: string | null | undefined): string {
@@ -35,18 +36,19 @@ export async function shareText(text: string): Promise<"shared" | "copied"> {
 export function invoiceText(invoice: Invoice, settings: AppSettings | null): string {
   const items = invoice.invoice_items ?? [];
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
-    `${settings?.store_name || "مبيعاتي"}\n` +
-    `${INVOICE_TYPE_LABELS[invoice.invoice_type]} رقم: ${invoice.number || ""}\n` +
-    `${isPurchaseSide(invoice.invoice_type) ? "المورد" : "العميل"}: ${invoice.party_name || "نقدي"}\n` +
-    `التاريخ: ${formatDateTime(invoice.created_at)}\n` +
+    `${settings?.store_name || t("مبيعاتي")}\n` +
+    `${INVOICE_TYPE_LABELS[invoice.invoice_type]} ${t("رقم:")} ${invoice.number || ""}\n` +
+    `${party}: ${invoice.party_name || t("نقدي")}\n` +
+    `${t("التاريخ:")} ${formatDateTime(invoice.created_at)}\n` +
     `------------------------\n` +
     lines.join("\n") +
     `\n------------------------\n` +
-    `الإجمالي: ${formatMoney(invoice.subtotal)}\n` +
-    `الخصم: ${formatMoney(invoice.discount)}\n` +
-    `الصافي: ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
-    (Number(invoice.paid_amount) ? `\nالمدفوع: ${formatMoney(invoice.paid_amount)}` : "") +
+    `${t("الإجمالي:")} ${formatMoney(invoice.subtotal)}\n` +
+    `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
+    `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
+    (Number(invoice.paid_amount) ? `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -60,11 +62,13 @@ const PRINT_CSS = `
   table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
   th{background:#1d7471;color:#fff;padding:6px;border:1px solid #d9dede}
   td{padding:6px;border:1px solid #d9dede;text-align:center}
-  td.name{text-align:right}
+  td.name{text-align:start}
   .sum p{margin:4px 0;font-size:14px}
   .foot{margin-top:20px;text-align:center;color:#6b7777;font-size:12px}
   @page{margin:10mm}
 `;
+
+const docOpen = () => `<div class="doc" dir="${getDir()}" lang="${getLang()}">`;
 
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null): string {
   const cur = escapeHtml(settings?.currency);
@@ -73,39 +77,39 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
       (it, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}</td><td>${formatMoney(it.qty)} ${escapeHtml(it.unit)}</td><td>${formatMoney(it.price)}</td><td>${formatMoney(it.total)}</td></tr>`,
     )
     .join("");
-  return `<div class="doc" dir="rtl">
+  return `${docOpen()}
     <div class="head">
-      <h2>${escapeHtml(settings?.store_name || "مبيعاتي")}</h2>
+      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
       ${settings?.phone || settings?.address ? `<p class="muted">${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</p>` : ""}
-      <p class="muted">${INVOICE_TYPE_LABELS[invoice.invoice_type]} — رقم: ${escapeHtml(invoice.number)}</p>
+      <p class="muted">${INVOICE_TYPE_LABELS[invoice.invoice_type]} — ${t("رقم:")} ${escapeHtml(invoice.number)}</p>
       <p class="muted">${formatDateTime(invoice.created_at)}</p>
     </div>
-    <p><b>${isPurchaseSide(invoice.invoice_type) ? "المورد" : "العميل"}:</b> ${escapeHtml(invoice.party_name || "—")} ${invoice.party_phone ? "— " + escapeHtml(invoice.party_phone) : ""}</p>
-    <table><thead><tr><th>م</th><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="5">لا توجد بنود</td></tr>'}</tbody></table>
+    <p><b>${isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل")}:</b> ${escapeHtml(invoice.party_name || "—")} ${invoice.party_phone ? "— " + escapeHtml(invoice.party_phone) : ""}</p>
+    <table><thead><tr><th>${t("م")}</th><th>${t("الصنف")}</th><th>${t("الكمية")}</th><th>${t("السعر")}</th><th>${t("الإجمالي")}</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}</tbody></table>
     <div class="sum">
-      <p><b>الإجمالي الفرعي:</b> ${formatMoney(invoice.subtotal)} ${cur}</p>
-      <p><b>الخصم:</b> ${formatMoney(invoice.discount)} ${cur}</p>
-      <p><b>الصافي:</b> ${formatMoney(invoice.total)} ${cur}</p>
-      ${Number(invoice.paid_amount) ? `<p><b>المدفوع:</b> ${formatMoney(invoice.paid_amount)} ${cur}</p>` : ""}
-      ${invoice.notes ? `<p><b>ملاحظات:</b> ${escapeHtml(invoice.notes)}</p>` : ""}
+      <p><b>${t("الإجمالي الفرعي:")}</b> ${formatMoney(invoice.subtotal)} ${cur}</p>
+      <p><b>${t("الخصم:")}</b> ${formatMoney(invoice.discount)} ${cur}</p>
+      <p><b>${t("الصافي:")}</b> ${formatMoney(invoice.total)} ${cur}</p>
+      ${Number(invoice.paid_amount) ? `<p><b>${t("المدفوع:")}</b> ${formatMoney(invoice.paid_amount)} ${cur}</p>` : ""}
+      ${invoice.notes ? `<p><b>${t("ملاحظات:")}</b> ${escapeHtml(invoice.notes)}</p>` : ""}
     </div>
-    ${settings?.rep_name ? `<p class="muted">المندوب: ${escapeHtml(settings.rep_name)}${settings.rep_phone ? " — " + escapeHtml(settings.rep_phone) : ""}</p>` : ""}
-    <p class="foot">${escapeHtml(settings?.invoice_footer || "شكراً لتعاملكم معنا")}</p>
+    ${settings?.rep_name ? `<p class="muted">${t("المندوب:")} ${escapeHtml(settings.rep_name)}${settings.rep_phone ? " — " + escapeHtml(settings.rep_phone) : ""}</p>` : ""}
+    <p class="foot">${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</p>
   </div>`;
 }
 
 export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string): string {
   const body = rows
     .map(
-      (r) => `<tr><td>${r.date ? new Date(r.date).toLocaleDateString("ar-EG") : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? formatMoney(r.debit) : "—"}</td><td>${r.credit ? formatMoney(r.credit) : "—"}</td><td>${formatMoney(r.balance)}</td></tr>`,
+      (r) => `<tr><td>${r.date ? formatDate(r.date) : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? formatMoney(r.debit) : "—"}</td><td>${r.credit ? formatMoney(r.credit) : "—"}</td><td>${formatMoney(r.balance)}</td></tr>`,
     )
     .join("");
-  return `<div class="doc" dir="rtl">
+  return `${docOpen()}
     <div class="head"><h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(partyName)}</p></div>
-    <table><thead><tr><th>التاريخ</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
-    <tbody>${body || '<tr><td colspan="5">لا توجد حركات</td></tr>'}</tbody></table>
-    <div class="sum"><p><b>الرصيد النهائي:</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}</p></div>
+    <table><thead><tr><th>${t("التاريخ")}</th><th>${t("البيان")}</th><th>${t("مدين")}</th><th>${t("دائن")}</th><th>${t("الرصيد")}</th></tr></thead>
+    <tbody>${body || `<tr><td colspan="5">${t("لا توجد حركات")}</td></tr>`}</tbody></table>
+    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}</p></div>
   </div>`;
 }
 
@@ -114,15 +118,15 @@ export function inventoryHtml(storeName: string, rows: Array<{ name: string; uni
   const body = rows
     .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}</td><td>${formatMoney(r.qty)} ${escapeHtml(r.unit)}</td><td>${formatMoney(r.cost)}</td><td>${formatMoney(r.qty * r.cost)}</td></tr>`)
     .join("");
-  return `<div class="doc" dir="rtl">
-    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">تقرير المخزون — ${new Date().toLocaleDateString("ar-EG")}</p></div>
-    <table><thead><tr><th>م</th><th>الصنف</th><th>الكمية</th><th>التكلفة</th><th>القيمة</th></tr></thead><tbody>${body}</tbody></table>
-    <div class="sum"><p><b>إجمالي قيمة المخزون:</b> ${formatMoney(total)} ${escapeHtml(currency)}</p></div>
+  return `${docOpen()}
+    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير المخزون")} — ${formatDate(new Date().toISOString())}</p></div>
+    <table><thead><tr><th>${t("م")}</th><th>${t("الصنف")}</th><th>${t("الكمية")}</th><th>${t("التكلفة")}</th><th>${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    <div class="sum"><p><b>${t("إجمالي قيمة المخزون:")}</b> ${formatMoney(total)} ${escapeHtml(currency)}</p></div>
   </div>`;
 }
 
 function fullDoc(inner: string): string {
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>طباعة</title>
+  return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
   <style>${PRINT_CSS}</style></head><body>${inner}</body></html>`;
 }
@@ -156,7 +160,7 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: "720px", pointerEvents: "none" });
   const page = document.createElement("div");
   Object.assign(page.style, { width: "720px", padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
-  page.setAttribute("dir", "rtl");
+  page.setAttribute("dir", getDir());
   page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}</style>${inner}`;
   page.className = "__pdf";
   wrapper.appendChild(page);
