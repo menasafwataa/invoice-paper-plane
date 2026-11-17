@@ -38,7 +38,10 @@ function ExpensesPage() {
 
   const add = async () => {
     const v = parseNumber(amount);
-    if (!desc.trim() || v <= 0) return toast.error("اكتب وصفاً ومبلغاً صحيحاً");
+    if (!desc.trim() || v <= 0) {
+      toast.error("اكتب وصفاً ومبلغاً صحيحاً");
+      return;
+    }
     setSaving(true);
     try {
       await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v });

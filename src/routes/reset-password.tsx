@@ -40,7 +40,10 @@ function ResetPassword() {
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
-    if (error) return toast.error("تعذر تغيير كلمة المرور — استخدم 6 أحرف على الأقل");
+    if (error) {
+      toast.error("تعذر تغيير كلمة المرور — استخدم 6 أحرف على الأقل");
+      return;
+    }
     toast.success("تم تغيير كلمة المرور");
     navigate({ to: "/", replace: true });
   };

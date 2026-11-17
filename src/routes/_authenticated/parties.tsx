@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/parties")({
-  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s.kind === "suppliers" ? "suppliers" : "customers" }),
+  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
   head: () => ({
     meta: [
       { title: "العملاء والموردين — المندوب" },
@@ -57,7 +57,10 @@ function PartiesPage() {
   };
 
   const save = async () => {
-    if (!form.name.trim()) return toast.error("اكتب الاسم");
+    if (!form.name.trim()) {
+      toast.error("اكتب الاسم");
+      return;
+    }
     setSaving(true);
     try {
       await upsertParty(kind, editing?.id ?? null, {

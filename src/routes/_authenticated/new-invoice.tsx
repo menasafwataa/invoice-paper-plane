@@ -18,7 +18,7 @@ const KINDS: Kind[] = ["sale", "purchase", "sale_return", "purchase_return"];
 
 export const Route = createFileRoute("/_authenticated/new-invoice")({
   validateSearch: (s: Record<string, unknown>): { type: Kind } => ({
-    type: KINDS.includes(s.type as Kind) ? (s.type as Kind) : "sale",
+    type: KINDS.includes(s["type"] as Kind) ? (s["type"] as Kind) : "sale",
   }),
   head: () => ({
     meta: [
@@ -141,9 +141,15 @@ function NewInvoice() {
   };
 
   const save = async () => {
-    if (items.length === 0) return toast.error("أضف صنفاً واحداً على الأقل");
+    if (items.length === 0) {
+      toast.error("أضف صنفاً واحداً على الأقل");
+      return;
+    }
     const name = partyName.trim();
-    if (!name) return toast.error(`اكتب اسم ${isPurchase ? "المورد" : "العميل"} أولاً`);
+    if (!name) {
+      toast.error(`اكتب اسم ${isPurchase ? "المورد" : "العميل"} أولاً`);
+      return;
+    }
     setSaving(true);
     try {
       const methodLabel = isSale && method !== "cash" && method !== "credit" ? `طريقة التحصيل: ${METHODS.find((m) => m.key === method)?.label}` : "";

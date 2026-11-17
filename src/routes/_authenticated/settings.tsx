@@ -67,8 +67,14 @@ function SettingsPage() {
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (!storeName.trim()) return toast.error("اكتب اسم الشركة");
-    if (lockOn && !hasPin && !newPin.trim()) return toast.error("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل");
+    if (!storeName.trim()) {
+      toast.error("اكتب اسم الشركة");
+      return;
+    }
+    if (lockOn && !hasPin && !newPin.trim()) {
+      toast.error("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل");
+      return;
+    }
     setSaving(true);
     try {
       const pinHash = lockOn ? (newPin.trim() ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null;

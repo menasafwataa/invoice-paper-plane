@@ -61,7 +61,10 @@ function ProductsPage() {
   };
 
   const save = async () => {
-    if (!form.name.trim()) return toast.error("اكتب اسم الصنف");
+    if (!form.name.trim()) {
+      toast.error("اكتب اسم الصنف");
+      return;
+    }
     setSaving(true);
     try {
       await upsertProduct(editing?.id ?? null, {

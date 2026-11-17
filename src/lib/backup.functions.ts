@@ -39,8 +39,8 @@ export const uploadBackup = createServerFn({ method: "POST" })
       .select("store_name, phone, address, currency, whatsapp_country_code, pricing_mode, invoice_footer, rep_name, rep_phone")
       .maybeSingle();
     if (sErr) throw new Error(sErr.message);
-    backup.app_settings = settings ? [settings] : [];
-    backup._meta = { exported_at: new Date().toISOString(), version: 2 };
+    backup["app_settings"] = settings ? [settings] : [];
+    backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
 
     const json = JSON.stringify(backup);
     const fileName = `sales-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
@@ -90,7 +90,7 @@ export const restoreBackup = createServerFn({ method: "POST" })
     const metaRes = await fetch(`${DRIVE}/drive/v3/files/${data.fileId}?fields=id,appProperties`, { headers: driveHeaders() });
     if (!metaRes.ok) await driveFail(metaRes, "lookup");
     const meta = (await metaRes.json()) as { appProperties?: Record<string, string> };
-    if (meta.appProperties?.owner !== context.userId) throw new Error("This backup belongs to another account");
+    if (meta.appProperties?.["owner"] !== context.userId) throw new Error("This backup belongs to another account");
 
     const res = await fetch(`${DRIVE}/drive/v3/files/${data.fileId}?alt=media`, { headers: driveHeaders() });
     if (!res.ok) await driveFail(res, "download");

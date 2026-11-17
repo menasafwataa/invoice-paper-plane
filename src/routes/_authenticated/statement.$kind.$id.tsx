@@ -25,7 +25,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
     ],
   }),
   loader: ({ context: { queryClient: qc }, params }) => {
-    const kind: PartyKind = params.kind === "suppliers" ? "suppliers" : "customers";
+    const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
     return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]);
   },
   component: Statement,
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
 
 function Statement() {
   const params = Route.useParams();
-  const kind: PartyKind = params.kind === "suppliers" ? "suppliers" : "customers";
+  const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
@@ -66,7 +66,10 @@ function Statement() {
 
   const pay = async () => {
     const v = parseNumber(amount);
-    if (v <= 0) return toast.error("اكتب مبلغاً صحيحاً");
+    if (v <= 0) {
+      toast.error("اكتب مبلغاً صحيحاً");
+      return;
+    }
     setSaving(true);
     try {
       await savePayment({ party_type: partyType, party_id: party.id, party_name: party.name, amount: v, notes: note.trim() || null });
