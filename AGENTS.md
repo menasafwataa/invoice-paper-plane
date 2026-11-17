@@ -28,3 +28,13 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules (المندوب sales-rep app)
+
+- Every business table carries `user_id` (default `auth.uid()`) with owner-only RLS; never add shared/anon policies — each account sees only its own data.
+- Invoice save, delete and backup restore go through the `save_invoice`, `delete_invoice`, `restore_backup` database functions so numbering, party creation and stock updates stay atomic.
+- Stock direction lives in one place per side: `invoice_stock_sign()` in SQL and `stockSign()` in `src/lib/accounting.ts`; keep them identical.
+- All app pages live under `src/routes/_authenticated/` (client-only, sign-in required); client reads use the browser client with react-query `queryOptions` in `src/lib/data.ts`.
+- Google Drive backup runs only in server functions (`src/lib/backup.functions.ts`) through the connector gateway; files go to the Drive app-data folder tagged with the owner's user id, and restore refuses files of other accounts.
+- Printing uses the browser print dialog and PDFs are rendered client-side (html-to-image + jsPDF); there is no native Bluetooth module on the web.
+- UI is Arabic RTL, mobile-first (max-w-lg); colors come only from tokens in `src/styles.css`.
