@@ -1,0 +1,147 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { HandCoins, MessageCircle, Printer } from "lucide-react";
+import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
+import { partyBalance, statementRows } from "@/lib/accounting";
+import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { openWhatsapp, printHtml, statementHtml } from "@/lib/share";
+import type { PartyKind } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
+  head: () => ({
+    meta: [
+      { title: "كشف حساب — المندوب" },
+      { name: "description", content: "كشف حساب العميل أو المورد مع الرصيد وسندات القبض والصرف." },
+      { property: "og:title", content: "كشف حساب — المندوب" },
+      { property: "og:description", content: "كشف حساب العميل أو المورد." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc }, params }) => {
+    const kind: PartyKind = params.kind === "suppliers" ? "suppliers" : "customers";
+    return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]);
+  },
+  component: Statement,
+});
+
+function Statement() {
+  const params = Route.useParams();
+  const kind: PartyKind = params.kind === "suppliers" ? "suppliers" : "customers";
+  const isSupplier = kind === "suppliers";
+  const partyType = isSupplier ? "supplier" : "customer";
+  const { data: parties } = useSuspenseQuery(partiesQuery(kind));
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  const [payOpen, setPayOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const party = parties.find((p) => p.id === params.id);
+  if (!party) {
+    return (
+      <div>
+        <PageHeader back title="كشف حساب" />
+        <EmptyState>لم يتم العثور على الحساب</EmptyState>
+      </div>
+    );
+  }
+  const rows = statementRows(party.id, party.opening_balance, invoices, payments, partyType);
+  const balance = partyBalance(party.id, party.opening_balance, invoices, payments, partyType);
+  const title = `كشف حساب — ${settings.store_name}`;
+
+  const text = () =>
+    `${title}\n${party.name}\n------------------------\n` +
+    rows.map((r) => `${r.date ? new Date(r.date).toLocaleDateString("ar-EG") + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    `\n------------------------\nالرصيد النهائي: ${formatMoney(balance)} ${settings.currency}`;
+
+  const pay = async () => {
+    const v = parseNumber(amount);
+    if (v <= 0) return toast.error("اكتب مبلغاً صحيحاً");
+    setSaving(true);
+    try {
+      await savePayment({ party_type: partyType, party_id: party.id, party_name: party.name, amount: v, notes: note.trim() || null });
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      setPayOpen(false);
+      setAmount("");
+      setNote("");
+      toast.success("تم حفظ السند");
+    } catch {
+      toast.error("تعذر حفظ السند");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const balCls = balance > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success";
+
+  return (
+    <div className="pb-20">
+      <PageHeader back title={party.name} subtitle="كشف حساب" />
+      <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
+        <p className="text-sm text-muted-foreground">{isSupplier ? "المستحق للمورد" : "المستحق على العميل"}</p>
+        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <Button variant="success" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? "سند صرف" : "سند قبض"}</Button>
+        <Button onClick={() => printHtml(statementHtml(title, party.name, rows, balance, settings.currency))}><Printer /> طباعة</Button>
+        <Button variant="whatsapp" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle /> واتساب</Button>
+      </div>
+
+      <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
+          <span>البيان</span><span>الحركة</span><span className="w-20 text-left">الرصيد</span>
+        </div>
+        {rows.map((r, i) => {
+          const body = (
+            <>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.label}</p>
+                {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
+              </div>
+              <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
+              <span className="w-20 text-left text-sm font-semibold">{formatMoney(r.balance)}</span>
+            </>
+          );
+          const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
+          return r.invoiceId ? (
+            <Link key={i} to="/invoice/$id" params={{ id: r.invoiceId }} className={`${cls} hover:bg-secondary`}>{body}</Link>
+          ) : (
+            <div key={i} className={cls}>{body}</div>
+          );
+        })}
+        {rows.length === 0 && <EmptyState>لا توجد حركات</EmptyState>}
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
+        <div className="mx-auto flex max-w-lg items-center justify-between">
+          <span className="font-semibold">الرصيد النهائي</span>
+          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balance)} {settings.currency}</span>
+        </div>
+      </div>
+
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent dir="rtl" className="max-w-sm">
+          <DialogHeader className="text-right sm:text-right"><DialogTitle>{isSupplier ? "سند صرف للمورد" : "سند قبض من العميل"}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <Input autoFocus placeholder="المبلغ" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Input placeholder="ملاحظات (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={pay} disabled={saving}>{saving ? "..." : "حفظ"}</Button>
+            <Button variant="outline" onClick={() => setPayOpen(false)}>إلغاء</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
