@@ -102,21 +102,19 @@ function Home() {
       <h2 className="mt-6 mb-2.5 text-base font-bold">الإجراءات السريعة</h2>
       <div className="grid grid-cols-3 gap-2.5">
         {ACTIONS.map((a) => {
-          const search = "type" in a ? { type: a.type } : "kind" in a ? { kind: a.kind } : undefined;
-          return (
-            <Link
-              key={a.title}
-              to={a.to}
-              search={search as never}
-              className="flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95"
-            >
+          const body = (
+            <>
               <span className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}>
                 <a.icon className="size-5" />
               </span>
               <span className="text-xs font-semibold leading-tight">{a.title}</span>
               <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{a.sub}</span>
-            </Link>
+            </>
           );
+          const cls = "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
+          if ("type" in a) return <Link key={a.title} to="/new-invoice" search={{ type: a.type }} className={cls}>{body}</Link>;
+          if ("kind" in a) return <Link key={a.title} to="/parties" search={{ kind: a.kind }} className={cls}>{body}</Link>;
+          return <Link key={a.title} to={a.to} className={cls}>{body}</Link>;
         })}
       </div>
 
