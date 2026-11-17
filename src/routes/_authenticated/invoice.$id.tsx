@@ -68,13 +68,13 @@ function InvoiceDetail() {
   const pdf = async () => {
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings), `فاتورة-${invoice.number ?? invoice.id.slice(0, 8)}.pdf`);
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
           duration: 30_000,
           action: {
-            label: "مشاركة",
+            label: t("مشاركة"),
             onClick: async () => {
               if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
             },

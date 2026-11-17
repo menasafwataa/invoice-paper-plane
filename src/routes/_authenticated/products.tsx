@@ -104,10 +104,10 @@ function ProductsPage() {
       const match = products.find((p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase());
       if (match) {
         setSearch(match.code ?? match.name);
-        toast.success(t("تم العثور على: {name}", { name: match.name }), { action: { label: "تعديل", onClick: () => openEdit(match) } });
+        toast.success(t("تم العثور على: {name}", { name: match.name }), { action: { label: t("تعديل"), onClick: () => openEdit(match) } });
       } else {
         setSearch(code);
-        toast(t("لا يوجد صنف بالباركود {code}", { code: code }), { action: { label: "إضافة", onClick: () => openNew(code) } });
+        toast(t("لا يوجد صنف بالباركود {code}", { code: code }), { action: { label: t("إضافة"), onClick: () => openNew(code) } });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

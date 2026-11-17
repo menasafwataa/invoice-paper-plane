@@ -31,7 +31,7 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => 
         );
         if (cancelled) controls.stop();
       } catch {
-        setError("تعذر فتح الكاميرا. اسمح للمتصفح باستخدام الكاميرا ثم حاول مرة أخرى.");
+        setError(t("تعذر فتح الكاميرا. اسمح للمتصفح باستخدام الكاميرا ثم حاول مرة أخرى."));
       }
     })();
     return () => {

@@ -40,22 +40,22 @@ function Reports() {
   const netSales = r.sales - r.returns;
 
   const text = () => {
-    const period = range === "today" ? "اليوم" : range === "month" ? "هذا الشهر" : "الكل";
+    const period = range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل");
     return (
-      `تقرير ${period} — ${settings.store_name}\n------------------------\n` +
-      `المبيعات: ${formatMoney(r.sales)}\nالمرتجعات: ${formatMoney(r.returns)}\nصافي المبيعات: ${formatMoney(netSales)}\n` +
-      `المشتريات: ${formatMoney(r.purchases)}\nالمصروفات: ${formatMoney(r.expenses)}\n` +
-      `الربح الإجمالي: ${formatMoney(r.grossProfit)}\nصافي الربح: ${formatMoney(r.netProfit)} ${settings.currency}\nعدد الفواتير: ${r.count}`
+      t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
+      t("المبيعات: {v0}\nالمرتجعات: {v1}\nصافي المبيعات: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
+      t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
+      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد الفواتير: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count })
     );
   };
 
   const metrics = [
-    { label: "المبيعات", value: r.sales, icon: TrendingUp, cls: "text-success" },
-    { label: "المرتجعات", value: r.returns, icon: TrendingDown, cls: "text-destructive" },
-    { label: "المشتريات", value: r.purchases, icon: Truck, cls: "text-warning" },
-    { label: "المصروفات", value: r.expenses, icon: Wallet, cls: "text-info" },
-    { label: "نقدي محصّل", value: r.cashIn, icon: Banknote, cls: "text-success" },
-    { label: "آجل مستحق", value: r.creditOut, icon: Hourglass, cls: "text-warning" },
+    { label: t("المبيعات"), value: r.sales, icon: TrendingUp, cls: "text-success" },
+    { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive" },
+    { label: t("المشتريات"), value: r.purchases, icon: Truck, cls: "text-warning" },
+    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info" },
+    { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success" },
+    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning" },
   ];
 
   return (

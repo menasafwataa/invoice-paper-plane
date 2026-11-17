@@ -67,10 +67,10 @@ function Home() {
   const payable = suppliers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "supplier"), 0);
 
   const stats = [
-    { label: "مبيعات اليوم", value: today, cls: "border-s-primary text-primary" },
-    { label: "مبيعات الشهر", value: month, cls: "border-s-info text-info" },
-    { label: "مستحقات العملاء", value: receivable, cls: "border-s-destructive text-destructive" },
-    { label: "مستحقات الموردين", value: payable, cls: "border-s-warning text-warning" },
+    { label: t("مبيعات اليوم"), value: today, cls: "border-s-primary text-primary" },
+    { label: t("مبيعات الشهر"), value: month, cls: "border-s-info text-info" },
+    { label: t("مستحقات العملاء"), value: receivable, cls: "border-s-destructive text-destructive" },
+    { label: t("مستحقات الموردين"), value: payable, cls: "border-s-warning text-warning" },
   ];
 
   return (

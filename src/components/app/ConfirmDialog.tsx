@@ -18,7 +18,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "تأكيد",
+  confirmLabel = t("تأكيد"),
   destructive = true,
   onConfirm,
 }: {

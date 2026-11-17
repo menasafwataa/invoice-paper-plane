@@ -59,12 +59,12 @@ function Statement() {
   }
   const rows = statementRows(party.id, party.opening_balance, invoices, payments, partyType);
   const balance = partyBalance(party.id, party.opening_balance, invoices, payments, partyType);
-  const title = `كشف حساب — ${settings.store_name}`;
+  const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
 
   const text = () =>
     `${title}\n${party.name}\n------------------------\n` +
     rows.map((r) => `${r.date ? new Date(r.date).toLocaleDateString("ar-EG") + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    `\n------------------------\nالرصيد النهائي: ${formatMoney(balance)} ${settings.currency}`;
+    t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
 
   const pay = async () => {
     const v = parseNumber(amount);
