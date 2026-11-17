@@ -1,0 +1,145 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { BarChart3, CloudUpload, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet } from "lucide-react";
+import { expensesQuery, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { partyBalance } from "@/lib/accounting";
+import { formatDate, formatMoney } from "@/lib/format";
+import { INVOICE_TYPE_LABELS } from "@/lib/types";
+
+export const Route = createFileRoute("/_authenticated/")({
+  head: () => ({
+    meta: [
+      { title: "الرئيسية — المندوب" },
+      { name: "description", content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين مع الإجراءات السريعة." },
+      { property: "og:title", content: "الرئيسية — المندوب" },
+      { property: "og:description", content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([
+      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(partiesQuery("customers")),
+      qc.ensureQueryData(partiesQuery("suppliers")),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(expensesQuery()),
+      qc.ensureQueryData(settingsQuery()),
+    ]),
+  component: Home,
+});
+
+const ACTIONS = [
+  { title: "فاتورة بيع", sub: "نقدي أو آجل", to: "/new-invoice", type: "sale", icon: ShoppingCart, tile: "bg-tile-1" },
+  { title: "فاتورة شراء", sub: "توريد من مورد", to: "/new-invoice", type: "purchase", icon: Truck, tile: "bg-tile-2" },
+  { title: "مرتجع بيع", sub: "استرجاع من عميل", to: "/new-invoice", type: "sale_return", icon: Undo2, tile: "bg-tile-3" },
+  { title: "مرتجع شراء", sub: "إرجاع لمورد", to: "/new-invoice", type: "purchase_return", icon: Redo2, tile: "bg-tile-8" },
+  { title: "حركة الصنف", sub: "حركات الأصناف", to: "/product-movement", icon: MoveHorizontal, tile: "bg-tile-4" },
+  { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
+  { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
+  { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
+  { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
+  { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
+  { title: "ضبط سعر البيع", sub: "عام أو حسب التاجر", to: "/pricing", icon: Tag, tile: "bg-tile-4" },
+  { title: "النسخ الاحتياطي", sub: "جوجل درايف", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
+] as const;
+
+function Home() {
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  let today = 0;
+  let month = 0;
+  for (const i of invoices) {
+    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+    const d = new Date(i.created_at);
+    if (d.toDateString() === now.toDateString()) today += Number(i.total);
+    if (d.getTime() >= monthStart) month += Number(i.total);
+  }
+  const receivable = customers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "customer"), 0);
+  const payable = suppliers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "supplier"), 0);
+
+  const stats = [
+    { label: "مبيعات اليوم", value: today, cls: "border-s-primary text-primary" },
+    { label: "مبيعات الشهر", value: month, cls: "border-s-info text-info" },
+    { label: "مستحقات العملاء", value: receivable, cls: "border-s-destructive text-destructive" },
+    { label: "مستحقات الموردين", value: payable, cls: "border-s-warning text-warning" },
+  ];
+
+  return (
+    <div className="pt-5">
+      <header className="mb-5 flex items-center gap-3">
+        <div className="grid size-12 place-items-center rounded-xl bg-primary text-primary-foreground shadow-card">
+          <Store className="size-6" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-2xl font-extrabold leading-tight">{settings.store_name || "مبيعاتي"}</h1>
+          {settings.rep_name ? (
+            <p className="truncate text-sm font-semibold text-info">
+              المندوب: {settings.rep_name}
+              {settings.rep_phone ? ` — ${settings.rep_phone}` : ""}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">برنامج مبيعات المندوب</p>
+          )}
+        </div>
+      </header>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        {stats.map((s) => (
+          <div key={s.label} className={`rounded-xl border border-border border-s-4 bg-card p-3.5 shadow-card ${s.cls}`}>
+            <p className="text-xs text-muted-foreground">{s.label}</p>
+            <p className="mt-1 text-xl font-bold">{formatMoney(s.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <h2 className="mt-6 mb-2.5 text-base font-bold">الإجراءات السريعة</h2>
+      <div className="grid grid-cols-3 gap-2.5">
+        {ACTIONS.map((a) => {
+          const search = "type" in a ? { type: a.type } : "kind" in a ? { kind: a.kind } : undefined;
+          return (
+            <Link
+              key={a.title}
+              to={a.to}
+              search={search as never}
+              className="flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95"
+            >
+              <span className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}>
+                <a.icon className="size-5" />
+              </span>
+              <span className="text-xs font-semibold leading-tight">{a.title}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{a.sub}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 mb-2.5 flex items-center justify-between">
+        <h2 className="text-base font-bold">أحدث الفواتير</h2>
+        <Link to="/invoices" className="text-sm text-primary">عرض الكل</Link>
+      </div>
+      <div className="space-y-2">
+        {invoices.slice(0, 5).map((inv) => (
+          <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">
+                {inv.number} — {inv.party_name || "نقدي"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
+              </p>
+            </div>
+            <span className="font-bold text-primary">{formatMoney(inv.total)}</span>
+          </Link>
+        ))}
+        {invoices.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">لا توجد فواتير بعد — ابدأ بفاتورة بيع.</p>}
+      </div>
+    </div>
+  );
+}
