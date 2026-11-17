@@ -3,3 +3,4 @@
 - [ ] Settings: app language picker with many world languages (full UI translation, RTL/LTR)
 - [ ] Settings: currency picker (world currencies)
 - [ ] Settings: protection options (PIN lock, auto-lock timing, lock now, PIN for deleting)
+- [ ] Collections & debts module (التحصيل والمديونية): who owes what, aging, record collection
