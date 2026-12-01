@@ -6,6 +6,7 @@ import { partyBalance } from "@/lib/accounting";
 import { formatDate, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 
+import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -56,7 +57,7 @@ const ACTIONS = [
 ] as const;
 
 function Home() {
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const invoices = useInvoicesWithPending();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const { data: payments } = useSuspenseQuery(paymentsQuery());
