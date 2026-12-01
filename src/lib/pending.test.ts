@@ -28,6 +28,11 @@ describe("pending invoices overlay", () => {
     const pending = pendingAsInvoices([q("cash_sale", 100, 0, 2)]);
     expect(partyBalance("c1", 0, pending, [], "customer")).toBe(0);
   });
+  it("counts the extra payment against the old balance", () => {
+    const e = { ...q("credit_sale", 115, 115, 1), extraPayment: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 270, notes: null } };
+    expect(partyBalance("c1", 400, pendingAsInvoices([e]), [], "customer")).toBe(130);
+    expect(pendingAsInvoices([{ ...e, invoiceSent: true }])).toHaveLength(0);
+  });
   it("lowers stock for sales and raises it for purchases", () => {
     const products = [{ id: "p1", qty: 10 }, { id: "p2", qty: 5 }] as unknown as Product[];
     expect(applyPendingStock(products, pendingAsInvoices([q("cash_sale", 100, 100, 3)])).map((p) => p.qty)).toEqual([7, 5]);

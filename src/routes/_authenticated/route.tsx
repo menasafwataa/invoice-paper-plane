@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { saveInvoice, settingsQuery } from "@/lib/data";
+import { saveInvoice, savePayment, settingsQuery } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
@@ -64,7 +64,7 @@ function AppLayout() {
       if (flushing || !navigator.onLine || readQueue(user.id).length === 0) return;
       flushing = true;
       try {
-        const r = await flushQueue(user.id, (inv, items) => saveInvoice(inv, items));
+        const r = await flushQueue(user.id, (inv, items) => saveInvoice(inv, items), undefined, (p) => savePayment(p));
         if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
           await qc.invalidateQueries();

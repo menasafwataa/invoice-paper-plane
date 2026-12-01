@@ -87,3 +87,30 @@ describe("offline fallback never waits on the network", () => {
     await expect(withOfflineFallback("team", async () => ({ me: "server" as string | null }), { me: null as string | null })).resolves.toEqual({ me: "server" });
   });
 });
+
+describe("extra payment with queued invoice", () => {
+  beforeEach(() => localStorage.clear());
+  const pay = { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 385, notes: null };
+
+  it("sends the invoice then the payment", async () => {
+    enqueueInvoice("u1", inv(115), [], 1000, pay);
+    const calls: string[] = [];
+    const r = await flushQueue("u1", async () => void calls.push("inv"), () => true, async () => void calls.push("pay"));
+    expect(calls).toEqual(["inv", "pay"]);
+    expect(r.remaining).toBe(0);
+  });
+
+  it("never re-sends the invoice when only the payment failed", async () => {
+    enqueueInvoice("u1", inv(115), [], 1000, pay);
+    let invoices = 0;
+    let fail = true;
+    const send = async () => void invoices++;
+    const sp = async () => { if (fail) throw new Error("net"); };
+    await flushQueue("u1", send, () => true, sp);
+    expect(readQueue("u1")[0]!.invoiceSent).toBe(true);
+    fail = false;
+    const r = await flushQueue("u1", send, () => true, sp);
+    expect(invoices).toBe(1);
+    expect(r.remaining).toBe(0);
+  });
+});
