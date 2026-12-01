@@ -1,8 +1,22 @@
-import type { AppSettings, Invoice, InvoiceItem } from "./types";
-import { INVOICE_TYPE_LABELS, isPurchaseSide } from "./types";
+import type { AppSettings, Invoice, InvoiceItem, Payment, Quotation } from "./types";
+import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide } from "./types";
 import { formatDate, formatDateTime, formatMoney } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
+import { getPaper, paperCss, paperWidthPx } from "./print-settings";
+import { supabase } from "@/integrations/supabase/client";
+
+/** Public URL of the company logo (the branding bucket is public). */
+export function logoPublicUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const { data } = supabase.storage.from("branding").getPublicUrl(path);
+  return data?.publicUrl ?? null;
+}
+
+function logoImg(settings: AppSettings | null | undefined): string {
+  const url = logoPublicUrl(settings?.logo_path);
+  return url ? `<img src="${escapeHtml(url)}" alt="" crossorigin="anonymous" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : "";
+}
 
 export function escapeHtml(s: string | null | undefined): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -33,9 +47,11 @@ export async function shareText(text: string): Promise<"shared" | "copied"> {
   return "copied";
 }
 
+const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);
+
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
   const items = invoice.invoice_items ?? [];
-  const lines = items.map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
     `${settings?.store_name || t("مبيعاتي")}\n` +
@@ -47,8 +63,11 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `\n------------------------\n` +
     `${t("الإجمالي:")} ${formatMoney(invoice.subtotal)}\n` +
     `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
+    (promoSaved(items) > 0 ? `${t("وفّرت من عروض الكميات:")} ${formatMoney(promoSaved(items))}\n` : "") +
+    invoiceExtras(invoice).map((e) => `${e.name}: ${formatMoney(e.amount)}\n`).join("") +
     `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
     `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
+    (invoice.notes ? `\n${t("ملاحظات:")} ${invoice.notes}` : "") +
     (bal ? `\n------------------------\n${t("حساب {party}", { party })}\n${t("الرصيد السابق:")} ${formatMoney(bal.previous)}\n${t("الباقي من الفاتورة:")} ${formatMoney(bal.remaining)}\n${t("الرصيد الحالي:")} ${formatMoney(bal.current)} ${settings?.currency || ""}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
@@ -66,7 +85,6 @@ const PRINT_CSS = `
   td.name{text-align:start}
   .sum p{margin:4px 0;font-size:14px}
   .foot{margin-top:20px;text-align:center;color:#6b7777;font-size:12px}
-  @page{margin:10mm}
 `;
 
 const docOpen = () => `<div class="doc" dir="${getDir()}" lang="${getLang()}">`;
@@ -75,11 +93,12 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const cur = escapeHtml(settings?.currency);
   const rows = items
     .map(
-      (it, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}</td><td>${formatMoney(it.qty)} ${escapeHtml(it.unit)}</td><td>${formatMoney(it.price)}</td><td>${formatMoney(it.total)}</td></tr>`,
+      (it, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="muted">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? ` <span class="muted">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${formatMoney(it.qty)} ${escapeHtml(it.unit)}</td><td>${formatMoney(it.price)}</td><td>${formatMoney(it.total)}</td></tr>`,
     )
     .join("");
   return `${docOpen()}
     <div class="head">
+      ${logoImg(settings)}
       <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
       ${settings?.phone || settings?.address ? `<p class="muted">${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</p>` : ""}
       <p class="muted">${INVOICE_TYPE_LABELS[invoice.invoice_type]} — ${t("رقم:")} ${escapeHtml(invoice.number)}</p>
@@ -91,6 +110,8 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <div class="sum">
       <p><b>${t("الإجمالي الفرعي:")}</b> ${formatMoney(invoice.subtotal)} ${cur}</p>
       <p><b>${t("الخصم:")}</b> ${formatMoney(invoice.discount)} ${cur}</p>
+      ${promoSaved(invoice.invoice_items ?? []) > 0 ? `<p><b>${t("وفّرت من عروض الكميات:")}</b> ${formatMoney(promoSaved(invoice.invoice_items ?? []))} ${cur}</p>` : ""}
+      ${invoiceExtras(invoice).map((e) => `<p><b>${escapeHtml(e.name)}:</b> ${formatMoney(e.amount)} ${cur}</p>`).join("")}
       <p><b>${t("الصافي:")}</b> ${formatMoney(invoice.total)} ${cur}</p>
       <p><b>${t("المدفوع:")}</b> ${formatMoney(invoice.paid_amount)} ${cur}</p>
       ${invoice.notes ? `<p><b>${t("ملاحظات:")}</b> ${escapeHtml(invoice.notes)}</p>` : ""}
@@ -133,10 +154,137 @@ export function inventoryHtml(storeName: string, rows: Array<{ name: string; uni
   </div>`;
 }
 
+/** A receipt/payment voucher (سند قبض / سند صرف), sized to the active paper. */
+export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number): string {
+  const cur = escapeHtml(settings?.currency);
+  const isReceipt = payment.party_type === "customer";
+  return `${docOpen()}
+    <div class="head">
+      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
+      <p class="muted">${isReceipt ? t("سند قبض") : t("سند صرف")} — ${formatDateTime(payment.created_at)}</p>
+    </div>
+    <table><tbody>
+      <tr><td class="name"><b>${isReceipt ? t("استلمنا من") : t("دفعنا إلى")}</b></td><td>${escapeHtml(partyName)}</td></tr>
+      <tr><td class="name"><b>${t("المبلغ")}</b></td><td><b>${formatMoney(payment.amount)} ${cur}</b></td></tr>
+      ${payment.notes ? `<tr><td class="name"><b>${t("ملاحظات")}</b></td><td>${escapeHtml(payment.notes)}</td></tr>` : ""}
+      <tr><td class="name"><b>${isReceipt ? t("الرصيد المستحق بعد القبض") : t("الرصيد المستحق بعد الصرف")}</b></td><td>${formatMoney(balanceAfter)} ${cur}</td></tr>
+    </tbody></table>
+    ${settings?.rep_name ? `<p class="muted">${t("المندوب:")} ${escapeHtml(settings.rep_name)}</p>` : ""}
+    <p class="foot">${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</p>
+  </div>`;
+}
+
+export interface AccountsSection {
+  title: string;
+  /** Label of the balance column, e.g. "المستحق على العميل". */
+  balanceLabel: string;
+  rows: Array<{ name: string; phone?: string | null; balance: number }>;
+}
+
+/** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
+export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string): string {
+  const cur = escapeHtml(currency);
+  const body = sections
+    .map((s) => {
+      const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
+      const rows = s.rows
+        .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}${r.phone ? `<br><span class="muted">${escapeHtml(r.phone)}</span>` : ""}</td><td>${formatMoney(r.balance)}</td></tr>`)
+        .join("");
+      return `<h3 style="margin:14px 0 0;color:#1d7471">${escapeHtml(s.title)}</h3>
+      <table><thead><tr><th>${t("م")}</th><th>${t("الاسم")}</th><th>${escapeHtml(s.balanceLabel)}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="3">${t("لا توجد بيانات")}</td></tr>`}</tbody></table>
+      <div class="sum"><p><b>${t("الإجمالي:")}</b> ${formatMoney(total)} ${cur}</p></div>`;
+    })
+    .join("");
+  return `${docOpen()}
+    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("كشف الحسابات")} — ${formatDateTime(new Date().toISOString())}</p></div>
+    ${body}
+  </div>`;
+}
+
+export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string): string {
+  return (
+    `${storeName}\n${t("كشف الحسابات")}\n` +
+    sections
+      .map((s) => {
+        const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
+        return `------------------------\n${s.title}\n` + s.rows.map((r, i) => `${i + 1}. ${r.name}: ${formatMoney(r.balance)}`).join("\n") + `\n${t("الإجمالي:")} ${formatMoney(total)} ${currency}`;
+      })
+      .join("\n")
+  );
+}
+
+/** Collections / debt aging printout (التحصيل): who owes, how much, and since when. */
+export function collectionsHtml(
+  storeName: string,
+  title: string,
+  rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
+  currency: string,
+): string {
+  const total = rows.reduce((s, r) => s + r.owed, 0);
+  const body = rows
+    .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}<br><span class="muted">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td>${formatMoney(r.d0_30)}</td><td>${formatMoney(r.d31_60)}</td><td>${formatMoney(r.d61_90)}</td><td>${formatMoney(r.over90)}</td><td><b>${formatMoney(r.owed)}</b></td></tr>`)
+    .join("");
+  return `${docOpen()}
+    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${escapeHtml(title)} — ${formatDateTime(new Date().toISOString())}</p></div>
+    <table><thead><tr><th>${t("م")}</th><th>${t("الاسم")}</th><th>${t("حتى 30 يوم")}</th><th>31–60</th><th>61–90</th><th>+90</th><th>${t("المستحق")}</th></tr></thead>
+    <tbody>${body || `<tr><td colspan="7">${t("لا توجد بيانات")}</td></tr>`}</tbody></table>
+    <div class="sum"><p><b>${t("الإجمالي:")}</b> ${formatMoney(total)} ${escapeHtml(currency)}</p></div>
+  </div>`;
+}
+
+/** A price quotation (عرض سعر), A4 or thermal. */
+export function quotationHtml(q: Quotation, settings: AppSettings | null): string {
+  const cur = escapeHtml(settings?.currency);
+  const rows = (q.items ?? [])
+    .map((it, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="muted">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? ` <span class="muted">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${formatMoney(it.qty)} ${escapeHtml(it.unit)}</td><td>${formatMoney(it.price)}</td><td>${formatMoney(it.total)}</td></tr>`)
+    .join("");
+  const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
+  return `${docOpen()}
+    <div class="head">
+      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
+      ${settings?.phone || settings?.address ? `<p class="muted">${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</p>` : ""}
+      <p class="muted">${t("عرض سعر")} — ${escapeHtml(q.number || "")}</p>
+      <p class="muted">${formatDateTime(q.created_at)}</p>
+    </div>
+    <p><b>${t("العميل")}:</b> ${escapeHtml(q.party_name || "—")}</p>
+    <table><thead><tr><th>${t("م")}</th><th>${t("الصنف")}</th><th>${t("الكمية")}</th><th>${t("السعر")}</th><th>${t("الإجمالي")}</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}</tbody></table>
+    <div class="sum">
+      <p><b>${t("الإجمالي:")}</b> ${formatMoney(subtotal)} ${cur}</p>
+      <p><b>${t("الخصم:")}</b> ${formatMoney(q.discount)} ${cur}</p>
+      ${(q.extra_charges ?? []).map((e) => `<p><b>${escapeHtml(e.name)}:</b> ${formatMoney(e.amount)} ${cur}</p>`).join("")}
+      <p><b>${t("الصافي:")}</b> ${formatMoney(q.total)} ${cur}</p>
+      ${q.notes ? `<p><b>${t("ملاحظات:")}</b> ${escapeHtml(q.notes)}</p>` : ""}
+    </div>
+    <p class="foot">${escapeHtml(settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}</p>
+  </div>`;
+}
+
+export function quotationText(q: Quotation, settings: AppSettings | null): string {
+  const lines = (q.items ?? []).map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  return (
+    `${settings?.store_name || t("مبيعاتي")}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
+    lines.join("\n") +
+    `\n------------------------\n${t("الخصم:")} ${formatMoney(q.discount)}\n${t("الصافي:")} ${formatMoney(q.total)} ${settings?.currency || ""}` +
+    (q.notes ? `\n${t("ملاحظات:")} ${q.notes}` : "")
+  );
+}
+
+/** A printable version of the reports page. */
+export function reportHtml(storeName: string, period: string, rows: Array<[string, string]>, currency: string): string {
+  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join("");
+  return `${docOpen()}
+    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير")} — ${escapeHtml(period)} — ${formatDateTime(new Date().toISOString())}</p></div>
+    <table><tbody>${body}</tbody></table>
+    <p class="foot">${escapeHtml(currency)}</p>
+  </div>`;
+}
+
 function fullDoc(inner: string): string {
   return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
-  <style>${PRINT_CSS}</style></head><body>${inner}</body></html>`;
+  <style>${PRINT_CSS}${paperCss(getPaper())}</style></head><body>${inner}</body></html>`;
 }
 
 /** Opens the phone/computer print dialog (paired Bluetooth or Wi-Fi printers appear there). */
@@ -165,17 +313,17 @@ export function printHtml(inner: string) {
 export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number }> {
   const { toJpeg } = await import("html-to-image");
   const wrapper = document.createElement("div");
-  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: "720px", pointerEvents: "none" });
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${paperWidthPx(getPaper())}px`, pointerEvents: "none" });
   const page = document.createElement("div");
-  Object.assign(page.style, { width: "720px", padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  Object.assign(page.style, { width: `${paperWidthPx(getPaper())}px`, padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
   page.setAttribute("dir", getDir());
-  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}</style>${inner}`;
+  page.innerHTML = `<style>${(PRINT_CSS + paperCss(getPaper())).replace(/body\{/, ".__pdf{")}</style>${inner}`;
   page.className = "__pdf";
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
-    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width: 720, height: page.scrollHeight };
+    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width: paperWidthPx(getPaper()), height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toJpeg(page, opts).catch(() => undefined);
     const dataUrl = await toJpeg(page, opts);
@@ -193,6 +341,15 @@ export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
 /** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
 export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
   const [{ dataUrl, width, height }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const paper = getPaper();
+  if (paper !== "a4") {
+    // Receipt paper: one page as wide as the roll and as tall as the receipt.
+    const w = paper === "thermal80" ? 227 : 164; // 80mm / 58mm in points
+    const h = Math.max((height * w) / width, 100);
+    const roll = new jsPDF({ unit: "pt", format: [w, h], compress: true });
+    roll.addImage(dataUrl, "JPEG", 0, 0, w, (height * w) / width);
+    return new File([roll.output("blob")], fileName, { type: "application/pdf" });
+  }
   const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();

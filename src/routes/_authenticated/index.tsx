@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { BarChart3, CloudUpload, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet } from "lucide-react";
-import { expensesQuery, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
+import { expensesQuery, invoicesQuery, notificationsQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { partyBalance } from "@/lib/accounting";
 import { formatDate, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
@@ -26,22 +26,31 @@ export const Route = createFileRoute("/_authenticated/")({
       qc.ensureQueryData(partiesQuery("suppliers")),
       qc.ensureQueryData(paymentsQuery()),
       qc.ensureQueryData(expensesQuery()),
+      qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
+      qc.ensureQueryData(warehousesQuery()).catch(() => []),
+      qc.ensureQueryData(notificationsQuery()).catch(() => []),
     ]),
   component: Home,
 });
 
 const ACTIONS = [
-  { title: "فاتورة بيع", sub: "نقدي أو آجل", to: "/new-invoice", type: "sale", icon: ShoppingCart, tile: "bg-tile-1" },
+  { title: "بيع سريع", sub: "بدون عميل (كاشير)", to: "/new-invoice", type: "sale", pos: "1", icon: Zap, tile: "bg-tile-1" },
+  { title: "فاتورة بيع", sub: "نقدي أو آجل", to: "/new-invoice", type: "sale", icon: ShoppingCart, tile: "bg-tile-2" },
   { title: "فاتورة شراء", sub: "توريد من مورد", to: "/new-invoice", type: "purchase", icon: Truck, tile: "bg-tile-2" },
   { title: "مرتجع بيع", sub: "استرجاع من عميل", to: "/new-invoice", type: "sale_return", icon: Undo2, tile: "bg-tile-3" },
   { title: "مرتجع شراء", sub: "إرجاع لمورد", to: "/new-invoice", type: "purchase_return", icon: Redo2, tile: "bg-tile-8" },
+  { title: "عرض سعر", sub: "يتحول لفاتورة بضغطة", to: "/quotations", icon: FileBadge, tile: "bg-tile-5" },
+  { title: "زيارات اليوم", sub: "من اتزار ومن فاضل", to: "/visits", icon: MapPinCheck, tile: "bg-tile-9" },
   { title: "حركة الصنف", sub: "حركات الأصناف", to: "/product-movement", icon: MoveHorizontal, tile: "bg-tile-4" },
   { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
   { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
   { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
   { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
+  { title: "المخازن", sub: "الرئيسي والسيارات", to: "/warehouses", icon: WarehouseIcon, tile: "bg-tile-2" },
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
+  { title: "عروض الكميات", sub: "خصم أو بونص تلقائي", to: "/promotions", icon: Gift, tile: "bg-tile-1" },
   { title: "ضبط سعر البيع", sub: "عام أو حسب التاجر", to: "/pricing", icon: Tag, tile: "bg-tile-4" },
   { title: "النسخ الاحتياطي", sub: "جوجل درايف", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
 ] as const;
@@ -51,7 +60,17 @@ function Home() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: notifications } = useSuspenseQuery(notificationsQuery());
+
+  const me = team?.me ?? null;
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const unreadCount = isAdmin ? notifications.filter((n) => !n.read_by?.includes(me?.user_id ?? "")).length : 0;
+  const actions = isAdmin
+    ? [...ACTIONS, { title: "سجل النشاط", sub: "من عمل إيه", to: "/activity", icon: History, tile: "bg-tile-7" } as const]
+    : ACTIONS;
 
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
@@ -65,6 +84,7 @@ function Home() {
   }
   const receivable = customers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "customer"), 0);
   const payable = suppliers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "supplier"), 0);
+  const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
 
   const stats = [
     { label: t("مبيعات اليوم"), value: today, cls: "border-s-primary text-primary" },
@@ -91,6 +111,16 @@ function Home() {
             <p className="text-sm text-muted-foreground">{t("برنامج مبيعات المندوب")}</p>
           )}
         </div>
+        {isAdmin && (
+          <Link to="/notifications" className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card shadow-card" aria-label={t("التنبيهات")}>
+            <Bell className="size-5 text-primary" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                {unreadCount}
+              </span>
+            )}
+          </Link>
+        )}
       </header>
 
       <div className="grid grid-cols-2 gap-2.5">
@@ -102,9 +132,15 @@ function Home() {
         ))}
       </div>
 
+      {lowStock > 0 && (
+        <Link to="/inventory" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
+          <AlertTriangle className="size-4 shrink-0" /> {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
+        </Link>
+      )}
+
       <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
       <div className="grid grid-cols-3 gap-2.5">
-        {ACTIONS.map((a) => {
+        {actions.map((a) => {
           const body = (
             <>
               <span className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}>
@@ -115,7 +151,7 @@ function Home() {
             </>
           );
           const cls = "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
-          if ("type" in a) return <Link key={a.title} to="/new-invoice" search={{ type: a.type }} className={cls}>{body}</Link>;
+          if ("type" in a) return <Link key={a.title} to="/new-invoice" search={"pos" in a ? { type: a.type, pos: a.pos } : { type: a.type }} className={cls}>{body}</Link>;
           if ("kind" in a) return <Link key={a.title} to="/parties" search={{ kind: a.kind }} className={cls}>{body}</Link>;
           return <Link key={a.title} to={a.to} className={cls}>{body}</Link>;
         })}

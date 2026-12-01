@@ -13,11 +13,22 @@ export interface Product {
   sale_price: number;
   qty: number;
   min_qty: number;
+  /** Second sellable unit (e.g. carton); unit2_factor base units per one unit2. */
+  unit2_name?: string | null;
+  unit2_factor?: number | null;
+  unit2_price?: number | null;
   created_at: string;
+}
+
+/** True when the product has a usable second unit. */
+export function hasUnit2(p: Product): boolean {
+  return !!p.unit2_name && Number(p.unit2_factor) > 0;
 }
 
 export interface Party {
   id: string;
+  /** Max allowed outstanding balance for a customer (0 = no limit). */
+  credit_limit?: number | null;
   name: string;
   phone: string | null;
   address: string | null;
@@ -34,6 +45,28 @@ export interface InvoiceItem {
   qty: number;
   price: number;
   total: number;
+  /** Line discount percent (0-100). */
+  discount?: number | null;
+  /** Base units per one unit on this line (1 for the base unit, e.g. 12 for a carton). */
+  unit_factor?: number | null;
+  /** Quantity promotion applied to this line (name, kind, and the amount it gave away). */
+  promo_id?: string | null;
+  promo_name?: string | null;
+  promo_kind?: "percent" | "amount" | "bonus" | null;
+  promo_discount?: number | null;
+  /** Cost per unit when the line was saved (keeps old profit stable). */
+  unit_cost?: number | null;
+}
+
+export interface ExtraCharge {
+  name: string;
+  amount: number;
+}
+
+export const EXTRA_CHARGE_PRESETS = ["تحميل", "تعبئة", "توصيل"] as const;
+
+export function invoiceExtras(inv: { extra_charges?: ExtraCharge[] | null }): ExtraCharge[] {
+  return Array.isArray(inv.extra_charges) ? inv.extra_charges.filter((e) => Number(e.amount) > 0) : [];
 }
 
 export interface Invoice {
@@ -45,12 +78,77 @@ export interface Invoice {
   party_phone: string | null;
   subtotal: number;
   discount: number;
+  /** Named extra charges (loading, packing, delivery...) added on top of the items. */
+  extra_charges?: ExtraCharge[] | null;
+  extra_total?: number | null;
   total: number;
   paid_amount: number;
   notes: string | null;
   stock_applied: boolean;
+  /** For returns: the invoice being returned. */
+  ref_invoice_id?: string | null;
+  /** Warehouse whose stock this invoice adjusted. */
+  warehouse_id?: string | null;
+  created_by?: string;
   created_at: string;
   invoice_items?: InvoiceItem[];
+}
+
+export interface Quotation {
+  id: string;
+  number: string | null;
+  party_id: string | null;
+  party_name: string | null;
+  party_phone: string | null;
+  items: InvoiceItem[];
+  discount: number;
+  extra_charges?: ExtraCharge[] | null;
+  total: number;
+  notes: string | null;
+  created_by?: string;
+  created_at: string;
+}
+
+export interface Promotion {
+  id: string;
+  product_id: string;
+  name: string;
+  min_qty: number;
+  kind: "percent" | "amount" | "bonus";
+  value: number;
+  starts_on: string | null;
+  ends_on: string | null;
+  active: boolean;
+  created_at?: string;
+}
+
+export interface Visit {
+  id: string;
+  customer_id: string | null;
+  customer_name: string;
+  note: string | null;
+  created_by?: string;
+  visited_at: string;
+}
+
+export interface Advance {
+  id: string;
+  member_id: string;
+  kind: "give" | "settle";
+  amount: number;
+  note: string | null;
+  created_by?: string;
+  created_at: string;
+}
+
+export interface MemberTarget {
+  company_id?: string;
+  user_id: string;
+  month: string;
+  target: number;
+  commission_pct: number;
+  /** Fixed monthly salary (added to the commission in the dues report). */
+  salary?: number;
 }
 
 export interface Payment {
@@ -68,6 +166,53 @@ export interface Expense {
   description: string;
   category: string;
   amount: number;
+  /** Path of the receipt photo in the receipts storage bucket. */
+  receipt_path?: string | null;
+  created_at: string;
+}
+
+export interface Warehouse {
+  id: string;
+  company_id?: string;
+  name: string;
+  kind: "main" | "vehicle";
+  member_id: string | null;
+  created_at: string;
+}
+
+export interface ProductStock {
+  product_id: string;
+  warehouse_id: string;
+  qty: number;
+}
+
+export interface StockTransfer {
+  id: string;
+  created_by?: string;
+  from_warehouse: string;
+  to_warehouse: string;
+  product_id: string;
+  product_name: string | null;
+  qty: number;
+  created_at: string;
+}
+
+export interface ActivityEntry {
+  id: number;
+  actor: string;
+  action: "create" | "update" | "delete";
+  entity: string;
+  entity_label: string | null;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: number;
+  kind: string;
+  message: string;
+  actor: string | null;
+  entity_id: string | null;
+  read_by: string[];
   created_at: string;
 }
 
@@ -81,6 +226,8 @@ export interface AppSettings {
   pricing_mode: "global" | "party";
   app_pin_hash: string | null;
   invoice_footer: string | null;
+  /** Company logo (path in the branding storage bucket), shown on printed/PDF invoices. */
+  logo_path?: string | null;
   rep_name: string | null;
   rep_phone: string | null;
   language: string;

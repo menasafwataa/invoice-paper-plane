@@ -1,0 +1,95 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { FileText, Receipt, Wallet } from "lucide-react";
+import { activityQuery, teamQuery } from "@/lib/data";
+import { formatDateTime } from "@/lib/format";
+import type { ActivityEntry } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/activity")({
+  head: () => ({
+    meta: [
+      { title: "سجل النشاط — المندوب" },
+      { name: "description", content: "من أنشأ أو عدّل أو حذف الفواتير والسندات والمصروفات، ومتى." },
+      { property: "og:title", content: "سجل النشاط — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([qc.ensureQueryData(activityQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+  component: ActivityPage,
+});
+
+const ENTITY_LABEL: Record<string, string> = { invoices: "فاتورة", payments: "سند", expenses: "مصروف" };
+const ACTION_LABEL: Record<ActivityEntry["action"], string> = { create: "أنشأ", update: "عدّل", delete: "حذف" };
+const FILTERS = [
+  { key: "all", label: "الكل" },
+  { key: "invoices", label: "الفواتير" },
+  { key: "payments", label: "السندات" },
+  { key: "expenses", label: "المصروفات" },
+] as const;
+
+function entityIcon(entity: string) {
+  if (entity === "payments") return <Receipt className="size-4 text-success" />;
+  if (entity === "expenses") return <Wallet className="size-4 text-warning" />;
+  return <FileText className="size-4 text-primary" />;
+}
+
+function ActivityPage() {
+  const { data: entries } = useSuspenseQuery(activityQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
+
+  const me = team?.me ?? null;
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const nameOf = (id: string) => {
+    if (id === me?.user_id) return t("أنت");
+    const m = team?.members.find((x) => x.user_id === id);
+    return m?.display_name || m?.rep_code || id.slice(0, 6);
+  };
+  const list = entries.filter((e) => filter === "all" || e.entity === filter);
+
+  if (!isAdmin) {
+    return (
+      <div>
+        <PageHeader back title={t("سجل النشاط")} />
+        <EmptyState>{t("سجل النشاط متاح للمالك والمدير فقط")}</EmptyState>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader back title={t("سجل النشاط")} />
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {FILTERS.map((f) => (
+          <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>
+            {t(f.label)}
+          </Button>
+        ))}
+      </div>
+      <div className="space-y-2">
+        {list.map((e) => (
+          <div key={e.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+            {entityIcon(e.entity)}
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">
+                {nameOf(e.actor)} {t(ACTION_LABEL[e.action])} {t(ENTITY_LABEL[e.entity] ?? e.entity)}
+              </p>
+              <p className="text-xs text-muted-foreground">{formatDateTime(e.created_at)}</p>
+            </div>
+            <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive" : e.action === "update" ? "text-warning" : "text-success"}`}>
+              {t(ACTION_LABEL[e.action])}
+            </span>
+          </div>
+        ))}
+        {list.length === 0 && <EmptyState>{t("لا يوجد نشاط مسجل بعد")}</EmptyState>}
+      </div>
+    </div>
+  );
+}

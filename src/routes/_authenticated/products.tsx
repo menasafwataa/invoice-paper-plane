@@ -2,10 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
 import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
+import { hasUnit2 } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
@@ -32,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/products")({
   component: ProductsPage,
 });
 
-const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "" };
+const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "" };
 type Form = typeof EMPTY;
 const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["name", "اسم الصنف *", false],
@@ -42,6 +44,9 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["sale_price", "سعر البيع", true],
   ["qty", "الكمية", true],
   ["min_qty", "حد الطلب", true],
+  ["unit2_name", "وحدة ثانية (مثال: كرتونة)", false],
+  ["unit2_factor", "الوحدة الثانية = كم وحدة أساسية؟", true],
+  ["unit2_price", "سعر بيع الوحدة الثانية", true],
 ];
 
 function ProductsPage() {
@@ -58,7 +63,7 @@ function ProductsPage() {
   const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code }); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
-    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty) });
+    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
     setOpen(true);
   };
 
@@ -77,6 +82,9 @@ function ProductsPage() {
         sale_price: parseNumber(form.sale_price),
         qty: parseNumber(form.qty),
         min_qty: parseNumber(form.min_qty),
+        unit2_name: form.unit2_name.trim() || null,
+        unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
+        unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
       });
       await qc.invalidateQueries({ queryKey: ["products"] });
       setOpen(false);
@@ -117,9 +125,26 @@ function ProductsPage() {
   const s = search.trim().toLowerCase();
   const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
 
+  const exportCsv = () =>
+    downloadCsv(`${t("الأصناف")}-${new Date().toISOString().slice(0, 10)}.csv`, [
+      [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
+      ...list.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
+    ]);
+
   return (
     <div>
-      <PageHeader back title={t("الأصناف")} actions={<Button onClick={() => openNew()}><Plus />  {t("صنف جديد")}</Button>} />
+      <PageHeader
+        back
+        title={t("الأصناف")}
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+              <FileSpreadsheet className="size-5" />
+            </Button>
+            <Button onClick={() => openNew()}><Plus />  {t("صنف جديد")}</Button>
+          </div>
+        }
+      />
       <SearchBox
         value={search}
         onChange={setSearch}
@@ -137,6 +162,7 @@ function ProductsPage() {
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
                   {t("المتوفر:")} {formatMoney(p.qty)} {p.unit}{low ? t(" — أقل من الحد") : ""}
+                  {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
                 </p>
               </div>
               <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>

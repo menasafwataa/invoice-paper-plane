@@ -2,10 +2,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileText, Pencil, Phone, Plus, Trash2 } from "lucide-react";
-import { deleteRow, invoicesQuery, partiesQuery, paymentsQuery, upsertParty } from "@/lib/data";
+import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
+import { deleteRow, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, upsertParty } from "@/lib/data";
 import { partyBalance } from "@/lib/accounting";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { downloadCsv } from "@/lib/csv";
+import { accountsSummaryHtml, accountsSummaryText, printHtml, shareText } from "@/lib/share";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -30,11 +32,11 @@ export const Route = createFileRoute("/_authenticated/parties")({
   }),
   loaderDeps: ({ search }) => ({ kind: search.kind }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([qc.ensureQueryData(partiesQuery(deps.kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery())]),
+    Promise.all([qc.ensureQueryData(partiesQuery(deps.kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]),
   component: PartiesPage,
 });
 
-const EMPTY = { name: "", phone: "", address: "", opening: "" };
+const EMPTY = { name: "", phone: "", address: "", opening: "", credit_limit: "" };
 
 function PartiesPage() {
   const { kind } = Route.useSearch();
@@ -43,7 +45,9 @@ function PartiesPage() {
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
+  const [onlyOwing, setOnlyOwing] = useState(false);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
@@ -54,7 +58,7 @@ function PartiesPage() {
   const openNew = () => { setEditing(null); setForm(EMPTY); setOpen(true); };
   const openEdit = (p: Party) => {
     setEditing(p);
-    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: String(p.opening_balance) });
+    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: String(p.opening_balance), credit_limit: p.credit_limit ? String(p.credit_limit) : "" });
     setOpen(true);
   };
 
@@ -70,6 +74,7 @@ function PartiesPage() {
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         opening_balance: parseNumber(form.opening) * (form.opening.trim().startsWith("-") ? -1 : 1),
+        credit_limit: isSupplier ? 0 : Math.max(parseNumber(form.credit_limit), 0),
       });
       await qc.invalidateQueries({ queryKey: [kind] });
       setOpen(false);
@@ -94,14 +99,49 @@ function PartiesPage() {
   const s = search.trim().toLowerCase();
   const list = parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s));
 
+  const summarySection = () => ({
+    title: isSupplier ? t("الموردين") : t("العملاء"),
+    balanceLabel: isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
+    rows: list
+      .map((p) => ({ name: p.name, phone: p.phone, balance: round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType)) }))
+      .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
+  });
+  const printSummary = () => printHtml(accountsSummaryHtml(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
+  const shareSummary = async () => {
+    const r = await shareText(accountsSummaryText(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
+    if (r === "copied") toast.success(t("تم النسخ"));
+  };
+
+  const exportCsv = () =>
+    downloadCsv(`${isSupplier ? t("الموردين") : t("العملاء")}-${new Date().toISOString().slice(0, 10)}.csv`, [
+      [t("الاسم"), t("الهاتف"), t("العنوان"), t("الرصيد الافتتاحي"), isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")],
+      ...list.map((p) => [p.name, p.phone ?? "", p.address ?? "", Number(p.opening_balance), round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))]),
+    ]);
+
   return (
     <div>
       <PageHeader
         back
         title={isSupplier ? t("الموردين") : t("العملاء")}
-        actions={<Button onClick={openNew}><Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}</Button>}
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة كشف الحسابات")} onClick={printSummary} disabled={list.length === 0}>
+              <Printer className="size-5" />
+            </Button>
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة")} onClick={shareSummary} disabled={list.length === 0}>
+              <MessageCircle className="size-5" />
+            </Button>
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+              <FileSpreadsheet className="size-5" />
+            </Button>
+            <Button onClick={openNew}><Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}</Button>
+          </div>
+        }
       />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
+      <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <input type="checkbox" checked={onlyOwing} onChange={(e) => setOnlyOwing(e.target.checked)} /> {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
+      </label>
       <div className="mt-3 space-y-2">
         {list.map((p) => {
           const bal = partyBalance(p.id, p.opening_balance, invoices, payments, partyType);
@@ -112,6 +152,7 @@ function PartiesPage() {
                 {p.phone && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="size-3" /><span dir="ltr">{p.phone}</span></p>}
                 <p className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
                   {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {formatMoney(bal)}
+                  {!isSupplier && Number(p.credit_limit) > 0 ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}` : ""}
                 </p>
               </Link>
               <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
@@ -133,6 +174,7 @@ function PartiesPage() {
             <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             <Input placeholder={t("رصيد افتتاحي")} inputMode="decimal" value={form.opening} onChange={(e) => setForm({ ...form, opening: e.target.value })} />
+            {!isSupplier && <Input placeholder={t("حد الائتمان (0 = بلا حد)")} inputMode="decimal" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} />}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

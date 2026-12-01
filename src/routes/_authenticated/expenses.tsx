@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
-import { deleteRow, expensesQuery, saveExpense } from "@/lib/data";
+import { Camera, Paperclip, Plus, Trash2 } from "lucide-react";
+import { deleteRow, expensesQuery, receiptUrl, saveExpense, uploadReceipt } from "@/lib/data";
+import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import type { Expense } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -36,7 +37,15 @@ function ExpensesPage() {
   const [category, setCategory] = useState("عام");
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
+
+  const openReceipt = async (path: string) => {
+    const url = await receiptUrl(path);
+    if (url) window.open(url, "_blank");
+    else toast.error(t("تعذر فتح صورة الإيصال"));
+  };
 
   const add = async () => {
     const v = parseNumber(amount);
@@ -46,10 +55,23 @@ function ExpensesPage() {
     }
     setSaving(true);
     try {
-      await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v });
+      let receiptPath: string | null = null;
+      if (receipt) {
+        const { data: u } = await supabase.auth.getUser();
+        if (!u.user) throw new Error("not signed in");
+        try {
+          receiptPath = await uploadReceipt(u.user.id, receipt);
+        } catch {
+          toast.error(t("تعذر رفع صورة الإيصال — تأكد أن التخزين مفعّل ثم حاول مرة أخرى"));
+          return;
+        }
+      }
+      await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath });
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       setDesc("");
       setAmount("");
+      setReceipt(null);
+      if (fileRef.current) fileRef.current.value = "";
       toast.success(t("تم تسجيل المصروف"));
     } catch {
       toast.error(t("تعذر الحفظ"));
@@ -80,6 +102,10 @@ function ExpensesPage() {
           <Input placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           <Input placeholder={t("التصنيف (عام، مواصلات...)")} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />
+        <Button type="button" variant="outline" className="w-full" onClick={() => fileRef.current?.click()}>
+          <Camera /> {receipt ? t("صورة الإيصال جاهزة — {name}", { name: receipt.name }) : t("إرفاق صورة إيصال (اختياري)")}
+        </Button>
         <Button className="w-full" onClick={add} disabled={saving}><Plus /> {saving ? "..." : t("إضافة مصروف")}</Button>
       </div>
       <div className="mt-3 space-y-2">
@@ -90,6 +116,9 @@ function ExpensesPage() {
               <p className="text-xs text-muted-foreground">{e.category} • {formatDateTime(e.created_at)}</p>
             </div>
             <span className="font-bold text-destructive">{formatMoney(e.amount)}</span>
+            {e.receipt_path && (
+              <Button variant="ghost" size="icon" aria-label={t("عرض الإيصال")} onClick={() => void openReceipt(e.receipt_path as string)}><Paperclip className="text-info" /></Button>
+            )}
             <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}

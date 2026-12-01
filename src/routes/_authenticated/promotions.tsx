@@ -1,0 +1,118 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Gift, Trash2 } from "lucide-react";
+import { deletePromotion, productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
+import { promoActive, promoLabel } from "@/lib/promotions";
+import { parseNumber } from "@/lib/format";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/promotions")({
+  head: () => ({
+    meta: [
+      { title: "عروض الكميات — المندوب" },
+      { name: "description", content: "خصم أو بونص تلقائي عند شراء كمية معينة من صنف." },
+      { property: "og:title", content: "عروض الكميات — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(promotionsQuery()), qc.ensureQueryData(teamQuery())]),
+  component: Promotions,
+});
+
+const todayStr = () => new Date().toISOString().slice(0, 10);
+type Kind = "percent" | "amount" | "bonus";
+
+function Promotions() {
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: promos } = useSuspenseQuery(promotionsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const qc = useQueryClient();
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  const [search, setSearch] = useState("");
+  const [productId, setProductId] = useState<string | null>(null);
+  const [minQty, setMinQty] = useState("");
+  const [kind, setKind] = useState<Kind>("percent");
+  const [value, setValue] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? "—";
+  const matches = search.trim() && !productId ? products.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 6) : [];
+  const refresh = () => qc.invalidateQueries({ queryKey: ["promotions"] });
+
+  const add = async () => {
+    const mq = parseNumber(minQty);
+    const v = parseNumber(value);
+    if (!productId) { toast.error(t("اختر الصنف")); return; }
+    if (mq <= 0 || v <= 0) { toast.error(t("اكتب الكمية والقيمة")); return; }
+    if (kind === "percent" && v > 100) { toast.error(t("النسبة لا تزيد عن 100")); return; }
+    setSaving(true);
+    try {
+      await savePromotion({ product_id: productId, name: "", min_qty: mq, kind, value: v, starts_on: from || null, ends_on: to || null, active: true });
+      setSearch(""); setProductId(null); setMinQty(""); setValue(""); setFrom(""); setTo("");
+      await refresh();
+      toast.success(t("تم حفظ العرض"));
+    } catch {
+      toast.error(t("تعذر حفظ العرض"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="pb-20">
+      <PageHeader back title={t("عروض الكميات")} />
+      <p className="mt-1 text-xs text-muted-foreground">{t("العرض يظهر تلقائيا في الفاتورة بمجرد ما المندوب يكتب الكمية المطلوبة، ويختفي لو الكمية قلت.")}</p>
+      {isAdmin && (
+        <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-3 shadow-card">
+          <Input value={productId ? nameOf(productId) : search} onChange={(e) => { setProductId(null); setSearch(e.target.value); }} placeholder={t("ابحث عن الصنف")} />
+          {matches.map((p) => (
+            <button key={p.id} type="button" className="block w-full rounded-lg border border-border px-3 py-2 text-start text-sm" onClick={() => { setProductId(p.id); setSearch(p.name); }}>{p.name}</button>
+          ))}
+          <Input inputMode="decimal" value={minQty} onChange={(e) => setMinQty(e.target.value)} placeholder={t("أقل كمية (مثال 10)")} />
+          <div className="flex gap-1.5">
+            <Button type="button" size="chip" variant={kind === "percent" ? "chipActive" : "chip"} onClick={() => setKind("percent")}>{t("خصم ٪")}</Button>
+            <Button type="button" size="chip" variant={kind === "amount" ? "chipActive" : "chip"} onClick={() => setKind("amount")}>{t("خصم مبلغ للوحدة")}</Button>
+            <Button type="button" size="chip" variant={kind === "bonus" ? "chipActive" : "chip"} onClick={() => setKind("bonus")}>{t("بونص مجاني")}</Button>
+          </div>
+          <Input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "percent" ? t("النسبة ٪") : kind === "amount" ? t("المبلغ المخصوم من سعر الوحدة") : t("عدد الوحدات المجانية لكل كمية كاملة")} />
+          <div className="flex gap-2">
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t("من تاريخ")} />
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label={t("إلى تاريخ")} />
+          </div>
+          <Button className="w-full" disabled={saving} onClick={add}>{t("إضافة العرض")}</Button>
+        </div>
+      )}
+      {promos.length === 0 ? (
+        <EmptyState>{isAdmin ? t("لا توجد عروض. أضف أول عرض كميات من النموذج أعلاه.") : t("لا توجد عروض. المدير لم يضف عروضا بعد.")}</EmptyState>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {promos.map((p) => (
+            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+              <Gift className="size-5 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{nameOf(p.product_id)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {promoLabel(p)}{p.starts_on || p.ends_on ? ` · ${p.starts_on ?? ""} → ${p.ends_on ?? ""}` : ""} · {promoActive(p, todayStr()) ? t("فعال") : t("موقوف/منتهي")}
+                </p>
+              </div>
+              {isAdmin && (
+                <>
+                  <Button size="chip" variant={p.active ? "chipActive" : "chip"} onClick={async () => { try { await savePromotion({ ...p, active: !p.active }); await refresh(); } catch { toast.error(t("تعذر التحديث")); } }}>{p.active ? t("إيقاف") : t("تشغيل")}</Button>
+                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { await deletePromotion(p.id); await refresh(); } catch { toast.error(t("تعذر الحذف")); } }}><Trash2 className="size-4" /></button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,100 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { FilePlus2, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
+import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { printHtml, quotationHtml, quotationText, shareText } from "@/lib/share";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+import type { Quotation } from "@/lib/types";
+
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/quotations")({
+  head: () => ({
+    meta: [
+      { title: "عروض الأسعار — المندوب" },
+      { name: "description", content: "عروض أسعار قابلة للطباعة والمشاركة وتتحول إلى فاتورة بضغطة." },
+      { property: "og:title", content: "عروض الأسعار — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(quotationsQuery()), qc.ensureQueryData(settingsQuery())]),
+  component: Quotations,
+});
+
+function Quotations() {
+  const { data: quotations } = useSuspenseQuery(quotationsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [toDelete, setToDelete] = useState<Quotation | null>(null);
+
+  const s = search.trim().toLowerCase();
+  const list = quotations.filter((q) => !s || `${q.number ?? ""} ${q.party_name ?? ""}`.toLowerCase().includes(s));
+
+  const print = (q: Quotation) => printHtml(quotationHtml(q, settings));
+  const share = async (q: Quotation) => {
+    const r = await shareText(quotationText(q, settings));
+    if (r === "copied") toast.success(t("تم النسخ"));
+  };
+  const remove = async (q: Quotation) => {
+    try {
+      await deleteQuotation(q.id);
+      await qc.invalidateQueries({ queryKey: ["quotations"] });
+      toast.success(t("تم الحذف"));
+    } catch {
+      toast.error(t("تعذر الحذف"));
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        back
+        title={t("عروض الأسعار")}
+        actions={
+          <Button asChild>
+            <Link to="/new-invoice" search={{ type: "quote" }}><Plus /> {t("عرض سعر جديد")}</Link>
+          </Button>
+        }
+      />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالرقم أو الاسم...")} />
+      <div className="mt-3 space-y-2">
+        {list.map((q) => (
+          <div key={q.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{q.number} — {q.party_name || t("نقدي")}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(q.created_at)} • {(q.items ?? []).length} {t("صنف")}</p>
+              </div>
+              <span className="text-lg font-bold text-primary">{formatMoney(q.total)}</span>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <Button asChild size="sm" variant="info">
+                <Link to="/new-invoice" search={{ type: "sale", quote: q.id }}><FilePlus2 /> {t("تحويل لفاتورة")}</Link>
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => print(q)}><Printer /> {t("طباعة")}</Button>
+              <Button size="sm" variant="outline" onClick={() => share(q)}><MessageCircle /> {t("مشاركة")}</Button>
+              <Button size="sm" variant="outline" className="text-destructive" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
+            </div>
+          </div>
+        ))}
+        {list.length === 0 && <EmptyState>{t("لا توجد عروض أسعار — أنشئ أول عرض")}</EmptyState>}
+      </div>
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف عرض السعر")}
+        description={t("حذف {n}؟", { n: toDelete?.number ?? "" })}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && remove(toDelete)}
+      />
+    </div>
+  );
+}

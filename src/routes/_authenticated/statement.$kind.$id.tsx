@@ -2,11 +2,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileDown, HandCoins, MessageCircle, Printer } from "lucide-react";
+import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml } from "@/lib/share";
+import { openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,12 @@ function Statement() {
     rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
 
+  const csv = () =>
+    downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
+      [t("التاريخ"), t("البيان"), t("مدين"), t("دائن"), t("الرصيد")],
+      ...rows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
+    ]);
+
   const pay = async () => {
     const v = parseNumber(amount);
     if (v <= 0) {
@@ -114,7 +121,16 @@ function Statement() {
 
   return (
     <div className="pb-20">
-      <PageHeader back title={party.name} subtitle={t("كشف حساب")} />
+      <PageHeader
+        back
+        title={party.name}
+        subtitle={t("كشف حساب")}
+        actions={
+          <Button variant="ghost" size="icon" aria-label={t("تصدير CSV")} onClick={csv} disabled={rows.length === 0}>
+            <FileSpreadsheet className="size-5 text-primary" />
+          </Button>
+        }
+      />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         <p className="text-sm text-muted-foreground">{isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
         <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
@@ -147,6 +163,25 @@ function Statement() {
             </>
           );
           const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
+          if (r.paymentId) {
+            const payment = payments.find((x) => x.id === r.paymentId);
+            return (
+              <div key={i} className={cls}>
+                {body}
+                {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
+                {payment && (
+                  <button
+                    type="button"
+                    aria-label={t("طباعة السند")}
+                    className="col-span-3 -mt-1 justify-self-end text-primary"
+                    onClick={() => printHtml(voucherHtml(settings, payment, party.name, r.balance))}
+                  >
+                    <Printer className="size-4" />
+                  </button>
+                )}
+              </div>
+            );
+          }
           return r.invoiceId ? (
             <Link key={i} to="/invoice/$id" params={{ id: r.invoiceId }} className={`${cls} hover:bg-secondary`}>{body}</Link>
           ) : (
