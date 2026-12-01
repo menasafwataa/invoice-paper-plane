@@ -181,3 +181,38 @@ export function lastPartyPrices(partyId: string, invoices: Invoice[]): Map<strin
   for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
   return map;
 }
+
+export interface InvoiceBalance {
+  previous: number;
+  /** Change this invoice makes to the party's balance (returns are negative). */
+  effect: number;
+  /** Unpaid part of this invoice alone (0 for returns). */
+  remaining: number;
+  current: number;
+}
+
+/** Party account as of an invoice: balance before it, its effect, and the balance right after it. */
+export function invoiceBalance(
+  invoice: Invoice,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+): InvoiceBalance {
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const total = Number(invoice.total) || 0;
+  const paid = Number(invoice.paid_amount) || 0;
+  const remaining = isReturn ? 0 : total - paid;
+  const effect = isReturn ? -total : remaining;
+  if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
+  const at = new Date(invoice.created_at).getTime();
+  const before = (d: string) => new Date(d).getTime() < at;
+  const previous = partyBalance(
+    invoice.party_id,
+    opening,
+    invoices.filter((i) => i.id !== invoice.id && before(i.created_at)),
+    payments.filter((p) => before(p.created_at)),
+    partyType,
+  );
+  return { previous, effect, remaining, current: previous + effect };
+}

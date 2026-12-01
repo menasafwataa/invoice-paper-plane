@@ -85,7 +85,7 @@
  "الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد الفواتير: {count}": "Gross Profit: {v0}\nNet Profit: {v1} {currency}\nInvoice Count: {count}",
  "الرصيد": "Balance",
  "الرصيد الحالي": "Current Balance",
- "الرصيد الحالي:": "Current Balance:",
+ "الرصيد الحالي:": "Current balance:",
  "الرصيد النهائي": "Final Balance",
  "الرصيد النهائي:": "Final Balance:",
  "الرصيد بعد هذه الفاتورة:": "Balance after this invoice:",
@@ -391,5 +391,9 @@
  "• الوحدة:": "• Unit:",
  "• بيع:": "• Sale:",
  "• رصيد:": "• Balance:",
- "• سعر:": "• Price:"
+ "• سعر:": "• Price:",
+ "حساب {party}": "{party} account",
+ "الرصيد السابق:": "Previous balance:",
+ "قيمة الفاتورة:": "Invoice amount:",
+ "الباقي من الفاتورة:": "Remaining on invoice:"
 }

@@ -3,7 +3,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
-import { deleteInvoice, invoiceQuery, settingsQuery } from "@/lib/data";
+import { deleteInvoice, invoiceQuery, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { INVOICE_TYPE_LABELS, isPurchaseSide } from "@/lib/types";
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
     ],
   }),
   loader: ({ context: { queryClient: qc }, params }) =>
-    Promise.all([qc.ensureQueryData(invoiceQuery(params.id)), qc.ensureQueryData(settingsQuery())]),
+    Promise.all([qc.ensureQueryData(invoiceQuery(params.id)), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers"))]),
   component: InvoiceDetail,
 });
 
@@ -33,6 +34,10 @@ function InvoiceDetail() {
   const { id } = Route.useParams();
   const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: allInvoices } = useSuspenseQuery(invoicesQuery());
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
@@ -49,6 +54,8 @@ function InvoiceDetail() {
   }
   const items = invoice.invoice_items ?? [];
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
+  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, allInvoices, payments, purchaseSide ? "supplier" : "customer");
 
   const doDelete = async () => {
     setBusy(true);
@@ -68,7 +75,7 @@ function InvoiceDetail() {
   const pdf = async () => {
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -115,16 +122,27 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings.currency}</span>
         </div>
-        {Number(invoice.paid_amount) > 0 && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
+        <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
+      </div>
+      <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
+        <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
+        <Line label={t("الرصيد السابق:")} value={formatMoney(bal.previous)} />
+        <Line label={t("قيمة الفاتورة:")} value={formatMoney(invoice.total)} />
+        <Line label={t("المدفوع:")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass="text-destructive" />
+        <div className="flex justify-between border-t border-border pt-2">
+          <span className="font-bold">{t("الرصيد الحالي:")}</span>
+          <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings.currency}</span>
+        </div>
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         <div className="mx-auto grid max-w-lg grid-cols-4 gap-2">
-          <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(invoiceHtml(invoice, items, settings))}>
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(invoiceHtml(invoice, items, settings, bal))}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings), invoice.party_phone, settings.whatsapp_country_code)}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code)}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>

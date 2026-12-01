@@ -81,3 +81,20 @@ describe("whatsapp link", () => {
     expect(whatsappUrl("hi", "01012345678", "20")).toBe("https://wa.me/201012345678?text=hi");
   });
 });
+
+import { invoiceBalance } from "./accounting";
+describe("invoiceBalance", () => {
+  const p = (o: Partial<Payment>): Payment => ({ id: "p", party_type: "customer", party_id: "c1", party_name: null, amount: 0, notes: null, created_at: "2026-11-01T00:00:00Z", ...o } as Payment);
+  it("previous + unpaid part = current, ignoring later records", () => {
+    const old = inv({ id: "a", invoice_type: "credit_sale", total: 500, paid_amount: 100, created_at: "2026-11-01T00:00:00Z" });
+    const cur = inv({ id: "b", invoice_type: "cash_sale", total: 300, paid_amount: 200, created_at: "2026-11-05T00:00:00Z" });
+    const later = inv({ id: "c", invoice_type: "credit_sale", total: 999, created_at: "2026-11-09T00:00:00Z" });
+    const b = invoiceBalance(cur, 50, [old, cur, later], [p({ amount: 50, created_at: "2026-11-02T00:00:00Z" })], "customer");
+    expect(b).toEqual({ previous: 400, effect: 100, remaining: 100, current: 500 });
+  });
+  it("a return lowers the balance by its total", () => {
+    const old = inv({ id: "a", invoice_type: "purchase", total: 1000, created_at: "2026-11-01T00:00:00Z" });
+    const ret = inv({ id: "r", invoice_type: "purchase_return", total: 200, created_at: "2026-11-03T00:00:00Z" });
+    expect(invoiceBalance(ret, 0, [old, ret], [], "supplier").current).toBe(800);
+  });
+});

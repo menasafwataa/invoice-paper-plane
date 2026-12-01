@@ -2,7 +2,7 @@ import type { AppSettings, Invoice, InvoiceItem } from "./types";
 import { INVOICE_TYPE_LABELS, isPurchaseSide } from "./types";
 import { formatDate, formatDateTime, formatMoney } from "./format";
 import { getDir, getLang, t } from "./i18n";
-import type { StatementRow } from "./accounting";
+import type { InvoiceBalance, StatementRow } from "./accounting";
 
 export function escapeHtml(s: string | null | undefined): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -33,7 +33,7 @@ export async function shareText(text: string): Promise<"shared" | "copied"> {
   return "copied";
 }
 
-export function invoiceText(invoice: Invoice, settings: AppSettings | null): string {
+export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
   const items = invoice.invoice_items ?? [];
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
@@ -48,7 +48,8 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null): str
     `${t("الإجمالي:")} ${formatMoney(invoice.subtotal)}\n` +
     `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
     `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
-    (Number(invoice.paid_amount) ? `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` : "") +
+    `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
+    (bal ? `\n------------------------\n${t("حساب {party}", { party })}\n${t("الرصيد السابق:")} ${formatMoney(bal.previous)}\n${t("الباقي من الفاتورة:")} ${formatMoney(bal.remaining)}\n${t("الرصيد الحالي:")} ${formatMoney(bal.current)} ${settings?.currency || ""}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -70,7 +71,7 @@ const PRINT_CSS = `
 
 const docOpen = () => `<div class="doc" dir="${getDir()}" lang="${getLang()}">`;
 
-export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null): string {
+export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance): string {
   const cur = escapeHtml(settings?.currency);
   const rows = items
     .map(
@@ -91,9 +92,16 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
       <p><b>${t("الإجمالي الفرعي:")}</b> ${formatMoney(invoice.subtotal)} ${cur}</p>
       <p><b>${t("الخصم:")}</b> ${formatMoney(invoice.discount)} ${cur}</p>
       <p><b>${t("الصافي:")}</b> ${formatMoney(invoice.total)} ${cur}</p>
-      ${Number(invoice.paid_amount) ? `<p><b>${t("المدفوع:")}</b> ${formatMoney(invoice.paid_amount)} ${cur}</p>` : ""}
+      <p><b>${t("المدفوع:")}</b> ${formatMoney(invoice.paid_amount)} ${cur}</p>
       ${invoice.notes ? `<p><b>${t("ملاحظات:")}</b> ${escapeHtml(invoice.notes)}</p>` : ""}
     </div>
+    ${bal ? `<table class="bal"><thead><tr><th colspan="2">${t("حساب {party}", { party: isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل") })}</th></tr></thead><tbody>
+      <tr><td>${t("الرصيد السابق:")}</td><td>${formatMoney(bal.previous)} ${cur}</td></tr>
+      <tr><td>${t("قيمة الفاتورة:")}</td><td>${formatMoney(invoice.total)} ${cur}</td></tr>
+      <tr><td>${t("المدفوع:")}</td><td>${formatMoney(invoice.paid_amount)} ${cur}</td></tr>
+      <tr><td>${t("الباقي من الفاتورة:")}</td><td>${formatMoney(bal.remaining)} ${cur}</td></tr>
+      <tr><td><b>${t("الرصيد الحالي:")}</b></td><td><b>${formatMoney(bal.current)} ${cur}</b></td></tr>
+    </tbody></table>` : ""}
     ${settings?.rep_name ? `<p class="muted">${t("المندوب:")} ${escapeHtml(settings.rep_name)}${settings.rep_phone ? " — " + escapeHtml(settings.rep_phone) : ""}</p>` : ""}
     <p class="foot">${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</p>
   </div>`;
