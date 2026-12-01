@@ -174,11 +174,11 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at">) {
 export const warehousesQuery = () =>
   queryOptions({
     queryKey: ["warehouses"],
-    queryFn: async (): Promise<Warehouse[]> => {
+    queryFn: () => withOfflineFallback("warehouses", async (): Promise<Warehouse[]> => {
       const { data, error } = await fromAny("warehouses").select("*").order("created_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as Warehouse[];
-    },
+    }, []),
   });
 
 /** Creates a vehicle warehouse for a rep (admin only). */
@@ -196,11 +196,11 @@ export async function removeWarehouse(id: string) {
 export const stockQuery = () =>
   queryOptions({
     queryKey: ["product_stock"],
-    queryFn: async (): Promise<ProductStock[]> => {
+    queryFn: () => withOfflineFallback("product_stock", async (): Promise<ProductStock[]> => {
       const { data, error } = await fromAny("product_stock").select("*");
       if (error) throw error;
       return (data ?? []) as ProductStock[];
-    },
+    }, []),
   });
 
 export async function transferStock(fromWarehouse: string, toWarehouse: string, productId: string, qty: number) {
@@ -211,11 +211,11 @@ export async function transferStock(fromWarehouse: string, toWarehouse: string, 
 export const transfersQuery = () =>
   queryOptions({
     queryKey: ["stock_transfers"],
-    queryFn: async (): Promise<StockTransfer[]> => {
+    queryFn: () => withOfflineFallback("stock_transfers", async (): Promise<StockTransfer[]> => {
       const { data, error } = await fromAny("stock_transfers").select("*").order("created_at", { ascending: false }).limit(100);
       if (error) throw error;
       return (data ?? []) as StockTransfer[];
-    },
+    }, []),
   });
 
 /** Activity log (admin only; the database hides it from reps). */
@@ -233,11 +233,11 @@ export const activityQuery = () =>
 export const notificationsQuery = () =>
   queryOptions({
     queryKey: ["notifications"],
-    queryFn: async (): Promise<AppNotification[]> => {
+    queryFn: () => withOfflineFallback("notifications", async (): Promise<AppNotification[]> => {
       const { data, error } = await fromAny("notifications").select("*").order("created_at", { ascending: false }).limit(100);
       if (error) throw error;
       return (data ?? []) as AppNotification[];
-    },
+    }, []),
   });
 
 /** Marks notifications as read by the signed-in user. */
@@ -296,7 +296,7 @@ export function refreshAll(qc: QueryClient) {
 export const quotationsQuery = () =>
   queryOptions({
     queryKey: ["quotations"],
-    queryFn: () => withOfflineFallback("quotations" as never, () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false)),
+    queryFn: () => withOfflineFallback("quotations", () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false), []),
   });
 
 export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }) {
@@ -311,7 +311,7 @@ export async function deleteQuotation(id: string) {
 }
 
 export const visitsQuery = () =>
-  queryOptions({ queryKey: ["visits"], queryFn: () => withOfflineFallback("visits" as never, () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false)) });
+  queryOptions({ queryKey: ["visits"], queryFn: () => withOfflineFallback("visits", () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false), []) });
 
 export async function addVisit(v: { customer_id: string | null; customer_name: string; note: string | null }) {
   const { error } = await fromAny("customer_visits").insert(v);
@@ -320,7 +320,7 @@ export async function addVisit(v: { customer_id: string | null; customer_name: s
 
 /** Quantity promotions. Everyone in the company reads them (cached for offline); only owner/manager can change them. */
 export const promotionsQuery = () =>
-  queryOptions({ queryKey: ["promotions"], queryFn: () => withOfflineFallback("promotions" as never, () => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false)) });
+  queryOptions({ queryKey: ["promotions"], queryFn: () => withOfflineFallback("promotions", () => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false), []) });
 
 export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }) {
   const { id, ...row } = p;
@@ -335,7 +335,7 @@ export async function deletePromotion(id: string) {
 }
 
 export const advancesQuery = () =>
-  queryOptions({ queryKey: ["advances"], queryFn: () => withOfflineFallback("advances" as never, () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false)) });
+  queryOptions({ queryKey: ["advances"], queryFn: () => withOfflineFallback("advances", () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false), []) });
 
 export async function addAdvance(a: { member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
   const { error } = await fromAny("rep_advances").insert(a);
@@ -345,11 +345,11 @@ export async function addAdvance(a: { member_id: string; kind: "give" | "settle"
 export const targetsQuery = () =>
   queryOptions({
     queryKey: ["targets"],
-    queryFn: async (): Promise<MemberTarget[]> => {
+    queryFn: () => withOfflineFallback("targets", async (): Promise<MemberTarget[]> => {
       const { data, error } = await fromAny("member_targets").select("*");
       if (error) throw error;
       return (data ?? []) as MemberTarget[];
-    },
+    }, []),
   });
 
 export async function setMemberTarget(companyId: string, userId: string, month: string, target: number, commissionPct: number, salary = 0) {
@@ -408,7 +408,7 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 export const teamQuery = () =>
   queryOptions({
     queryKey: ["team"],
-    queryFn: async (): Promise<{ me: Membership | null; members: Membership[]; company: CompanyInfo | null }> => {
+    queryFn: () => withOfflineFallback("team", async (): Promise<{ me: Membership | null; members: Membership[]; company: CompanyInfo | null }> => {
       const { data: u } = await supabase.auth.getUser();
       const uid = u.user?.id;
       const { data: memRows, error: memErr } = await fromAny("company_members").select("*");
@@ -427,7 +427,7 @@ export const teamQuery = () =>
         if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null };
       }
       return { me, members, company };
-    },
+    }, { me: null, members: [], company: null }),
   });
 
 export async function joinCompany(code: string): Promise<MemberRole> {
