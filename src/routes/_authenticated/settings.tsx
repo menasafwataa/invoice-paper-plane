@@ -2,19 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, ClipboardList, Coins, Languages, Lock, LogOut, Percent, Save, ShieldCheck, UserCog } from "lucide-react";
+import { Building2, ClipboardList, Coins, Languages, LogOut, Percent, Save, UserCog } from "lucide-react";
 import { saveSettings, settingsQuery } from "@/lib/data";
 import { hashPin } from "@/lib/pin";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney } from "@/lib/format";
-import { lockNow } from "@/lib/lock";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useSignOut } from "@/hooks/use-sign-out";
 
@@ -76,8 +74,8 @@ function SettingsPage() {
   const [pricingMode, setPricingMode] = useState(s.pricing_mode);
   const [repName, setRepName] = useState(s.rep_name ?? "");
   const [repPhone, setRepPhone] = useState(s.rep_phone ?? "");
-  const hasPin = !!s.app_pin_hash;
-  const [lockOn, setLockOn] = useState(hasPin);
+  const hasPin = false;
+  const [lockOn] = useState(false);
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newPin2, setNewPin2] = useState("");
@@ -115,7 +113,7 @@ function SettingsPage() {
     }
     setSaving(true);
     try {
-      const pinHash = lockOn ? (changingPin ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null;
+      const pinHash = null as string | null; void (lockOn ? (changingPin ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null);
       await saveSettings({
         store_name: storeName.trim(),
         phone: phone.trim() || null,
@@ -201,51 +199,6 @@ function SettingsPage() {
 
         <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
           <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
-        </Section>
-
-        <Section icon={<ShieldCheck className="size-5 text-destructive" />} title={t("الحماية")} hint={t("قفل البرنامج برقم سري لحماية بياناتك على هذا الجهاز")}>
-          <div className="flex items-center justify-between">
-            <Label htmlFor="lock">{lockOn ? t("القفل مفعّل") : t("القفل متوقف")}</Label>
-            <Switch id="lock" checked={lockOn} onCheckedChange={setLockOn} />
-          </div>
-          {hasPin && (
-            <Field label={lockOn ? t("الرقم السري الحالي (مطلوب لتغييره)") : t("الرقم السري الحالي (مطلوب لإيقاف القفل)")} htmlFor="pin-cur">
-              <Input id="pin-cur" type="password" inputMode="numeric" value={currentPin} onChange={(e) => setCurrentPin(e.target.value)} placeholder="••••" />
-            </Field>
-          )}
-          {lockOn && (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label={hasPin ? t("رقم سري جديد") : t("الرقم السري *")} htmlFor="pin-new">
-                  <Input id="pin-new" type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="••••" />
-                </Field>
-                <Field label={t("تأكيد الرقم السري")} htmlFor="pin-new2">
-                  <Input id="pin-new2" type="password" inputMode="numeric" value={newPin2} onChange={(e) => setNewPin2(e.target.value)} placeholder="••••" />
-                </Field>
-              </div>
-              <p className="text-xs text-muted-foreground">{hasPin ? t("اتركه فارغاً للإبقاء على الرقم الحالي. ") : ""}{t("من 4 إلى 8 أرقام.")}</p>
-              <Field label={t("القفل التلقائي")}>
-                <Select value={String(lockTimeout)} onValueChange={(v) => setLockTimeout(Number(v))}>
-                  <SelectTrigger aria-label={t("القفل التلقائي")}><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {LOCK_TIMEOUTS.map((m) => (
-                      <SelectItem key={m} value={String(m)}>{timeoutLabel(m)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="pin-del" className="leading-snug">{t("طلب الرقم السري قبل الحذف أو الاسترجاع")}</Label>
-                <Switch id="pin-del" checked={pinForDelete} onCheckedChange={setPinForDelete} />
-              </div>
-              {hasPin && (
-                <Button variant="outline" className="w-full" onClick={lockNow}>
-                  <Lock /> {t("قفل البرنامج الآن")}
-                </Button>
-              )}
-            </>
-          )}
-          <p className="text-xs text-muted-foreground">{t("بعد 5 محاولات خاطئة يتوقف الإدخال 30 ثانية.")}</p>
         </Section>
 
         <Button size="xl" className="w-full" onClick={save} disabled={saving}>

@@ -31,7 +31,7 @@ function AppLayout() {
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const lastActive = useRef(Date.now());
-  const hasPin = !!settings?.app_pin_hash;
+  const hasPin = false; // App lock disabled for now
   const timeout = settings?.lock_timeout_minutes ?? -1;
 
   useEffect(() => {

@@ -37,7 +37,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const { data: settings } = useQuery(settingsQuery());
-  const needPin = destructive && !!settings?.pin_for_delete && !!settings?.app_pin_hash;
+  const needPin = false && destructive && !!settings?.pin_for_delete && !!settings?.app_pin_hash; // PIN disabled
   const [pin, setPin] = useState("");
   const [wrong, setWrong] = useState(false);
 
