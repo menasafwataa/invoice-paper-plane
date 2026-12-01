@@ -2,11 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { HandCoins, MessageCircle, Printer } from "lucide-react";
+import { FileDown, HandCoins, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
-import { partyBalance, statementRows } from "@/lib/accounting";
+import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { openWhatsapp, printHtml, statementHtml } from "@/lib/share";
+import { openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml } from "@/lib/share";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,9 @@ function Statement() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   const party = parties.find((p) => p.id === params.id);
   if (!party) {
@@ -57,12 +60,32 @@ function Statement() {
       </div>
     );
   }
-  const rows = statementRows(party.id, party.opening_balance, invoices, payments, partyType);
-  const balance = partyBalance(party.id, party.opening_balance, invoices, payments, partyType);
+  const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType), from, to);
+  const balance = rows.length ? rows[rows.length - 1].balance : 0;
+  const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
+  const subtitle = period ? `${party.name} — ${period}` : party.name;
+  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency);
+  const pdf = async () => {
+    setPdfBusy(true);
+    try {
+      const { result, file } = await sharePdf(html(), `${t("كشف حساب")}-${party.name}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+      if (result === "needs-tap") {
+        toast(t("الملف جاهز"), {
+          duration: 30_000,
+          action: { label: t("مشاركة"), onClick: async () => { if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل الملف")); } },
+        });
+      }
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
 
   const text = () =>
-    `${title}\n${party.name}\n------------------------\n` +
+    `${title}\n${subtitle}\n------------------------\n` +
     rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
 
@@ -96,10 +119,16 @@ function Statement() {
         <p className="text-sm text-muted-foreground">{isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
         <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Button variant="success" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
-        <Button onClick={() => printHtml(statementHtml(title, party.name, rows, balance, settings.currency))}><Printer />  {t("طباعة")}</Button>
-        <Button variant="whatsapp" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
+      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
+        <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
+      </div>
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(html())}><Printer />  {t("طباعة")}</Button>
+        <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
+        <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
       </div>
 
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">

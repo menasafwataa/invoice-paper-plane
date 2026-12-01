@@ -98,3 +98,21 @@ describe("invoiceBalance", () => {
     expect(invoiceBalance(ret, 0, [old, ret], [], "supplier").current).toBe(800);
   });
 });
+
+import { statementInRange } from "./accounting";
+describe("statementInRange", () => {
+  const rows = [
+    { date: "", label: "op", debit: 100, credit: 0, balance: 100 },
+    { date: "2026-11-01T12:00:00", label: "a", debit: 50, credit: 0, balance: 150 },
+    { date: "2026-11-10T12:00:00", label: "b", debit: 0, credit: 30, balance: 120 },
+    { date: "2026-11-20T12:00:00", label: "c", debit: 10, credit: 0, balance: 130 },
+  ];
+  it("carries earlier balance forward and drops rows after the end date", () => {
+    const r = statementInRange(rows, "2026-11-05", "2026-11-15");
+    expect(r.map((x) => x.balance)).toEqual([150, 120]);
+    expect(r[0].debit).toBe(150);
+  });
+  it("no range keeps all rows", () => {
+    expect(statementInRange(rows, "", "")).toHaveLength(4);
+  });
+});

@@ -395,5 +395,14 @@
  "حساب {party}": "{party} account",
  "الرصيد السابق:": "Previous balance:",
  "قيمة الفاتورة:": "Invoice amount:",
- "الباقي من الفاتورة:": "Remaining on invoice:"
+ "الباقي من الفاتورة:": "Remaining on invoice:",
+ "رصيد سابق": "Carried balance",
+ "من {d}": "from {d}",
+ "إلى {d}": "to {d}",
+ "من تاريخ": "From date",
+ "إلى تاريخ": "To date",
+ "كل الفترات": "All periods",
+ "تم تنزيل الملف": "File downloaded",
+ "الملف جاهز": "File ready",
+ "تعذر إنشاء الملف": "Could not create file"
 }

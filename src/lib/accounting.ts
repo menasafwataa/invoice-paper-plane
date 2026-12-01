@@ -216,3 +216,27 @@ export function invoiceBalance(
   );
   return { previous, effect, remaining, current: previous + effect };
 }
+
+/** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
+export function statementInRange(rows: StatementRow[], from: string, to: string): StatementRow[] {
+  const localDay = (iso: string) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const out: StatementRow[] = [];
+  let carried: number | null = null;
+  for (const r of rows) {
+    const d = localDay(r.date);
+    if (from && (!d || d < from)) {
+      carried = r.balance;
+      continue;
+    }
+    if (to && d && d > to) break;
+    out.push(r);
+  }
+  if (carried !== null) {
+    out.unshift({ date: "", label: t("رصيد سابق"), debit: carried > 0 ? carried : 0, credit: carried < 0 ? -carried : 0, balance: carried });
+  }
+  return out;
+}
