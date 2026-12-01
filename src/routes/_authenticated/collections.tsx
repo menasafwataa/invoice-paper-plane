@@ -11,6 +11,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
+import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -47,7 +48,7 @@ function Collections() {
   const [search, setSearch] = useState("");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
 

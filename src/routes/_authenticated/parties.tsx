@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -43,7 +44,7 @@ function PartiesPage() {
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();

@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/products")({
@@ -50,7 +51,7 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
 ];
 
 function ProductsPage() {
-  const { data: products } = useSuspenseQuery(productsQuery());
+  const products = useProductsWithPending();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);

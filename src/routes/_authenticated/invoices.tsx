@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { discardPending, useInvoicesWithPending, type PendingInvoice } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
@@ -59,7 +60,7 @@ export function localDay(iso: string | Date): string {
 }
 
 function InvoicesPage() {
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const invoices = useInvoicesWithPending();
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
@@ -151,7 +152,21 @@ function InvoicesPage() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {filtered.map((inv) => (
+        {filtered.map((inv) => ("pending" in inv ? (
+          <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
+            <div className="min-w-0 flex-1">
+              <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
+              <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>
+              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
+              <p className="text-[11px] text-muted-foreground">{t("ستُرسل وتأخذ رقمها تلقائيا عند عودة الإنترنت")}</p>
+              {(inv as PendingInvoice).lastError && <p className="text-[11px] text-destructive">{(inv as PendingInvoice).lastError}</p>}
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
+              <button type="button" className="text-xs text-destructive underline" onClick={() => { if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
+            </div>
+          </div>
+        ) : (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>
@@ -162,7 +177,7 @@ function InvoicesPage() {
             </div>
             <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
-        ))}
+        )))}
         {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
       </div>
 

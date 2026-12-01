@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
+import { useInvoicesWithPending, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
@@ -93,11 +94,11 @@ function NewInvoice() {
   const { type: kind, edit, return_of, copy, quote, pos } = Route.useSearch();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data: products } = useSuspenseQuery(productsQuery());
+  const products = useProductsWithPending();
   const { data: promos } = useSuspenseQuery(promotionsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: quotations } = useSuspenseQuery(quotationsQuery());
