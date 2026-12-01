@@ -11,7 +11,10 @@ const VERSION = "ocache-v1";
 const LAST_KEY = `${VERSION}:last`;
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
-export const OFFLINE_KEYS = ["products", "customers", "suppliers", "invoices", "payments", "expenses", "settings"] as const;
+export const OFFLINE_KEYS = [
+  "products", "customers", "suppliers", "invoices", "payments", "expenses", "settings",
+  "team", "notifications", "warehouses", "product_stock", "stock_transfers", "quotations", "visits", "promotions", "advances", "targets",
+] as const;
 export type OfflineKey = (typeof OFFLINE_KEYS)[number];
 
 export interface OfflineEntry {
@@ -110,13 +113,20 @@ export function isOfflineNow(): boolean {
 }
 
 /** Runs fn; when it fails while offline, falls back to the mirrored value for key. */
-export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<T>): Promise<T> {
+export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<T>, empty?: T): Promise<T> {
+  if (isOfflineNow()) {
+    // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
+    const cached = readOfflineEntry<T>(key);
+    if (cached !== undefined) return cached;
+    if (empty !== undefined) return empty;
+  }
   try {
     return await fn();
   } catch (e) {
     if (isOfflineNow()) {
       const cached = readOfflineEntry<T>(key);
       if (cached !== undefined) return cached;
+      if (empty !== undefined) return empty;
     }
     throw e;
   }

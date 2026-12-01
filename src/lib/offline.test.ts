@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
-import { parseSnapshot, serializeSnapshot } from "./offline-cache";
+import { parseSnapshot, serializeSnapshot, withOfflineFallback } from "./offline-cache";
+import { vi } from "vitest";
 import type { NewInvoice } from "./data";
 
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
@@ -60,5 +61,29 @@ describe("print + ads settings", () => {
   it("never shows ads while ads are disabled or on invoice screens", () => {
     expect(adsAllowedOn("/")).toBe(false);
     expect(adsAllowedOn("/new-invoice")).toBe(false);
+  });
+});
+
+describe("offline fallback never waits on the network", () => {
+  beforeEach(() => localStorage.clear());
+  const setOnline = (v: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(v);
+
+  it("offline with no saved copy returns the empty value without calling the server", async () => {
+    setOnline(false);
+    const fn = vi.fn(() => new Promise<string[]>(() => {})); // would hang forever
+    await expect(withOfflineFallback("notifications", fn, [])).resolves.toEqual([]);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("offline uses the saved copy", async () => {
+    setOnline(false);
+    localStorage.setItem("ocache-v1:last", "u1");
+    localStorage.setItem("ocache-v1:u:u1", serializeSnapshot({ team: { data: { me: "x" }, savedAt: 1 } }));
+    await expect(withOfflineFallback("team", async () => ({ me: "server" as string | null }), { me: null as string | null })).resolves.toEqual({ me: "x" });
+  });
+
+  it("online asks the server", async () => {
+    setOnline(true);
+    await expect(withOfflineFallback("team", async () => ({ me: "server" as string | null }), { me: null as string | null })).resolves.toEqual({ me: "server" });
   });
 });

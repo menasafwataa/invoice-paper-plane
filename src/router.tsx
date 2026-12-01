@@ -5,7 +5,16 @@ import { PagePending } from "./components/app/PageHeader";
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
-  const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 30_000,
+        // Run the query function even with no connection: it answers from the saved copy instead of waiting forever.
+        networkMode: "offlineFirst",
+        retry: (count) => (typeof navigator !== "undefined" && !navigator.onLine ? false : count < 2),
+      },
+    },
+  });
 
   const router = createRouter({
     routeTree,
