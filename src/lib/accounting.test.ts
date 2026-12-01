@@ -20,6 +20,23 @@ const inv = (o: Partial<Invoice>): Invoice => ({
   ...o,
 });
 
+describe("promotion reporting", () => {
+  it("splits gross, line discounts, promo discounts, bonus and invoice discount", () => {
+    const items = [
+      { product_id: "p1", product_name: "س", unit: "قطعة", qty: 10, price: 10, total: 95, discount: 5, promo_name: "10+", promo_kind: "percent", promo_discount: 5, unit_cost: 6 },
+      { product_id: "p1", product_name: "س", unit: "قطعة", qty: 1, price: 0, total: 0, promo_name: "10+", promo_kind: "bonus", promo_discount: 10, unit_cost: 6 },
+    ] as never;
+    const r = buildReport([inv({ subtotal: 95, discount: 5, total: 90, invoice_items: items })], [], [], "all");
+    expect(r.grossSales).toBe(100);
+    expect(r.lineDiscounts).toBe(5);
+    expect(r.promoDiscounts).toBe(5);
+    expect(r.bonusValue).toBe(10);
+    expect(r.discounts).toBe(5);
+    expect(r.grossProfit).toBe(95 - 66 - 5);
+    expect(r.grossSales - r.lineDiscounts - r.discounts).toBe(r.sales);
+  });
+});
+
 describe("stock direction", () => {
   it("purchases and sale returns add stock", () => {
     expect(stockSign("purchase")).toBe(1);
@@ -63,6 +80,15 @@ describe("profit report", () => {
     const r = buildReport(invoices, [{ id: "e", description: "بنزين", category: "عام", amount: 15, created_at: "2026-11-10T10:00:00Z" }], products, "all");
     expect(r.grossProfit).toBe(100 - 60 - 5);
     expect(r.netProfit).toBe(35 - 15);
+  });
+  it("reports gross sales, discounts and extras separately", () => {
+    const invoices = [inv({ invoice_type: "cash_sale", subtotal: 100, discount: 5, extra_total: 10, total: 105 })];
+    const r = buildReport(invoices, [], [], "all");
+    expect(r.grossSales).toBe(100);
+    expect(r.lineDiscounts).toBe(0);
+    expect(r.discounts).toBe(5);
+    expect(r.extras).toBe(10);
+    expect(r.sales).toBe(105);
   });
 });
 
@@ -114,5 +140,15 @@ describe("statementInRange", () => {
   });
   it("no range keeps all rows", () => {
     expect(statementInRange(rows, "", "")).toHaveLength(4);
+  });
+});
+
+describe("extra charges", () => {
+  it("count in the customer balance through the invoice total and add to profit", () => {
+    const sale = inv({ id: "s1", invoice_type: "credit_sale", subtotal: 100, total: 125, paid_amount: 25, extra_total: 25, extra_charges: [{ name: "توصيل", amount: 25 }],
+      invoice_items: [{ product_id: null, product_name: "x", unit: "u", qty: 1, price: 100, total: 100, unit_cost: 60 }] });
+    expect(partyBalance("c1", 0, [sale], [], "customer")).toBe(100);
+    expect(buildReport([sale], [], [], "all").grossProfit).toBe(65);
+    expect(buildReport([sale], [], [], "all").sales).toBe(125);
   });
 });

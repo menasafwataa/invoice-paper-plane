@@ -2,6 +2,7 @@ import type { Invoice, InvoiceType, Payment, PartyType, Product, Expense } from 
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
+import { round2 } from "./format";
 
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
@@ -41,6 +42,8 @@ export interface StatementRow {
   credit: number;
   balance: number;
   invoiceId?: string;
+  /** Set on receipt/payment voucher rows so they can be printed. */
+  paymentId?: string;
 }
 
 export function statementRows(
@@ -64,7 +67,7 @@ export function statementRows(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    rows.push({ date: p.created_at, label: partyType === "supplier" ? t("سند صرف") : t("سند قبض"), debit: 0, credit: Number(p.amount) });
+    rows.push({ date: p.created_at, label: partyType === "supplier" ? t("سند صرف") : t("سند قبض"), debit: 0, credit: Number(p.amount), paymentId: p.id });
   }
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const all: Omit<StatementRow, "balance">[] = [];
@@ -88,9 +91,25 @@ export function inRange(iso: string, range: ReportRange, now = new Date()): bool
 
 export interface Report {
   sales: number;
+  /** Sales at full item prices, before any discount (quantity x price). */
+  grossSales: number;
+  /** Per-line discounts (includes quantity-promotion discounts). */
+  lineDiscounts: number;
+  /** Of which given by quantity promotions (percent / amount-off). */
+  promoDiscounts: number;
+  /** Retail value of free bonus units given by quantity promotions (not part of sales; their cost lowers profit). */
+  bonusValue: number;
+  /** Invoice-level discounts given on sales. */
+  discounts: number;
+  /** Extra charges (delivery, loading...) collected on sales. */
+  extras: number;
   returns: number;
   purchases: number;
   cashIn: number;
+  /** Money collected from customers by receipt vouchers (not tied to an invoice). */
+  collections: number;
+  /** Money paid to suppliers by payment vouchers. */
+  supplierPaid: number;
   creditOut: number;
   expenses: number;
   grossProfit: number;
@@ -98,8 +117,8 @@ export interface Report {
   count: number;
 }
 
-export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date()): Report {
-  const r: Report = { sales: 0, returns: 0, purchases: 0, cashIn: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0 };
+export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = []): Report {
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   for (const inv of invoices) {
@@ -107,6 +126,17 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
     const total = Number(inv.total);
     if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
       r.sales += total;
+      const its = inv.invoice_items ?? [];
+      if (its.length === 0) r.grossSales += Number(inv.subtotal) || 0;
+      for (const it of its) {
+        const g = Number(it.qty) * Number(it.price);
+        r.grossSales += g;
+        r.lineDiscounts += Math.max(g - Number(it.total), 0);
+        if (it.promo_kind === "bonus") r.bonusValue += Number(it.promo_discount) || 0;
+        else if (it.promo_name) r.promoDiscounts += Number(it.promo_discount) || 0;
+      }
+      r.discounts += Number(inv.discount) || 0;
+      r.extras += Number(inv.extra_total) || 0;
       r.count++;
       if (inv.invoice_type === "cash_sale") r.cashIn += Number(inv.paid_amount) || total;
       else {
@@ -115,14 +145,16 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
       }
       // Profit on sales: line revenue minus cost, less any invoice discount
       for (const it of inv.invoice_items ?? []) {
-        const cost = costMap.get(it.product_id ?? "") ?? 0;
+        const cost = it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0);
         r.grossProfit += Number(it.total) - Number(it.qty) * cost;
       }
       r.grossProfit -= Number(inv.discount) || 0;
+      // Extra charges (delivery, loading...) are income on top of the items.
+      r.grossProfit += Number(inv.extra_total) || 0;
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
       for (const it of inv.invoice_items ?? []) {
-        const cost = costMap.get(it.product_id ?? "") ?? 0;
+        const cost = it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0);
         r.grossProfit -= Number(it.total) - Number(it.qty) * cost;
       }
     } else if (inv.invoice_type === "purchase") {
@@ -131,6 +163,12 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
       r.purchases -= total;
     }
   }
+  for (const p of payments) {
+    if (!inRange(p.created_at, range, now)) continue;
+    if (p.party_type === "customer") r.collections += Number(p.amount) || 0;
+    else r.supplierPaid += Number(p.amount) || 0;
+  }
+  r.cashIn += r.collections;
   r.expenses = expenses.filter((e) => inRange(e.created_at, range, now)).reduce((s, e) => s + Number(e.amount), 0);
   r.netProfit = r.grossProfit - r.expenses;
   return r;
@@ -238,5 +276,72 @@ export function statementInRange(rows: StatementRow[], from: string, to: string)
   if (carried !== null) {
     out.unshift({ date: "", label: t("رصيد سابق"), debit: carried > 0 ? carried : 0, credit: carried < 0 ? -carried : 0, balance: carried });
   }
+  return out;
+}
+
+export interface Aging {
+  /** Not yet 31 days old */
+  d0_30: number;
+  d31_60: number;
+  d61_90: number;
+  over90: number;
+  /** Total still owed (sum of the four buckets). */
+  owed: number;
+  /** Credit in the party's favour when they paid or returned more than they owed. */
+  credit: number;
+  /** Age in days of the oldest unpaid amount (0 when nothing is owed). */
+  oldestDays: number;
+}
+
+/**
+ * How old each unpaid amount is. Payments and returns are applied to the oldest debts first (FIFO).
+ * Opening balance counts as the oldest debt.
+ */
+export function agingBuckets(
+  partyId: string,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+  now = new Date(),
+): Aging {
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  const debts: Array<{ at: number; amount: number }> = [];
+  let credits = 0;
+  const open = Number(opening) || 0;
+  if (open > 0) debts.push({ at: 0, amount: open });
+  else credits += -open;
+  for (const inv of invoices) {
+    if (inv.party_id !== partyId) continue;
+    if (inv.invoice_type === returnType) credits += Number(inv.total) || 0;
+    else if (mainTypes.includes(inv.invoice_type)) {
+      const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
+      if (net > 0) debts.push({ at: new Date(inv.created_at).getTime(), amount: net });
+    }
+  }
+  for (const p of payments) {
+    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    credits += Number(p.amount) || 0;
+  }
+  debts.sort((a, b) => a.at - b.at);
+  for (const d of debts) {
+    const use = Math.min(d.amount, credits);
+    d.amount = round2(d.amount - use);
+    credits = round2(credits - use);
+  }
+  const out: Aging = { d0_30: 0, d31_60: 0, d61_90: 0, over90: 0, owed: 0, credit: round2(credits), oldestDays: 0 };
+  const day = 86_400_000;
+  for (const d of debts) {
+    if (d.amount <= 0) continue;
+    const days = d.at === 0 ? 9999 : Math.max(Math.floor((now.getTime() - d.at) / day), 0);
+    if (days <= 30) out.d0_30 += d.amount;
+    else if (days <= 60) out.d31_60 += d.amount;
+    else if (days <= 90) out.d61_90 += d.amount;
+    else out.over90 += d.amount;
+    out.owed += d.amount;
+    out.oldestDays = Math.max(out.oldestDays, days === 9999 ? 91 : days);
+  }
+  out.owed = round2(out.owed);
   return out;
 }

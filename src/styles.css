@@ -150,6 +150,59 @@
   --sidebar-ring: oklch(0.5 0.09 183);
 }
 
+/* Dark palette: same ink/paper idea, flipped. Tiles keep their saturated colours. */
+.dark {
+  --background: oklch(0.17 0.015 200);
+  --foreground: oklch(0.94 0.008 85);
+  --card: oklch(0.21 0.018 200);
+  --card-foreground: oklch(0.94 0.008 85);
+  --popover: oklch(0.21 0.018 200);
+  --popover-foreground: oklch(0.94 0.008 85);
+  --primary: oklch(0.62 0.1 183);
+  --primary-foreground: oklch(0.99 0.005 180);
+  --primary-soft: oklch(0.3 0.045 185);
+  --primary-deep: oklch(0.72 0.09 183);
+  --secondary: oklch(0.25 0.015 200);
+  --secondary-foreground: oklch(0.9 0.01 85);
+  --muted: oklch(0.25 0.015 200);
+  --muted-foreground: oklch(0.68 0.02 200);
+  --accent: oklch(0.32 0.05 70);
+  --accent-foreground: oklch(0.86 0.08 80);
+  --destructive: oklch(0.62 0.19 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --destructive-soft: oklch(0.32 0.06 27);
+  --success: oklch(0.64 0.14 150);
+  --success-foreground: oklch(0.99 0 0);
+  --success-soft: oklch(0.3 0.05 150);
+  --warning: oklch(0.7 0.14 65);
+  --warning-foreground: oklch(0.99 0 0);
+  --warning-soft: oklch(0.32 0.05 70);
+  --info: oklch(0.68 0.1 225);
+  --info-foreground: oklch(0.99 0 0);
+  --whatsapp: oklch(0.7 0.17 150);
+  --whatsapp-foreground: oklch(0.99 0 0);
+  --border: oklch(0.29 0.015 200);
+  --input: oklch(0.33 0.015 200);
+  --ring: oklch(0.62 0.1 183);
+
+  --shadow-card: 0 1px 0 oklch(1 0 0 / 4%), 0 1px 3px oklch(0 0 0 / 40%);
+  --shadow-float: 0 -8px 24px oklch(0 0 0 / 55%);
+
+  --chart-1: oklch(0.62 0.1 183);
+  --chart-2: oklch(0.7 0.14 65);
+  --chart-3: oklch(0.62 0.19 27);
+  --chart-4: oklch(0.68 0.1 225);
+  --chart-5: oklch(0.64 0.14 150);
+  --sidebar: oklch(0.17 0.015 200);
+  --sidebar-foreground: oklch(0.94 0.008 85);
+  --sidebar-primary: oklch(0.62 0.1 183);
+  --sidebar-primary-foreground: oklch(0.99 0.005 180);
+  --sidebar-accent: oklch(0.25 0.015 200);
+  --sidebar-accent-foreground: oklch(0.9 0.01 85);
+  --sidebar-border: oklch(0.29 0.015 200);
+  --sidebar-ring: oklch(0.62 0.1 183);
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

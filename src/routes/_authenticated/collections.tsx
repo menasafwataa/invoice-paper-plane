@@ -1,0 +1,158 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { ChevronLeft, HandCoins, MessageCircle, Printer } from "lucide-react";
+import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { agingBuckets, type Aging } from "@/lib/accounting";
+import { formatMoney } from "@/lib/format";
+import { collectionsHtml, openWhatsapp, printHtml } from "@/lib/share";
+import type { Party, PartyKind } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/collections")({
+  head: () => ({
+    meta: [
+      { title: "التحصيلات — المندوب" },
+      { name: "description", content: "أعمار ديون العملاء والموردين: من يتأخر في السداد ومنذ متى، مع تذكير واتساب." },
+      { property: "og:title", content: "التحصيلات — المندوب" },
+      { property: "og:description", content: "أعمار الديون وتذكير العملاء بالسداد." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([
+      qc.ensureQueryData(partiesQuery("customers")),
+      qc.ensureQueryData(partiesQuery("suppliers")),
+      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(settingsQuery()),
+    ]),
+  component: Collections,
+});
+
+const BUCKETS: Array<[keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">, string, string]> = [
+  ["d0_30", "حتى 30 يوم", "text-success"],
+  ["d31_60", "31–60", "text-warning"],
+  ["d61_90", "61–90", "text-warning"],
+  ["over90", "+90", "text-destructive"],
+];
+
+function Collections() {
+  const [kind, setKind] = useState<PartyKind>("customers");
+  const [search, setSearch] = useState("");
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+
+  const isCustomer = kind === "customers";
+  const partyType = isCustomer ? "customer" : "supplier";
+  const parties = isCustomer ? customers : suppliers;
+
+  const rows = parties
+    .map((p) => ({ party: p, aging: agingBuckets(p.id, p.opening_balance, invoices, payments, partyType) }))
+    .filter((r) => r.aging.owed > 0.004)
+    .sort((a, b) => b.aging.owed - a.aging.owed);
+
+  const s = search.trim().toLowerCase();
+  const list = rows.filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+
+  const totalOwed = rows.reduce((sum, r) => sum + r.aging.owed, 0);
+  const bucketTotals = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: rows.reduce((sum, r) => sum + r.aging[key], 0) }));
+
+  const printList = () =>
+    printHtml(
+      collectionsHtml(
+        settings.store_name || t("مبيعاتي"),
+        isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
+        list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+        settings.currency,
+      ),
+    );
+
+  const remind = (p: Party, aging: Aging) => {
+    const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed} {currency}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
+      name: p.name,
+      store: settings.store_name || t("مبيعاتي"),
+      owed: formatMoney(aging.owed),
+      currency: settings.currency,
+    });
+    openWhatsapp(text, p.phone, settings.whatsapp_country_code);
+  };
+
+  return (
+    <div>
+      <PageHeader back title={t("التحصيلات وأعمار الديون")} />
+      <div className="flex gap-1.5">
+        <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("customers")}>
+          {t("العملاء")}
+        </Button>
+        <Button size="chip" variant={!isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("suppliers")}>
+          {t("الموردين")}
+        </Button>
+      </div>
+
+      <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+        <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
+        <p className="mt-1 font-display text-3xl font-extrabold">
+          {formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
+        </p>
+        <p className="mt-1 text-xs opacity-80">{rows.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
+      </div>
+
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        {bucketTotals.map((b) => (
+          <div key={b.key} className="rounded-xl border border-border bg-card p-2 text-center shadow-card">
+            <p className="text-[10px] text-muted-foreground">{t(b.label)}</p>
+            <p className={`mt-0.5 text-sm font-bold ${b.cls}`}>{formatMoney(b.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 flex gap-2">
+        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0}><Printer className="size-5" /></Button>
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {list.map(({ party: p, aging }) => (
+          <div key={p.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="flex items-center gap-2">
+              <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
+                <p className="truncate font-bold">{p.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })}
+                  {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: formatMoney(aging.credit) }) : ""}
+                </p>
+              </Link>
+              {isCustomer && (
+                <Button variant="whatsapp" size="icon" aria-label={t("تذكير واتساب")} onClick={() => remind(p, aging)}>
+                  <MessageCircle className="size-5" />
+                </Button>
+              )}
+              <span className="text-lg font-bold text-destructive">{formatMoney(aging.owed)}</span>
+            </div>
+            <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
+              {BUCKETS.map(([key, label, cls]) => (
+                <span key={key} className="flex-1 rounded-lg bg-secondary px-1 py-1 text-center">
+                  <span className="block text-[9px] text-muted-foreground">{t(label)}</span>
+                  <span className={`block text-[11px] font-bold ${cls}`}>{formatMoney(aging[key])}</span>
+                </span>
+              ))}
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
+            </Link>
+          </div>
+        ))}
+        {list.length === 0 && (
+          <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
+        )}
+      </div>
+    </div>
+  );
+}

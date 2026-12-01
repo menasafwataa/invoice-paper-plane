@@ -7,7 +7,8 @@ import { deleteInvoice, invoiceQuery, invoicesQuery, partiesQuery, paymentsQuery
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { INVOICE_TYPE_LABELS, isPurchaseSide } from "@/lib/types";
+import { printViaBluetooth } from "@/lib/bluetooth-print";
+import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,10 @@ function InvoiceDetail() {
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
   const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, allInvoices, payments, purchaseSide ? "supplier" : "customer");
 
+  const hasReturns = allInvoices.some((i) => i.ref_invoice_id === invoice.id);
+  const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
+  const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
+
   const doDelete = async () => {
     setBusy(true);
     try {
@@ -95,6 +100,34 @@ function InvoiceDetail() {
     }
   };
 
+  /** Shares the invoice PDF straight to the customer's WhatsApp chat when a phone is known. */
+  const pdfWhatsapp = async () => {
+    setBusy(true);
+    try {
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
+      if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
+      if (result === "downloaded") {
+        toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
+        openWhatsapp(t("فاتورة {n}", { n: invoice.number ?? "" }), invoice.party_phone, settings.whatsapp_country_code);
+      }
+      if (result === "needs-tap") {
+        toast(t("ملف الفاتورة جاهز"), {
+          duration: 30_000,
+          action: {
+            label: t("مشاركة"),
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+            },
+          },
+        });
+      }
+    } catch {
+      toast.error(t("تعذر إنشاء ملف الفاتورة"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="pb-24">
       <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
@@ -109,7 +142,8 @@ function InvoiceDetail() {
           <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold">{it.product_name}</p>
-              <p className="text-xs text-muted-foreground">{formatMoney(it.qty)} {it.unit} × {formatMoney(it.price)}</p>
+              <p className="text-xs text-muted-foreground">{formatMoney(it.qty)} {it.unit} × {formatMoney(it.price)}{Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}</p>
+              {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? ` (${t("وفّر")} ${formatMoney(it.promo_discount ?? 0)})` : ""}</p>}
             </div>
             <span className="font-bold">{formatMoney(it.total)}</span>
           </div>
@@ -118,6 +152,10 @@ function InvoiceDetail() {
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <Line label={t("الإجمالي الفرعي")} value={formatMoney(invoice.subtotal)} />
         <Line label={t("الخصم")} value={formatMoney(invoice.discount)} />
+        {items.some((it) => Number(it.promo_discount) > 0) && <Line label={t("منها عروض الكميات (داخل أسعار البنود)")} value={formatMoney(items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0))} />}
+        {invoiceExtras(invoice).map((e, i) => (
+          <Line key={i} label={e.name} value={formatMoney(e.amount)} />
+        ))}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings.currency}</span>
@@ -137,13 +175,36 @@ function InvoiceDetail() {
         </div>
       </div>
 
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {!hasReturns && (
+          <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
+            {t("تعديل الفاتورة")}
+          </Button>
+        )}
+        {canReturn && (
+          <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: invoice.invoice_type === "purchase" ? "purchase_return" : "sale_return", return_of: invoice.id } })}>
+            {t("عمل مرتجع")}
+          </Button>
+        )}
+        <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), copy: invoice.id } })}>
+          {t("نسخ الفاتورة")}
+        </Button>
+      </div>
+
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
-        <div className="mx-auto grid max-w-lg grid-cols-4 gap-2">
-          <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(invoiceHtml(invoice, items, settings, bal))}>
+        <div className="mx-auto grid max-w-lg grid-cols-5 gap-2">
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={async () => {
+            // Native Android app: try the paired Bluetooth thermal printer first.
+            if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
+            printHtml(invoiceHtml(invoice, items, settings, bal));
+          }}>
             <Printer />  {t("طباعة")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code)}>
             <MessageCircle />  {t("واتساب")}
+          </Button>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>
+            <FileDown />  {t("PDF واتساب")}
           </Button>
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
             <FileDown />  {t("مشاركة PDF")}

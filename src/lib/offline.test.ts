@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
+import { parseSnapshot, serializeSnapshot } from "./offline-cache";
+import type { NewInvoice } from "./data";
+
+const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
+
+describe("offline queue", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("keeps entries per user and in order", () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(2), [], 2000);
+    enqueueInvoice("u2", inv(3), [], 3000);
+    expect(readQueue("u1").map((q) => q.invoice.total)).toEqual([1, 2]);
+    expect(readQueue("u2")).toHaveLength(1);
+  });
+
+  it("flushes oldest first and empties the queue", async () => {
+    enqueueInvoice("u1", inv(2), [], 2000);
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const order: number[] = [];
+    const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
+    expect(order).toEqual([1, 2]);
+    expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
+  });
+
+  it("keeps a failed entry with its error and continues", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(2), [], 2000);
+    const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
+    expect(r).toEqual({ sent: 1, failed: 1, remaining: 1 });
+    const left = readQueue("u1");
+    expect(left[0]!.attempts).toBe(1);
+    expect(left[0]!.lastError).toBe("rejected");
+  });
+
+  it("does nothing while offline", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
+    expect(r).toEqual({ sent: 0, failed: 0, remaining: 1 });
+  });
+
+  it("ignores corrupt storage", () => {
+    expect(parseQueue("{bad")).toEqual([]);
+    expect(parseSnapshot("nope")).toEqual({});
+    expect(parseSnapshot(serializeSnapshot({ products: { data: [1], savedAt: 5 } })).products?.data).toEqual([1]);
+  });
+});
+
+import { paperCss, paperWidthPx } from "./print-settings";
+import { adsAllowedOn } from "./ads-config";
+describe("print + ads settings", () => {
+  it("fits receipt paper", () => {
+    expect(paperCss("thermal58")).toContain("size:58mm auto");
+    expect(paperCss("thermal80")).toContain("size:80mm auto");
+    expect(paperCss("a4")).toContain("margin:10mm");
+    expect(paperWidthPx("thermal58")).toBeLessThan(paperWidthPx("thermal80"));
+  });
+  it("never shows ads while ads are disabled or on invoice screens", () => {
+    expect(adsAllowedOn("/")).toBe(false);
+    expect(adsAllowedOn("/new-invoice")).toBe(false);
+  });
+});

@@ -1,0 +1,252 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
+import { addWarehouse, productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
+import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/warehouses")({
+  head: () => ({
+    meta: [
+      { title: "المخازن والتحويلات — المندوب" },
+      { name: "description", content: "المخزن الرئيسي ومخازن سيارات المندوبين، والتحويلات بينها." },
+      { property: "og:title", content: "المخازن والتحويلات — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([
+      qc.ensureQueryData(warehousesQuery()),
+      qc.ensureQueryData(stockQuery()),
+      qc.ensureQueryData(transfersQuery()),
+      qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
+    ]),
+  component: WarehousesPage,
+});
+
+function WarehousesPage() {
+  const { data: warehouses } = useSuspenseQuery(warehousesQuery());
+  const { data: stock } = useSuspenseQuery(stockQuery());
+  const { data: transfers } = useSuspenseQuery(transfersQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const qc = useQueryClient();
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [whName, setWhName] = useState("");
+  const [whMember, setWhMember] = useState("");
+  const [toDelete, setToDelete] = useState<string | null>(null);
+  const [trOpen, setTrOpen] = useState(false);
+  const [trFrom, setTrFrom] = useState("");
+  const [trTo, setTrTo] = useState("");
+  const [trProduct, setTrProduct] = useState("");
+  const [trQty, setTrQty] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const me = team?.me ?? null;
+  const members = team?.members ?? [];
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const myVehicle = warehouses.find((w) => w.kind === "vehicle" && w.member_id === me?.user_id) ?? null;
+  const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? null;
+  const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name || members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
+  const whNameOf = (id: string) => warehouses.find((w) => w.id === id)?.name ?? "—";
+
+  /** Per-warehouse stock lines (product name resolved from the catalog). */
+  const stockByWarehouse = useMemo(() => {
+    const map = new Map<string, Array<{ name: string; qty: number }>>();
+    for (const s of stock) {
+      if (!Number(s.qty)) continue;
+      const name = products.find((p) => p.id === s.product_id)?.name ?? "—";
+      const list = map.get(s.warehouse_id) ?? [];
+      list.push({ name, qty: Number(s.qty) });
+      map.set(s.warehouse_id, list);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    return map;
+  }, [stock, products]);
+
+  const openTransfer = () => {
+    if (isAdmin) {
+      setTrFrom(mainWarehouse?.id ?? warehouses[0]?.id ?? "");
+      setTrTo(myVehicle?.id ?? warehouses.find((w) => w.id !== (mainWarehouse?.id ?? ""))?.id ?? "");
+    } else if (myVehicle) {
+      setTrFrom(myVehicle.id);
+      setTrTo(mainWarehouse?.id ?? "");
+    }
+    setTrProduct("");
+    setTrQty("");
+    setTrOpen(true);
+  };
+
+  const saveWarehouse = async () => {
+    if (!whName.trim()) return void toast.error(t("اكتب اسم المخزن"));
+    setBusy(true);
+    try {
+      await addWarehouse(whName.trim(), whMember || null);
+      await qc.invalidateQueries({ queryKey: ["warehouses"] });
+      setAddOpen(false);
+      setWhName("");
+      toast.success(t("تم إنشاء المخزن"));
+    } catch (e) {
+      toast.error((e as Error)?.message || t("تعذر الحفظ"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doTransfer = async () => {
+    const v = parseNumber(trQty);
+    if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
+    setBusy(true);
+    try {
+      await transferStock(trFrom, trTo, trProduct, v);
+      await qc.invalidateQueries({ queryKey: ["product_stock"] });
+      await qc.invalidateQueries({ queryKey: ["stock_transfers"] });
+      setTrOpen(false);
+      toast.success(t("تم التحويل"));
+    } catch (e) {
+      const msg = (e as Error)?.message || "";
+      if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
+      else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
+      else toast.error(t("تعذر التحويل"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await removeWarehouse(id);
+      await qc.invalidateQueries({ queryKey: ["warehouses"] });
+      toast.success(t("تم حذف المخزن"));
+    } catch {
+      toast.error(t("تعذر حذف المخزن — احذف المخازن غير الفارغة أولاً"));
+    }
+  };
+
+  const canTransfer = isAdmin || !!myVehicle;
+
+  return (
+    <div>
+      <PageHeader
+        back
+        title={t("المخازن والتحويلات")}
+        actions={
+          <span className="flex gap-1.5">
+            {isAdmin && <Button variant="outline" onClick={() => setAddOpen(true)}><Plus /> {t("مخزن سيارة")}</Button>}
+            {canTransfer && <Button onClick={openTransfer}><ArrowLeftRight /> {t("تحويل")}</Button>}
+          </span>
+        }
+      />
+      {!isAdmin && !myVehicle && (
+        <p className="mb-3 rounded-xl bg-secondary p-3 text-xs text-muted-foreground">{t("لا يوجد مخزن سيارة مرتبط بك بعد — اطلب من المدير إنشاءه.")}</p>
+      )}
+      <div className="space-y-3">
+        {warehouses.map((w) => {
+          const lines = stockByWarehouse.get(w.id) ?? [];
+          const totalQty = lines.reduce((s, l) => s + l.qty, 0);
+          return (
+            <div key={w.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-2 font-bold">
+                  <WarehouseIcon className="size-4 text-primary" />
+                  {w.name}
+                  {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
+                </p>
+                <span className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatMoney(totalQty) })}</span>
+                  {isAdmin && w.kind === "vehicle" && (
+                    <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
+                  )}
+                </span>
+              </div>
+              {lines.length > 0 ? (
+                <ul className="mt-2 divide-y divide-border text-sm">
+                  {lines.slice(0, 8).map((l) => (
+                    <li key={l.name} className="flex items-center justify-between py-1">
+                      <span>{l.name}</span>
+                      <b>{formatMoney(l.qty)}</b>
+                    </li>
+                  ))}
+                  {lines.length > 8 && <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: lines.length - 8 })}</li>}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">{t("لا يوجد رصيد في هذا المخزن")}</p>
+              )}
+            </div>
+          );
+        })}
+        {warehouses.length === 0 && <EmptyState>{t("لا توجد مخازن بعد")}</EmptyState>}
+      </div>
+
+      <h2 className="mt-5 mb-2 text-sm font-bold">{t("آخر التحويلات")}</h2>
+      <div className="space-y-2">
+        {transfers.map((tr) => (
+          <div key={tr.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold">{tr.product_name || "—"} — {formatMoney(tr.qty)}</p>
+              <p className="text-xs text-muted-foreground">{whNameOf(tr.from_warehouse)} ← {whNameOf(tr.to_warehouse)}</p>
+            </div>
+            <p className="text-xs text-muted-foreground">{formatDateTime(tr.created_at)}</p>
+          </div>
+        ))}
+        {transfers.length === 0 && <EmptyState>{t("لا توجد تحويلات بعد")}</EmptyState>}
+      </div>
+
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("مخزن سيارة جديد")}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <Input value={whName} onChange={(e) => setWhName(e.target.value)} placeholder={t("اسم المخزن (مثال: سيارة أحمد)")} />
+            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={whMember} onChange={(e) => setWhMember(e.target.value)} aria-label={t("المندوب")}>
+              <option value="">{t("بدون مندوب محدد")}</option>
+              {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
+            </select>
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={saveWarehouse} disabled={busy}>{busy ? "..." : t("إنشاء")}</Button>
+            <Button variant="outline" onClick={() => setAddOpen(false)}>{t("إلغاء")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={trOpen} onOpenChange={setTrOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("تحويل بين المخازن")}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <label className="text-xs font-semibold text-muted-foreground">{t("من")}</label>
+            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trFrom} onChange={(e) => setTrFrom(e.target.value)} aria-label={t("من مخزن")} disabled={!isAdmin && !!myVehicle}>
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+            <label className="text-xs font-semibold text-muted-foreground">{t("إلى")}</label>
+            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trTo} onChange={(e) => setTrTo(e.target.value)} aria-label={t("إلى مخزن")}>
+              {warehouses.filter((w) => w.id !== trFrom).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+            <label className="text-xs font-semibold text-muted-foreground">{t("الصنف")}</label>
+            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trProduct} onChange={(e) => setTrProduct(e.target.value)} aria-label={t("الصنف")}>
+              <option value="">{t("اختر الصنف")}</option>
+              {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <Input placeholder={t("الكمية")} inputMode="decimal" value={trQty} onChange={(e) => setTrQty(e.target.value)} />
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={doTransfer} disabled={busy}>{busy ? "..." : t("تحويل")}</Button>
+            <Button variant="outline" onClick={() => setTrOpen(false)}>{t("إلغاء")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المخزن")} description={t("يُحذف المخزن ورصيده فيه. لا يمكن التراجع.")} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
+    </div>
+  );
+}

@@ -1,11 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, ClipboardList, Coins, Languages, LogOut, Percent, Save, UserCog } from "lucide-react";
-import { saveSettings, settingsQuery } from "@/lib/data";
+import { Building2, Bell, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
+import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { lockNow } from "@/lib/lock";
+import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney } from "@/lib/format";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -14,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TeamSection } from "@/components/app/TeamSection";
 import { useSignOut } from "@/hooks/use-sign-out";
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -27,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(settingsQuery()),
+  loader: ({ context: { queryClient } }) => Promise.all([queryClient.ensureQueryData(settingsQuery()), queryClient.ensureQueryData(teamQuery()).catch(() => null)]),
   component: SettingsPage,
 });
 
@@ -59,6 +64,51 @@ function timeoutLabel(m: number) {
   return t("بعد {n} دقيقة بدون استخدام", { n: formatMoney(m) });
 }
 
+/** Manager notification thresholds (admins only; hidden for reps and older databases). */
+function NotifySection() {
+  const { data } = useQuery(teamQuery());
+  const qc = useQueryClient();
+  const me = data?.me ?? null;
+  const company = data?.company ?? null;
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const [over, setOver] = useState("");
+  const [pct, setPct] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  if (!isAdmin || !company) return null;
+  if (!loaded) {
+    setOver(String(company.notify_invoice_over ?? 5000));
+    setPct(String(company.notify_discount_pct ?? 3));
+    setLoaded(true);
+  }
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await setNotifyThresholds(company.id, Math.max(Number(over) || 0, 0), Math.min(Math.max(Number(pct) || 0, 0), 100));
+      await qc.invalidateQueries({ queryKey: ["team"] });
+      toast.success(t("تم حفظ التنبيهات"));
+    } catch {
+      toast.error(t("تعذر الحفظ"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+      <div className="flex items-center gap-2 font-bold"><Bell className="size-5 text-warning" /> {t("تنبيهات المدير")}</div>
+      <p className="-mt-1.5 text-xs text-muted-foreground">{t("يصلك تنبيه في شاشة التنبيهات عند تجاوز هذه الحدود. صفر يعني إيقاف التنبيه.")}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t("فاتورة بيع أكبر من")} htmlFor="ntf-over"><Input id="ntf-over" inputMode="decimal" value={over} onChange={(e) => setOver(e.target.value)} /></Field>
+        <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct"><Input id="ntf-pct" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></Field>
+      </div>
+      <Button variant="outline" className="w-full" onClick={save} disabled={busy}>{busy ? "..." : t("حفظ التنبيهات")}</Button>
+    </section>
+  );
+}
+
 function SettingsPage() {
   const { data: s } = useSuspenseQuery(settingsQuery());
   const { user } = Route.useRouteContext();
@@ -74,8 +124,11 @@ function SettingsPage() {
   const [pricingMode, setPricingMode] = useState(s.pricing_mode);
   const [repName, setRepName] = useState(s.rep_name ?? "");
   const [repPhone, setRepPhone] = useState(s.rep_phone ?? "");
-  const hasPin = false;
-  const [lockOn] = useState(false);
+  const [logoPath, setLogoPath] = useState(s.logo_path ?? "");
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoRef = useRef<HTMLInputElement>(null);
+  const hasPin = !!s.app_pin_hash;
+  const [lockOn, setLockOn] = useState(hasPin);
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newPin2, setNewPin2] = useState("");
@@ -83,6 +136,16 @@ function SettingsPage() {
   const [pinForDelete, setPinForDelete] = useState(s.pin_for_delete ?? false);
   const [saving, setSaving] = useState(false);
   const [langBusy, setLangBusy] = useState(false);
+  const [paper, setPaperState] = useState<Paper>(getPaper());
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmAccount, setConfirmAccount] = useState(false);
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
+
+  const THEMES: Array<[Theme, string, ReactNode]> = [
+    ["light", "فاتح", <Sun key="l" className="size-4" />],
+    ["dark", "داكن", <Moon key="d" className="size-4" />],
+    ["system", "تلقائي", <MonitorSmartphone key="s" className="size-4" />],
+  ];
 
   const changeLanguage = async (code: Lang) => {
     setLangBusy(true);
@@ -113,7 +176,7 @@ function SettingsPage() {
     }
     setSaving(true);
     try {
-      const pinHash = null as string | null; void (lockOn ? (changingPin ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null);
+      const pinHash = lockOn ? (changingPin ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null;
       await saveSettings({
         store_name: storeName.trim(),
         phone: phone.trim() || null,
@@ -122,6 +185,7 @@ function SettingsPage() {
         currency_code: currencyCode || null,
         whatsapp_country_code: countryCode.replace(/\D/g, "") || "20",
         invoice_footer: footer.trim() || null,
+        logo_path: logoPath || null,
         pricing_mode: pricingMode,
         rep_name: repName.trim() || null,
         rep_phone: repPhone.trim() || null,
@@ -159,6 +223,16 @@ function SettingsPage() {
           </Select>
         </Section>
 
+        <Section icon={<Moon className="size-5 text-info" />} title={t("المظهر")} hint={t("تلقائي يتبع إعداد الهاتف")}>
+          <div className="grid grid-cols-3 gap-2">
+            {THEMES.map(([key, label, icon]) => (
+              <Button key={key} variant={theme === key ? "default" : "outline"} onClick={() => setTheme(key)}>
+                {icon} {t(label)}
+              </Button>
+            ))}
+          </div>
+        </Section>
+
         <Section icon={<Coins className="size-5 text-warning" />} title={t("العملة")} hint={t("تظهر بجانب المبالغ في الشاشات والفواتير")}>
           <Field label={t("نوع العملة")}>
             <Select value={currencyCode} onValueChange={pickCurrency}>
@@ -183,6 +257,26 @@ function SettingsPage() {
           <Field label={t("الهاتف")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" /></Field>
           <Field label={t("العنوان")}><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder={t("المدينة — الشارع")} /></Field>
           <Field label={t("كود دولة واتساب")}><Input value={countryCode} onChange={(e) => setCountryCode(e.target.value)} inputMode="numeric" dir="ltr" placeholder="20" /></Field>
+          <Field label={t("شعار الشركة (يظهر على الفاتورة المطبوعة وPDF)")}>
+            <input ref={logoRef} type="file" accept="image/*" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              setLogoBusy(true);
+              try {
+                setLogoPath(await uploadLogo(user.id, f));
+                toast.success(t("تم رفع الشعار — احفظ الإعدادات"));
+              } catch {
+                toast.error(t("تعذر رفع الشعار — تأكد أن التخزين مفعّل"));
+              } finally {
+                setLogoBusy(false);
+              }
+            }} />
+            <div className="flex items-center gap-3">
+              <Button type="button" variant="outline" onClick={() => logoRef.current?.click()} disabled={logoBusy}>{logoBusy ? "..." : t("اختر صورة الشعار")}</Button>
+              {logoPath && logoUrl(logoPath) && <img src={logoUrl(logoPath) as string} alt={t("الشعار")} className="h-12 w-12 rounded-lg border border-border object-contain" />}
+              {logoPath && <Button type="button" variant="ghost" className="text-destructive" onClick={() => setLogoPath("")}>{t("إزالة")}</Button>}
+            </div>
+          </Field>
         </Section>
 
         <Section icon={<UserCog className="size-5 text-info" />} title={t("بيانات المندوب")} hint={t("تظهر في أعلى الشاشة الرئيسية بجانب اسم الشركة")}>
@@ -197,6 +291,65 @@ function SettingsPage() {
           </div>
         </Section>
 
+        <Section icon={<Printer className="size-5 text-info" />} title={t("الطباعة")} hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}>
+          <div className="grid grid-cols-3 gap-2">
+            {PAPERS.map((p) => (
+              <Button key={p.key} variant={paper === p.key ? "default" : "outline"} className="h-auto min-h-10 whitespace-normal px-1 text-xs" onClick={() => { setPaper(p.key); setPaperState(p.key); }}>
+                {t(p.label)}
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}</p>
+        </Section>
+
+        <TeamSection />
+
+        <Section icon={<Lock className="size-5 text-success" />} title={t("قفل البرنامج برقم سري")} hint={t("يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.")}>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}><Lock /> {t("تفعيل القفل")}</Button>
+            <Button variant={!lockOn ? "default" : "outline"} onClick={() => setLockOn(false)}><LockOpen /> {t("بدون قفل")}</Button>
+          </div>
+          {lockOn && (
+            <>
+              {hasPin && <Field label={t("الرقم السري الحالي")} htmlFor="cur-pin"><Input id="cur-pin" type="password" inputMode="numeric" value={currentPin} onChange={(e) => setCurrentPin(e.target.value)} placeholder="••••" /></Field>}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={hasPin ? t("رقم سري جديد") : t("الرقم السري")} htmlFor="new-pin"><Input id="new-pin" type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="••••" /></Field>
+                <Field label={t("تأكيد الرقم")} htmlFor="new-pin2"><Input id="new-pin2" type="password" inputMode="numeric" value={newPin2} onChange={(e) => setNewPin2(e.target.value)} placeholder="••••" /></Field>
+              </div>
+              <Field label={t("متى يُقفل البرنامج؟")}>
+                <Select value={String(lockTimeout)} onValueChange={(v) => setLockTimeout(Number(v))}>
+                  <SelectTrigger aria-label={t("وقت القفل")}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {LOCK_TIMEOUTS.map((m) => (
+                      <SelectItem key={m} value={String(m)}>{timeoutLabel(m)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={pinForDelete} onChange={(e) => setPinForDelete(e.target.checked)} />
+                {t("اطلب الرقم السري قبل حذف فاتورة أو سند")}
+              </label>
+              {hasPin && (
+                <Button variant="outline" className="w-full" onClick={() => lockNow()}><Lock /> {t("اقفل البرنامج الآن")}</Button>
+              )}
+            </>
+          )}
+        </Section>
+
+        <NotifySection />
+
+        <Section icon={<ShieldCheck className="size-5 text-success" />} title={t("الخصوصية وبياناتك")}>
+          <Link to="/privacy" className="block text-sm font-semibold text-primary">{t("سياسة الخصوصية")}</Link>
+          <Button variant="outline" className="w-full text-destructive" onClick={() => setConfirmDelete(true)}>
+            <Trash2 /> {t("حذف بياناتي")}
+          </Button>
+          <p className="text-xs text-muted-foreground">{t("يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.")}</p>
+          <Button variant="outline" className="w-full text-destructive" onClick={() => setConfirmAccount(true)}>
+            <Trash2 /> {t("حذف حسابي نهائياً")}
+          </Button>
+        </Section>
+
         <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
           <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
         </Section>
@@ -208,6 +361,38 @@ function SettingsPage() {
           <LogOut /> {t("تسجيل الخروج")}
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirmAccount}
+        onOpenChange={setConfirmAccount}
+        title={t("حذف حسابي نهائياً")}
+        description={t("سيتم حذف حسابك وكل بياناته نهائياً (وبيانات الشركة إن كنت مالكها الوحيد). لا يمكن التراجع.")}
+        confirmLabel={t("نعم، احذف حسابي")}
+        onConfirm={async () => {
+          try {
+            await deleteMyAccount();
+            toast.success(t("تم حذف حسابك"));
+            await signOut();
+          } catch (e) {
+            toast.error((e as Error)?.message || t("تعذر حذف الحساب"));
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={t("حذف بياناتي")}
+        description={t("سيتم مسح كل بياناتك نهائياً ولا يمكن استرجاعها. تأكد من أخذ نسخة احتياطية أولاً.")}
+        confirmLabel={t("نعم، احذف كل شيء")}
+        onConfirm={async () => {
+          try {
+            await deleteMyData();
+            await qc.invalidateQueries();
+            toast.success(t("تم حذف بياناتك"));
+          } catch {
+            toast.error(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
+          }
+        }}
+      />
     </div>
   );
 }

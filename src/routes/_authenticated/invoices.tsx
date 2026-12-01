@@ -1,13 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesQuery } from "@/lib/data";
-import { INVOICE_TYPE_LABELS, type InvoiceType } from "@/lib/types";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
+import { formatDate, formatDateTime, formatMoney, round2 } from "@/lib/format";
+import { downloadCsv } from "@/lib/csv";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
 
@@ -43,14 +46,36 @@ export const TYPE_BADGE: Record<InvoiceType, string> = {
   purchase_return: "bg-tile-8",
 };
 
+/** Unpaid remainder; returns and fully-paid invoices have none. */
+export function invoiceRemaining(inv: Invoice): number {
+  if (inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return") return 0;
+  return round2(Math.max(Number(inv.total) - Number(inv.paid_amount), 0));
+}
+
+/** Local calendar day (yyyy-mm-dd) for date-range filtering. */
+export function localDay(iso: string | Date): string {
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function InvoicesPage() {
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [priceOpen, setPriceOpen] = useState(false);
+  const [priceQuery, setPriceQuery] = useState("");
 
   const s = search.trim().toLowerCase();
   const filtered = invoices.filter((inv) => {
     if (filter !== "all" && inv.invoice_type !== filter) return false;
+    const day = localDay(inv.created_at);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
     if (!s) return true;
     const hay = [inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], formatDateTime(inv.created_at), new Date(inv.created_at).toLocaleDateString("en-GB"), String(inv.total), formatMoney(inv.total)]
       .join(" ")
@@ -58,14 +83,40 @@ function InvoicesPage() {
     return hay.includes(s);
   });
 
+  const exportCsv = () =>
+    downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [
+      [t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"), t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات")],
+      ...filtered.map((inv) => [
+        inv.number ?? "",
+        INVOICE_TYPE_LABELS[inv.invoice_type],
+        inv.party_name ?? "",
+        formatDateTime(inv.created_at),
+        Number(inv.subtotal),
+        Number(inv.discount),
+        Number(inv.extra_total) || 0,
+        Number(inv.total),
+        Number(inv.paid_amount),
+        invoiceRemaining(inv),
+        inv.notes ?? "",
+      ]),
+    ]);
+
   return (
     <div>
       <PageHeader
         title={t("الفواتير")}
         actions={
-          <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
-            <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
+              <SearchCheck className="size-5" />
+            </Button>
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={filtered.length === 0}>
+              <FileSpreadsheet className="size-5" />
+            </Button>
+            <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
+              <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
+            </Button>
+          </div>
         }
       />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
@@ -75,7 +126,30 @@ function InvoicesPage() {
             {t(f.label)}
           </Button>
         ))}
+        <Button size="chip" variant={showFilters || from || to || unpaidOnly ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
+          <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
+        </Button>
       </div>
+      {showFilters && (
+        <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
+          <label className="space-y-1 text-xs text-muted-foreground">
+            {t("من تاريخ")}
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="space-y-1 text-xs text-muted-foreground">
+            {t("إلى تاريخ")}
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <Button size="chip" variant={unpaidOnly ? "chipActive" : "chip"} className="col-span-2" onClick={() => setUnpaidOnly((v) => !v)}>
+            {t("غير المسددة بالكامل فقط")}
+          </Button>
+          {(from || to || unpaidOnly) && (
+            <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); }}>
+              {t("مسح الفلاتر")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="mt-3 space-y-2">
         {filtered.map((inv) => (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -91,6 +165,44 @@ function InvoicesPage() {
         ))}
         {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
       </div>
+
+      <Dialog open={priceOpen} onOpenChange={setPriceOpen}>
+        <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("الاستعلام عن سعر شراء صنف (من فواتير الموردين)")}</DialogTitle></DialogHeader>
+          <Input autoFocus value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder={t("اسم الصنف")} aria-label={t("اسم الصنف")} />
+          <PurchasePriceResults query={priceQuery} invoices={invoices} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** Past purchase prices for an item name, newest first, each linked to its invoice. */
+function PurchasePriceResults({ query, invoices }: { query: string; invoices: Invoice[] }) {
+  const q = query.trim().toLowerCase();
+  const rows = q
+    ? invoices
+        .filter((i) => i.invoice_type === "purchase")
+        .flatMap((i) =>
+          (i.invoice_items ?? [])
+            .filter((it) => it.product_name.toLowerCase().includes(q))
+            .map((it) => ({ key: `${i.id}-${it.product_name}-${it.price}`, name: it.product_name, supplier: i.party_name, date: i.created_at, price: Number(it.price), qty: Number(it.qty), unit: it.unit, invoiceId: i.id })),
+        )
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    : [];
+  if (!q) return <p className="py-4 text-center text-sm text-muted-foreground">{t("اكتب اسم الصنف للبحث في فواتير الشراء")}</p>;
+  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير شراء بهذا الاسم")}</p>;
+  return (
+    <div className="mt-2 space-y-1.5">
+      {rows.slice(0, 50).map((r) => (
+        <Link key={r.key} to="/invoice/$id" params={{ id: r.invoiceId }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{r.name}</p>
+            <p className="text-xs text-muted-foreground">{r.supplier || t("مورد")} • {formatDate(r.date)} • {formatMoney(r.qty)} {r.unit}</p>
+          </div>
+          <span className="text-sm font-bold text-primary">{formatMoney(r.price)}</span>
+        </Link>
+      ))}
     </div>
   );
 }

@@ -1,22 +1,33 @@
 import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
-import { settingsQuery } from "@/lib/data";
-import { getLang, isLang, setLang } from "@/lib/i18n";
+import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
+import { saveInvoice, settingsQuery } from "@/lib/data";
+import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { toast } from "sonner";
+import { getLang, isLang, setLang, t } from "@/lib/i18n";
+import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, context }) => {
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+    let user = !error ? data.user : null;
+    if (!user && isOfflineNow()) {
+      // No connection: the stored session opens the app with its offline cache.
+      const { data: s } = await supabase.auth.getSession();
+      user = s.session?.user ?? null;
+    }
+    if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
-    return { user: data.user };
+    hydrateOfflineCache(context.queryClient, user.id);
+    return { user };
   },
   component: AppLayout,
 });
@@ -26,17 +37,59 @@ const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
 function AppLayout() {
   const { user } = Route.useRouteContext();
   const { pathname } = useLocation();
+  const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
   const signOut = useSignOut();
+  const [online, setOnline] = useState(true);
+  const [pending, setPending] = useState(0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const lastActive = useRef(Date.now());
-  const hasPin = false; // App lock disabled for now
+  const hasPin = !!settings?.app_pin_hash;
   const timeout = settings?.lock_timeout_minutes ?? -1;
 
   useEffect(() => {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
+    setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
+
+  // Keep the offline mirror of the app's lists up to date.
+  useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
+
+  useEffect(() => {
+    const count = () => setPending(readQueue(user.id).length);
+    let flushing = false;
+    const flush = async () => {
+      if (flushing || !navigator.onLine || readQueue(user.id).length === 0) return;
+      flushing = true;
+      try {
+        const r = await flushQueue(user.id, (inv, items) => saveInvoice(inv, items));
+        if (r.sent > 0) {
+          toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
+          await qc.invalidateQueries();
+        }
+        if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
+      } finally {
+        flushing = false;
+        count();
+      }
+    };
+    const update = () => {
+      setOnline(navigator.onLine);
+      void flush();
+    };
+    update();
+    count();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    window.addEventListener("oqueue-change", count);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      window.removeEventListener("oqueue-change", count);
+    };
+  }, [qc, user.id]);
 
   // The account's saved language wins over the device's last choice.
   useEffect(() => {
@@ -85,6 +138,21 @@ function AppLayout() {
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
+      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
+      {pending > 0 && online && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+          <span className="rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card">
+            {t("{n} فاتورة بانتظار الإرسال", { n: pending })}
+          </span>
+        </div>
+      )}
+      {!online && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+          <span className="rounded-full bg-warning px-4 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card">
+            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}{pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
+          </span>
+        </div>
+      )}
       {locked && settings?.app_pin_hash && (
         <PinLock
           pinHash={settings.app_pin_hash}

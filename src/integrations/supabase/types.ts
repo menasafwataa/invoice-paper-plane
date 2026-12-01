@@ -368,6 +368,31 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      update_invoice: {
+        Args: { p_id: string; p_invoice: Json; p_items: Json }
+        Returns: {
+          created_at: string
+          discount: number
+          id: string
+          invoice_type: string
+          notes: string | null
+          number: string | null
+          paid_amount: number
+          party_id: string | null
+          party_name: string | null
+          party_phone: string | null
+          stock_applied: boolean
+          subtotal: number
+          total: number
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       [_ in never]: never
