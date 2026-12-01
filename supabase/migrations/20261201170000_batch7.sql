@@ -1,13 +1,11 @@
 -- Batch 7: warehouses + transfers, activity log, manager notifications,
 -- return-without-original gating, receipt photos, rep stock fix.
 
--- Receipt photos bucket (only where Supabase Storage exists).
+-- Receipt photos bucket (only where Supabase Storage exists). Its owner-scoped policies are in the storage_owner_policies migration.
 DO $body$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'storage') THEN
     EXECUTE $$INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', false) ON CONFLICT (id) DO NOTHING$$;
-    EXECUTE $$CREATE POLICY "receipts read" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'receipts')$$;
-    EXECUTE $$CREATE POLICY "receipts write" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'receipts')$$;
   END IF;
 EXCEPTION WHEN OTHERS THEN NULL;
 END $body$;

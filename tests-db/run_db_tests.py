@@ -11,9 +11,9 @@ def must(q, label):
     assert 'ERROR' not in out, f'{label}: {out}'
     return out
 must(stub,'stub')
-for f in ['0000_migration.sql','0001_settings_language_currency_protection.sql','0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql']:
+for f in ['0000_migration.sql','0001_settings_language_currency_protection.sql','0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql']:
     must(open(mig+f).read(), f)
-for f in ['0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql']:
+for f in ['0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql']:
     must(open(mig+f).read(), 'rerun idempotent '+f)
 print('migrations OK (and idempotent)')
 U1='11111111-1111-1111-1111-111111111111'; U2='22222222-2222-2222-2222-222222222222'
@@ -169,6 +169,22 @@ tt=val(U1,"select total from invoices order by created_at desc limit 1"); assert
 expect_err('rep cannot create promo',f"insert into promotions(product_id,min_qty,kind,value) values ('{pid}',5,'percent',2)",'row-level security',u=U3)
 n=val(U3,"select count(*) from promotions"); assert n=='1',n; print('ok   rep sees promos (read only)')
 as_user(U3,"update promotions set value=50"); v=val(U1,"select value from promotions"); assert float(v)==5,v; print('ok   rep cannot edit promo')
+# storage policies: files tied to their owner
+def put(u,bucket,name): return f"insert into storage.objects(bucket_id,name) values ('{bucket}','{name}')"
+expect_ok('rep uploads receipt to own folder',put(U3,'receipts',U3+'/r1.jpg'),u=U3)
+expect_err('rep cannot upload into another folder',put(U3,'receipts',U1+'/x.jpg'),'row-level security',u=U3)
+expect_err('rep cannot upload at bucket root',put(U3,'receipts','x.jpg'),'row-level security',u=U3)
+expect_ok('owner uploads receipt',put(U1,'receipts',U1+'/o1.jpg'),u=U1)
+n=val(U3,"select count(*) from storage.objects where bucket_id='receipts'"); assert n=='1',n; print('ok   rep reads only own receipts')
+n=val(U4,"select count(*) from storage.objects where bucket_id='receipts'"); assert n=='2',n; print('ok   manager reads receipts of company members (rep + owner)')
+n=val(U2,"select count(*) from storage.objects where bucket_id='receipts'"); assert n=='0',n; print('ok   outsider reads no receipts')
+expect_err('outsider cannot write into company folder',put(U2,'receipts',U1+'/y.jpg'),'row-level security',u=U2)
+as_user(U3,f"delete from storage.objects where name='{U1}/o1.jpg'"); n=val(U1,"select count(*) from storage.objects where name='%s/o1.jpg'"%U1); assert n=='1',n; print('ok   rep cannot delete owner file')
+expect_ok('owner uploads logo',put(U1,'branding',U1+'/logo-1.png'),u=U1)
+n=val(U3,"select count(*) from storage.objects where bucket_id='branding'"); assert n=='1',n; print('ok   rep (same company) reads company logo')
+expect_err('rep cannot overwrite owner logo path',put(U3,'branding',U1+'/logo-2.png'),'row-level security',u=U3)
+as_user(U3,f"update storage.objects set name='{U3}/hijack.png' where name='{U1}/logo-1.png'"); n=val(U1,"select count(*) from storage.objects where name='%s/logo-1.png'"%U1); assert n=='1',n; print('ok   rep cannot modify owner logo')
+n=val(U2,"select count(*) from storage.objects where bucket_id='branding'"); assert n=='0',n; print('ok   outsider cannot list logos')
 expect_ok('rep deletes own account',"select delete_my_account()",u=U3)
 n=val(U1,"select count(*) from company_members where user_id='%s'"%U3); assert n=='0', n; print('ok   rep membership removed')
 # batch 8: multi-unit products (carton of 12)
