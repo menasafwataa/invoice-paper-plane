@@ -6,9 +6,6 @@ DO $body$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'storage') THEN
     EXECUTE $$INSERT INTO storage.buckets (id, name, public) VALUES ('branding', 'branding', true) ON CONFLICT (id) DO NOTHING$$;
-    EXECUTE $$CREATE POLICY "branding read" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'branding')$$;
-    EXECUTE $$CREATE POLICY "branding write" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'branding')$$;
-    EXECUTE $$CREATE POLICY "branding update" ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'branding')$$;
   END IF;
 EXCEPTION WHEN OTHERS THEN NULL;
 END $body$;
