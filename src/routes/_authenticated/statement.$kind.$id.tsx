@@ -61,7 +61,7 @@ function Statement() {
     );
   }
   const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType), from, to);
-  const balance = rows.length ? rows[rows.length - 1].balance : 0;
+  const balance = rows.at(-1)?.balance ?? 0;
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
   const subtitle = period ? `${party.name} — ${period}` : party.name;

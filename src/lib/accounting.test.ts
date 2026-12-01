@@ -110,7 +110,7 @@ describe("statementInRange", () => {
   it("carries earlier balance forward and drops rows after the end date", () => {
     const r = statementInRange(rows, "2026-11-05", "2026-11-15");
     expect(r.map((x) => x.balance)).toEqual([150, 120]);
-    expect(r[0].debit).toBe(150);
+    expect(r[0]?.debit).toBe(150);
   });
   it("no range keeps all rows", () => {
     expect(statementInRange(rows, "", "")).toHaveLength(4);
