@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileInput, PackagePlus, Plus, ScanLine, Sparkles, Trash2, Wallet } from "lucide-react";
+import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
@@ -282,7 +282,6 @@ function NewInvoice() {
       if (ex) return cur.map((it) => (it === ex ? { ...it, qty: round2(it.qty + qty), total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0) } : it));
       return [...cur, { product_id: null, product_name: name, unit: "قطعة", qty, price, total: lineTotal(qty, price) }];
     });
-    if (!known) toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
     setProductSearch("");
     setPick(null);
     setPickQty("");
@@ -597,16 +596,8 @@ function NewInvoice() {
           placeholder={t("الصنف: اسم أو كود")}
           onKeyDown={onEnterAdd}
         />
-        {ps && !pick && (productMatches.length > 0 || !exactProduct) && (
+        {ps && !pick && productMatches.length > 0 && (
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-            {!exactProduct && (
-              <li>
-                <button type="button" onClick={addLine} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
-                  <PackagePlus className="size-4 shrink-0" />
-                  <span className="text-sm font-semibold">{t("إضافة \"{name}\" كصنف جديد", { name: productSearch.trim() })}</span>
-                </button>
-              </li>
-            )}
             {productMatches.map((p) => (
               <li key={p.id}>
                 <button
@@ -666,11 +657,6 @@ function NewInvoice() {
                 <td className="nm">
                   <p className="text-sm font-bold">
                     {it.product_name}
-                    {!it.product_id && (
-                      <span className="ms-1 inline-flex items-center gap-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-deep">
-                        <Sparkles className="size-3" /> {t("صنف جديد")}
-                      </span>
-                    )}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
                     <span className="text-[10px] text-muted-foreground">{t("خصم٪")}</span>
