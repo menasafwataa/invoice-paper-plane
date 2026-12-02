@@ -53,6 +53,15 @@ export async function shareText(text: string): Promise<"shared" | "copied"> {
 
 const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);
 
+/**
+ * Who a balance favors, as a print label: positive keeps the normal direction (a customer owes us
+ * → عليكم, we owe a supplier → علينا) and a negative (credit) balance flips it.
+ */
+export function balanceSide(amount: number, purchaseSide: boolean): string {
+  const credit = Number(amount) < -0.004;
+  return credit !== purchaseSide ? t("(علينا)") : t("(عليكم)");
+}
+
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
   const items = invoice.invoice_items ?? [];
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
@@ -132,7 +141,6 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  const side = purchaseSide ? t("(علينا)") : t("(عليكم)");
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -141,7 +149,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const day = new Date(invoice.created_at);
   const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   const acc = [
-    bal ? row(`${t("الحساب السابق")} ${side}`, money(previous), true) : "",
+    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous), true) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
     Number(invoice.discount) > 0 ? row(t("الخصم"), money(invoice.discount)) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
@@ -149,7 +157,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     row(t("إجمالي الفاتورة"), money(invoice.total)),
     bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("الحساب الحالي")} ${side}`, money(bal.current), true) : "",
+    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
   ].join("");
   return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
@@ -204,7 +212,6 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  const side = purchaseSide ? t("(علينا)") : t("(عليكم)");
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td>${k}</td><td class="v">${v}</td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -213,7 +220,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const day = new Date(invoice.created_at);
   const iso = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
   const acc = [
-    bal ? row(`${t("الحساب السابق")} ${side}`, money(previous), true) : "",
+    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous), true) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
     Number(invoice.discount) > 0 ? row(t("الخصم"), money(invoice.discount)) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
@@ -221,7 +228,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     row(t("إجمالي الفاتورة"), money(invoice.total)),
     bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("الحساب الحالي")} ${side}`, money(bal.current), true) : "",
+    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
   ].join("");
   return `${THERMAL_INVOICE_CSS}<div class="doc inv2t" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
@@ -245,7 +252,7 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return invoiceHtmlThermal(invoice, items, settings, bal);
 }
 
-export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string): string {
+export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string, sideLabel = ""): string {
   const body = rows
     .map(
       (r) => `<tr><td>${r.date ? formatDate(r.date) : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? formatMoney(r.debit) : "—"}</td><td>${r.credit ? formatMoney(r.credit) : "—"}</td><td>${formatMoney(r.balance)}</td></tr>`,
@@ -255,7 +262,7 @@ export function statementHtml(title: string, partyName: string, rows: StatementR
     <div class="head"><h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(partyName)}</p></div>
     <table><thead><tr><th>${t("التاريخ")}</th><th>${t("البيان")}</th><th>${t("مدين")}</th><th>${t("دائن")}</th><th>${t("الرصيد")}</th></tr></thead>
     <tbody>${body || `<tr><td colspan="5">${t("لا توجد حركات")}</td></tr>`}</tbody></table>
-    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}</p></div>
+    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}</p></div>
   </div>`;
 }
 

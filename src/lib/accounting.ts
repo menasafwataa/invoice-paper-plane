@@ -1,4 +1,4 @@
-import type { Invoice, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
+import type { Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
@@ -172,6 +172,23 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
   r.expenses = expenses.filter((e) => inRange(e.created_at, range, now)).reduce((s, e) => s + Number(e.amount), 0);
   r.netProfit = r.grossProfit - r.expenses;
   return r;
+}
+
+/** Cost basis of one line: the stored unit cost, or the product's current cost scaled to the line's unit. */
+export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number {
+  return it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+}
+
+/** Profit of one line: net revenue (after its line/promo discount) minus cost. Free bonus units count at cost. */
+export function lineProfit(it: InvoiceItem, costMap: Map<string, number>): number {
+  return Number(it.total) - Number(it.qty) * lineCost(it, costMap);
+}
+
+/** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
+export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
+  let p = 0;
+  for (const it of inv.invoice_items ?? []) p += lineProfit(it, costMap);
+  return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
 }
 
 export interface Movement {

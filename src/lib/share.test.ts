@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoiceHtml, invoiceText, quotationHtml } from "./share";
+import { balanceSide, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
 import type { AppSettings, Invoice, Quotation } from "./types";
 
 const settings = {
@@ -25,8 +25,8 @@ const invoice = {
   id: "i1",
   number: "12",
   invoice_type: "cash_sale",
-  party_id: null,
-  party_name: "",
+  party_id: "c1",
+  party_name: "عميل",
   party_phone: null,
   subtotal: 50,
   discount: 0,
@@ -73,5 +73,25 @@ describe("thermal branding", () => {
   it("plain-text receipt (Bluetooth) starts with company name and details", () => {
     const text = invoiceText(invoice, settings);
     expect(text.startsWith("شركة النور\n01000000000 — شارع الجمهورية\n")).toBe(true);
+  });
+});
+
+describe("balance side labels", () => {
+  it("positive keeps the normal direction, negative (credit) flips it", () => {
+    expect(balanceSide(500, false)).toBe("(عليكم)");
+    expect(balanceSide(-1000, false)).toBe("(علينا)");
+    expect(balanceSide(500, true)).toBe("(علينا)");
+    expect(balanceSide(-1000, true)).toBe("(عليكم)");
+    expect(balanceSide(0, false)).toBe("(عليكم)");
+  });
+  it("the printed account block labels a credit balance as علينا for a customer", () => {
+    const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
+    const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
+    expect(html).toContain("الحساب الحالي");
+    expect(html).toMatch(/الحساب الحالي[^<]*\(علينا\)/);
+  });
+  it("the statement print carries the side label", () => {
+    const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
+    expect(html).toContain("(علينا)");
   });
 });
