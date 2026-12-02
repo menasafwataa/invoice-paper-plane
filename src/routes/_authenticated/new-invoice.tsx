@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileInput, Minus, PackagePlus, Plus, ScanLine, Sparkles, Trash2 } from "lucide-react";
+import { FileInput, PackagePlus, Plus, ScanLine, Sparkles, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
@@ -150,6 +150,10 @@ function NewInvoice() {
     return [];
   });
   const [productSearch, setProductSearch] = useState("");
+  const [pick, setPick] = useState<Product | null>(null);
+  const [pickQty, setPickQty] = useState("");
+  const [pickPrice, setPickPrice] = useState("");
+  const [payOpen, setPayOpen] = useState(false);
   const [discount, setDiscount] = useState(() => {
     const src = editing ?? copying ?? quoting;
     return src && Number(src.discount) > 0 ? String(src.discount) : "";
@@ -238,6 +242,29 @@ function NewInvoice() {
     [partyPrices, priceField],
   );
 
+  /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
+  const addLine = () => {
+    const name = productSearch.trim();
+    if (!name) return;
+    const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
+    const known = pick && pick.id ? pick : exactProduct ?? null;
+    const price = pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
+    setItems((cur) => {
+      if (known) {
+        const ex = cur.find((it) => it.product_id === known.id);
+        if (ex) return cur.map((it) => (it === ex ? { ...it, qty: round2(it.qty + qty), total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0) } : it));
+        return [...cur, { product_id: known.id, product_name: known.name, unit: known.unit, qty, price, total: lineTotal(qty, price), unit_factor: 1 }];
+      }
+      const ex = cur.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase());
+      if (ex) return cur.map((it) => (it === ex ? { ...it, qty: round2(it.qty + qty), total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0) } : it));
+      return [...cur, { product_id: null, product_name: name, unit: "قطعة", qty, price, total: lineTotal(qty, price) }];
+    });
+    if (!known) toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
+    setProductSearch("");
+    setPick(null);
+    setPickQty("");
+    setPickPrice("");
+  };
   /** Imports the lines of an older invoice into this draft (the customer may differ). */
   const importFrom = (inv: Invoice) => {
     setImportOpen(false);
@@ -428,8 +455,25 @@ function NewInvoice() {
     setShowParties(false);
   };
 
+  const discountAmountShown = discountPct ? String(discountValue || "") : discount;
+  const discountPctShown = discountPct ? discount : discountValue > 0 && subtotal > 0 ? String(round2((discountValue / subtotal) * 100)) : "";
+  const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  const canPay = !isQuote;
+  const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
+
   return (
-    <div className="pb-28">
+    <div className="nv pb-44">
+      <style>{`
+        .nv input:not([type=checkbox]),.nv select,.nv textarea{border:2px solid #5b8c2a;border-radius:12px;background:#fff}
+        .nv .gbtn{background:#5b8c2a;color:#fff;border-radius:12px;font-weight:700}
+        .nv table.items{width:100%;border-collapse:collapse;font-size:14px}
+        .nv table.items th{background:#b0bec5;border:2px solid #5b8c2a;padding:6px;font-weight:700}
+        .nv table.items td{border:2px solid #5b8c2a;padding:4px;text-align:center;background:#fff;vertical-align:middle}
+        .nv table.items td.nm{text-align:start}
+        .nv table.items td input{height:34px;width:100%;min-width:0;text-align:center;border-width:1px}
+        .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
+        .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
+      `}</style>
       <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: editing.number ?? "" }) : isQuote ? t("عرض سعر جديد") : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
 
       {isSale && !isQuote && !editing && (
@@ -439,44 +483,68 @@ function NewInvoice() {
         </div>
       )}
 
-      {isSale && !isQuote && !editing && !noParty && (
-        <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-card">
-          <Button size="xl" variant={saleKind === "cash" ? "default" : "ghost"} onClick={() => { setSaleKind("cash"); setMethod("cash"); }}>{t("نقدي")}</Button>
-          <Button size="xl" variant={saleKind === "credit" ? "info" : "ghost"} onClick={() => { setSaleKind("credit"); setMethod("credit"); }}>{t("آجل")}</Button>
+      <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        {!noParty ? (
+          <div className="relative">
+            <p className="lbl">{isPurchase ? t("المورد") : t("العميل")} *</p>
+            <Input
+              className="h-11"
+              value={partyName}
+              placeholder={isPurchase ? t("اسم المورد") : t("اسم العميل")}
+              onFocus={() => setShowParties(true)}
+              onBlur={() => setTimeout(() => setShowParties(false), 150)}
+              onChange={(e) => {
+                setPartyName(e.target.value);
+                setShowParties(true);
+                const m = parties.find((p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
+                setPartyId(m ? m.id : null);
+              }}
+            />
+            {showParties && matched.length > 0 && (
+              <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+                {matched.slice(0, 8).map((p) => (
+                  <li key={p.id}>
+                    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
+                      <p className="text-sm font-semibold">{p.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))}
+                      </p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <div />
+        )}
+        <div>
+          <p className="lbl">{t("التاريخ")}</p>
+          <Input className="h-11 w-36 text-center text-muted-foreground" readOnly value={today} aria-label={t("التاريخ")} />
         </div>
+      </div>
+      {!noParty && selected && (
+        <p className="mb-2 text-xs">
+          <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
+          <b className={balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}>{formatMoney(balance)}</b>
+          {items.length > 0 && <span className="text-muted-foreground"> • {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}</span>}
+        </p>
+      )}
+      {!noParty && partyName.trim() && !exact && (
+        <p className="mb-2 text-xs text-muted-foreground">{isPurchase ? t("سيتم إضافة \"{name}\" كمورد جديد تلقائياً", { name: partyName.trim() }) : t("سيتم إضافة \"{name}\" كعميل جديد تلقائياً", { name: partyName.trim() })}</p>
       )}
 
-      {isSale && !editing && !noParty && (
-        <div className="mb-4">
-          <p className="mb-1.5 text-sm font-semibold">{t("طريقة التحصيل")}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {METHODS.map((m) => (
-              <Button
-                key={m.key}
-                size="chip"
-                variant={method === m.key ? "chipActive" : "chip"}
-                onClick={() => {
-                  setMethod(m.key);
-                  if (m.key === "credit") setSaleKind("credit");
-                  if (m.key === "cash") setSaleKind("cash");
-                }}
-              >
-                {t(m.label)}
-              </Button>
-            ))}
-          </div>
+      {isSale && !isQuote && !editing && !noParty && (
+        <div className="mb-2 grid grid-cols-2 gap-2">
+          <Button size="lg" className={saleKind === "cash" ? "gbtn" : ""} variant={saleKind === "cash" ? "default" : "outline"} onClick={() => { setSaleKind("cash"); setMethod("cash"); }}>{t("نقدي")}</Button>
+          <Button size="lg" className={saleKind === "credit" ? "gbtn" : ""} variant={saleKind === "credit" ? "default" : "outline"} onClick={() => { setSaleKind("credit"); setMethod("credit"); }}>{t("آجل")}</Button>
         </div>
       )}
 
       {warehouses.length > 1 && (
-        <div className="mb-4">
-          <p className="mb-1.5 text-sm font-semibold">{t("المخزن")}</p>
-          <select
-            className="h-11 w-full rounded-md border border-input bg-card px-3 text-sm"
-            value={warehouseId || mainWarehouse?.id || ""}
-            onChange={(e) => setWarehouseId(e.target.value)}
-            aria-label={t("المخزن")}
-          >
+        <div className="mb-2">
+          <p className="lbl">{t("المخزن")}</p>
+          <select className="h-11 w-full px-3 text-sm" value={warehouseId || mainWarehouse?.id || ""} onChange={(e) => setWarehouseId(e.target.value)} aria-label={t("المخزن")}>
             {warehouses.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
@@ -484,69 +552,22 @@ function NewInvoice() {
         </div>
       )}
 
-      {!noParty && (
-      <div className="relative mb-4">
-        <p className="mb-1.5 text-sm font-semibold">{isPurchase ? t("المورد") : t("العميل")} *</p>
+      <div className="relative mb-2">
+        <p className="lbl">{t("الصنف")}</p>
         <Input
-          className="h-11 bg-card"
-          value={partyName}
-          placeholder={isPurchase ? t("اكتب أو ابحث عن اسم المورد...") : t("اكتب أو ابحث عن اسم العميل...")}
-          onFocus={() => setShowParties(true)}
-          onBlur={() => setTimeout(() => setShowParties(false), 150)}
+          className="h-11"
+          value={productSearch}
           onChange={(e) => {
-            setPartyName(e.target.value);
-            setShowParties(true);
-            const m = parties.find((p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
-            setPartyId(m ? m.id : null);
+            setProductSearch(e.target.value);
+            setPick(null);
           }}
+          placeholder={t("الصنف: اسم أو كود")}
         />
-        {showParties && matched.length > 0 && (
-          <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-            {matched.slice(0, 8).map((p) => (
-              <li key={p.id}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
-                  <p className="text-sm font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))}
-                  </p>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {selected && (
-          <div className="mt-2 rounded-xl bg-primary-soft p-3">
-            <p className="text-xs font-semibold text-primary-deep">{t("حساب")} {selected.name}</p>
-            <p className={`text-sm font-bold ${balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}`}>{t("الرصيد الحالي:")} {formatMoney(balance)}</p>
-            {items.length > 0 && <p className="text-xs text-muted-foreground">{t("الرصيد بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}</p>}
-          </div>
-        )}
-        {partyName.trim() && !exact && (
-          <p className="mt-1.5 text-xs text-muted-foreground">{isPurchase ? t("سيتم إضافة \"{name}\" كمورد جديد تلقائياً", { name: partyName.trim() }) : t("سيتم إضافة \"{name}\" كعميل جديد تلقائياً", { name: partyName.trim() })}</p>
-        )}
-      </div>
-      )}
-
-      <div className="relative mb-3">
-        <div className="mb-1.5 flex items-center justify-between">
-          <p className="text-sm font-semibold">{t("إضافة صنف")}</p>
-          {!editing && !source && (
-            <button type="button" onClick={() => setImportOpen(true)} className="flex items-center gap-1 text-xs font-semibold text-primary">
-              <FileInput className="size-3.5" /> {t("استيراد أصناف من فاتورة قديمة")}
-            </button>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Input className="h-11 flex-1 bg-card" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder={t("اكتب اسم الصنف أو الكود للبحث...")} />
-          <Button size="icon" variant="info" className="size-11 rounded-xl" aria-label={t("مسح باركود")} onClick={() => setScanning(true)}>
-            <ScanLine className="size-5" />
-          </Button>
-        </div>
-        {ps && (productMatches.length > 0 || !exactProduct) && (
+        {ps && !pick && (productMatches.length > 0 || !exactProduct) && (
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
             {!exactProduct && (
               <li>
-                <button type="button" onClick={addNewProduct} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
+                <button type="button" onClick={() => setPick({ id: "", name: productSearch.trim() } as unknown as Product)} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
                   <PackagePlus className="size-4 shrink-0" />
                   <span className="text-sm font-semibold">{t("إضافة \"{name}\" كصنف جديد", { name: productSearch.trim() })}</span>
                 </button>
@@ -554,7 +575,15 @@ function NewInvoice() {
             )}
             {productMatches.map((p) => (
               <li key={p.id}>
-                <button type="button" onClick={() => addProduct(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPick(p);
+                    setProductSearch(p.name);
+                    setPickPrice(String(priceFor(p)));
+                  }}
+                  className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
+                >
                   <p className="text-sm font-semibold">{p.name}</p>
                   <p className="text-xs text-muted-foreground">{t("متوفر:")} {formatMoney(p.qty)} {p.unit}  {t("• سعر:")} {formatMoney(priceFor(p))}</p>
                 </button>
@@ -562,119 +591,209 @@ function NewInvoice() {
             ))}
           </ul>
         )}
-
       </div>
-
-      <div className="space-y-2">
-        {items.map((it, idx) => (
-          <div key={`${it.product_id}-${idx}`} className="rounded-xl border border-border bg-card p-3 shadow-card">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-sm font-bold">
-                {it.product_name}
-                {!it.product_id && (
-                  <span className="ms-2 inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary-deep">
-                    <Sparkles className="size-3" /> {t("صنف جديد")}
-                  </span>
-                )}
-              </p>
-              <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
-                <Trash2 className="size-4" />
-              </button>
-            </div>
-            <div className="mt-2 flex items-center gap-2">
-              <Button size="icon" variant="outline" aria-label={t("إنقاص")} onClick={() => setQty(idx, it.qty - 1)}><Minus className="text-destructive" /></Button>
-              <Input className="h-9 w-16 text-center" inputMode="decimal" value={String(it.qty)} onChange={(e) => setQty(idx, parseNumber(e.target.value))} aria-label={t("الكمية")} />
-              <Button size="icon" variant="outline" aria-label={t("زيادة")} onClick={() => setQty(idx, it.qty + 1)}><Plus className="text-success" /></Button>
-              <Input className="h-9 flex-1" inputMode="decimal" value={String(it.price)} onChange={(e) => setPrice(idx, parseNumber(e.target.value))} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} placeholder={t("السعر")} />
-              <Input className="h-9 w-16 text-center" inputMode="decimal" value={String(it.discount ?? "")} onChange={(e) => setDisc(idx, parseNumber(e.target.value))} aria-label={t("خصم ٪")} placeholder={t("خصم٪")} />
-            </div>
-            {it.promo_name && (
-              <p className="mt-2 rounded-lg bg-success/10 px-2 py-1 text-xs font-bold text-success" role="status">
-                🎁 {t("عرض مطبق:")} {it.promo_name}
-                {it.promo_kind === "bonus" ? (Number(it.price) === 0 ? ` — ${t("وحدات مجانية")}` : "") : ` — ${t("وفّرت")} ${formatMoney(Number(it.promo_discount) || 0)}`}
-              </p>
-            )}
-            {isSale && !editing && (() => { const n = nextPromo(it, promos, today); return n ? <p className="mt-2 rounded-lg bg-warning/10 px-2 py-1 text-xs text-warning">{t("أضف {n} كمان وتاخد عرض", { n: formatMoney(n.missing) })}</p> : null; })()}
-            <p className="mt-2 text-xs font-semibold text-primary">{t("الإجمالي:")} {formatMoney(it.total)} <span className="text-muted-foreground">({it.unit})</span></p>
-            {it.product_id && (() => { const prod = products.find((p) => p.id === it.product_id); return prod && hasUnit2(prod); })() && (
-              <div className="mt-1.5 flex gap-1.5">
-                <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"} onClick={() => setUnit(idx, false)}>
-                  {products.find((p) => p.id === it.product_id)?.unit}
-                </Button>
-                <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"} onClick={() => setUnit(idx, true)}>
-                  {products.find((p) => p.id === it.product_id)?.unit2_name} ({formatMoney(Number(products.find((p) => p.id === it.product_id)?.unit2_factor) || 0)})
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {items.length > 0 && (
-        <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
-          <Row label={t("الإجمالي الفرعي")}><span className="font-semibold">{formatMoney(subtotal)}</span></Row>
-          <Row label={t("الخصم")}>
-            <span className="flex items-center gap-1.5">
-              <Input className="h-9 w-24" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" />
-              <Button type="button" size="chip" variant={discountPct ? "chipActive" : "chip"} onClick={() => setDiscountPct((v) => !v)}>{discountPct ? t("٪") : t("مبلغ")}</Button>
-            </span>
-          </Row>
-          {!isReturnType && (
-            <div className="rounded-lg border border-dashed border-border p-2">
-              <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("مصاريف إضافية")}</p>
-              {extras.map((e, i) => (
-                <div key={i} className="mb-1.5 flex items-center gap-1.5">
-                  <Input className="h-9 flex-1" value={e.name} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} placeholder={t("اسم المصروف")} />
-                  <Input className="h-9 w-24" inputMode="decimal" value={e.amount} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: ev.target.value } : x)))} placeholder="0" />
-                  <button type="button" aria-label={t("حذف")} className="px-2 text-destructive" onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}>×</button>
-                </div>
-              ))}
-              <div className="flex flex-wrap gap-1.5">
-                {EXTRA_CHARGE_PRESETS.map((n) => (
-                  <Button key={n} type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: t(n), amount: "" }])}>
-                    + {t(n)}
-                  </Button>
-                ))}
-                <Button type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: "", amount: "" }])}>
-                  + {t("أخرى")}
-                </Button>
-              </div>
-            </div>
-          )}
-          {((isSale && saleKind === "credit") || kind === "purchase") && (
-            <>
-            <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع الآن (اختياري)")}>
-              <Input className="h-9 w-32" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" />
-            </Row>
-            {extraPaid > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>
-            )}
-            {maxExtra > 0 && extraPaid === 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة (حتى {m}) والزيادة تخصم من الرصيد القديم", { m: formatMoney(round2(total + maxExtra)) })}</p>
-            )}
-            </>
-          )}
-          <div className="flex items-center justify-between border-t border-border pt-2">
-            <span className="font-bold">{t("الصافي")}</span>
-            <span className="text-xl font-bold text-primary">{formatMoney(total)}</span>
-          </div>
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+        <div>
+          <p className="lbl">{t("الكمية")}</p>
+          <Input className="h-11" inputMode="decimal" value={pickQty} onChange={(e) => setPickQty(e.target.value)} placeholder={t("الكمية")} />
         </div>
-      )}
-
-      <div className="mt-3">
-        <p className="mb-1.5 text-sm font-semibold">{t("ملاحظات")}</p>
-        <Textarea className="bg-card" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظات إضافية...")} />
+        <div>
+          <p className="lbl">{t("السعر")}</p>
+          <Input className="h-11" inputMode="decimal" value={pickPrice} onChange={(e) => setPickPrice(e.target.value)} placeholder={t("السعر")} />
+        </div>
+        <Button className="gbtn h-11 gap-1 px-4" onClick={addLine} disabled={!productSearch.trim()}>
+          <Plus className="size-5" /> {t("اضف")}
+        </Button>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
+      <table className="items">
+        <thead>
+          <tr>
+            <th style={{ width: 30 }}>#</th>
+            <th>{t("الصنف")}</th>
+            <th style={{ width: 62 }}>{t("الكمية")}</th>
+            <th style={{ width: 72 }}>{t("السعر")}</th>
+            <th style={{ width: 70 }}>{t("الاجمالي")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((it, idx) => {
+            const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
+            const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
+            return (
+              <tr key={`${it.product_id}-${idx}`}>
+                <td>
+                  <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
+                    <Trash2 className="mx-auto size-4" />
+                  </button>
+                  <span className="text-[10px] text-muted-foreground">{idx + 1}</span>
+                </td>
+                <td className="nm">
+                  <p className="text-sm font-bold">
+                    {it.product_name}
+                    {!it.product_id && (
+                      <span className="ms-1 inline-flex items-center gap-1 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-deep">
+                        <Sparkles className="size-3" /> {t("صنف جديد")}
+                      </span>
+                    )}
+                  </p>
+                  <div className="mt-1 flex items-center gap-1">
+                    <span className="text-[10px] text-muted-foreground">{t("خصم٪")}</span>
+                    <input className="!h-7 !w-14 text-center text-xs" inputMode="decimal" value={String(it.discount ?? "")} onChange={(e) => setDisc(idx, parseNumber(e.target.value))} aria-label={t("خصم ٪")} placeholder="0" />
+                    <span className="text-[10px] text-muted-foreground">({it.unit})</span>
+                  </div>
+                  {it.promo_name && (
+                    <p className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success" role="status">
+                      🎁 {t("عرض مطبق:")} {it.promo_name}
+                      {it.promo_kind === "bonus" ? (Number(it.price) === 0 ? ` — ${t("وحدات مجانية")}` : "") : ` — ${t("وفّرت")} ${formatMoney(Number(it.promo_discount) || 0)}`}
+                    </p>
+                  )}
+                  {nxt && <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">{t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}</p>}
+                  {prod && hasUnit2(prod) && (
+                    <div className="mt-1 flex gap-1">
+                      <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"} onClick={() => setUnit(idx, false)}>{prod.unit}</Button>
+                      <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"} onClick={() => setUnit(idx, true)}>{prod.unit2_name} ({formatMoney(Number(prod.unit2_factor) || 0)})</Button>
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <input inputMode="decimal" value={String(it.qty)} onChange={(e) => setQty(idx, parseNumber(e.target.value))} aria-label={t("الكمية")} />
+                </td>
+                <td>
+                  <input inputMode="decimal" value={String(it.price)} onChange={(e) => setPrice(idx, parseNumber(e.target.value))} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} />
+                </td>
+                <td className="font-semibold">{formatMoney(it.total)}</td>
+              </tr>
+            );
+          })}
+          {items.length === 0 && (
+            <tr>
+              <td colSpan={5} className="py-6 text-sm text-muted-foreground">{t("أضف أصنافا للفاتورة")}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
         <div className="mx-auto max-w-lg">
-          <Button size="xl" className="w-full" onClick={save} disabled={saving}>
-            {saving ? t("جارٍ الحفظ...") : isQuote ? t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) }) : t("حفظ الفاتورة — {v0}", { v0: formatMoney(total) })}
-          </Button>
+          <table className="items mb-2">
+            <tbody>
+              <tr className="tot">
+                <td>{formatMoney(total)}</td>
+                <td style={{ width: 70 }}>{formatMoney(qtyTotal)}</td>
+                <td style={{ width: "40%" }}>{t("الاجمالي")}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="flex items-center gap-2">
+            {canPay ? (
+              <Button className="gbtn h-12 flex-1 gap-1 text-base" onClick={() => setPayOpen(true)} disabled={saving}>
+                <Wallet className="size-5" /> {t("دفع")}
+              </Button>
+            ) : (
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                {saving ? t("جارٍ الحفظ...") : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
+              </Button>
+            )}
+            <Button size="icon" variant="outline" className="size-12 rounded-xl" aria-label={t("مسح باركود")} onClick={() => setScanning(true)}>
+              <ScanLine className="size-6" />
+            </Button>
+            {!editing && !source && (
+              <Button size="icon" variant="outline" className="size-12 rounded-xl" aria-label={t("استيراد أصناف من فاتورة قديمة")} onClick={() => setImportOpen(true)}>
+                <FileInput className="size-6" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-[#5b8c2a]">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("دفع")}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <Row label={t("اجمالي الفاتورة")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(total)} /></Row>
+            {isSale && !isQuote && (
+              <Row label={t("نوع الفاتورة")}>
+                <span className={`rounded-lg px-4 py-1.5 text-sm font-bold text-white ${saleKind === "credit" ? "bg-blue-600" : "bg-[#5b8c2a]"}`}>{saleKind === "credit" ? t("آجل") : t("نقدي")}</span>
+              </Row>
+            )}
+            {isSale && !editing && !noParty && (
+              <Row label={t("طريقة الدفع")}>
+                <select
+                  className="h-10 w-36 px-2 text-sm"
+                  value={method}
+                  onChange={(e) => {
+                    const m = e.target.value as Method;
+                    setMethod(m);
+                    if (m === "credit") setSaleKind("credit");
+                    if (m === "cash") setSaleKind("cash");
+                  }}
+                >
+                  {METHODS.map((m) => (
+                    <option key={m.key} value={m.key}>{t(m.label)}</option>
+                  ))}
+                </select>
+              </Row>
+            )}
+            {!isReturnType && (
+              <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
+                <Input
+                  className="h-10 w-36 text-center"
+                  inputMode="decimal"
+                  readOnly={cashSale}
+                  value={cashSale ? String(total) : paid}
+                  onChange={(e) => setPaid(e.target.value)}
+                  placeholder="0"
+                />
+              </Row>
+            )}
+            {!isReturnType && !cashSale && typedPaid > total + maxExtra + 0.004 && (
+              <p className="text-xs font-semibold text-destructive">{t("المدفوع أكبر من الحد الأقصى ({max})", { max: formatMoney(round2(total + maxExtra)) })}</p>
+            )}
+            {extraPaid > 0 && <p className="text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>}
+            {maxExtra > 0 && extraPaid === 0 && !cashSale && <p className="text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة (حتى {m}) والزيادة تخصم من الرصيد القديم", { m: formatMoney(round2(total + maxExtra)) })}</p>}
+            <Row label={t("خصم")}>
+              <span className="flex items-center gap-1.5">
+                <Input className="h-10 w-20 text-center" inputMode="decimal" value={discountAmountShown} onChange={(e) => { setDiscountPct(false); setDiscount(e.target.value); }} placeholder="0" aria-label={t("خصم مبلغ")} />
+                <span className="text-sm">$</span>
+                <Input className="h-10 w-16 text-center" inputMode="decimal" value={discountPctShown} onChange={(e) => { setDiscountPct(true); setDiscount(e.target.value); }} placeholder="0" aria-label={t("خصم ٪")} />
+                <span className="text-sm">%</span>
+              </span>
+            </Row>
+            {!isReturnType && (
+              <div className="rounded-lg border border-dashed border-border p-2">
+                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("مصاريف إضافية")}</p>
+                {extras.map((e, i) => (
+                  <div key={i} className="mb-1.5 flex items-center gap-1.5">
+                    <Input className="h-9 flex-1" value={e.name} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} placeholder={t("اسم المصروف")} />
+                    <Input className="h-9 w-20" inputMode="decimal" value={e.amount} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: ev.target.value } : x)))} placeholder="0" />
+                    <button type="button" aria-label={t("حذف")} className="px-2 text-destructive" onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}>×</button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap gap-1.5">
+                  {EXTRA_CHARGE_PRESETS.map((n) => (
+                    <Button key={n} type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: t(n), amount: "" }])}>+ {t(n)}</Button>
+                  ))}
+                  <Button type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: "", amount: "" }])}>+ {t("أخرى")}</Button>
+                </div>
+              </div>
+            )}
+            {!noParty && <Row label={isPurchase ? t("المورد") : t("العميل")}><Input readOnly className="h-10 w-44 bg-muted" value={partyName} /></Row>}
+            {!isReturnType && <Row label={t("الباقي")}><Input readOnly className="h-10 w-36 bg-muted text-center" value={formatMoney(remainingNow)} /></Row>}
+            {!noParty && selected && <Row label={t("الحساب الحالي")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(balanceAfter)} /></Row>}
+            <div>
+              <p className="lbl">{t("ملاحظات")}</p>
+              <Textarea className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظات إضافية...")} />
+            </div>
+            <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
+              <Button className="gbtn h-11" onClick={save} disabled={saving}>{saving ? t("جارٍ الحفظ...") : t("حفظ")}</Button>
+              <Button variant="outline" className="h-11 rounded-xl" onClick={() => setPayOpen(false)}>{t("الغاء")}</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
