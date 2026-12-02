@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, partyBalance, productMovements, stockSign, lastPartyPrices } from "./accounting";
+import { buildReport, partyBalance, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -99,6 +99,44 @@ describe("party pricing", () => {
       inv({ created_at: "2026-11-05T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 11, total: 11 }] }),
     ];
     expect(lastPartyPrices("c1", invoices).get("x")).toBe(11);
+  });
+});
+
+describe("return pricing (net price per party)", () => {
+  it("uses the net price after a manual line discount", () => {
+    const invoices = [
+      inv({ created_at: "2026-11-01T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 10, total: 180 }] }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(90);
+  });
+  it("quantity-promotion discounts live in the same percentage, newest invoice wins", () => {
+    const invoices = [
+      inv({ created_at: "2026-11-01T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 100, discount: 0, total: 100 }] }),
+      inv({ created_at: "2026-11-05T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250 }] }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(75);
+  });
+  it("free bonus units (price 0) never become the price reference", () => {
+    const invoices = [
+      inv({
+        created_at: "2026-11-05T00:00:00Z",
+        invoice_items: [
+          { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 0, total: 1000, promo_kind: "bonus" },
+          { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus" },
+        ],
+      }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(100);
+  });
+  it("purchase side reads that supplier's purchase invoices only", () => {
+    const invoices = [
+      inv({ invoice_type: "purchase", party_id: "s1", created_at: "2026-11-02T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 5, price: 40, discount: 5, total: 190 }] }),
+      inv({ created_at: "2026-11-03T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 999, total: 999 }] }),
+    ];
+    expect(lastPartyNetPrices("s1", invoices, ["purchase"]).get("x")).toBe(38);
+  });
+  it("no history with the party means no reference price", () => {
+    expect(lastPartyNetPrices("nobody", [], ["purchase"]).size).toBe(0);
   });
 });
 

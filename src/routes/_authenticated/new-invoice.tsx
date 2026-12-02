@@ -6,7 +6,7 @@ import { FileInput, PackagePlus, Plus, ScanLine, Sparkles, Trash2, Wallet } from
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
-import { lastPartyPrices, partyBalance } from "@/lib/accounting";
+import { lastPartyNetPrices, lastPartyPrices, partyBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
@@ -212,6 +212,17 @@ function NewInvoice() {
     [selected, isPurchase, settings.pricing_mode, invoices],
   );
 
+  // Standalone returns default to the net price this party was actually charged (after line and
+  // quantity-promotion discounts): a sales return goes back at what this customer paid, a purchase
+  // return at what this supplier charged. Falls back to the current price when there is no history.
+  const returnPrices = useMemo(
+    () =>
+      isReturnType && selected
+        ? lastPartyNetPrices(selected.id, invoices, isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"])
+        : new Map<string, number>(),
+    [isReturnType, selected, isPurchase, invoices],
+  );
+
   const q = partyName.trim().toLowerCase();
   const matched = q ? parties.filter((p) => p.name.toLowerCase().includes(q)) : parties;
   const exact = parties.find((p) => p.name.toLowerCase() === q);
@@ -233,7 +244,7 @@ function NewInvoice() {
     toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
   };
 
-  const priceFor = (p: Product) => partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
+  const priceFor = (p: Product) => returnPrices.get(p.id) ?? partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
 
   const addProduct = useCallback(
     (p: Product) => {
