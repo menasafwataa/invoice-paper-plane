@@ -89,7 +89,82 @@ const PRINT_CSS = `
 
 const docOpen = () => `<div class="doc" dir="${getDir()}" lang="${getLang()}">`;
 
+const A4_INVOICE_CSS = `<style>
+  .inv2{font-size:13px;color:#000}
+  .inv2 table{margin:0;font-size:13px}
+  .inv2 .hd{display:grid;grid-template-columns:1fr 1fr 1fr;row-gap:10px;font-weight:700;padding:4px 2px 12px;border-bottom:1px solid #000;margin-bottom:14px}
+  .inv2 .hd .c{text-align:center}.inv2 .hd .l{text-align:end}
+  .inv2 .hd img{max-height:44px;max-width:140px;vertical-align:middle}
+  .inv2 table.items th{background:#f1f1f1;color:#000;border:1px solid #bbb;padding:6px;font-weight:600}
+  .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center}
+  .inv2 table.items td.name{text-align:start}
+  .inv2 table.items tr.tot td{background:#f1f1f1;font-weight:700}
+  .inv2 .note{display:block;font-size:11px;color:#555}
+  .inv2 table.acc{margin-top:0;width:100%;border-top:1px solid #000}
+  .inv2 table.acc td{border:0;border-bottom:1px solid #ddd;padding:7px 8px;text-align:start}
+  .inv2 table.acc td.k{width:230px;text-align:start;border-inline-start:0}
+  .inv2 table.acc td.v{width:120px;text-align:center;font-weight:700;border-inline-start:1px solid #bbb}
+  .inv2 table.acc td.f{border-bottom:0}
+  .inv2 table.acc tr.hl td.v{background:#a8e0c5;color:#0000cc}
+  .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:left;direction:ltr}
+</style>`;
+
+/** A4 layout: header row, bordered items table with a totals row, then the account block. */
+function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance): string {
+  // The account block shows for every invoice with a customer/supplier, cash ones too.
+  const bal = invoice.party_id ? balIn : undefined;
+  // Latin digits on the A4 print, whatever the app language.
+  const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const stamp = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const rows = items
+    .map(
+      (it, i) =>
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+    )
+    .join("");
+  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  const side = purchaseSide ? t("(علينا)") : t("(عليكم)");
+  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
+  const extras = invoiceExtras(invoice);
+  const promo = promoSaved(items);
+  const previous = bal?.previous ?? 0;
+  const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
+  const day = new Date(invoice.created_at);
+  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const acc = [
+    bal ? row(`${t("الحساب السابق")} ${side}`, money(previous), true) : "",
+    Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    Number(invoice.discount) > 0 ? row(t("الخصم"), money(invoice.discount)) : "",
+    promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
+    ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
+    row(t("إجمالي الفاتورة"), money(invoice.total)),
+    bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
+    isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
+    bal ? row(`${t("الحساب الحالي")} ${side}`, money(bal.current), true) : "",
+  ].join("");
+  return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
+    <div class="hd">
+      <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
+      <div class="c">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoPublicUrl(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div>${t("الرقم:")} ${escapeHtml(invoice.number)}</div>
+      <div class="c">${iso}</div>
+      <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
+    </div>
+    <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <table class="acc"><tbody>${acc}</tbody></table>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(new Date())}</div></div>
+  </div>`;
+}
+
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance): string {
+  if (getPaper() === "a4") return invoiceHtmlA4(invoice, items, settings, bal);
   const cur = escapeHtml(settings?.currency);
   const rows = items
     .map(
