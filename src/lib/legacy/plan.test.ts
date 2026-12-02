@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { buildPlan, normalizeName, reconPassed, type PlanContext } from "./plan";
+import type { NormalizedImport } from "./model";
+
+const DAY = 24 * 60 * 60 * 1000;
+const T0 = Date.UTC(2025, 0, 1);
+
+function ctx(existing?: Partial<PlanContext["existing"]>): PlanContext {
+  return {
+    companyId: "co-1",
+    userId: "u-1",
+    existing: { products: new Map(), parties: new Map(), ...existing },
+  };
+}
+
+/** A small fixture: one customer with a cash sale, a partial credit sale, an
+ * overpaid credit sale, a collection and a payout; one supplier; junk rows. */
+function fixture(): NormalizedImport {
+  return {
+    formatLabel: "test",
+    items: [
+      { ref: "i1", name: "فراخ" },
+      { ref: "i2", name: "بانيه" },
+    ],
+    parties: [
+      // محمود: (100-100) + (250-100) + (200-250) - 30 collected = 70
+      { ref: "m1", name: "محمود", kind: "customer", balance: 70 },
+      // مورد: paid out 250 to him -> we owe him 250
+      { ref: "m2", name: "مورد", kind: "supplier", balance: 250 },
+      // مينا (internal account): sale settled (0) + 50 paid out -> 50
+      { ref: "m3", name: "مينا", kind: "customer", balance: 50 },
+    ],
+    invoices: [
+      // cash sale fully paid (net 100)
+      { ref: "b1", kind: "cash", partyRef: "m1", partyName: "محمود", dateMs: T0, subtotal: 100, discount: 0, paid: 100, notes: null },
+      // credit sale 300, discount 50, paid 100 -> +150 debt
+      { ref: "b2", kind: "credit", partyRef: "m1", partyName: "محمود", dateMs: T0 + DAY, subtotal: 300, discount: 50, paid: 100, notes: null },
+      // overpaid credit sale: net 200, paid 250 -> -50
+      { ref: "b3", kind: "credit", partyRef: "m1", partyName: "محمود", dateMs: T0 + 2 * DAY, subtotal: 200, discount: 0, paid: 250, notes: null },
+      // supplier payout voucher (kept as a normal supplier party)
+      { ref: "b4", kind: "cash", partyRef: "m3", partyName: "مينا", dateMs: T0 + 3 * DAY, subtotal: 10, discount: 0, paid: 10, notes: null },
+    ],
+    lines: [
+      { ref: "l1", invoiceRef: "b1", itemName: "فراخ", qty: 2, price: 50, total: 100 },
+      { ref: "l2", invoiceRef: "b2", itemName: "بانيه", qty: 3, price: 100, total: 300 },
+      { ref: "l3", invoiceRef: "b3", itemName: "فراخ", qty: 0.5, price: 400, total: 200 },
+      { ref: "l4", invoiceRef: "b4", itemName: "بطاطس", qty: 1, price: 10, total: 10 },
+    ],
+    vouchers: [
+      { ref: "v1", partyRef: "m1", partyName: "محمود", dateMs: T0 + 4 * DAY, amount: 30, notes: "تحصيل" },
+      { ref: "v2", partyRef: "m2", partyName: "مورد", dateMs: T0 + 4 * DAY, amount: -250, notes: "صرف" },
+      { ref: "v3", partyRef: "m3", partyName: "مينا", dateMs: T0 + 4 * DAY, amount: -50, notes: null },
+    ],
+    skipped: [{ ref: "BILL_COUNTER", reason: "عداد" }],
+    warnings: [],
+  };
+}
+
+describe("buildPlan", () => {
+  it("maps cash and credit invoices with net totals and discount", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const b1 = plan.invoices.find((i) => i.notes === null && i.invoice_type === "cash_sale" && i.subtotal === 100)!;
+    expect(b1.total).toBe(100);
+    expect(b1.paid_amount).toBe(100);
+    const b2 = plan.invoices.find((i) => i.subtotal === 300)!;
+    expect(b2.invoice_type).toBe("credit_sale");
+    expect(b2.discount).toBe(50);
+    expect(b2.total).toBe(250);
+    expect(b2.paid_amount).toBe(100);
+  });
+
+  it("clamps overpaid invoices and turns the excess into a payment", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const b3 = plan.invoices.find((i) => i.subtotal === 200 && i.invoice_type === "credit_sale")!;
+    expect(b3.paid_amount).toBe(200);
+    const over = plan.payments.find((p) => p.notes?.includes("سداد زيادة"));
+    expect(over?.amount).toBe(50);
+    expect(plan.stats.overpayPayments).toBe(1);
+  });
+
+  it("maps vouchers to signed payments", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const payout = plan.payments.find((p) => p.amount === -250);
+    expect(payout?.party_type).toBe("supplier");
+  });
+
+  it("reconciles computed balances against source balances", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const m1 = plan.recon.find((r) => r.name === "محمود")!;
+    expect(m1.computed).toBe(70);
+    expect(plan.recon.every((r) => r.ok)).toBe(true);
+    expect(reconPassed(plan)).toBe(true);
+  });
+
+  it("creates products for sold names missing from the item list and keeps fractional qty", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const names = plan.products.map((p) => p.name);
+    expect(names).toContain("بطاطس");
+    const line = plan.items.find((i) => i.product_name === "فراخ" && i.qty === 0.5);
+    expect(line).toBeTruthy();
+  });
+
+  it("latest sale price wins for the product sale price", () => {
+    const plan = buildPlan(fixture(), ctx());
+    const farakh = plan.products.find((p) => p.name === "فراخ")!;
+    expect(farakh.sale_price).toBe(400); // b3 is the newest
+  });
+
+  it("reuses existing products and parties by normalized name", () => {
+    const existing = {
+      products: new Map([[normalizeName("فراخ"), "prod-existing"]]),
+      parties: new Map([[normalizeName("محمود"), { id: "party-existing", kind: "customer" as const }]]),
+    };
+    const plan = buildPlan(fixture(), ctx(existing));
+    expect(plan.stats.productsReused).toBe(1);
+    expect(plan.stats.partiesReused).toBe(1);
+    const b1 = plan.invoices.find((i) => i.subtotal === 100)!;
+    expect(b1.party_id).toBe("party-existing");
+    const line = plan.items.find((i) => i.product_name === "فراخ")!;
+    expect(line.product_id).toBe("prod-existing");
+  });
+
+  it("assigns sequential numbers and deterministic ids", () => {
+    const a = buildPlan(fixture(), ctx());
+    const b = buildPlan(fixture(), ctx());
+    expect(a.invoices.map((i) => i.number)).toEqual(["ق-00001", "ق-00002", "ق-00003", "ق-00004"]);
+    expect(a.invoices.map((i) => i.id)).toEqual(b.invoices.map((i) => i.id));
+    expect(a.items.map((i) => i.id)).toEqual(b.items.map((i) => i.id));
+  });
+
+  it("keeps stock_applied false and preserves created_at", () => {
+    const plan = buildPlan(fixture(), ctx());
+    expect(plan.invoices.every((i) => i.stock_applied === false)).toBe(true);
+    expect(plan.invoices[0]!.created_at).toBe(new Date(T0).toISOString());
+  });
+});
