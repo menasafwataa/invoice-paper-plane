@@ -1,5 +1,6 @@
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
+import { unzipSync } from "fflate";
 import type { NormalizedImport, ImportedInvoice, ImportedVoucher } from "./model";
 
 export interface Detection {
@@ -8,15 +9,76 @@ export interface Detection {
 }
 
 const SQLITE_MAGIC = "SQLite format 3";
+const magicBytes = new TextEncoder().encode(SQLITE_MAGIC);
+
+/** Offset of the SQLite header within the first 4KB, or -1. */
+function findSqliteMagic(bytes: Uint8Array): number {
+  const end = Math.min(bytes.length - magicBytes.length, 4096);
+  outer: for (let i = 0; i <= end; i++) {
+    for (let j = 0; j < magicBytes.length; j++) {
+      if (bytes[i + j] !== magicBytes[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+/** Short safe fingerprint of what the file actually starts with, for diagnostics. */
+function headFingerprint(bytes: Uint8Array): string {
+  const hex = Array.from(bytes.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join(" ");
+  const ascii = Array.from(bytes.slice(0, 24), (b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join("");
+  return `${ascii} [${hex}]`;
+}
 
 /**
- * Detects the backup format from its bytes. The first supported format is the
- * Android Room/SQLite sales program (Item / Merchant / Bill / BillItem tables).
+ * Unpacks the picked file to the raw SQLite bytes when possible:
+ * passes plain databases through, unzips zip containers, and slices off any
+ * export prefix before the SQLite header. Returns null when nothing usable.
  */
+export function unpackToSqlite(buf: ArrayBuffer): Uint8Array | null {
+  let bytes = new Uint8Array(buf);
+  if (bytes.length === 0) return null;
+  // Zip container (some export flows wrap the .db in a zip).
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    try {
+      const entries = unzipSync(bytes);
+      for (const name of Object.keys(entries)) {
+        const inner = entries[name]!;
+        if (findSqliteMagic(inner) === 0) return inner;
+      }
+      // Fall through: maybe an entry has a prefix.
+      for (const name of Object.keys(entries)) {
+        const inner = entries[name]!;
+        const k = findSqliteMagic(inner);
+        if (k > 0) return inner.slice(k);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  const k = findSqliteMagic(bytes);
+  if (k < 0) return null;
+  return k === 0 ? bytes : bytes.slice(k);
+}
+
+async function openDb(bytes: Uint8Array) {
+  // In the browser Vite serves the wasm asset at wasmUrl; under vitest (node)
+  // the same URL is a project-relative path on disk.
+  const locateFile = () => {
+    const nodeCwd = (globalThis as { process?: { versions?: { node?: string }; cwd(): string } }).process;
+    if (nodeCwd?.versions?.node && wasmUrl.startsWith("/")) return nodeCwd.cwd() + wasmUrl;
+    return wasmUrl;
+  };
+  const SQL = await initSqlJs({ locateFile });
+  return new SQL.Database(bytes);
+}
+
+/** Detects the backup format from its bytes (never from the file name). */
 export async function detectFormat(buf: ArrayBuffer): Promise<Detection> {
-  const head = new TextDecoder().decode(buf.slice(0, 15));
-  if (head !== SQLITE_MAGIC) return { format: "unknown", label: "صيغة غير معروفة" };
-  const db = await openDb(buf);
+  const bytes = unpackToSqlite(buf);
+  if (!bytes) return { format: "unknown", label: "صيغة غير معروفة" };
+  const db = await openDb(bytes);
   try {
     const tables = new Set<string>();
     const res = db.exec("SELECT name FROM sqlite_master WHERE type='table'");
@@ -28,18 +90,6 @@ export async function detectFormat(buf: ArrayBuffer): Promise<Detection> {
   } finally {
     db.close();
   }
-}
-
-async function openDb(buf: ArrayBuffer) {
-  // In the browser Vite serves the wasm asset at wasmUrl; under vitest (node)
-  // the same URL is a project-relative path on disk.
-  const locateFile = () => {
-    const nodeCwd = (globalThis as { process?: { versions?: { node?: string }; cwd(): string } }).process;
-    if (nodeCwd?.versions?.node && wasmUrl.startsWith("/")) return nodeCwd.cwd() + wasmUrl;
-    return wasmUrl;
-  };
-  const SQL = await initSqlJs({ locateFile });
-  return new SQL.Database(new Uint8Array(buf));
 }
 
 interface BillRemarks {
@@ -70,8 +120,8 @@ function junkReason(guid: string, name: string, type: string): string | null {
 }
 
 /** Parses the legacy Room backup into the normalized import shape. */
-export async function parseLegacyRoom(buf: ArrayBuffer): Promise<NormalizedImport> {
-  const db = await openDb(buf);
+export async function parseLegacyRoom(bytes: Uint8Array): Promise<NormalizedImport> {
+  const db = await openDb(bytes);
   try {
     const skipped: { ref: string; reason: string }[] = [];
     const warnings: string[] = [];
@@ -167,9 +217,19 @@ export async function parseLegacyRoom(buf: ArrayBuffer): Promise<NormalizedImpor
   }
 }
 
-/** Entry point: detect and parse, or throw a friendly error. */
-export async function parseBackup(buf: ArrayBuffer): Promise<NormalizedImport> {
+/** Entry point: unpack, detect and parse, or throw a friendly diagnostic error. */
+export async function parseBackup(buf: ArrayBuffer, fileName = ""): Promise<NormalizedImport> {
+  if (buf.byteLength === 0) {
+    throw new Error("الملف فاضي (0 بايت). نزّله من واتساب الأول وجرّب تاني.");
+  }
+  const bytes = unpackToSqlite(buf);
+  if (!bytes) {
+    const head = headFingerprint(new Uint8Array(buf));
+    throw new Error(
+      `الملف ${fileName ? `"${fileName}" ` : ""}مش قاعدة بيانات البرنامج القديم. بدايته: ${head}. ابعت صورة الرسالة دي لنا وهنضيف دعمه.`,
+    );
+  }
   const det = await detectFormat(buf);
-  if (det.format === "legacy-room") return parseLegacyRoom(buf);
+  if (det.format === "legacy-room") return parseLegacyRoom(bytes);
   throw new Error(`الصيغة دي مش مدعومة لسه: ${det.label}. ابعتهالنا ونضيف دعمها.`);
 }
