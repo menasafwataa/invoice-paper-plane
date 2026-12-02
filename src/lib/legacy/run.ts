@@ -23,6 +23,28 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
+const STAGE_AR: Record<Stage, string> = {
+  products: "الأصناف",
+  customers: "العملاء",
+  suppliers: "الموردين",
+  invoices: "الفواتير",
+  items: "أصناف الفواتير",
+  payments: "السندات",
+};
+
+/** PostgREST error -> one line with everything needed to diagnose from a screenshot. */
+function describeError(stage: Stage, batch: number, err: unknown): Error {
+  const e = err as { code?: string; message?: string; details?: string; hint?: string };
+  const parts = [
+    `المرحلة: ${STAGE_AR[stage]} (دفعة ${batch + 1})`,
+    e?.code ? `كود ${e.code}` : null,
+    e?.message ?? String(err),
+    e?.details ? `تفاصيل: ${e.details}` : null,
+    e?.hint ? `تلميح: ${e.hint}` : null,
+  ].filter(Boolean);
+  return new Error(parts.join(" — "));
+}
+
 /**
  * Runs an approved plan in batches. Idempotent: every row has a deterministic
  * id and duplicates are ignored, so a resume or full re-run is safe.
@@ -84,7 +106,7 @@ export async function runImport(
       const startBatch = s === saved.stage ? Math.floor(saved.done / batchSize[stage]) : 0;
       for (let b = startBatch; b < batches.length; b++) {
         const { error } = await fromAny(stage).upsert(batches[b], { onConflict: "id", ignoreDuplicates: true });
-        if (error) throw error;
+        if (error) throw describeError(stage, b, error);
         const done = Math.min((b + 1) * batchSize[stage], rows.length);
         localStorage.setItem(storageKey, JSON.stringify({ stage: s, done } satisfies ResumeState));
         onProgress({ stage, done, total: rows.length });
