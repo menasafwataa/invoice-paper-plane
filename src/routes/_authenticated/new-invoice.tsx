@@ -6,7 +6,8 @@ import { FileInput, PackagePlus, Plus, ScanLine, Sparkles, Trash2, Wallet } from
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
-import { lastPartyPrices, partyBalance } from "@/lib/accounting";
+import { lastPartyNetPrices, lastPartyPrices, partyBalance } from "@/lib/accounting";
+import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
@@ -204,12 +205,25 @@ function NewInvoice() {
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
   const maxExtra = !editing && !isReturnType && !cashSale && selected ? Math.max(round2(balance), 0) : 0;
   const paidNow = cashSale ? total : round2(Math.min(typedPaid, total));
-  const extraPaid = cashSale ? 0 : round2(Math.min(Math.max(typedPaid - total, 0), maxExtra));
+  // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
+  // so anything beyond the old balance becomes a credit balance in the party's favor.
+  const extraPaid = cashSale || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
   const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0) - extraPaid);
 
   const partyPrices = useMemo(
     () => (selected && !isPurchase && settings.pricing_mode === "party" ? lastPartyPrices(selected.id, invoices) : new Map<string, number>()),
     [selected, isPurchase, settings.pricing_mode, invoices],
+  );
+
+  // Standalone returns default to the net price this party was actually charged (after line and
+  // quantity-promotion discounts): a sales return goes back at what this customer paid, a purchase
+  // return at what this supplier charged. Falls back to the current price when there is no history.
+  const returnPrices = useMemo(
+    () =>
+      isReturnType && selected
+        ? lastPartyNetPrices(selected.id, invoices, isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"])
+        : new Map<string, number>(),
+    [isReturnType, selected, isPurchase, invoices],
   );
 
   const q = partyName.trim().toLowerCase();
@@ -219,6 +233,8 @@ function NewInvoice() {
   const ps = productSearch.trim().toLowerCase();
   const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps)).slice(0, 8) : [];
   const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) : undefined;
+  // An exact code works like an exact name: typing the code and pressing Enter adds the item.
+  const exactCode = ps ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps) : undefined;
 
   /** Adds a line for a product that does not exist yet; it is created when the invoice is saved. */
   const addNewProduct = () => {
@@ -233,7 +249,7 @@ function NewInvoice() {
     toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
   };
 
-  const priceFor = (p: Product) => partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
+  const priceFor = (p: Product) => returnPrices.get(p.id) ?? partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
 
   const addProduct = useCallback(
     (p: Product) => {
@@ -254,7 +270,7 @@ function NewInvoice() {
     const name = productSearch.trim();
     if (!name) return;
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
-    const known = pick && pick.id ? pick : exactProduct ?? null;
+    const known = pick && pick.id ? pick : exactProduct ?? exactCode ?? null;
     const price = pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     setItems((cur) => {
       if (known) {
@@ -375,10 +391,6 @@ function NewInvoice() {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
       return;
     }
-    if (!isReturnType && !(isSale && saleKind === "cash") && parseNumber(paid) > total + maxExtra + 0.004) {
-      toast.error(maxExtra > 0 ? t("المبلغ المدفوع أكبر من الفاتورة مع الرصيد القديم ({max})", { max: formatMoney(round2(total + maxExtra)) }) : t("المبلغ المدفوع أكبر من إجمالي الفاتورة"));
-      return;
-    }
     if (items.some((it) => !(it.qty > 0))) {
       toast.error(t("الكمية يجب أن تكون أكبر من صفر"));
       return;
@@ -442,7 +454,7 @@ function NewInvoice() {
         const { data: u } = await supabase.auth.getSession();
         const uid = u.session?.user.id;
         if (uid) {
-          const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
+          const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra);
           toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
           navigate({ to: "/invoices" });
@@ -452,7 +464,7 @@ function NewInvoice() {
       const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
       if (extraPaid > 0 && selected && !editing) {
         try {
-          await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });
+          await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة {n} (تسوية الرصيد القديم + رصيد زائد)", { n: inv.number ?? "" }) : t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });
         } catch {
           await qc.invalidateQueries();
           toast.error(t("الفاتورة اتحفظت لكن دفعة الرصيد القديم ({a}) ماتسجلتش. سجلها من التحصيلات.", { a: formatMoney(extraPaid) }));
@@ -551,8 +563,8 @@ function NewInvoice() {
       {!noParty && selected && (
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
-          <b className={balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}>{formatMoney(balance)}</b>
-          {items.length > 0 && <span className="text-muted-foreground"> • {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}</span>}
+          <b className={balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}>{formatMoney(balance)} {balanceSide(balance, isPurchase)}</b>
+          {items.length > 0 && <span className="text-muted-foreground"> • {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)} {balanceSide(balanceAfter, isPurchase)}</span>}
         </p>
       )}
       {!noParty && partyName.trim() && !exact && (
@@ -773,10 +785,10 @@ function NewInvoice() {
               </Row>
             )}
             {!isReturnType && !cashSale && typedPaid > total + maxExtra + 0.004 && (
-              <p className="text-xs font-semibold text-destructive">{t("المدفوع أكبر من الحد الأقصى ({max})", { max: formatMoney(round2(total + maxExtra)) })}</p>
+              <p className="text-xs font-semibold text-destructive">{t("تنبيه: المدفوع أكبر من الفاتورة والرصيد القديم — الزيادة ({a}) هتتسجل رصيد في الحساب", { a: formatMoney(round2(typedPaid - total - maxExtra)) })}</p>
             )}
-            {extraPaid > 0 && <p className="text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>}
-            {maxExtra > 0 && extraPaid === 0 && !cashSale && <p className="text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة (حتى {m}) والزيادة تخصم من الرصيد القديم", { m: formatMoney(round2(total + maxExtra)) })}</p>}
+            {extraPaid > 0 && extraPaid <= maxExtra && <p className="text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>}
+            {maxExtra > 0 && extraPaid === 0 && !cashSale && <p className="text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة — الزيادة تخصم من الرصيد القديم، ولو زادت عنه تتحسب رصيد في الحساب")}</p>}
             <Row label={t("خصم")}>
               <span className="flex items-center gap-1.5">
                 <Input className="h-10 w-20 text-center" inputMode="decimal" value={discountAmountShown} onChange={(e) => { setDiscountPct(false); setDiscount(e.target.value); }} placeholder="0" aria-label={t("خصم مبلغ")} />

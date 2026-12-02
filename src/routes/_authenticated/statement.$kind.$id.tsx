@@ -6,7 +6,7 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lu
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -67,7 +67,7 @@ function Statement() {
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency);
+  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier));
   const pdf = async () => {
     setPdfBusy(true);
     try {
@@ -89,7 +89,7 @@ function Statement() {
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
     rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    t("\n------------------------\nالرصيد النهائي: {v0} {currency}", { v0: formatMoney(balance), currency: settings.currency });
+    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
     downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
@@ -133,7 +133,7 @@ function Statement() {
         }
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
-        <p className="text-sm text-muted-foreground">{isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
+        <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
         <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
@@ -195,7 +195,7 @@ function Statement() {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
-          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balance)} {settings.currency}</span>
+          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balance)} {settings.currency} {balanceSide(balance, isSupplier)}</span>
         </div>
       </div>
 

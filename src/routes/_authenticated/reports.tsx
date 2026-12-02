@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
+import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
 import { expensesQuery, invoicesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
-import { buildReport, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, invoiceProfit, lineProfit, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import { openWhatsapp, printHtml, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -50,6 +50,31 @@ function Reports() {
   const [note, setNote] = useState("");
   const r = buildReport(invoices, expenses, products, range, new Date(), payments);
   const netSales = r.sales - r.returns;
+
+  // Most profitable product and invoice in the chosen period, same profit math as the profits screen:
+  // net line revenue minus cost (bonus units count at cost), returns subtract, invoice discount and extras included.
+  const top = useMemo(() => {
+    const costMap = new Map<string, number>();
+    for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+    const byItem = new Map<string, number>();
+    const byInvoice = new Map<string, { id: string; label: string; profit: number }>();
+    for (const inv of invoices) {
+      if (!inRange(inv.created_at, range)) continue;
+      const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+      if (!sign) continue;
+      for (const it of inv.invoice_items ?? []) byItem.set(it.product_name, (byItem.get(it.product_name) ?? 0) + sign * lineProfit(it, costMap));
+      // A return lowers the profit of the original invoice it belongs to.
+      const key = sign === 1 ? inv.id : inv.ref_invoice_id;
+      if (!key) continue;
+      const cur = byInvoice.get(key) ?? { id: key, label: "", profit: 0 };
+      if (sign === 1) cur.label = `${inv.number ? `#${inv.number} — ` : ""}${inv.party_name || t("نقدي")}`;
+      cur.profit += sign * invoiceProfit(inv, costMap);
+      byInvoice.set(key, cur);
+    }
+    const item = [...byItem.entries()].sort((a, b) => b[1] - a[1])[0];
+    const invoice = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit)[0];
+    return { item, invoice };
+  }, [invoices, products, range]);
 
   const reportDoc = () =>
     reportHtml(settings.store_name || t("مبيعاتي"), range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل"),
@@ -114,6 +139,34 @@ function Reports() {
       <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
         {t("تقرير الأرباح لكل صنف ولكل عميل")}
       </Link>
+      <div className="mt-2 grid grid-cols-2 gap-2.5">
+        <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+          <Trophy className="size-5 text-success" />
+          <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+          {top.item ? (
+            <>
+              <p className="truncate text-sm font-bold">{top.item[0]}</p>
+              <p className={`text-lg font-bold ${top.item[1] >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item[1])}</p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
+          )}
+        </div>
+        {top.invoice ? (
+          <Link to="/invoice/$id" params={{ id: top.invoice.id }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <Trophy className="size-5 text-success" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            <p className="truncate text-sm font-bold">{top.invoice.label}</p>
+            <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
+          </Link>
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <Trophy className="size-5 text-success" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
+          </div>
+        )}
+      </div>
       <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />
       <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي المبيعات (بعد الخصم والمرتجعات)")}</p>

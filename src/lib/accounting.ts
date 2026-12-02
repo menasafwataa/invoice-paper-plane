@@ -1,4 +1,4 @@
-import type { Invoice, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
+import type { Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
@@ -174,6 +174,23 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
   return r;
 }
 
+/** Cost basis of one line: the stored unit cost, or the product's current cost scaled to the line's unit. */
+export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number {
+  return it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+}
+
+/** Profit of one line: net revenue (after its line/promo discount) minus cost. Free bonus units count at cost. */
+export function lineProfit(it: InvoiceItem, costMap: Map<string, number>): number {
+  return Number(it.total) - Number(it.qty) * lineCost(it, costMap);
+}
+
+/** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
+export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
+  let p = 0;
+  for (const it of inv.invoice_items ?? []) p += lineProfit(it, costMap);
+  return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+}
+
 export interface Movement {
   invoiceId: string;
   number: string | null;
@@ -217,6 +234,28 @@ export function lastPartyPrices(partyId: string, invoices: Invoice[]): Map<strin
     .filter((i) => i.party_id === partyId && (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale"))
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
+  return map;
+}
+
+/**
+ * Last NET unit price each product was actually charged at in dealings with a given party
+ * (line price after its discount percentage — quantity-promotion discounts are stored in that
+ * same percentage, so the net already includes them). Free bonus units (price 0) never count
+ * as a price reference. Newest invoice wins. Used to price standalone returns at the original deal.
+ */
+export function lastPartyNetPrices(partyId: string, invoices: Invoice[], types: InvoiceType[]): Map<string, number> {
+  const map = new Map<string, number>();
+  const sorted = [...invoices]
+    .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  for (const inv of sorted)
+    for (const it of inv.invoice_items ?? []) {
+      if (!it.product_id) continue;
+      const price = Number(it.price);
+      if (!(price > 0)) continue; // free bonus units are not a price reference
+      const d = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      map.set(it.product_id, Math.round(price * (1 - d / 100) * 100) / 100);
+    }
   return map;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, partyBalance, productMovements, stockSign, lastPartyPrices } from "./accounting";
+import { buildReport, partyBalance, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -99,6 +99,85 @@ describe("party pricing", () => {
       inv({ created_at: "2026-11-05T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 11, total: 11 }] }),
     ];
     expect(lastPartyPrices("c1", invoices).get("x")).toBe(11);
+  });
+});
+
+describe("return pricing (net price per party)", () => {
+  it("uses the net price after a manual line discount", () => {
+    const invoices = [
+      inv({ created_at: "2026-11-01T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 10, total: 180 }] }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(90);
+  });
+  it("quantity-promotion discounts live in the same percentage, newest invoice wins", () => {
+    const invoices = [
+      inv({ created_at: "2026-11-01T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 100, discount: 0, total: 100 }] }),
+      inv({ created_at: "2026-11-05T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250 }] }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(75);
+  });
+  it("free bonus units (price 0) never become the price reference", () => {
+    const invoices = [
+      inv({
+        created_at: "2026-11-05T00:00:00Z",
+        invoice_items: [
+          { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 0, total: 1000, promo_kind: "bonus" },
+          { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus" },
+        ],
+      }),
+    ];
+    expect(lastPartyNetPrices("c1", invoices, ["cash_sale", "credit_sale"]).get("x")).toBe(100);
+  });
+  it("purchase side reads that supplier's purchase invoices only", () => {
+    const invoices = [
+      inv({ invoice_type: "purchase", party_id: "s1", created_at: "2026-11-02T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 5, price: 40, discount: 5, total: 190 }] }),
+      inv({ created_at: "2026-11-03T00:00:00Z", invoice_items: [{ product_id: "x", product_name: "x", unit: "u", qty: 1, price: 999, total: 999 }] }),
+    ];
+    expect(lastPartyNetPrices("s1", invoices, ["purchase"]).get("x")).toBe(38);
+  });
+  it("no history with the party means no reference price", () => {
+    expect(lastPartyNetPrices("nobody", [], ["purchase"]).size).toBe(0);
+  });
+});
+
+describe("overpay beyond the old balance", () => {
+  it("the excess becomes a credit balance in the party's favor", () => {
+    // Customer owes 500, new invoice 500 fully paid, pays 2000 in total: 500 to the invoice + 1500 as a payment.
+    const invoices = [inv({ invoice_type: "cash_sale", total: 500, paid_amount: 500 })];
+    const payments = [{ id: "p1", party_type: "customer", party_id: "c1", party_name: null, amount: 1500, notes: null, created_at: "2026-11-10T11:00:00Z" } as Payment];
+    expect(partyBalance("c1", 500, invoices, payments, "customer")).toBe(-1000);
+    const sup = [{ id: "p2", party_type: "supplier", party_id: "s1", party_name: null, amount: 1500, notes: null, created_at: "2026-11-10T11:00:00Z" } as Payment];
+    expect(partyBalance("s1", 500, [inv({ invoice_type: "purchase", party_id: "s1", total: 500, paid_amount: 500 })], sup, "supplier")).toBe(-1000);
+  });
+});
+
+describe("invoice profit", () => {
+  const costMap = new Map([["x", 60]]);
+  it("net lines minus cost, less invoice discount, plus extra charges", () => {
+    const i = inv({
+      discount: 10,
+      extra_total: 5,
+      invoice_items: [
+        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 0, total: 200 },
+      ],
+    });
+    // 200 - 2*60 - 10 + 5 = 75
+    expect(invoiceProfit(i, costMap)).toBe(75);
+  });
+  it("free bonus units count at cost and line discounts lower revenue", () => {
+    const i = inv({
+      invoice_items: [
+        { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250 },
+        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus" },
+      ],
+    });
+    // 750 - 12*60 = 30
+    expect(invoiceProfit(i, costMap)).toBe(30);
+  });
+  it("stored unit cost wins; otherwise product cost scales with the line's unit factor", () => {
+    const carton = { product_id: "x", product_name: "x", unit: "كرتونة", qty: 1, price: 1300, discount: 0, total: 1300, unit_factor: 12 };
+    expect(lineCost(carton as never, costMap)).toBe(720);
+    expect(lineCost({ ...carton, unit_cost: 65 } as never, costMap)).toBe(65);
   });
 });
 

@@ -3,7 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { TrendingUp, Users } from "lucide-react";
 import { invoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { inRange, type ReportRange } from "@/lib/accounting";
+import { inRange, lineCost, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ function ProfitsPage() {
       if (!sign) continue;
       let invProfit = 0;
       for (const it of inv.invoice_items ?? []) {
-        const cost = it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+        const cost = lineCost(it, costMap);
         const lineProfit = Number(it.total) - Number(it.qty) * cost;
         invProfit += lineProfit;
         const cur = byItem.get(it.product_name) ?? { sold: 0, profit: 0 };
