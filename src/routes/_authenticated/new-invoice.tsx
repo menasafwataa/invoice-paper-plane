@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileInput, PackagePlus, Plus, ScanLine, Sparkles, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,7 +8,7 @@ import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { lastPartyPrices, partyBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
-import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
+import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -114,14 +114,14 @@ function NewInvoice() {
   const copying = copy ? invoices.find((i) => i.id === copy) ?? null : null;
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? quotations.find((q) => q.id === quote) ?? null : null;
-  /** Quantity of each product still returnable from the original invoice. */
+  /** Quantity of each product still returnable from the original invoice, in BASE units. */
   const returnable = useMemo(() => {
     const map = new Map<string, number>();
     if (!source) return map;
-    for (const it of source.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) + Number(it.qty));
+    for (const it of source.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) + Number(it.qty) * (Number(it.unit_factor) || 1));
     for (const inv of invoices) {
       if (inv.ref_invoice_id !== source.id) continue;
-      for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) - Number(it.qty));
+      for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) - Number(it.qty) * (Number(it.unit_factor) || 1));
     }
     return map;
   }, [source, invoices]);
@@ -141,15 +141,22 @@ function NewInvoice() {
     if (quoting) return (quoting.items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
     if (editing) return (editing.invoice_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
     if (source) {
+      // Keep the line's unit factor and discount: dropping them would return cartons as single pieces in stock.
       return (source.invoice_items ?? [])
         .filter((i) => i.product_id)
-        .map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Math.max(Math.min(Number(i.qty), returnable.get(i.product_id as string) ?? 0), 0), price: Number(i.price), total: 0 }))
+        .map((i) => {
+          const factor = Number(i.unit_factor) || 1;
+          const maxBase = returnable.get(i.product_id as string) ?? 0;
+          const qty = round2(Math.max(Math.min(Number(i.qty), maxBase / factor), 0));
+          return { product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty, price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: factor, total: 0 };
+        })
         .filter((i) => i.qty > 0)
-        .map((i) => ({ ...i, total: lineTotal(i.qty, i.price, Number((i as { discount?: number | null }).discount) || 0) }));
+        .map((i) => ({ ...i, total: lineTotal(i.qty, i.price, i.discount) }));
     }
     return [];
   });
   const [productSearch, setProductSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement | null>(null);
   const [pick, setPick] = useState<Product | null>(null);
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
@@ -264,6 +271,19 @@ function NewInvoice() {
     setPick(null);
     setPickQty("");
     setPickPrice("");
+    // Back to the item field so the next line starts right away.
+    searchRef.current?.focus();
+  };
+  const onEnterAdd = (e: { key: string; preventDefault: () => void }) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addLine();
+    }
+  };
+  /** Android keyboards fire a form submit from the IME action button, not an Enter keydown. */
+  const onPickerSubmit = (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    addLine();
   };
   /** Imports the lines of an older invoice into this draft (the customer may differ). */
   const importFrom = (inv: Invoice) => {
@@ -276,7 +296,7 @@ function NewInvoice() {
           const i = next.indexOf(ex);
           next[i] = { ...ex, qty: round2(ex.qty + Number(li.qty)), total: lineTotal(ex.qty + Number(li.qty), ex.price, Number(ex.discount) || 0) };
         } else {
-          next.push({ product_id: li.product_id, product_name: li.product_name, unit: li.unit, qty: Number(li.qty), price: Number(li.price), total: lineTotal(Number(li.qty), Number(li.price)) });
+          next.push({ product_id: li.product_id, product_name: li.product_name, unit: li.unit, qty: Number(li.qty), price: Number(li.price), discount: Number(li.discount) || 0, unit_factor: Number(li.unit_factor) || 1, total: lineTotal(Number(li.qty), Number(li.price), Number(li.discount) || 0) });
         }
       }
       return next;
@@ -303,9 +323,14 @@ function NewInvoice() {
   const setQty = (idx: number, qty: number) => {
     const cur = items[idx];
     const max = source && cur?.product_id ? returnable.get(cur.product_id) : undefined;
-    if (max !== undefined && qty > max) {
-      toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(max) }));
-      qty = max;
+    if (max !== undefined) {
+      // returnable is in base units; compare in the line's own unit.
+      const factor = Number(cur?.unit_factor) || 1;
+      const maxLine = max / factor;
+      if (qty > maxLine) {
+        toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(maxLine) }));
+        qty = maxLine;
+      }
     }
     setItems((list) => list.map((it, i) => (i === idx && qty > 0 ? { ...it, qty, total: lineTotal(qty, it.price, Number(it.discount) || 0) } : it)));
   };
@@ -534,13 +559,6 @@ function NewInvoice() {
         <p className="mb-2 text-xs text-muted-foreground">{isPurchase ? t("سيتم إضافة \"{name}\" كمورد جديد تلقائياً", { name: partyName.trim() }) : t("سيتم إضافة \"{name}\" كعميل جديد تلقائياً", { name: partyName.trim() })}</p>
       )}
 
-      {isSale && !isQuote && !editing && !noParty && (
-        <div className="mb-2 grid grid-cols-2 gap-2">
-          <Button size="lg" className={saleKind === "cash" ? "gbtn" : ""} variant={saleKind === "cash" ? "default" : "outline"} onClick={() => { setSaleKind("cash"); setMethod("cash"); }}>{t("نقدي")}</Button>
-          <Button size="lg" className={saleKind === "credit" ? "gbtn" : ""} variant={saleKind === "credit" ? "default" : "outline"} onClick={() => { setSaleKind("credit"); setMethod("credit"); }}>{t("آجل")}</Button>
-        </div>
-      )}
-
       {warehouses.length > 1 && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
@@ -552,9 +570,12 @@ function NewInvoice() {
         </div>
       )}
 
+      <form className="contents" onSubmit={onPickerSubmit}>
       <div className="relative mb-2">
         <p className="lbl">{t("الصنف")}</p>
         <Input
+          ref={searchRef}
+          enterKeyHint="next"
           className="h-11"
           value={productSearch}
           onChange={(e) => {
@@ -562,12 +583,13 @@ function NewInvoice() {
             setPick(null);
           }}
           placeholder={t("الصنف: اسم أو كود")}
+          onKeyDown={onEnterAdd}
         />
         {ps && !pick && (productMatches.length > 0 || !exactProduct) && (
           <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
             {!exactProduct && (
               <li>
-                <button type="button" onClick={() => setPick({ id: "", name: productSearch.trim() } as unknown as Product)} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
+                <button type="button" onClick={addLine} className="flex w-full items-center gap-2 border-b border-border bg-primary-soft px-3 py-2.5 text-start text-primary-deep hover:bg-primary-soft/70">
                   <PackagePlus className="size-4 shrink-0" />
                   <span className="text-sm font-semibold">{t("إضافة \"{name}\" كصنف جديد", { name: productSearch.trim() })}</span>
                 </button>
@@ -585,7 +607,7 @@ function NewInvoice() {
                   className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
                 >
                   <p className="text-sm font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{t("متوفر:")} {formatMoney(p.qty)} {p.unit}  {t("• سعر:")} {formatMoney(priceFor(p))}</p>
+                  <p className="text-xs text-muted-foreground">{t("متوفر:")} {formatStockQty(p)}  {t("• سعر:")} {formatMoney(priceFor(p))}</p>
                 </button>
               </li>
             ))}
@@ -595,16 +617,17 @@ function NewInvoice() {
       <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
         <div>
           <p className="lbl">{t("الكمية")}</p>
-          <Input className="h-11" inputMode="decimal" value={pickQty} onChange={(e) => setPickQty(e.target.value)} placeholder={t("الكمية")} />
+          <Input className="h-11" inputMode="decimal" enterKeyHint="next" value={pickQty} onChange={(e) => setPickQty(e.target.value)} onKeyDown={onEnterAdd} placeholder={t("الكمية")} />
         </div>
         <div>
           <p className="lbl">{t("السعر")}</p>
-          <Input className="h-11" inputMode="decimal" value={pickPrice} onChange={(e) => setPickPrice(e.target.value)} placeholder={t("السعر")} />
+          <Input className="h-11" inputMode="decimal" enterKeyHint="done" value={pickPrice} onChange={(e) => setPickPrice(e.target.value)} onKeyDown={onEnterAdd} placeholder={t("السعر")} />
         </div>
-        <Button className="gbtn h-11 gap-1 px-4" onClick={addLine} disabled={!productSearch.trim()}>
+        <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
           <Plus className="size-5" /> {t("اضف")}
         </Button>
       </div>
+      </form>
 
       <table className="items">
         <thead>

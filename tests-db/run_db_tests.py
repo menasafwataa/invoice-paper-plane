@@ -11,9 +11,9 @@ def must(q, label):
     assert 'ERROR' not in out, f'{label}: {out}'
     return out
 must(stub,'stub')
-for f in ['0000_migration.sql','0001_settings_language_currency_protection.sql','0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql']:
+for f in ['0000_migration.sql','0001_settings_language_currency_protection.sql','0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql','0011_delete_invoice_guard.sql']:
     must(open(mig+f).read(), f)
-for f in ['0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql']:
+for f in ['0002_invoice_hardening.sql','0003_delete_my_data.sql','0004_company_roles.sql','0005_extra_charges.sql','0006_batch6.sql','0007_batch7.sql','0008_batch8.sql','0009_batch9.sql','0010_storage_owner_policies.sql','0011_delete_invoice_guard.sql']:
     must(open(mig+f).read(), 'rerun idempotent '+f)
 print('migrations OK (and idempotent)')
 U1='11111111-1111-1111-1111-111111111111'; U2='22222222-2222-2222-2222-222222222222'
@@ -198,9 +198,29 @@ uc=val(U1,"select unit_cost from invoice_items order by created_at desc limit 1"
 cart=val(U1,"select id from invoices order by created_at desc limit 1")
 expect_err('return 13 pieces of 12-unit carton rejected',save('sale_return',[uitem(pid,13,10,1,'قطعة')],ref_invoice_id=cart),'exceeds what the original')
 out=expect_ok('return 10 pieces allowed',save('sale_return',[uitem(pid,10,10,1,'قطعة')],ref_invoice_id=cart))
+expect_err('delete invoice with returns blocked',f"select delete_invoice('{cart}')",'has returns')
+ret12=val(U1,f"select id from invoices where ref_invoice_id='{cart}'")
+out=expect_ok('delete the return first',f"select delete_invoice('{ret12}')")
 qb=float(val(U1,f"select qty from products where id='{pid}'"))
 out=expect_ok('delete carton invoice reverses its 12 base units',f"select delete_invoice('{cart}')")
 qa=float(val(U1,f"select qty from products where id='{pid}'")); assert qa-qb==12,(qb,qa); print('ok   unit-aware stock reversal')
+# fractional carton: 1.25 cartons of 20 deducts exactly 25 base units
+expect_ok('carton of 20',f"update products set unit2_factor=20, unit2_price=600 where id='{pid}'")
+qb=float(val(U1,f"select qty from products where id='{pid}'"))
+out=expect_ok('sell 1.25 cartons (factor 20)',save('cash_sale',[uitem(pid,1.25,600,20)]))
+qa=float(val(U1,f"select qty from products where id='{pid}'")); assert abs(qb-qa-25)<0.001,(qb,qa); print('ok   fractional carton deducted 25 base units')
+uq=val(U1,"select qty from invoice_items order by created_at desc limit 1"); assert float(uq)==1.25,uq; print('ok   line kept fractional qty 1.25')
+uf=val(U1,"select unit_factor from invoice_items order by created_at desc limit 1"); assert float(uf)==20,uf; print('ok   line kept unit_factor 20')
+frac=val(U1,"select id from invoices order by created_at desc limit 1")
+out=expect_ok('return 0.5 carton of the 1.25 sale',save('sale_return',[uitem(pid,0.5,600,20)],ref_invoice_id=frac))
+qa=float(val(U1,f"select qty from products where id='{pid}'")); assert abs(qb-qa-15)<0.001,(qb,qa); print('ok   fractional return added back 10 base units')
+expect_err('return another 1.25 cartons rejected (only 0.75 left)',save('sale_return',[uitem(pid,1.25,600,20)],ref_invoice_id=frac),'exceeds what the original')
+expect_err('delete original with a return blocked',f"select delete_invoice('{frac}')",'has returns')
+ret20=val(U1,f"select id from invoices where ref_invoice_id='{frac}'")
+out=expect_ok('delete the fractional return first',f"select delete_invoice('{ret20}')")
+qa=float(val(U1,f"select qty from products where id='{pid}'")); assert abs(qb-qa-25)<0.001,(qb,qa); print('ok   deleting the return takes its 10 back out')
+out=expect_ok('delete fractional invoice reverses its 25',f"select delete_invoice('{frac}')")
+qa=float(val(U1,f"select qty from products where id='{pid}'")); assert abs(qa-qb)<0.001,(qa,qb); print('ok   stock fully restored after deleting return then invoice')
 # extra charges
 ex=[{"name":"تحميل","amount":15},{"name":"توصيل","amount":10.5},{"name":"ملغي","amount":0}]
 out=expect_ok('credit sale with extras (client lies)',save('credit_sale',[item(pid,1,10)],paid_amount=5,extra_charges=ex,total=1))
