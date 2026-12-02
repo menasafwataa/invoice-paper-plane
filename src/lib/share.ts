@@ -59,6 +59,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
     `${settings?.store_name || t("مبيعاتي")}\n` +
+    (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
     `${INVOICE_TYPE_LABELS[invoice.invoice_type]} ${t("رقم:")} ${invoice.number || ""}\n` +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
     `${t("التاريخ:")} ${formatDateTime(invoice.created_at)}\n` +
@@ -450,8 +451,23 @@ export function printHtml(inner: string) {
     iframe.contentWindow?.print();
     setTimeout(() => iframe.remove(), 60_000);
   };
-  // give fonts a moment to load
-  setTimeout(go, 600);
+  // give fonts a moment to load, then wait for the logo and any other images before printing
+  setTimeout(() => void waitForImages(doc).then(go), 600);
+}
+
+/** Resolves when every image under root has loaded or failed (capped), so the logo is not missing from prints and PDF renders. */
+function waitForImages(root: ParentNode, capMs = 5000): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll("img"));
+  if (imgs.length === 0) return Promise.resolve();
+  const each = imgs.map(
+    (img) =>
+      new Promise<void>((res) => {
+        if (img.complete) return res();
+        img.addEventListener("load", () => res(), { once: true });
+        img.addEventListener("error", () => res(), { once: true });
+      }),
+  );
+  return Promise.race([Promise.all(each).then(() => undefined), new Promise<void>((r) => setTimeout(r, capMs))]);
 }
 
 /**
@@ -471,6 +487,7 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
+    await waitForImages(page);
     const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width: paperWidthPx(getPaper()), height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toJpeg(page, opts).catch(() => undefined);
