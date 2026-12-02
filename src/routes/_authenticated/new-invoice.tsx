@@ -230,6 +230,8 @@ function NewInvoice() {
   const ps = productSearch.trim().toLowerCase();
   const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps)).slice(0, 8) : [];
   const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) : undefined;
+  // An exact code works like an exact name: typing the code and pressing Enter adds the item.
+  const exactCode = ps ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps) : undefined;
 
   /** Adds a line for a product that does not exist yet; it is created when the invoice is saved. */
   const addNewProduct = () => {
@@ -265,7 +267,7 @@ function NewInvoice() {
     const name = productSearch.trim();
     if (!name) return;
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
-    const known = pick && pick.id ? pick : exactProduct ?? null;
+    const known = pick && pick.id ? pick : exactProduct ?? exactCode ?? null;
     const price = pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     setItems((cur) => {
       if (known) {

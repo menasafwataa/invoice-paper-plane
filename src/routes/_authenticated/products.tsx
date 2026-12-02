@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
 import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
+import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
@@ -61,7 +62,7 @@ function ProductsPage() {
   const [scanning, setScanning] = useState(false);
   const [toDelete, setToDelete] = useState<Product | null>(null);
 
-  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code }); setOpen(true); };
+  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products) }); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
     setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
