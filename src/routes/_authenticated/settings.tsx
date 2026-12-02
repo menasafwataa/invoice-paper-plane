@@ -341,6 +341,7 @@ function SettingsPage() {
 
         <Section icon={<ShieldCheck className="size-5 text-success" />} title={t("الخصوصية وبياناتك")}>
           <Link to="/privacy" className="block text-sm font-semibold text-primary">{t("سياسة الخصوصية")}</Link>
+          <Link to="/import-legacy" className="block text-sm font-semibold text-primary">{t("استيراد بيانات من برنامج تاني")}</Link>
           <Button variant="outline" className="w-full text-destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> {t("حذف بياناتي")}
           </Button>

@@ -1,0 +1,251 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { CheckCircle2, FileUp, Loader2, TriangleAlert, UploadCloud } from "lucide-react";
+import { PageHeader } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { partiesQuery, productsQuery, teamQuery } from "@/lib/data";
+import { parseBackup } from "@/lib/legacy/parse";
+import { buildPlan, normalizeName, reconPassed, type ExistingData, type ImportPlan } from "@/lib/legacy/plan";
+import { runImport, type RunProgress } from "@/lib/legacy/run";
+import { t } from "@/lib/i18n";
+import { formatDate, formatMoney } from "@/lib/format";
+
+export const Route = createFileRoute("/_authenticated/import-legacy")({
+  head: () => ({
+    meta: [
+      { title: "استيراد بيانات من برنامج تاني — المندوب" },
+      { name: "description", content: "انقل الأصناف والعملاء والموردين والفواتير من نسخة احتياطية لبرنامج تاني." },
+    ],
+  }),
+  component: ImportLegacyPage,
+});
+
+const STAGE_LABELS: Record<RunProgress["stage"], string> = {
+  products: "الأصناف",
+  customers: "العملاء",
+  suppliers: "الموردين",
+  invoices: "الفواتير",
+  items: "أصناف الفواتير",
+  payments: "السندات",
+  done: "تم",
+};
+
+type Phase = "pick" | "parsing" | "review" | "running" | "done";
+
+function ImportLegacyPage() {
+  const { user } = Route.useRouteContext();
+  const qc = useQueryClient();
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+
+  const companyId = team.company?.id ?? null;
+  const storageKey = `legacy-import:${companyId ?? user.id}`;
+
+  const [phase, setPhase] = useState<Phase>("pick");
+  const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [progress, setProgress] = useState<RunProgress | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const savedProgress = (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      return s && s.stage > 0 && s.stage < 6 ? s : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const existing: ExistingData = {
+    products: new Map(products.map((p) => [normalizeName(p.name), p.id] as const)),
+    parties: new Map<string, { id: string; kind: "customer" | "supplier" }>([
+      ...customers.map((p) => [normalizeName(p.name), { id: p.id, kind: "customer" as const }] as const),
+      ...suppliers.map((p) => [normalizeName(p.name), { id: p.id, kind: "supplier" as const }] as const),
+    ]),
+  };
+
+  const onFile = async (file: File) => {
+    if (!companyId) {
+      toast.error(t("لا توجد شركة مرتبطة بالحساب"));
+      return;
+    }
+    setPhase("parsing");
+    setFileName(file.name);
+    try {
+      const data = await parseBackup(await file.arrayBuffer());
+      const built = buildPlan(data, { companyId, userId: user.id, existing });
+      setPlan(built);
+      setPhase("review");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("تعذر قراءة الملف"));
+      setPhase("pick");
+    }
+  };
+
+  const run = async () => {
+    if (!plan || !companyId) return;
+    setPhase("running");
+    try {
+      await runImport(plan, companyId, storageKey, setProgress);
+      await qc.invalidateQueries();
+      setPhase("done");
+      toast.success(t("تم الاستيراد بنجاح"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t("تعذر الاستيراد. جرّب تاني، هيكمل من حيث توقف."));
+      setPhase("review");
+    }
+  };
+
+  const failed = plan?.recon.filter((r) => !r.ok) ?? [];
+
+  return (
+    <div className="space-y-4 pb-24">
+      <PageHeader title={t("استيراد بيانات من برنامج تاني")} subtitle={t("انقل الأصناف والعملاء والموردين والفواتير من نسخة احتياطية")} back />
+
+      {(phase === "pick" || phase === "parsing") && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <input
+            ref={inputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onFile(f);
+              e.target.value = "";
+            }}
+          />
+          <Button size="xl" className="w-full" disabled={phase === "parsing"} onClick={() => inputRef.current?.click()}>
+            {phase === "parsing" ? <Loader2 className="animate-spin" /> : <FileUp />}
+            {phase === "parsing" ? t("بيقرأ الملف...") : t("اختار ملف النسخة الاحتياطية")}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            {t("يدعم حالياً نسخ برنامج المبيعات على أندرويد (SQLite). لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ولا يُرفع قبل موافقتك.")}
+          </p>
+          {savedProgress && (
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
+              <UploadCloud className="size-4" /> {t("فيه استيراد سابق متوقف — اختار نفس الملف وهيكمل من حيث توقف.")}
+            </p>
+          )}
+        </section>
+      )}
+
+      {phase === "review" && plan && (
+        <>
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
+            <div className="font-bold">{t("ملخص الملف")} {fileName ? `— ${fileName}` : ""}</div>
+            <p className="text-xs text-muted-foreground">{plan.formatLabel}</p>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <Stat label={t("أصناف جديدة")} value={plan.stats.productsNew} extra={plan.stats.productsReused ? t("ومتطابق مع الموجود: ") + plan.stats.productsReused : undefined} />
+              <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesReused ? t("ومتطابق مع الموجود: ") + plan.stats.partiesReused : undefined} />
+              <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
+              <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />
+              <Stat label={t("إجمالي المبيعات")} value={formatMoney(plan.stats.salesTotal)} />
+              <Stat label={t("تحصيلات")} value={formatMoney(plan.stats.collectedTotal)} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${formatMoney(plan.stats.paidOutTotal)}` : undefined} />
+            </div>
+            {plan.stats.dateFrom && plan.stats.dateTo && (
+              <p className="text-xs text-muted-foreground">
+                {t("الفترة:")} {formatDate(plan.stats.dateFrom)} — {formatDate(plan.stats.dateTo)}
+              </p>
+            )}
+          </section>
+
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
+            <div className="font-bold">{t("مطابقة الأرصدة")}</div>
+            {failed.length === 0 ? (
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-success">
+                <CheckCircle2 className="size-4" /> {t("كل أرصدة العملاء والموردين متطابقة مع البرنامج القديم")} ({plan.recon.length})
+              </p>
+            ) : (
+              <>
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-destructive">
+                  <TriangleAlert className="size-4" /> {t("فيه أرصدة غير متطابقة — الاستيراد متوقف لحمايتك")}
+                </p>
+                <div className="max-h-40 space-y-1 overflow-auto text-xs">
+                  {failed.slice(0, 20).map((r) => (
+                    <div key={r.name} className="flex justify-between gap-2 border-b border-border/60 py-1">
+                      <span>{r.name}</span>
+                      <span className="text-muted-foreground">{formatMoney(r.computed)} / {formatMoney(r.expected)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {plan.skipped.length > 0 && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-semibold">{t("صفوف اتخطت (غير مهمة)")} ({plan.skipped.length})</summary>
+                <div className="mt-1 space-y-1 text-muted-foreground">
+                  {plan.skipped.slice(0, 30).map((s) => (
+                    <div key={s.ref} className="border-b border-border/60 py-0.5">{s.reason}</div>
+                  ))}
+                </div>
+              </details>
+            )}
+            {plan.warnings.map((w) => (
+              <p key={w} className="text-xs text-warning">{w}</p>
+            ))}
+          </section>
+
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
+            <p>{t("اللي هيحصل عند الاستيراد:")}</p>
+            <ul className="list-inside list-disc space-y-1">
+              <li>{t("الفواتير القديمة بتتسجل بتاريخها الأصلي ومن غير ما تأثر على المخزون.")}</li>
+              <li>{t("أرقام الفواتير المستوردة تبدأ بـ ق- وبعدها ترقيم فواتيرك الجديدة يكمل بعد آخر رقم مستورد.")}</li>
+              <li>{t("الأصناف بسعر آخر بيع، وسعر الشراء والمخزون صفر — تكملهم براحتك بعدين.")}</li>
+              <li>{t("العملية آمنة للتكرار: لو اتقطعت، كمّل من نفس الملف ومش هيتكرر أي صف.")}</li>
+            </ul>
+            {savedProgress && <p className="font-semibold text-info">{t("هيكمل من حيث توقف الاستيراد السابق.")}</p>}
+          </section>
+
+          <Button size="xl" className="w-full" disabled={!reconPassed(plan)} onClick={run}>
+            <UploadCloud /> {t("ابدأ الاستيراد")}
+          </Button>
+          {!reconPassed(plan) && failed.length > 0 && (
+            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
+          )}
+        </>
+      )}
+
+      {phase === "running" && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="font-bold">{t("جارٍ الاستيراد...")}</div>
+          <p className="text-xs text-muted-foreground">{t("خلي الشاشة شغالة لحد ما يخلص. لو اتقطع، افتح الصفحة وكمّل بنفس الملف.")}</p>
+          {progress && (
+            <>
+              <div className="flex justify-between text-sm">
+                <span>{STAGE_LABELS[progress.stage]}</span>
+                <span className="text-muted-foreground">{progress.done} / {progress.total}</span>
+              </div>
+              <Progress value={progress.total ? (progress.done / progress.total) * 100 : 0} />
+            </>
+          )}
+        </section>
+      )}
+
+      {phase === "done" && plan && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 text-center shadow-card">
+          <CheckCircle2 className="mx-auto size-10 text-success" />
+          <div className="font-bold">{t("تم الاستيراد بنجاح")}</div>
+          <p className="text-sm text-muted-foreground">
+            {t("اتسجّلت")} {plan.stats.invoices} {t("فاتورة و")} {plan.stats.vouchers} {t("سند و")} {plan.stats.partiesNew} {t("عميل/مورد. هتلاقيهم في شاشاتهم المعتادة وكشوفات الحساب جاهزة.")}
+          </p>
+          <Button className="w-full" onClick={() => { setPhase("pick"); setPlan(null); }}>{t("استيراد ملف تاني")}</Button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, extra }: { label: string; value: string | number; extra?: string | undefined }) {
+  return (
+    <div className="rounded-lg border border-border/70 bg-background p-2">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="font-bold">{value}</div>
+      {extra && <div className="text-[11px] text-muted-foreground">{extra}</div>}
+    </div>
+  );
+}
