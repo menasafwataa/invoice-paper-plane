@@ -77,7 +77,7 @@ function ImportLegacyPage() {
     setPhase("parsing");
     setFileName(file.name);
     try {
-      const data = await parseBackup(await file.arrayBuffer());
+      const data = await parseBackup(await file.arrayBuffer(), file.name);
       const built = buildPlan(data, { companyId, userId: user.id, existing });
       setPlan(built);
       setPhase("review");
