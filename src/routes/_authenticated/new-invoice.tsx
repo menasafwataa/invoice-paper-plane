@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { FileInput, Minus, PackagePlus, Plus, ScanLine, Sparkles, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
-import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { lastPartyPrices, partyBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
@@ -129,7 +129,7 @@ function NewInvoice() {
   const [method, setMethod] = useState<Method>(editing?.invoice_type === "credit_sale" ? "credit" : "cash");
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
   const parties = isPurchase ? suppliers : customers;
-  const partyType = isPurchase ? "supplier" : "customer";
+  const partyType: "supplier" | "customer" = isPurchase ? "supplier" : "customer";
   const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
 
   const base = editing ?? source ?? copying ?? quoting;
@@ -188,8 +188,13 @@ function NewInvoice() {
   const selected = parties.find((p) => p.id === partyId) ?? null;
   const balance = selected ? partyBalance(selected.id, selected.opening_balance, invoices, payments, partyType) : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
-  const paidNow = isSale && saleKind === "cash" ? total : round2(Math.min(Math.max(parseNumber(paid), 0), total));
-  const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0));
+  const cashSale = isSale && saleKind === "cash";
+  const typedPaid = Math.max(parseNumber(paid), 0);
+  // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
+  const maxExtra = !editing && !isReturnType && !cashSale && selected ? Math.max(round2(balance), 0) : 0;
+  const paidNow = cashSale ? total : round2(Math.min(typedPaid, total));
+  const extraPaid = cashSale ? 0 : round2(Math.min(Math.max(typedPaid - total, 0), maxExtra));
+  const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0) - extraPaid);
 
   const partyPrices = useMemo(
     () => (selected && !isPurchase && settings.pricing_mode === "party" ? lastPartyPrices(selected.id, invoices) : new Map<string, number>()),
@@ -318,8 +323,8 @@ function NewInvoice() {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
       return;
     }
-    if (!isReturnType && !(isSale && saleKind === "cash") && parseNumber(paid) > total) {
-      toast.error(t("المبلغ المدفوع أكبر من إجمالي الفاتورة"));
+    if (!isReturnType && !(isSale && saleKind === "cash") && parseNumber(paid) > total + maxExtra + 0.004) {
+      toast.error(maxExtra > 0 ? t("المبلغ المدفوع أكبر من الفاتورة مع الرصيد القديم ({max})", { max: formatMoney(round2(total + maxExtra)) }) : t("المبلغ المدفوع أكبر من إجمالي الفاتورة"));
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {
@@ -343,7 +348,7 @@ function NewInvoice() {
     }
     let creditOverride: { name: string; projected: number; limit: number } | null = null;
     if (!isQuote && type === "credit_sale" && selected && Number(selected.credit_limit) > 0) {
-      const projected = balance + (total - paidNow);
+      const projected = balance + (total - paidNow) - extraPaid;
       if (projected > Number(selected.credit_limit) + 0.004) {
         if (!window.confirm(t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", { name: selected.name, limit: formatMoney(Number(selected.credit_limit)), proj: formatMoney(projected) }))) return;
         creditOverride = { name: selected.name, projected, limit: Number(selected.credit_limit) };
@@ -385,13 +390,24 @@ function NewInvoice() {
         const { data: u } = await supabase.auth.getSession();
         const uid = u.session?.user.id;
         if (uid) {
-          enqueueInvoice(uid, payload, items);
+          const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
+          enqueueInvoice(uid, payload, items, Date.now(), extra);
           toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
           navigate({ to: "/invoices" });
           return;
         }
       }
       const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
+      if (extraPaid > 0 && selected && !editing) {
+        try {
+          await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });
+        } catch {
+          await qc.invalidateQueries();
+          toast.error(t("الفاتورة اتحفظت لكن دفعة الرصيد القديم ({a}) ماتسجلتش. سجلها من التحصيلات.", { a: formatMoney(extraPaid) }));
+          navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
+          return;
+        }
+      }
       if (creditOverride && !editing) {
         // Tell the managers a credit limit was overridden.
         pushNotification("credit_limit", `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`, inv.id).catch(() => undefined);
@@ -626,9 +642,17 @@ function NewInvoice() {
             </div>
           )}
           {((isSale && saleKind === "credit") || kind === "purchase") && (
+            <>
             <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع الآن (اختياري)")}>
               <Input className="h-9 w-32" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" />
             </Row>
+            {extraPaid > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>
+            )}
+            {maxExtra > 0 && extraPaid === 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة (حتى {m}) والزيادة تخصم من الرصيد القديم", { m: formatMoney(round2(total + maxExtra)) })}</p>
+            )}
+            </>
           )}
           <div className="flex items-center justify-between border-t border-border pt-2">
             <span className="font-bold">{t("الصافي")}</span>

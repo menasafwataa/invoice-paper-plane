@@ -10,7 +10,7 @@ import type { Invoice, Product } from "./types";
 export type PendingInvoice = Invoice & { pending: true; localId: string; lastError?: string | undefined };
 
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
-  return queue.map((q) => ({
+  return queue.filter((q) => !q.invoiceSent).map((q) => ({
     id: q.localId,
     localId: q.localId,
     pending: true as const,
@@ -25,7 +25,8 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     extra_charges: q.invoice.extra_charges ?? [],
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
-    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
+    // The extra payment counts as paid too: the balance formula then lowers the old balance by it.
+    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
