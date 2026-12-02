@@ -25,6 +25,23 @@ export function hasUnit2(p: Product): boolean {
   return !!p.unit2_name && Number(p.unit2_factor) > 0;
 }
 
+/** Stock in mixed units: "2 كرتونة و 5 كيس". Handles both configurations: carton as the second unit (factor 20) or as the base unit with the piece as second unit (factor 0.05). Plain base-unit quantity when there is no second unit or stock is zero/negative. */
+export function formatStockQty(p: Product): string {
+  const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const qty = Number(p.qty) || 0;
+  if (!hasUnit2(p) || qty <= 0) return `${money(qty)} ${p.unit}`;
+  const f = Number(p.unit2_factor) || 1;
+  // f >= 1: unit2 is the big unit (f base units each). 0 < f < 1: the base unit is the big one and unit2 is the small one (f base units each).
+  const bigName = f >= 1 ? (p.unit2_name as string) : p.unit;
+  const smallName = f >= 1 ? p.unit : (p.unit2_name as string);
+  const big = f >= 1 ? Math.floor(qty / f) : Math.floor(qty);
+  const remBase = f >= 1 ? qty - big * f : qty - big;
+  const rem = Math.round((f >= 1 ? remBase : remBase / f) * 100) / 100;
+  if (big <= 0) return `${money(rem)} ${smallName}`;
+  if (rem <= 0) return `${money(big)} ${bigName}`;
+  return `${money(big)} ${bigName} ${t("و")} ${money(rem)} ${smallName}`;
+}
+
 export interface Party {
   id: string;
   /** Max allowed outstanding balance for a customer (0 = no limit). */

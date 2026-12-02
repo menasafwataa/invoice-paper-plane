@@ -7,7 +7,7 @@ import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
-import { hasUnit2 } from "@/lib/types";
+import { formatStockQty, hasUnit2 } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
@@ -162,7 +162,7 @@ function ProductsPage() {
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
-                  {t("المتوفر:")} {formatMoney(p.qty)} {p.unit}{low ? t(" — أقل من الحد") : ""}
+                  {t("المتوفر:")} {formatStockQty(p)}{low ? t(" — أقل من الحد") : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
                 </p>
               </div>

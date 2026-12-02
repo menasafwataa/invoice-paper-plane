@@ -3,6 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
+import { formatStockQty } from "@/lib/types";
 import { addWarehouse, productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -63,12 +64,12 @@ function WarehousesPage() {
 
   /** Per-warehouse stock lines (product name resolved from the catalog). */
   const stockByWarehouse = useMemo(() => {
-    const map = new Map<string, Array<{ name: string; qty: number }>>();
+    const map = new Map<string, Array<{ name: string; qty: number; product: (typeof products)[number] | undefined }>>();
     for (const s of stock) {
       if (!Number(s.qty)) continue;
-      const name = products.find((p) => p.id === s.product_id)?.name ?? "—";
+      const product = products.find((p) => p.id === s.product_id);
       const list = map.get(s.warehouse_id) ?? [];
-      list.push({ name, qty: Number(s.qty) });
+      list.push({ name: product?.name ?? "—", qty: Number(s.qty), product });
       map.set(s.warehouse_id, list);
     }
     for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name, "ar"));
@@ -175,7 +176,7 @@ function WarehousesPage() {
                   {lines.slice(0, 8).map((l) => (
                     <li key={l.name} className="flex items-center justify-between py-1">
                       <span>{l.name}</span>
-                      <b>{formatMoney(l.qty)}</b>
+                      <b>{l.product ? formatStockQty({ ...l.product, qty: l.qty }) : formatMoney(l.qty)}</b>
                     </li>
                   ))}
                   {lines.length > 8 && <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: lines.length - 8 })}</li>}

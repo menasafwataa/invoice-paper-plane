@@ -70,17 +70,20 @@ function InvoiceDetail() {
       await qc.invalidateQueries();
       toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });
-    } catch {
-      toast.error(t("تعذر حذف الفاتورة"));
+    } catch (e) {
+      const msg = (e as Error)?.message ?? "";
+      toast.error(msg.includes("has returns") ? t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً") : t("تعذر حذف الفاتورة"));
     } finally {
       setBusy(false);
     }
   };
+  /** What the delete confirmation spells out: stock back, balance adjusted, separate payments stay. */
+  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${invoice.party_id ? ` ${t("وسيتعدل رصيد {party} كأن الفاتورة لم تحدث", { party: purchaseSide ? t("المورد") : t("العميل") })}.` : ""} ${t("أي دفعة منفصلة سُجلت في التحصيلات لا تُحذف")} — ${t("احذفها من التحصيلات لو كانت بالخطأ")}. ${t("هل أنت متأكد؟")}`;
 
   const pdf = async () => {
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -104,7 +107,7 @@ function InvoiceDetail() {
   const pdfWhatsapp = async () => {
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }));
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
@@ -209,7 +212,7 @@ function InvoiceDetail() {
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
             <FileDown />  {t("مشاركة PDF")}
           </Button>
-          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy}>
+          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy}>
             <Trash2 />  {t("حذف")}
           </Button>
         </div>
@@ -219,7 +222,7 @@ function InvoiceDetail() {
         open={confirm}
         onOpenChange={setConfirm}
         title={t("حذف الفاتورة")}
-        description={t("سيتم حذف الفاتورة وإرجاع الكميات للمخزون. هل أنت متأكد؟")}
+        description={deleteText}
         confirmLabel={t("حذف")}
         onConfirm={doDelete}
       />
