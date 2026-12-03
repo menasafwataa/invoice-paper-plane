@@ -74,3 +74,27 @@ export function pageCss(paper: Paper, receiptHeightMm?: number): string {
 export function paperWidthPx(paper: Paper): number {
   return paper === "a4" ? 720 : mmToPx(PRINTABLE_MM[paper]);
 }
+
+/**
+ * How the receipt reaches the printer: straight from the browser over Bluetooth, or handed to RawBT
+ * for a printer the browser cannot reach. Kept on the device, like the paper.
+ */
+export type PrintRoute = "ble" | "rawbt";
+
+const ROUTE_KEY = "print-route";
+
+export function getPrintRoute(): PrintRoute {
+  try {
+    return localStorage.getItem(ROUTE_KEY) === "rawbt" ? "rawbt" : "ble";
+  } catch {
+    return "ble";
+  }
+}
+
+export function setPrintRoute(route: PrintRoute) {
+  try {
+    localStorage.setItem(ROUTE_KEY, route);
+  } catch {
+    /* private mode */
+  }
+}
