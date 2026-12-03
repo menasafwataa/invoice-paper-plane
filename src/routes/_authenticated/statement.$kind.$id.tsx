@@ -10,8 +10,8 @@ import type { Payment } from "@/lib/types";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
-import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, voucherHtml } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { printDoc, printDocPages } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -91,6 +91,7 @@ function Statement() {
   const docTitle = t("كشف حساب");
   const subtitle = period ? `${party.name} — ${period}` : party.name;
   const html = () => statementHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
+  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
   const pdf = async () => {
     setPdfBusy(true);
     try {
@@ -272,7 +273,7 @@ function Statement() {
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
-        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDoc(html(), { text: text() })}><Printer />  {t("طباعة")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDocPages(pagesHtml(), { text: text() })}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button
           variant="whatsapp"
