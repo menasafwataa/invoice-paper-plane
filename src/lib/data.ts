@@ -41,6 +41,61 @@ export const invoicesQuery = () =>
     queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false)),
   });
 
+/**
+ * Home screen totals. The database adds up sales, receivable and payable (home_summary() RPC),
+ * so the home screen no longer downloads every invoice and payment to do the sums on the phone.
+ */
+export interface HomeSummary {
+  today_sales: number;
+  month_sales: number;
+  receivable: number;
+  payable: number;
+}
+const EMPTY_SUMMARY: HomeSummary = { today_sales: 0, month_sales: 0, receivable: 0, payable: 0 };
+
+export const homeSummaryQuery = () =>
+  queryOptions({
+    queryKey: ["home_summary"],
+    queryFn: () =>
+      withOfflineFallback(
+        "home_summary",
+        async () => {
+          const { data, error } = await supabase.rpc("home_summary" as never);
+          if (error) throw error;
+          const r = (data ?? {}) as Partial<HomeSummary>;
+          return {
+            today_sales: Number(r.today_sales ?? 0),
+            month_sales: Number(r.month_sales ?? 0),
+            receivable: Number(r.receivable ?? 0),
+            payable: Number(r.payable ?? 0),
+          };
+        },
+        EMPTY_SUMMARY,
+      ),
+    staleTime: 30_000,
+  });
+
+/** The newest invoice headers only - what the home screen lists. */
+export const recentInvoicesQuery = () =>
+  queryOptions({
+    queryKey: ["invoices_recent"],
+    queryFn: () =>
+      withOfflineFallback(
+        "invoices_recent",
+        async () => {
+          const { data, error } = await supabase
+            .from("invoices")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(6);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [] as Invoice[],
+      ),
+    staleTime: 30_000,
+  });
+
 /** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
 export const invoicesFullQuery = () =>
   queryOptions({
