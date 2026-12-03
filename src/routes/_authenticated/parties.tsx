@@ -270,8 +270,18 @@ function PartiesPage() {
             <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            {isAdmin && <NumberField placeholder={t("رصيد افتتاحي")} value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />}
-            {isAdmin && !isSupplier && <NumberField placeholder={t("حد الائتمان (0 = بلا حد)")} value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />}
+            {isAdmin && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{t("رصيد افتتاحي")}</span>
+                <NumberField className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm" placeholder="0" value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />
+              </label>
+            )}
+            {isAdmin && !isSupplier && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{t("حد الائتمان (0 = بلا حد)")}</span>
+                <NumberField className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm" placeholder="0" value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />
+              </label>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
