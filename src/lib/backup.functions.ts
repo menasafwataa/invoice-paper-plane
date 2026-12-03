@@ -122,8 +122,9 @@ export const previewRestore = createServerFn({ method: "POST" })
   .inputValidator(fileIdInput)
   .handler(async ({ data, context }) => {
     const parsed = await loadBackupFile(data.fileId, context.userId, context.supabase);
-    const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
-    const { data: preview, error } = await rpc("restore_backup_preview", { p_data: parsed });
+    // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
+    const client = context.supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }> };
+    const { data: preview, error } = await client.rpc("restore_backup_preview", { p_data: parsed });
     if (error) throw new Error(error.message ?? "preview failed");
     return preview as { incoming: Record<string, number>; current: Record<string, number> };
   });
