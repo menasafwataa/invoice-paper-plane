@@ -63,8 +63,10 @@ function InvoicesPage() {
   const invoices = useInvoicesWithPending();
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
-  // Render at most `shown` cards: with thousands of invoices, rendering them all freezes the phone.
-  const [shown, setShown] = useState(100);
+  // Cards on screen: the first 100, then 200 more per tap on عرض المزيد. The count belongs to the
+  // current search and filters, so changing either starts again from the first 100 instead of
+  // re-rendering the thousands of cards he had already expanded.
+  const [expanded, setExpanded] = useState({ key: "", n: 100 });
   const [showFilters, setShowFilters] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -106,6 +108,9 @@ function InvoicesPage() {
       }),
     [invoices, searchText, filter, from, to, unpaidOnly, s],
   );
+
+  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}`;
+  const shown = expanded.key === listKey ? expanded.n : 100;
 
   const exportCsv = () =>
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [
@@ -203,7 +208,7 @@ function InvoicesPage() {
         )))}
         {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
         {filtered.length > shown && (
-          <Button variant="outline" className="w-full" onClick={() => setShown((n) => n + 200)}>
+          <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
             {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(filtered.length - shown) })}
           </Button>
         )}

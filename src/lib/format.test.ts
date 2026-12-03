@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { parseNumber, round2 } from "./format";
+import { describe, expect, it, vi } from "vitest";
+import { formatDate, formatDateTime, formatMoney, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -78,5 +78,52 @@ describe("toCsv", () => {
     expect(c).toContain('"a""b"');
     expect(c).toContain("\"'=SUM(A1)\"");
     expect(c).toContain('"-3"');
+  });
+});
+
+describe("formatters", () => {
+  it("prints the same text the old per-call path printed", () => {
+    const d = new Date("2026-11-30T20:00:00Z");
+    expect(formatMoney(12345.678)).toBe((12345.678).toLocaleString("ar-EG", { maximumFractionDigits: 2 }));
+    expect(formatDate("2026-11-30T20:00:00Z")).toBe(d.toLocaleDateString("ar-EG", { year: "numeric", month: "2-digit", day: "2-digit" }));
+    expect(formatDateTime("2026-11-30T20:00:00Z")).toBe(
+      `${d.toLocaleDateString("ar-EG", { year: "numeric", month: "2-digit", day: "2-digit" })} ${d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}`,
+    );
+  });
+
+  it("builds one formatter per locale instead of one per call", async () => {
+    const RealNumber = Intl["NumberFormat"];
+    const RealDate = Intl["DateTimeFormat"];
+    let money = 0;
+    let dates = 0;
+    class CountingNumber extends RealNumber {
+      constructor(locale?: string | string[], opts?: Intl.NumberFormatOptions) {
+        super(locale as string, opts);
+        money++;
+      }
+    }
+    class CountingDate extends RealDate {
+      constructor(locale?: string | string[], opts?: Intl.DateTimeFormatOptions) {
+        super(locale as string, opts);
+        dates++;
+      }
+    }
+    const intl = Intl as unknown as Record<string, unknown>;
+    intl["NumberFormat"] = CountingNumber;
+    intl["DateTimeFormat"] = CountingDate;
+    try {
+      vi.resetModules();
+      const mod = await import("./format");
+      for (let i = 0; i < 100; i++) {
+        mod.formatMoney(i * 12.5);
+        mod.formatDate("2026-11-30T20:00:00Z");
+        mod.formatDateTime("2026-11-30T20:00:00Z");
+      }
+      expect(money).toBeLessThanOrEqual(1);
+      expect(dates).toBeLessThanOrEqual(2);
+    } finally {
+      intl["NumberFormat"] = RealNumber;
+      intl["DateTimeFormat"] = RealDate;
+    }
   });
 });
