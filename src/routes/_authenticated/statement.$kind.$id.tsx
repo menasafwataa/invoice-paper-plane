@@ -3,8 +3,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer } from "lucide-react";
+import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
 import { NotAllowedError, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import type { Payment } from "@/lib/types";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
@@ -69,6 +70,7 @@ function Statement() {
   const [to, setTo] = useState("");
   const [editing, setEditing] = useState<Payment | null>(null);
   const [editDate, setEditDate] = useState("");
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
 
@@ -154,14 +156,24 @@ function Statement() {
     setReference("");
   };
 
+  const removePayment = async (p: Payment) => {
+    try {
+      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
+    }
+  };
+
   const saveEdit = async () => {
     if (!editing) return;
     if (amount <= 0) {
       toast.error(t("اكتب مبلغاً صحيحاً"));
-      return;
-    }
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      toast.error(t("تعديل السند محتاج اتصال بالنت"));
       return;
     }
     setSaving(true);
@@ -180,11 +192,15 @@ function Statement() {
         moved.setHours(old.getHours(), old.getMinutes(), old.getSeconds());
         patch.created_at = moved.toISOString();
       }
-      await updatePayment(editing.id, patch);
-      await qc.invalidateQueries({ queryKey: ["payments"] });
-      refreshAfterMoneyChange(qc);
+      const outcome = await writeOrQueue({ op: "payment_update", args: { id: editing.id, patch } });
+      // Shown at once either way; when it waited on the device the server catches up later.
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.map((x) => (x.id === editing.id ? { ...x, ...patch } : x)));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
       closeDialog();
-      toast.success(t("تم تعديل السند"));
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
     } finally {
@@ -303,24 +319,17 @@ function Statement() {
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
                 {payment && (
-                  <button
-                    type="button"
-                    aria-label={t("تعديل السند")}
-                    className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={(e) => { e.stopPropagation(); startEdit(payment); }}
-                  >
-                    <Pencil className="size-4" />
-                  </button>
-                )}
-                {payment && (
-                  <button
-                    type="button"
-                    aria-label={t("طباعة السند")}
-                    className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}
-                  >
-                    <Printer className="size-4" />
-                  </button>
+                  <div className="col-span-3 -mt-1 flex items-center justify-end gap-3">
+                    <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
+                      <Pencil className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
+                      <Trash2 className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}>
+                      <Printer className="size-4" />
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -341,6 +350,14 @@ function Statement() {
         </div>
       </div>
 
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف السند")}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: formatMoney(Number(toDelete.amount)) }) : ""}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && removePayment(toDelete)}
+      />
       <Dialog open={payOpen} onOpenChange={(o) => (o ? setPayOpen(true) : closeDialog())}>
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>

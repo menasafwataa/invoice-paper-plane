@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { addAdvance, saveExpense, savePayment, saveQuotation, upsertParty, upsertProduct } from "./data";
+import { NotAllowedError, addAdvance, deleteRow, saveExpense, savePayment, saveQuotation, updatePayment, upsertParty, upsertProduct } from "./data";
 
 /**
  * Receipts, expenses, advances, quotations, products and parties saved with no connection wait
@@ -11,6 +11,8 @@ import { addAdvance, saveExpense, savePayment, saveQuotation, upsertParty, upser
  */
 export type WriteOp =
   | { op: "payment"; args: Parameters<typeof savePayment>[0] }
+  | { op: "payment_update"; args: { id: string; patch: Parameters<typeof updatePayment>[1] } }
+  | { op: "payment_delete"; args: { id: string } }
   | { op: "expense"; args: Parameters<typeof saveExpense>[0] }
   | { op: "advance"; args: Parameters<typeof addAdvance>[0] }
   | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
@@ -52,8 +54,21 @@ export function isNetworkFailure(e: unknown): boolean {
   return !err?.code && /fetch|network|timeout|load failed|abort/i.test(String(err?.message ?? e));
 }
 
-export async function runWrite(w: WriteOp, clientId: string): Promise<void> {
+/**
+ * A queued voucher edit or delete names an existing row, so replaying it is safe: an edit sets the
+ * same values again, and a delete of a row that is already gone counts as done (only on a replay,
+ * so a refusal shown to someone online is still shown).
+ */
+export async function runWrite(w: WriteOp, clientId: string, replay = false): Promise<void> {
   switch (w.op) {
+    case "payment_update": return updatePayment(w.args.id, w.args.patch);
+    case "payment_delete":
+      try {
+        return await deleteRow("payments", w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
     case "payment": return savePayment({ ...w.args, id: clientId });
     case "expense": return saveExpense({ ...w.args, id: clientId });
     case "advance": return addAdvance({ ...w.args, id: clientId });
@@ -95,7 +110,7 @@ export async function flushWrites(userId: string, isOnline: () => boolean = () =
   for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     try {
-      await runWrite(entry, entry.clientId);
+      await runWrite(entry, entry.clientId, true);
       q = q.filter((x) => x.qid !== entry.qid);
       writeAll(userId, q);
       sent++;
