@@ -17,6 +17,16 @@ interface ResumeState {
 const STAGES = ["products", "customers", "suppliers", "invoices", "items", "payments"] as const;
 type Stage = (typeof STAGES)[number];
 
+// Stage name -> real table. "items" is a label only; the table is invoice_items.
+const STAGE_TABLE: Record<Stage, string> = {
+  products: "products",
+  customers: "customers",
+  suppliers: "suppliers",
+  invoices: "invoices",
+  items: "invoice_items",
+  payments: "payments",
+};
+
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -105,7 +115,7 @@ export async function runImport(
       const batches = chunk(rows, batchSize[stage]);
       const startBatch = s === saved.stage ? Math.floor(saved.done / batchSize[stage]) : 0;
       for (let b = startBatch; b < batches.length; b++) {
-        const { error } = await fromAny(stage).upsert(batches[b], { onConflict: "id", ignoreDuplicates: true });
+        const { error } = await fromAny(STAGE_TABLE[stage]).upsert(batches[b], { onConflict: "id", ignoreDuplicates: true });
         if (error) throw describeError(stage, b, error);
         const done = Math.min((b + 1) * batchSize[stage], rows.length);
         localStorage.setItem(storageKey, JSON.stringify({ stage: s, done } satisfies ResumeState));
