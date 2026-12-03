@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CloudDownload, CloudUpload, Loader2, RefreshCw } from "lucide-react";
-import { listBackups, restoreBackup, uploadBackup } from "@/lib/backup.functions";
+import { listBackups, previewRestore, restoreBackup, uploadBackup } from "@/lib/backup.functions";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,9 @@ function BackupPage() {
   const upload = useServerFn(uploadBackup);
   const list = useServerFn(listBackups);
   const restore = useServerFn(restoreBackup);
+  const preview = useServerFn(previewRestore);
+  const [previewing, setPreviewing] = useState<string | null>(null);
+  const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
   const autoKey = `auto-backup:${user.id}`;
   const lastKey = `last-backup:${user.id}`;
   const [auto, setAuto] = useState(false);
@@ -95,6 +98,19 @@ function BackupPage() {
     if (v && (await runBackup(true))) toast.success(t("سيتم رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة"));
   };
 
+  // Step one: read the copy and show what it holds against what is there now. Nothing is changed.
+  const startRestore = async (file: BackupFile) => {
+    setPreviewing(file.id);
+    try {
+      setCounts(await preview({ data: { fileId: file.id } }));
+      setConfirmFile(file);
+    } catch {
+      toast.error(t("تعذر قراءة النسخة. تأكد من الاتصال وصحة ملف النسخة."));
+    } finally {
+      setPreviewing(null);
+    }
+  };
+
   const doRestore = async (file: BackupFile) => {
     setRestoringId(file.id);
     try {
@@ -142,8 +158,8 @@ function BackupPage() {
               <p className="text-sm font-semibold">{formatDateTime(f.createdTime)}</p>
               <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{f.name}</p>
             </div>
-            <Button variant="info" size="sm" onClick={() => setConfirmFile(f)} disabled={restoringId !== null}>
-              {restoringId === f.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
+            <Button variant="info" size="sm" onClick={() => void startRestore(f)} disabled={restoringId !== null || previewing !== null}>
+              {restoringId === f.id || previewing === f.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
             </Button>
           </div>
         ))}
@@ -153,9 +169,24 @@ function BackupPage() {
 
       <ConfirmDialog
         open={!!confirmFile}
-        onOpenChange={(o) => !o && setConfirmFile(null)}
+        onOpenChange={(o) => { if (!o) { setConfirmFile(null); setCounts(null); } }}
         title={t("استرجاع نسخة")}
-        description={t("سيتم استبدال جميع البيانات الحالية (الأصناف والفواتير والحسابات) ببيانات نسخة {date}.\n\nهذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}
+        description={
+          <div className="space-y-2 text-start">
+            <p>{t("سيتم استبدال البيانات الحالية ببيانات نسخة {date}.", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}</p>
+            {counts && (
+              <table className="w-full text-xs">
+                <thead><tr className="text-muted-foreground"><th className="text-start font-normal"></th><th className="font-normal">{t("الآن")}</th><th className="font-normal">{t("في النسخة")}</th></tr></thead>
+                <tbody>
+                  {([["products", "الأصناف"], ["customers", "العملاء"], ["suppliers", "الموردين"], ["invoices", "الفواتير"], ["payments", "السندات"], ["expenses", "المصروفات"]] as const).map(([k, label]) => (
+                    <tr key={k}><td className="text-start">{t(label)}</td><td className="text-center">{counts.current[k] ?? 0}</td><td className="text-center font-bold">{counts.incoming[k] ?? 0}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="font-bold">{t("هذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟")}</p>
+          </div>
+        }
         confirmLabel={t("استرجاع")}
         onConfirm={() => confirmFile && doRestore(confirmFile)}
       />

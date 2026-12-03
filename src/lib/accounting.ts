@@ -284,6 +284,15 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
         }
         r.grossProfit -= Number(it.total) - Number(it.qty) * lineCost(it, costMap);
       }
+      // The sale's profit was net of its invoice discount, so returning those lines earns that
+      // share of the discount back: add back the original discount in proportion to the returned
+      // lines. A full return restores the whole discount.
+      const orig = inv.ref_invoice_id ? invoices.find((x) => x.id === inv.ref_invoice_id) : undefined;
+      if (orig && Number(orig.discount) > 0) {
+        const origLines = (orig.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
+        const returned = (inv.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
+        if (origLines > 0) r.grossProfit += Number(orig.discount) * Math.min(1, returned / origLines);
+      }
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
     } else if (inv.invoice_type === "purchase_return") {

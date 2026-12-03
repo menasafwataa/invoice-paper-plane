@@ -29,10 +29,12 @@ export interface QueuedInvoice {
 
 export interface QueuedPayment {
   party_type: "customer" | "supplier";
-  party_id: string;
+  party_id: string | null;
   party_name: string | null;
   amount: number;
   notes: string | null;
+  method?: string | null;
+  reference?: string | null;
 }
 
 const KEY = (userId: string) => `oqueue-v1:${userId}`;
@@ -64,9 +66,10 @@ function write(userId: string, q: QueuedInvoice[]) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
 }
 
-export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment): QueuedInvoice {
+export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string): QueuedInvoice {
   const entry: QueuedInvoice = {
-    localId: `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    // A key from the screen keeps the same save key for a retry that already reached the server.
+    localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
     invoice,
     items,
@@ -113,7 +116,7 @@ export interface FlushResult {
 /** Sends queued invoices oldest first. Stops at the first network failure; a rejected invoice is kept with its error. */
 export async function flushQueue(
   userId: string,
-  send: (inv: NewInvoice, items: InvoiceItem[]) => Promise<unknown>,
+  send: (inv: NewInvoice, items: InvoiceItem[], localId: string, payment?: QueuedPayment) => Promise<unknown>,
   isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine),
   sendPayment?: (p: QueuedPayment) => Promise<unknown>,
   sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[]) => Promise<unknown>,
@@ -143,14 +146,13 @@ export async function flushQueue(
     }
     try {
       if (!entry.invoiceSent) {
-        await send(entry.invoice, entry.items);
-        // Remember it: a failure of the extra payment must never send the invoice twice.
-        if (entry.extraPayment) {
-          queue = queue.map((q) => (q.localId === entry.localId ? { ...q, invoiceSent: true } : q));
-          write(userId, queue);
-        }
+        // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
+        await send(entry.invoice, entry.items, entry.localId, entry.extraPayment);
+        // The payment went in the same call, so there is nothing left to send for this entry.
+      } else if (entry.extraPayment && sendPayment) {
+        // Older entries whose invoice went out before the payment did.
+        await sendPayment(entry.extraPayment);
       }
-      if (entry.extraPayment && sendPayment) await sendPayment(entry.extraPayment);
       queue = queue.filter((q) => q.localId !== entry.localId);
       write(userId, queue);
       sent++;

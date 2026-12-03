@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lucide-react";
-import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
+import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
@@ -36,6 +37,8 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
+  validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
   loader: ({ context: { queryClient: qc }, params }) => {
     const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
     return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]);
@@ -53,7 +56,8 @@ function Statement() {
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
-  const [payOpen, setPayOpen] = useState(false);
+  const { pay: openPay } = Route.useSearch();
+  const [payOpen, setPayOpen] = useState(Boolean(openPay));
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [method, setMethod] = useState("نقدي");
@@ -136,7 +140,7 @@ function Statement() {
     }
     setSaving(true);
     try {
-      await savePayment({
+      const outcome = await writeOrQueue({ op: "payment", args: {
         party_type: partyType,
         party_id: party.id,
         party_name: party.name,
@@ -144,8 +148,16 @@ function Statement() {
         notes: note.trim() || null,
         method,
         reference: needsReference(method) ? reference.trim() || null : null,
-      });
+      } });
       await qc.invalidateQueries({ queryKey: ["payments"] });
+      if (outcome === "queued") {
+        setPayOpen(false);
+        setAmount(0);
+        setNote("");
+        setReference("");
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       setPayOpen(false);
       setAmount(0);
       setNote("");

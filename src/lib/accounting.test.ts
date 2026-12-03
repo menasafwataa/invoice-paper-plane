@@ -92,6 +92,21 @@ describe("profit report", () => {
   });
 });
 
+describe("return profit", () => {
+  const line = (qty: number) => ({ product_id: "p1", product_name: "س", unit: "قطعة", qty, price: 10, total: qty * 10, unit_cost: 6 }) as never;
+  it("a full return of a discounted sale takes the profit back to zero", () => {
+    const sale = inv({ id: "s1", discount: 10, total: 90, invoice_items: [line(10)] });
+    const ret = inv({ invoice_type: "sale_return", ref_invoice_id: "s1", total: 100, invoice_items: [line(10)] });
+    expect(buildReport([sale, ret], [], [], "all").grossProfit).toBe(0);
+  });
+  it("a half return gives back half of the invoice discount", () => {
+    const sale = inv({ id: "s1", discount: 10, total: 90, invoice_items: [line(10)] });
+    const ret = inv({ invoice_type: "sale_return", ref_invoice_id: "s1", total: 50, invoice_items: [line(5)] });
+    // sale: 100 - 60 - 10 = 30; return: -(50-30) + 5 = -15
+    expect(buildReport([sale, ret], [], [], "all").grossProfit).toBe(15);
+  });
+});
+
 describe("party pricing", () => {
   it("uses the latest price sold to that party", () => {
     const invoices = [

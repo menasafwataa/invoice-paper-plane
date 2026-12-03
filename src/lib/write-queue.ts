@@ -1,0 +1,116 @@
+import { supabase } from "@/integrations/supabase/client";
+import { addAdvance, saveExpense, savePayment, saveQuotation, upsertParty, upsertProduct } from "./data";
+
+/**
+ * Receipts, expenses, advances, quotations, products and parties saved with no connection wait
+ * here (localStorage, per user) and go in, oldest first, when the connection returns.
+ *
+ * Every new row gets its id on the device, before the first attempt. If an attempt reached the
+ * server but its answer was lost, the retry hits the same id, the database says "already there"
+ * (23505), and the entry is dropped: a retry can never make a second row.
+ */
+export type WriteOp =
+  | { op: "payment"; args: Parameters<typeof savePayment>[0] }
+  | { op: "expense"; args: Parameters<typeof saveExpense>[0] }
+  | { op: "advance"; args: Parameters<typeof addAdvance>[0] }
+  | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
+  | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1] } }
+  | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } };
+
+export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
+
+const KEY = (userId: string) => `owrites-v1:${userId}`;
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
+
+function store(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readWrites(userId: string): QueuedWrite[] {
+  try {
+    const raw = store()?.getItem(KEY(userId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? (parsed as QueuedWrite[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAll(userId: string, q: QueuedWrite[]) {
+  store()?.setItem(KEY(userId), JSON.stringify(q));
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+}
+
+/** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */
+export function isNetworkFailure(e: unknown): boolean {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  const err = e as { code?: string | null; message?: string } | null;
+  return !err?.code && /fetch|network|timeout|load failed|abort/i.test(String(err?.message ?? e));
+}
+
+export async function runWrite(w: WriteOp, clientId: string): Promise<void> {
+  switch (w.op) {
+    case "payment": return savePayment({ ...w.args, id: clientId });
+    case "expense": return saveExpense({ ...w.args, id: clientId });
+    case "advance": return addAdvance({ ...w.args, id: clientId });
+    case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
+    case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+    case "party": return upsertParty(w.args.kind, w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+  }
+}
+
+const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
+
+/**
+ * Saves now when online. When the connection is down (or drops mid-save) the write waits on the
+ * device under its own id. A server refusal is NOT queued: it is thrown so the screen can say why.
+ */
+export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
+  const clientId = newId();
+  try {
+    if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
+    await runWrite(w, clientId);
+    return "saved";
+  } catch (e) {
+    if (!isNetworkFailure(e)) throw e;
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user.id;
+    if (!uid) throw e;
+    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
+    return "queued";
+  }
+}
+
+export interface WriteFlushResult { sent: number; failed: number; remaining: number }
+
+/** Oldest first. Stops at the first network failure; a refused write stays with its error. */
+export async function flushWrites(userId: string, isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine)): Promise<WriteFlushResult> {
+  let q = readWrites(userId);
+  let sent = 0;
+  let failed = 0;
+  for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (!isOnline()) break;
+    try {
+      await runWrite(entry, entry.clientId);
+      q = q.filter((x) => x.qid !== entry.qid);
+      writeAll(userId, q);
+      sent++;
+    } catch (e) {
+      if (alreadyThere(e)) {
+        q = q.filter((x) => x.qid !== entry.qid);
+        writeAll(userId, q);
+        sent++;
+        continue;
+      }
+      failed++;
+      q = q.map((x) => (x.qid === entry.qid ? { ...x, attempts: x.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : x));
+      writeAll(userId, q);
+      if (isNetworkFailure(e)) break;
+    }
+  }
+  return { sent, failed, remaining: q.length };
+}

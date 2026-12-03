@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { deleteRow, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, upsertParty } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, deleteRow, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
       // «آخر عملية» needs the dates, so the list is ordered from what actually happened.
       qc.ensureQueryData(invoicesQuery()),
       qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
   component: PartiesPage,
 });
@@ -65,6 +67,9 @@ function PartiesPage() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
   const [search, setSearch] = useState("");
@@ -89,18 +94,29 @@ function PartiesPage() {
     }
     setSaving(true);
     try {
-      await upsertParty(kind, editing?.id ?? null, {
+      const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload: {
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         opening_balance: form.opening,
         credit_limit: isSupplier ? 0 : Math.max(form.credit_limit, 0),
-      });
+      } } });
+      if (outcome === "queued") {
+        setOpen(false);
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: [kind] });
       setOpen(false);
       toast.success(t("تم الحفظ"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : e instanceof NotAllowedError
+            ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب")
+            : t("تعذر الحفظ"),
+      );
     } finally {
       setSaving(false);
     }
@@ -111,8 +127,8 @@ function PartiesPage() {
       await deleteRow(kind, p.id);
       await qc.invalidateQueries({ queryKey: [kind] });
       toast.success(t("تم الحذف"));
-    } catch {
-      toast.error(t("تعذر الحذف"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب") : t("تعذر الحذف"));
     }
   };
 
@@ -230,8 +246,12 @@ function PartiesPage() {
               <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
                 <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}><FileText className="text-info" /></Link>
               </Button>
-              <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-muted-foreground" /></Button>
-              <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+              {isAdmin && (
+                <>
+                  <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-muted-foreground" /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+                </>
+              )}
             </div>
           );
         })}

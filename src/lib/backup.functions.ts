@@ -82,21 +82,40 @@ export const listBackups = createServerFn({ method: "POST" })
     return (json.files ?? []).map((f) => ({ id: f.id, name: f.name, createdTime: f.createdTime, size: Number(f.size ?? 0) }));
   });
 
+async function loadBackupFile(fileId: string, userId: string): Promise<object> {
+  // Only files this account uploaded can be restored
+  const metaRes = await fetch(`${DRIVE}/drive/v3/files/${fileId}?fields=id,appProperties`, { headers: driveHeaders() });
+  if (!metaRes.ok) await driveFail(metaRes, "lookup");
+  const meta = (await metaRes.json()) as { appProperties?: Record<string, string> };
+  if (meta.appProperties?.["owner"] !== userId) throw new Error("This backup belongs to another account");
+
+  const res = await fetch(`${DRIVE}/drive/v3/files/${fileId}?alt=media`, { headers: driveHeaders() });
+  if (!res.ok) await driveFail(res, "download");
+  const parsed = (await res.json()) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  return parsed as object;
+}
+
+const fileIdInput = (input: unknown) => z.object({ fileId: z.string().regex(/^[\w-]{5,200}$/) }).parse(input);
+
+/** Step one of a restore: what the backup holds against what is there now. Changes nothing. */
+export const previewRestore = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(fileIdInput)
+  .handler(async ({ data, context }) => {
+    const parsed = await loadBackupFile(data.fileId, context.userId);
+    const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+    const { data: preview, error } = await rpc("restore_backup_preview", { p_data: parsed });
+    if (error) throw new Error(error.message ?? "preview failed");
+    return preview as { incoming: Record<string, number>; current: Record<string, number> };
+  });
+
+/** Step two: the actual restore, run only after the preview was shown and confirmed. */
 export const restoreBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ fileId: z.string().regex(/^[\w-]{5,200}$/) }).parse(input))
+  .inputValidator(fileIdInput)
   .handler(async ({ data, context }) => {
-    // Only files this account uploaded can be restored
-    const metaRes = await fetch(`${DRIVE}/drive/v3/files/${data.fileId}?fields=id,appProperties`, { headers: driveHeaders() });
-    if (!metaRes.ok) await driveFail(metaRes, "lookup");
-    const meta = (await metaRes.json()) as { appProperties?: Record<string, string> };
-    if (meta.appProperties?.["owner"] !== context.userId) throw new Error("This backup belongs to another account");
-
-    const res = await fetch(`${DRIVE}/drive/v3/files/${data.fileId}?alt=media`, { headers: driveHeaders() });
-    if (!res.ok) await driveFail(res, "download");
-    const parsed = (await res.json()) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
-
+    const parsed = await loadBackupFile(data.fileId, context.userId);
     const { data: restored, error } = await context.supabase.rpc("restore_backup", { p_data: parsed as never });
     if (error) throw new Error(error.message);
     return { restored: Number(restored ?? 0) };

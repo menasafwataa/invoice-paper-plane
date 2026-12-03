@@ -7,7 +7,7 @@ import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
-import { usePartyBalanceMap, usePendingInvoices } from "@/lib/pending";
+import { usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -61,7 +61,9 @@ function Home() {
   const { data: summary } = useSuspenseQuery(homeSummaryQuery());
   const { data: recent } = useSuspenseQuery(recentInvoicesQuery());
   const pending = usePendingInvoices();
-  const { data: products } = useSuspenseQuery(productsQuery());
+  // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
+  // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
+  const products = useProductsWithPending();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: notifications } = useSuspenseQuery(notificationsQuery());

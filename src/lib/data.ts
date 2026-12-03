@@ -414,6 +414,17 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
   return Math.round(qty * price * (1 - d / 100) * 100) / 100;
 }
 
+/** A name the company already uses: the database's unique index refused it. */
+export class DuplicateNameError extends Error {}
+/** The row was not changed: no permission, or it is gone. Supabase reports 0 rows as success. */
+export class NotAllowedError extends Error {}
+
+/** Turns a database error into the two cases the screens can explain to him. */
+function explain(error: { code?: string | null; message?: string | null }): Error {
+  if (error.code === "23505") return new DuplicateNameError(error.message ?? "duplicate");
+  return new Error(error.message ?? "error");
+}
+
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {
   const { data, error } = await supabase.rpc("save_invoice", {
     p_invoice: invoice as never,
@@ -421,6 +432,39 @@ export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Pr
   });
   if (error) throw error;
   return data as unknown as Invoice;
+}
+
+/**
+ * Saves an invoice at most once: the clientId is made when the invoice is written, so a retry after
+ * a dropped connection returns the invoice already saved instead of making a second one. A payment
+ * for an old balance rides in the same call, so it cannot land without its invoice or the reverse.
+ */
+export async function saveInvoiceOnce(
+  invoice: NewInvoice,
+  items: InvoiceItem[],
+  clientId: string,
+  payment?: { party_type: "customer" | "supplier"; party_id: string | null; party_name: string | null; amount: number; notes: string | null; method?: string | null; reference?: string | null } | null,
+): Promise<Invoice> {
+  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string | null; message?: string | null } | null }>;
+  const { data, error } = await rpc("save_invoice_once", { p_client_id: clientId, p_invoice: invoice as never, p_items: invoiceLines(items), p_payment: (payment ?? null) as never });
+  if (error) throw explain(error);
+  return data as unknown as Invoice;
+}
+
+/** Fills sale lines saved with no cost from the item's last purchase invoice. Returns how many. */
+export async function fillMissingLineCosts(): Promise<number> {
+  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string | null } | null }>;
+  const { data, error } = await rpc("fill_missing_line_costs", { p_company: null });
+  if (error) throw new Error(error.message ?? "error");
+  return Number(data) || 0;
+}
+
+/** What a restore would do, before it deletes anything. */
+export async function restorePreview(payload: unknown): Promise<{ incoming: Record<string, number>; current: Record<string, number> }> {
+  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string | null } | null }>;
+  const { data, error } = await rpc("restore_backup_preview", { p_data: payload as never });
+  if (error) throw new Error(error.message ?? "error");
+  return data as { incoming: Record<string, number>; current: Record<string, number> };
 }
 
 /** Edits an invoice (number, type and date stay). Stock is corrected by the database. */
@@ -435,12 +479,14 @@ export async function deleteInvoice(id: string) {
   if (error) throw error;
 }
 
-export async function upsertProduct(id: string | null, payload: Omit<Product, "id" | "created_at">) {
+export async function upsertProduct(id: string | null, payload: Omit<Product, "id" | "created_at">, clientId?: string) {
   // fromAny: the multi-unit columns are newer than the generated Database types.
-  const { error } = id
-    ? await fromAny("products").update(payload).eq("id", id)
-    : await fromAny("products").insert(payload);
-  if (error) throw error;
+  // select("id") so a row the database refused (no permission, already deleted) is not reported as saved.
+  const { data, error } = id
+    ? await fromAny("products").update(payload).eq("id", id).select("id")
+    : await fromAny("products").insert(clientId ? { id: clientId, ...payload } : payload).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** Creates products typed directly in an invoice; returns their ids by name. */
@@ -454,24 +500,26 @@ export async function createProducts(rows: Array<{ name: string; unit: string; c
 }
 
 export async function deleteRow(table: TableName, id: string) {
-  const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) throw error;
+  const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function upsertParty(kind: PartyKind, id: string | null, payload: Omit<Party, "id" | "created_at">) {
-  const { error } = id
-    ? await supabase.from(kind).update(payload as never).eq("id", id)
-    : await supabase.from(kind).insert(payload as never);
-  if (error) throw error;
+export async function upsertParty(kind: PartyKind, id: string | null, payload: Omit<Party, "id" | "created_at">, clientId?: string) {
+  const { data, error } = id
+    ? await supabase.from(kind).update(payload as never).eq("id", id).select("id")
+    : await supabase.from(kind).insert((clientId ? { id: clientId, ...payload } : payload) as never).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function savePayment(p: Omit<Payment, "id" | "created_at">) {
+export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string }) {
   // fromAny: method and reference are newer than the generated Database types.
   const { error } = await fromAny("payments").insert(p);
   if (error) throw error;
 }
 
-export async function saveExpense(e: Omit<Expense, "id" | "created_at">) {
+export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
   // fromAny: receipt_path is newer than the generated Database types.
   const { error } = await fromAny("expenses").insert(e);
   if (error) throw error;
@@ -613,9 +661,9 @@ export const quotationsQuery = () =>
     queryFn: () => withOfflineFallback("quotations", () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false), []),
   });
 
-export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }) {
+export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }, clientId?: string) {
   const payload = { party_id: q.party_id, party_name: q.party_name, party_phone: q.party_phone, items: q.items, discount: q.discount, extra_charges: q.extra_charges ?? [], total: q.total, notes: q.notes };
-  const { error } = q.id ? await fromAny("quotations").update(payload).eq("id", q.id) : await fromAny("quotations").insert(payload);
+  const { error } = q.id ? await fromAny("quotations").update(payload).eq("id", q.id) : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload);
   if (error) throw error;
 }
 
@@ -651,7 +699,7 @@ export async function deletePromotion(id: string) {
 export const advancesQuery = () =>
   queryOptions({ queryKey: ["advances"], queryFn: () => withOfflineFallback("advances", () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false), []) });
 
-export async function addAdvance(a: { member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
+export async function addAdvance(a: { id?: string; member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
   const { error } = await fromAny("rep_advances").insert(a);
   if (error) throw error;
 }

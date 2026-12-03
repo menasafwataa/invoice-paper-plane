@@ -2,9 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileDown, HandCoins, Plus, Printer } from "lucide-react";
-import { addAdvance, advancesQuery, settingsQuery, teamQuery } from "@/lib/data";
+import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
+import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { useInvoicesWithPending } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -27,12 +29,22 @@ export const Route = createFileRoute("/_authenticated/custody")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(advancesQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+    Promise.all([qc.ensureQueryData(advancesQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(expensesQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
   component: Custody,
 });
 
+/** The calendar day on this device (Cairo for him), not the UTC day: a sale at 1 AM belongs to that morning. */
+function localDay(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
+  const invoices = useInvoicesWithPending();
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -51,6 +63,21 @@ function Custody() {
 
   const balances = new Map<string, number>();
   for (const a of advances) balances.set(a.member_id, (balances.get(a.member_id) ?? 0) + (a.kind === "give" ? Number(a.amount) : -Number(a.amount)));
+
+  // Cash that should physically be with each member: what he collected (cash sales + customer
+  // receipts), minus what he spent (expenses), minus the custody he already handed over
+  // (تسليم net of تسوية). A sale return hands cash back, so it counts against the sales.
+  const dayKey = localDay;
+  const cashOf = (id: string, day?: string) => {
+    const inDay = (iso: string) => !day || dayKey(iso) === day;
+    const sales = invoices.filter((i) => i.created_by === id && inDay(i.created_at));
+    const cashSales = sales.reduce((sum, i) => sum + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.paid_amount) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
+    const collected = payments.filter((x) => x.created_by === id && x.party_type === "customer" && inDay(x.created_at)).reduce((sum, x) => sum + Number(x.amount), 0);
+    const spent = expenses.filter((x) => x.created_by === id && inDay(x.created_at)).reduce((sum, x) => sum + Number(x.amount), 0);
+    const handed = advances.filter((a) => a.member_id === id && inDay(a.created_at)).reduce((sum, a) => sum + (a.kind === "give" ? Number(a.amount) : -Number(a.amount)), 0);
+    return { cashSales, collected, spent, handed, inHand: cashSales + collected - spent - handed };
+  };
+  const whoList = members.filter((m) => isAdmin || m.user_id === me?.user_id);
   const list = [...advances].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   const q = search.trim().toLowerCase();
   const shown = list.filter((a) => !q || `${nameOf(a.member_id)} ${a.note ?? ""}`.toLowerCase().includes(q));
@@ -82,8 +109,15 @@ function Custody() {
     }
     setSaving(true);
     try {
-      await addAdvance({ member_id: member, kind, amount: v, note: note.trim() || null });
+      const outcome = await writeOrQueue({ op: "advance", args: { member_id: member, kind, amount: v, note: note.trim() || null } });
       await qc.invalidateQueries({ queryKey: ["advances"] });
+      if (outcome === "queued") {
+        setOpen(false);
+        setAmount(0);
+        setNote("");
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       setOpen(false);
       setAmount(0);
       setNote("");
@@ -107,6 +141,51 @@ function Custody() {
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={list.length === 0}><Printer className="size-5" /></Button>
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
       </div>
+      <div className="mt-3 space-y-2">
+        {whoList.map((m) => {
+          const c = cashOf(m.user_id);
+          return (
+            <div key={m.user_id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="flex items-center justify-between">
+                <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
+                <p className={`text-lg font-bold ${c.inHand >= 0 ? "text-primary" : "text-destructive"}`}>{formatMoney(c.inHand)} {settings.currency}</p>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })}
+              </p>
+            </div>
+          );
+        })}
+        {whoList.length === 0 && <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">{t("قفل اليوم")}</h2>
+          <input type="date" dir="ltr" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+        </div>
+        <div className="mt-2 space-y-1.5">
+          {whoList.map((m) => {
+            const c = cashOf(m.user_id, closeDate);
+            return (
+              <div key={m.user_id} className="flex items-center justify-between rounded-lg bg-secondary px-2.5 py-2">
+                <div>
+                  <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })}
+                  </p>
+                </div>
+                <p className={`text-sm font-bold ${c.inHand >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(c.inHand)}</p>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {t("إجمالي كاش اليوم: {v} {cur}", { v: formatMoney(whoList.reduce((sum, m) => sum + cashOf(m.user_id, closeDate).inHand, 0)), cur: settings.currency })}
+        </p>
+      </div>
+
+      <h2 className="mt-5 mb-2 text-sm font-bold">{t("أرصدة العهدة")}</h2>
       <div className="space-y-2">
         {[...balances.entries()].map(([id, bal]) => (
           <div key={id} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
