@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronLeft, HandCoins, Printer, UserCog, Users } from "lucide-react";
+import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
+import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
-import { accountsSummaryHtml, accountsSummaryText } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -33,7 +34,7 @@ function Accounts() {
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const printAll = () => {
+  const summary = () => {
     const rows = (list: typeof customers, type: "customer" | "supplier") =>
       list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, type, p.id, p.opening_balance)) })).filter((r) => Math.abs(r.balance) > 0.004);
     const store = settings.store_name || t("مبيعاتي");
@@ -41,7 +42,20 @@ function Accounts() {
       { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },
       { title: t("الموردين"), balanceLabel: t("المستحق للمورد"), rows: rows(suppliers, "supplier") },
     ];
+    return { store, sections };
+  };
+  const printAll = () => {
+    const { store, sections } = summary();
     void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), { text: accountsSummaryText(store, sections, settings.currency) });
+  };
+  const pdfAll = async () => {
+    try {
+      const { store, sections } = summary();
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
   };
   const items = [
     { kind: "customers" as const, title: "العملاء", sub: "حسابات العملاء وكشوف الحساب والمستحقات", icon: Users, tile: "bg-tile-6" },
@@ -75,6 +89,9 @@ function Accounts() {
         </Link>
         <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={printAll}>
           <Printer className="size-5" /> {t("طباعة كشف كل العملاء والموردين (إجمالي)")}
+        </Button>
+        <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={() => void pdfAll()}>
+          <FileDown className="size-5" /> {t("مشاركة الكشف PDF")}
         </Button>
         <Link to="/collections" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <span className="grid size-12 place-items-center rounded-xl bg-tile-9 text-tile-foreground">

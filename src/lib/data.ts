@@ -436,6 +436,12 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at">) {
   if (error) throw error;
 }
 
+/** Corrects a recorded expense in place, so a wrong amount does not mean delete and retype. */
+export async function updateExpense(id: string, patch: Partial<Omit<Expense, "id" | "created_at">>) {
+  const { error } = await fromAny("expenses").update(patch).eq("id", id);
+  if (error) throw error;
+}
+
 /* ---- Batch 7: warehouses, transfers, activity, notifications, receipts ---- */
 
 export const warehousesQuery = () =>

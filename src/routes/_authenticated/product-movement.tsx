@@ -1,8 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ChevronLeft } from "lucide-react";
-import { invoicesQuery, productsQuery } from "@/lib/data";
+import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
+import { invoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { openWhatsapp, reportHtml } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { Button } from "@/components/ui/button";
 import { productMovements } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
@@ -32,6 +35,7 @@ function ProductMovement() {
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
 
@@ -39,6 +43,24 @@ function ProductMovement() {
     const moves = productMovements(selected.id, invoices);
     const totalIn = moves.reduce((s, m) => s + m.inQty, 0);
     const totalOut = moves.reduce((s, m) => s + m.outQty, 0);
+    const moveText = () =>
+      `${t("حركة الصنف")}: ${selected.name}\n------------------------\n` +
+      moves.map((m) => `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}: ${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`).join("\n") +
+      `\n------------------------\n${t("داخل")}: ${formatMoney(totalIn)}  ${t("خارج")}: ${formatMoney(totalOut)}\n${t("الرصيد الحالي")}: ${formatMoney(selected.qty)} ${selected.unit}`;
+    const moveDoc = () =>
+      reportHtml(
+        settings.store_name || t("مبيعاتي"),
+        `${t("حركة الصنف")} — ${selected.name}`,
+        ([
+          [t("داخل"), `${formatMoney(totalIn)} ${selected.unit}`],
+          [t("خارج"), `${formatMoney(totalOut)} ${selected.unit}`],
+          [t("الرصيد الحالي"), `${formatMoney(selected.qty)} ${selected.unit}`],
+        ] as Array<[string, string]>)
+          .concat(moves.map((m) => [`${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}`, `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`] as [string, string])),
+        settings.currency,
+        null,
+        [settings.phone, settings.address].filter(Boolean).join(" — "),
+      );
     return (
       <div>
         <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
@@ -46,6 +68,10 @@ function ProductMovement() {
           <Mini label={t("داخل")} value={formatMoney(totalIn)} cls="text-success" />
           <Mini label={t("خارج")} value={formatMoney(totalOut)} cls="text-destructive" />
           <Mini label={t("الرصيد الحالي")} value={`${formatMoney(selected.qty)} ${selected.unit}`} cls="text-primary" />
+        </div>
+        <div className="mt-2 flex gap-2">
+          <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(moveDoc())}><Printer className="size-4" /> {t("طباعة")}</Button>
+          <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
         </div>
         <div className="mt-3 space-y-2">
           {moves.map((m, i) => (

@@ -2,13 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Camera, Paperclip, Plus, Trash2 } from "lucide-react";
-import { deleteRow, expensesQuery, receiptUrl, saveExpense, uploadReceipt } from "@/lib/data";
+import { Camera, FileDown, Paperclip, Pencil, Plus, Printer, Sheet, Trash2 } from "lucide-react";
+import { deleteRow, expensesQuery, settingsQuery, receiptUrl, saveExpense, updateExpense, uploadReceipt } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import type { Expense } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { downloadCsv } from "@/lib/csv";
+import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +36,7 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 
 function ExpensesPage() {
   const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState(0);
@@ -39,8 +44,54 @@ function ExpensesPage() {
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
   const [receipt, setReceipt] = useState<File | null>(null);
+  const [editing, setEditing] = useState<Expense | null>(null);
+  const [search, setSearch] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
+  const s = search.trim().toLowerCase();
+  const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
+  const shownTotal = shown.reduce((sum, e) => sum + Number(e.amount), 0);
+  const doc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("المصروفات"),
+      shown.map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${formatMoney(Number(e.amount))} ${settings.currency}`] as [string, string]).concat([[t("الإجمالي"), `${formatMoney(shownTotal)} ${settings.currency}`]]),
+      settings.currency,
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  const pdf = async () => {
+    try {
+      const { result } = await sharePdf(doc(), `${t("المصروفات")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
+  const csv = () =>
+    downloadCsv(
+      `${t("المصروفات")}-${new Date().toISOString().slice(0, 10)}`,
+      ([[t("التاريخ"), t("الوصف"), t("التصنيف"), t("المبلغ")]] as Array<Array<string | number>>).concat(
+        shown.map((e) => [formatDateTime(e.created_at), e.description, e.category, Number(e.amount)]),
+      ),
+    );
+  const startEdit = (e: Expense) => {
+    setEditing(e);
+    setDesc(e.description);
+    setAmount(Number(e.amount));
+    setCategory(e.category);
+    setReceipt(null);
+    if (fileRef.current) fileRef.current.value = "";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const cancelEdit = () => {
+    setEditing(null);
+    setDesc("");
+    setAmount(0);
+    setCategory("عام");
+    setReceipt(null);
+    if (fileRef.current) fileRef.current.value = "";
+  };
 
   const openReceipt = async (path: string) => {
     const url = await receiptUrl(path);
@@ -67,13 +118,20 @@ function ExpensesPage() {
           return;
         }
       }
-      await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath });
+      if (editing) {
+        await updateExpense(editing.id, {
+          description: desc.trim(),
+          category: category.trim() || "عام",
+          amount: v,
+          ...(receiptPath ? { receipt_path: receiptPath } : {}),
+        });
+      } else {
+        await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath });
+      }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
-      setDesc("");
-      setAmount(0);
-      setReceipt(null);
-      if (fileRef.current) fileRef.current.value = "";
-      toast.success(t("تم تسجيل المصروف"));
+      const wasEditing = !!editing;
+      cancelEdit();
+      toast.success(wasEditing ? t("تم تعديل المصروف") : t("تم تسجيل المصروف"));
     } catch {
       toast.error(t("تعذر الحفظ"));
     } finally {
@@ -97,6 +155,12 @@ function ExpensesPage() {
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
         <p className="font-display text-3xl font-extrabold">{formatMoney(total)}</p>
       </div>
+      <div className="mt-3 flex gap-2">
+        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} /></div>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+      </div>
       <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
         <Input placeholder={t("وصف المصروف")} value={desc} onChange={(e) => setDesc(e.target.value)} />
         <div className="grid grid-cols-2 gap-2">
@@ -107,10 +171,15 @@ function ExpensesPage() {
         <Button type="button" variant="outline" className="w-full" onClick={() => fileRef.current?.click()}>
           <Camera /> {receipt ? t("صورة الإيصال جاهزة — {name}", { name: receipt.name }) : t("إرفاق صورة إيصال (اختياري)")}
         </Button>
-        <Button className="w-full" onClick={add} disabled={saving}><Plus /> {saving ? "..." : t("إضافة مصروف")}</Button>
+        <Button className="w-full" onClick={add} disabled={saving}>
+          <Plus /> {saving ? "..." : editing ? t("حفظ التعديل") : t("إضافة مصروف")}
+        </Button>
+        {editing && (
+          <Button variant="outline" className="w-full" onClick={cancelEdit} disabled={saving}>{t("إلغاء التعديل")}</Button>
+        )}
       </div>
       <div className="mt-3 space-y-2">
-        {expenses.map((e) => (
+        {shown.map((e) => (
           <div key={e.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{e.description}</p>
@@ -120,10 +189,11 @@ function ExpensesPage() {
             {e.receipt_path && (
               <Button variant="ghost" size="icon" aria-label={t("عرض الإيصال")} onClick={() => void openReceipt(e.receipt_path as string)}><Paperclip className="text-info" /></Button>
             )}
+            <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => startEdit(e)}><Pencil className="text-info" /></Button>
             <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}
-        {expenses.length === 0 && <EmptyState>{t("لا توجد مصروفات")}</EmptyState>}
+        {shown.length === 0 && <EmptyState>{t("لا توجد مصروفات")}</EmptyState>}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

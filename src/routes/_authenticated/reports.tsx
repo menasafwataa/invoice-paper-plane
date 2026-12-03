@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
+import { usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -44,7 +45,11 @@ function Reports() {
   const [range, setRange] = useState<ReportRange>("month");
   // Only the period on screen, with its lines: this used to download every invoice and every
   // line ever written (67k rows) and then filter it down to one month on the phone.
-  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  // A sale made with no signal is still today's sale: the report counts it before it is sent,
+  // exactly as the invoices list already shows it.
+  const pending = usePendingInvoices();
+  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: expenses } = useSuspenseQuery(expensesQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
