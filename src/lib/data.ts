@@ -184,7 +184,7 @@ export const productMovementsQuery = (productId: string) =>
       for (let from = 0; ; from += pageSize) {
         const { data, error } = await supabase
           .from("invoice_items")
-          .select("*, invoice:invoices(id,number,invoice_type,party_name,created_at)")
+          .select("*, invoice:invoices(id,number,invoice_type,party_name,created_at,stock_applied)")
           .eq("product_id", productId)
           .order("id", { ascending: true })
           .range(from, from + pageSize - 1);
@@ -200,6 +200,8 @@ export const productMovementsQuery = (productId: string) =>
             invoice_type: head["invoice_type"] as Invoice["invoice_type"],
             party_name: (head["party_name"] as string | null) ?? null,
             created_at: String(head["created_at"]),
+            // Without this the movement list could not tell an invoice that never moved the stock.
+            stock_applied: head["stock_applied"] !== false,
             invoice_items: [line as unknown as InvoiceItem],
           } as unknown as Invoice);
         }
