@@ -3,13 +3,20 @@ import type { NewInvoice } from "./data";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
- * one by one, oldest first, when the connection returns. The server gives each one its
- * real invoice number, totals and stock effect when it arrives. Only NEW invoices are
- * queued; edits and deletes need a connection.
+ * one by one, oldest first, when the connection returns. The server gives each new one its
+ * real invoice number, totals and stock effect when it arrives.
+ *
+ * A NEW invoice and an EDIT to an existing one both queue. An edit carries the invoice's
+ * server id and replaces any earlier edit of the same invoice, so an invoice is never sent
+ * twice and only its last state reaches the server. Deletes still need a connection.
  */
 export interface QueuedInvoice {
   localId: string;
   createdAt: number;
+  /** "create" (default) makes a new invoice; "update" changes the invoice named by invoiceId. */
+  kind?: "create" | "update";
+  /** The server invoice an edit changes. */
+  invoiceId?: string;
   invoice: NewInvoice;
   items: InvoiceItem[];
   attempts: number;
@@ -70,8 +77,35 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
   return entry;
 }
 
+/**
+ * Queues an edit to an invoice that already exists on the server. One entry per invoice: editing
+ * the same invoice twice before the connection returns leaves the last state, not two sends.
+ */
+export function enqueueInvoiceUpdate(userId: string, invoiceId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now()): QueuedInvoice {
+  const entry: QueuedInvoice = {
+    localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: now,
+    kind: "update",
+    invoiceId,
+    invoice,
+    items,
+    attempts: 0,
+  };
+  const rest = readQueue(userId).filter((q) => !(q.kind === "update" && q.invoiceId === invoiceId));
+  write(userId, [...rest, entry]);
+  return entry;
+}
+
+/** The edit waiting for this invoice, if any (the screens show the edited state from it). */
+export function queuedUpdateFor(queue: QueuedInvoice[], invoiceId: string): QueuedInvoice | undefined {
+  return queue.find((q) => q.kind === "update" && q.invoiceId === invoiceId);
+}
+
 export interface FlushResult {
+  /** New invoices that reached the server. */
   sent: number;
+  /** Edits to existing invoices that reached the server. */
+  updated: number;
   failed: number;
   remaining: number;
 }
@@ -82,12 +116,31 @@ export async function flushQueue(
   send: (inv: NewInvoice, items: InvoiceItem[]) => Promise<unknown>,
   isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine),
   sendPayment?: (p: QueuedPayment) => Promise<unknown>,
+  sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[]) => Promise<unknown>,
 ): Promise<FlushResult> {
   let queue = readQueue(userId);
   let sent = 0;
+  let updated = 0;
   let failed = 0;
   for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
+    // An edit needs the invoice's server id and an update call. Without one it waits rather than
+    // going out as a new invoice, which would double what the customer owes.
+    if (entry.kind === "update") {
+      if (!sendUpdate || !entry.invoiceId) continue;
+      try {
+        await sendUpdate(entry.invoiceId, entry.invoice, entry.items);
+        queue = queue.filter((q) => q.localId !== entry.localId);
+        write(userId, queue);
+        updated++;
+      } catch (e) {
+        failed++;
+        queue = queue.map((q) => (q.localId === entry.localId ? { ...q, attempts: q.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : q));
+        write(userId, queue);
+        if (!isOnline()) break;
+      }
+      continue;
+    }
     try {
       if (!entry.invoiceSent) {
         await send(entry.invoice, entry.items);
@@ -108,7 +161,7 @@ export async function flushQueue(
       if (!isOnline()) break;
     }
   }
-  return { sent, failed, remaining: queue.length };
+  return { sent, updated, failed, remaining: queue.length };
 }
 
 export function removeQueued(userId: string, localId: string) {

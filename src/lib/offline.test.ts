@@ -23,14 +23,14 @@ describe("offline queue", () => {
     const order: number[] = [];
     const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
     expect(order).toEqual([1, 2]);
-    expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, remaining: 0 });
   });
 
   it("keeps a failed entry with its error and continues", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     enqueueInvoice("u1", inv(2), [], 2000);
     const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
-    expect(r).toEqual({ sent: 1, failed: 1, remaining: 1 });
+    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, remaining: 1 });
     const left = readQueue("u1");
     expect(left[0]!.attempts).toBe(1);
     expect(left[0]!.lastError).toBe("rejected");
@@ -39,7 +39,7 @@ describe("offline queue", () => {
   it("does nothing while offline", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
-    expect(r).toEqual({ sent: 0, failed: 0, remaining: 1 });
+    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, remaining: 1 });
   });
 
   it("ignores corrupt storage", () => {

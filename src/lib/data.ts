@@ -200,13 +200,22 @@ export const partyInvoicesQuery = (partyId: string) =>
 export const invoiceReturnsQuery = (invoiceId: string) =>
   queryOptions({
     queryKey: ["invoice_returns", invoiceId],
-    queryFn: () =>
-      withOfflineFallback("invoices", async (): Promise<Invoice[]> => {
-        // ref_invoice_id is newer than the generated types (see fromAny).
-        const { data, error } = await fromAny("invoices").select("*").eq("ref_invoice_id", invoiceId);
-        if (error) throw error;
-        return (data ?? []) as unknown as Invoice[];
-      }),
+    queryFn: async () => {
+      const rows = await withOfflineFallback<Invoice[]>(
+        "invoices",
+        async (): Promise<Invoice[]> => {
+          // ref_invoice_id is newer than the generated types (see fromAny).
+          const { data, error } = await fromAny("invoices").select("*").eq("ref_invoice_id", invoiceId);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [],
+      );
+      // With no connection the saved copy is the whole history, so keep only the invoices that
+      // point back at this one. Without this every invoice looked like it had a return, and an
+      // invoice that has a return cannot be edited.
+      return (rows ?? []).filter((row) => row.ref_invoice_id === invoiceId);
+    },
     staleTime: 30_000,
   });
 
@@ -292,14 +301,20 @@ export const invoiceQuery = (id: string) =>
   queryOptions({
     queryKey: ["invoice", id],
     queryFn: async () => {
+      // With no connection, answer from the saved copy instead of waiting on a request that cannot
+      // finish: a request that hangs (a tunnel, a dead network) leaves the invoice screen spinning.
+      if (isOfflineNow()) {
+        const saved = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
+        if (saved) return saved;
+      }
       try {
         const { data, error } = await supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle();
         if (error) throw error;
         return (data ?? null) as Invoice | null;
       } catch (e) {
         if (isOfflineNow()) {
-          const list = await readOfflineEntry<Invoice[]>("invoices");
-          const cached = list?.find((i) => i.id === id) ?? (await readOfflineEntry<Invoice>(`invoice:${id}`));
+          // The copy saved when the invoice was opened carries its lines; the list is headers only.
+          const cached = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
           if (cached) return cached;
         }
         throw e;
