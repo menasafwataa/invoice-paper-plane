@@ -156,10 +156,14 @@ export interface Report {
   grossProfit: number;
   netProfit: number;
   count: number;
+  /** Sale lines with no cost recorded at all: left out of grossProfit and counted here instead. */
+  uncostedLines: number;
+  /** What those lines sold for, so the report can say what it left out. */
+  uncostedSales: number;
 }
 
 export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = []): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0 };
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   for (const inv of invoices) {
@@ -184,10 +188,15 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
         r.cashIn += Number(inv.paid_amount) || 0;
         r.creditOut += total - (Number(inv.paid_amount) || 0);
       }
-      // Profit on sales: line revenue minus cost, less any invoice discount
+      // Profit on sales: line revenue minus cost, less any invoice discount. A line whose cost was
+      // never recorded is left out and counted: counting it would show the whole sale as profit.
       for (const it of inv.invoice_items ?? []) {
-        const cost = it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0);
-        r.grossProfit += Number(it.total) - Number(it.qty) * cost;
+        if (!lineHasCost(it, costMap)) {
+          r.uncostedLines++;
+          r.uncostedSales += Number(it.total);
+          continue;
+        }
+        r.grossProfit += Number(it.total) - Number(it.qty) * lineCost(it, costMap);
       }
       r.grossProfit -= Number(inv.discount) || 0;
       // Extra charges (delivery, loading...) are income on top of the items.
@@ -195,8 +204,11 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
       for (const it of inv.invoice_items ?? []) {
-        const cost = it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0);
-        r.grossProfit -= Number(it.total) - Number(it.qty) * cost;
+        if (!lineHasCost(it, costMap)) {
+          r.uncostedLines++;
+          continue;
+        }
+        r.grossProfit -= Number(it.total) - Number(it.qty) * lineCost(it, costMap);
       }
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
@@ -218,6 +230,14 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
 /** Cost basis of one line: the stored unit cost, or the product's current cost scaled to the line's unit. */
 export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number {
   return it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+}
+
+/**
+ * True when a line has a cost worth using: a stored snapshot, or a product cost that is not zero.
+ * A zero cost is what an item that was never priced for purchase looks like, so it counts as none.
+ */
+export function lineHasCost(it: InvoiceItem, costMap: Map<string, number>): boolean {
+  return lineCost(it, costMap) > 0;
 }
 
 /** Profit of one line: net revenue (after its line/promo discount) minus cost. Free bonus units count at cost. */

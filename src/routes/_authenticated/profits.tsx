@@ -3,7 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { TrendingUp, Users } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { inRange, lineCost, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -40,17 +40,20 @@ function ProfitsPage() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
 
-  const { byItem, byCustomer } = useMemo(() => {
+  const { byItem, byCustomer, uncosted } = useMemo(() => {
     const costMap = new Map<string, number>();
     for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
     const byItem = new Map<string, { sold: number; profit: number }>();
     const byCustomer = new Map<string, { sales: number; profit: number }>();
+    let uncosted = 0;
     for (const inv of invoices) {
       if (!inRange(inv.created_at, range)) continue;
       const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
       if (!sign) continue;
       let invProfit = 0;
       for (const it of inv.invoice_items ?? []) {
+        // No recorded cost: the sale is not profit, so the line is left out and counted.
+        if (!lineHasCost(it, costMap)) { uncosted++; continue; }
         const cost = lineCost(it, costMap);
         const lineProfit = Number(it.total) - Number(it.qty) * cost;
         invProfit += lineProfit;
@@ -67,7 +70,7 @@ function ProfitsPage() {
       c.profit += sign * invProfit;
       byCustomer.set(key, c);
     }
-    return { byItem, byCustomer };
+    return { byItem, byCustomer, uncosted };
   }, [invoices, products, range]);
 
   const items = [...byItem.entries()].sort((a, b) => b[1].profit - a[1].profit);
@@ -90,8 +93,13 @@ function ProfitsPage() {
           <Users className="size-4" /> {t("حسب العميل")}
         </Button>
       </div>
+      {uncosted > 0 && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. سجّل سعر الشراء للصنف عشان الربح يبقى صح.", { n: uncosted })}
+        </p>
+      )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العملاء")}</p>
+        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
       </div>
       <div className="mt-3 space-y-2">

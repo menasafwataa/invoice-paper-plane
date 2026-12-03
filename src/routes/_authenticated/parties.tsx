@@ -6,6 +6,7 @@ import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer,
 import { deleteRow, partiesQuery, partyBalancesQuery, settingsQuery, upsertParty } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -38,7 +39,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
   component: PartiesPage,
 });
 
-const EMPTY = { name: "", phone: "", address: "", opening: "", credit_limit: "" };
+const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0 };
 
 function PartiesPage() {
   const { kind } = Route.useSearch();
@@ -59,7 +60,7 @@ function PartiesPage() {
   const openNew = () => { setEditing(null); setForm(EMPTY); setOpen(true); };
   const openEdit = (p: Party) => {
     setEditing(p);
-    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: String(p.opening_balance), credit_limit: p.credit_limit ? String(p.credit_limit) : "" });
+    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: Number(p.opening_balance), credit_limit: Number(p.credit_limit ?? 0) });
     setOpen(true);
   };
 
@@ -74,8 +75,8 @@ function PartiesPage() {
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
-        opening_balance: parseNumber(form.opening) * (form.opening.trim().startsWith("-") ? -1 : 1),
-        credit_limit: isSupplier ? 0 : Math.max(parseNumber(form.credit_limit), 0),
+        opening_balance: form.opening,
+        credit_limit: isSupplier ? 0 : Math.max(form.credit_limit, 0),
       });
       await qc.invalidateQueries({ queryKey: [kind] });
       setOpen(false);
@@ -178,8 +179,8 @@ function PartiesPage() {
             <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            <Input placeholder={t("رصيد افتتاحي")} inputMode="decimal" value={form.opening} onChange={(e) => setForm({ ...form, opening: e.target.value })} />
-            {!isSupplier && <Input placeholder={t("حد الائتمان (0 = بلا حد)")} inputMode="decimal" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} />}
+            <NumberField placeholder={t("رصيد افتتاحي")} value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />
+            {!isSupplier && <NumberField placeholder={t("حد الائتمان (0 = بلا حد)")} value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

@@ -6,6 +6,7 @@ import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide
 import { formatStockQty } from "@/lib/types";
 import { addWarehouse, productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -51,7 +52,7 @@ function WarehousesPage() {
   const [trFrom, setTrFrom] = useState("");
   const [trTo, setTrTo] = useState("");
   const [trProduct, setTrProduct] = useState("");
-  const [trQty, setTrQty] = useState("");
+  const [trQty, setTrQty] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const me = team?.me ?? null;
@@ -85,7 +86,7 @@ function WarehousesPage() {
       setTrTo(mainWarehouse?.id ?? "");
     }
     setTrProduct("");
-    setTrQty("");
+    setTrQty(0);
     setTrOpen(true);
   };
 
@@ -106,7 +107,7 @@ function WarehousesPage() {
   };
 
   const doTransfer = async () => {
-    const v = parseNumber(trQty);
+    const v = trQty;
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
     setBusy(true);
     try {
@@ -238,7 +239,7 @@ function WarehousesPage() {
               <option value="">{t("اختر الصنف")}</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <Input placeholder={t("الكمية")} inputMode="decimal" value={trQty} onChange={(e) => setTrQty(e.target.value)} />
+            <NumberField placeholder={t("الكمية")} value={trQty} onValue={setTrQty} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={doTransfer} disabled={busy}>{busy ? "..." : t("تحويل")}</Button>

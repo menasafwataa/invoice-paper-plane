@@ -6,6 +6,7 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lu
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
@@ -53,7 +54,7 @@ function Statement() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [payOpen, setPayOpen] = useState(false);
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [method, setMethod] = useState("نقدي");
   const [reference, setReference] = useState("");
@@ -109,7 +110,7 @@ function Statement() {
     ]);
 
   const pay = async () => {
-    const v = parseNumber(amount);
+    const v = amount;
     if (v <= 0) {
       toast.error(t("اكتب مبلغاً صحيحاً"));
       return;
@@ -127,7 +128,7 @@ function Statement() {
       });
       await qc.invalidateQueries({ queryKey: ["payments"] });
       setPayOpen(false);
-      setAmount("");
+      setAmount(0);
       setNote("");
       setReference("");
       toast.success(t("تم حفظ السند"));
@@ -223,7 +224,7 @@ function Statement() {
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
-            <Input autoFocus placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <NumberField autoFocus placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
             <Select value={method} onValueChange={setMethod}>
               <SelectTrigger aria-label={t("طريقة الدفع")}>
                 <SelectValue placeholder={t("طريقة الدفع")} />

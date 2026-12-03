@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
@@ -40,15 +41,15 @@ function Inventory() {
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
   const [stocktake, setStocktake] = useState(false);
-  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const applyStocktake = async () => {
-    const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== "" && parseNumber(counts[p.id] ?? "") !== Number(p.qty));
+    const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) { setStocktake(false); return; }
     setSaving(true);
     let failed = 0;
     for (const p of changes) {
-      const { error } = await supabase.from("products").update({ qty: parseNumber(counts[p.id] ?? "") }).eq("id", p.id);
+      const { error } = await supabase.from("products").update({ qty: counts[p.id] ?? 0 }).eq("id", p.id);
       if (error) failed++;
     }
     setSaving(false);
@@ -102,7 +103,7 @@ function Inventory() {
                 <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} {formatMoney(p.sale_price)}</p>
               </div>
               {stocktake ? (
-                <Input className="h-9 w-24 text-center" inputMode="decimal" placeholder={formatMoney(p.qty)} value={counts[p.id] ?? ""} onChange={(e) => setCounts((c) => ({ ...c, [p.id]: e.target.value }))} onClick={(e) => e.preventDefault()} />
+                <NumberField className="h-9 w-24 text-center" placeholder={formatMoney(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => setCounts((c) => ({ ...c, [p.id]: v }))} onClick={(e) => e.preventDefault()} />
               ) : (
                 <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatMoney(p.qty)}</span>
               )}

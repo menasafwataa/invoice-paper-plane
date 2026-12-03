@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
 import { Copy, RefreshCw, Users } from "lucide-react";
 import { joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, setMemberTarget, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
@@ -29,7 +30,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   const [toTransfer, setToTransfer] = useState<string | null>(null);
   const { data: targets } = useQuery(targetsQuery());
   const monthKey = new Date().toISOString().slice(0, 7);
-  const [targetDrafts, setTargetDrafts] = useState<Record<string, { target: string; pct: string; salary: string }>>({});
+  const [targetDrafts, setTargetDrafts] = useState<Record<string, { target: number; pct: number; salary: number }>>({});
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["team"] });
   const run = async (fn: () => Promise<unknown>, ok: string, afterAll = false) => {
@@ -106,10 +107,10 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setToTransfer(m.user_id)}>{t("نقل الملكية")}</Button>
                   <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
                   <span className="flex w-full items-center gap-1">
-                    <Input className="h-8 w-20" inputMode="decimal" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? String(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target || "")} onChange={(e) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: e.target.value, pct: d[m.user_id]?.pct ?? String(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct || ""), salary: d[m.user_id]?.salary ?? String(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary || "") } }))} />
-                    <Input className="h-8 w-14" inputMode="decimal" placeholder={t("عمولة٪")} value={targetDrafts[m.user_id]?.pct ?? String(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct || "")} onChange={(e) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? "", pct: e.target.value, salary: d[m.user_id]?.salary ?? "" } }))} />
-                    <Input className="h-8 w-20" inputMode="decimal" placeholder={t("المرتب")} value={targetDrafts[m.user_id]?.salary ?? String(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary || "")} onChange={(e) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? "", pct: d[m.user_id]?.pct ?? "", salary: e.target.value } }))} />
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => { const d = targetDrafts[m.user_id]; if (d && company) run(() => setMemberTarget(company.id, m.user_id, monthKey, Number(d.target) || 0, Number(d.pct) || 0, Number(d.salary) || 0), t("تم حفظ الهدف")); }}>{t("حفظ الهدف")}</Button>
+                    <NumberField className="h-8 w-20" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: v, pct: d[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0), salary: d[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0) } }))} />
+                    <NumberField className="h-8 w-14" placeholder={t("عمولة٪")} value={targetDrafts[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: v, salary: d[m.user_id]?.salary ?? 0 } }))} />
+                    <NumberField className="h-8 w-20" placeholder={t("المرتب")} value={targetDrafts[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: d[m.user_id]?.pct ?? 0, salary: v } }))} />
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => { const d = targetDrafts[m.user_id]; if (d && company) run(() => setMemberTarget(company.id, m.user_id, monthKey, d.target, d.pct, d.salary), t("تم حفظ الهدف")); }}>{t("حفظ الهدف")}</Button>
                   </span>
                 </span>
               )}
