@@ -12,12 +12,19 @@ import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
-import { isLowStock } from "@/lib/types";
+import { isLowStock, type Product } from "@/lib/types";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+
+type StockSort = "name" | "qtyAsc" | "qtyDesc";
+const SORTS: Array<[StockSort, string]> = [
+  ["name", "أبجدي"],
+  ["qtyAsc", "الكمية الأصغر"],
+  ["qtyDesc", "الكمية الأكبر"],
+];
 
 export const Route = createFileRoute("/_authenticated/inventory")({
   head: () => ({
@@ -41,6 +48,7 @@ function Inventory() {
   const qc = useQueryClient();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<StockSort>("name");
   const [stocktake, setStocktake] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
@@ -61,11 +69,17 @@ function Inventory() {
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();
-  const filtered = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  const sorted = (rows: Product[]) => {
+    const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
+    if (sort === "qtyAsc") return [...rows].sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
+    if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
+    return [...rows].sort(byName);
+  };
+  const filtered = sorted(products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
   const low = products.filter(isLowStock);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
 
-  const reportRows = () => products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  const reportRows = () => sorted(products).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
   const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), settings.currency, settings));
   const whatsapp = () => {
     const total = products.reduce((sum, p) => sum + Number(p.qty) * Number(p.cost_price), 0);
@@ -108,6 +122,18 @@ function Inventory() {
       </Button>
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
+      </div>
+      <div className="mt-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
+        </p>
+        <div className="grid grid-cols-3 gap-1.5">
+          {SORTS.map(([k, l]) => (
+            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+              {t(l)}
+            </Button>
+          ))}
+        </div>
       </div>
       {low.length > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">

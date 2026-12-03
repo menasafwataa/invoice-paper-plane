@@ -1,8 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
-import { invoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { productMovementsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(invoicesQuery())]),
+  loader: ({ context: { queryClient: qc } }) => qc.ensureQueryData(productsQuery()),
   component: ProductMovement,
 });
 
@@ -35,7 +35,8 @@ function ProductMovement() {
   const { id } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: products } = useSuspenseQuery(productsQuery());
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
+  const { data: itemInvoices } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
   // All of the item's history until he picks a period, so nothing disappears on opening it.
@@ -43,7 +44,8 @@ function ProductMovement() {
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
 
   if (selected) {
-    const all = productMovements(selected.id, invoices);
+    const loadingMoves = itemInvoices === undefined;
+    const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
     const { moves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
     const moveText = () =>
@@ -92,7 +94,8 @@ function ProductMovement() {
               </div>
             </Link>
           ))}
-          {moves.length === 0 && <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>}
+          {loadingMoves && <EmptyState>{t("جارٍ تحميل الحركات...")}</EmptyState>}
+          {!loadingMoves && moves.length === 0 && <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>}
         </div>
       </div>
     );
