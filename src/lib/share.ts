@@ -439,6 +439,42 @@ export function inventoryHtml(
   return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
 }
 
+/** Rows per thermal page: about what one RawBT job carries as a 576-dot raster. */
+export const INVENTORY_PAGE_ROWS = 55;
+
+/**
+ * The inventory report cut into pages for a thermal printer. Every page is a whole boxed sheet of
+ * its own (store, title, «صفحة ١ من ٧», its rows); the grand total sits on the last page only.
+ * A short report is one page and carries no page line, exactly as before.
+ */
+export function inventoryPagesHtml(
+  storeName: string,
+  rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+  perPage: number = INVENTORY_PAGE_ROWS,
+): string[] {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
+  const id = identityOf(settings, storeName);
+  const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
+  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: `${t("القيمة")} (${escapeHtml(currency)})`, kind: "money", width: 62 }];
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = rows.slice(i * perPage, (i + 1) * perPage);
+    const last = i === pages - 1;
+    const body = docTable(
+      cols,
+      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+      last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
+    );
+    const pageLine = `<div class="title" style="font-size:22px">${t("صفحة")} ${num(i + 1)} ${t("من")} ${num(pages)}</div>`;
+    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
+  }
+  return out;
+}
+
 /** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */
 export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number): string {
   const id = identityOf(settings);

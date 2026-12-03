@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSide, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
+import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
 import type { AppSettings, Invoice, Quotation } from "./types";
 
 const settings = {
@@ -107,5 +107,24 @@ describe("a purchase on paper", () => {
 
   it("prints آجل when it was not paid", () => {
     expect(invoiceHtml(buy(0), buy(0).invoice_items ?? [], settings, undefined, "thermal80")).toContain("فاتورة شراء آجل");
+  });
+});
+
+describe("paged inventory report", () => {
+  const rows = Array.from({ length: 401 }, (_, i) => ({ name: `صنف ${i + 1}`, unit: "علبة", qty: 2, cost: 10 }));
+
+  it("keeps a short report as one page with no page line", () => {
+    const pages = inventoryPagesHtml("شركة النور", rows.slice(0, 20), "ج.م", settings as unknown as AppSettings);
+    expect(pages).toEqual([inventoryHtml("شركة النور", rows.slice(0, 20), "ج.م", settings as unknown as AppSettings)]);
+  });
+
+  it("cuts a long report into pages of 55 rows, each with its own header and page number", () => {
+    const pages = inventoryPagesHtml("شركة النور", rows, "ج.م", settings as unknown as AppSettings);
+    expect(pages).toHaveLength(8);
+    expect(pages[0]).toContain("صفحة ١ من ٨");
+    expect(pages[7]).toContain("صفحة ٨ من ٨");
+    expect(pages[0]).toContain("تقرير المخزون");
+    expect(pages[0]).not.toContain("الإجمالي");
+    expect(pages[7]).toContain("الإجمالي");
   });
 });
