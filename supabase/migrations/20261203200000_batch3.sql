@@ -177,16 +177,18 @@ DECLARE
   cid uuid := coalesce(p_company, public.my_company_id());
   n integer := 0;
 BEGIN
-  IF cid IS NULL THEN RETURN 0; END IF;
+  IF cid IS NULL THEN
+    RAISE EXCEPTION 'no company found — run it with the company id: select public.fill_missing_line_costs((select company_id from public.company_members limit 1))';
+  END IF;
 
   WITH target AS (
     SELECT ii.id, ii.unit_factor,
-           (SELECT pc.unit_cost
+           -- Older purchase lines carry the cost in price with unit_cost empty; take either.
+           (SELECT coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0))
               FROM public.invoice_items pc
               JOIN public.invoices pi ON pi.id = pc.invoice_id
              WHERE pi.company_id = cid AND pi.invoice_type = 'purchase'
                AND pc.product_id = ii.product_id
-               AND coalesce(pc.unit_cost, 0) > 0
              ORDER BY pi.created_at DESC, pc.id DESC
              LIMIT 1) AS last_cost
     FROM public.invoice_items ii

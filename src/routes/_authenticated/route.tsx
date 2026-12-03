@@ -6,7 +6,7 @@ import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { saveInvoice, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
+import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
@@ -71,7 +71,7 @@ function AppLayout() {
       try {
         const r = await flushQueue(
           user.id,
-          (inv, items) => saveInvoice(inv, items),
+          (inv, items, localId, payment) => saveInvoiceOnce(inv, items, localId, payment),
           undefined,
           (p) => savePayment(p),
           (id, inv, items) => updateInvoice(id, inv, items),

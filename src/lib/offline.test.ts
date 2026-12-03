@@ -92,25 +92,23 @@ describe("extra payment with queued invoice", () => {
   beforeEach(() => localStorage.clear());
   const pay = { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 385, notes: null };
 
-  it("sends the invoice then the payment", async () => {
+  it("sends the invoice and its payment in one call", async () => {
     enqueueInvoice("u1", inv(115), [], 1000, pay);
-    const calls: string[] = [];
-    const r = await flushQueue("u1", async () => void calls.push("inv"), () => true, async () => void calls.push("pay"));
-    expect(calls).toEqual(["inv", "pay"]);
+    const payments: unknown[] = [];
+    const r = await flushQueue("u1", async (_inv, _items, _key, payment) => void payments.push(payment), () => true, async () => { throw new Error("never used"); });
+    expect(payments).toEqual([pay]);
     expect(r.remaining).toBe(0);
   });
 
-  it("never re-sends the invoice when only the payment failed", async () => {
-    enqueueInvoice("u1", inv(115), [], 1000, pay);
+  it("keeps an old entry whose invoice went out before the payment did", async () => {
+    const e = enqueueInvoice("u1", inv(115), [], 1000, pay);
+    const queue = readQueue("u1").map((q) => (q.localId === e.localId ? { ...q, invoiceSent: true } : q));
+    localStorage.setItem("oqueue-v1:u1", JSON.stringify(queue));
     let invoices = 0;
-    let fail = true;
-    const send = async () => void invoices++;
-    const sp = async () => { if (fail) throw new Error("net"); };
-    await flushQueue("u1", send, () => true, sp);
-    expect(readQueue("u1")[0]!.invoiceSent).toBe(true);
-    fail = false;
-    const r = await flushQueue("u1", send, () => true, sp);
-    expect(invoices).toBe(1);
+    let paid = 0;
+    const r = await flushQueue("u1", async () => void invoices++, () => true, async () => void paid++);
+    expect(invoices).toBe(0);
+    expect(paid).toBe(1);
     expect(r.remaining).toBe(0);
   });
 });

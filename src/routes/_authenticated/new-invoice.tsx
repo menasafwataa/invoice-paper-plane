@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner";
 import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { enqueueInvoice, enqueueInvoiceUpdate } from "@/lib/offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
+import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
@@ -202,6 +203,11 @@ function NewInvoice() {
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
+  // database returns the invoice already saved instead of making a second one.
+  const saveKey = useRef<string>(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  // What the last save attempt was sending, so a connection failure can park it on the device.
+  const lastAttempt = useRef<{ payload: NewInvoiceData; items: InvoiceItem[]; extra?: QueuedPayment | undefined } | null>(null);
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? warehouses[0] ?? null;
   const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
@@ -426,6 +432,22 @@ function NewInvoice() {
       toast.warning(t("سعر البيع {v0} أقل من أو يساوي سعر الشراء ({v1}). ستبيع بخسارة.", { v0: formatMoney(it.price), v1: formatMoney(prod.cost_price) }));
   };
 
+  // After a network failure (not a refusal by the server), keep the invoice on the device under the
+  // same key. Returns true when it was parked.
+  const keepFailedSave = async (e: unknown): Promise<boolean> => {
+    const a = lastAttempt.current;
+    if (!a || editing) return false;
+    const err = e as { code?: string; message?: string } | null;
+    const network = (typeof navigator !== "undefined" && !navigator.onLine) || (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
+    if (!network) return false;
+    const { data: u } = await supabase.auth.getSession();
+    const uid = u.session?.user.id;
+    if (!uid) return false;
+    enqueueInvoice(uid, a.payload, a.items, Date.now(), a.extra, saveKey.current);
+    navigate({ to: "/invoices" });
+    return true;
+  };
+
   const save = async () => {
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
@@ -525,13 +547,29 @@ function NewInvoice() {
         const uid = u.session?.user.id;
         if (uid) {
           const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
-          enqueueInvoice(uid, payload, items, Date.now(), extra);
+          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
           toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
           navigate({ to: "/invoices" });
           return;
         }
       }
-      const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
+      // One save, keyed: the same key never makes a second invoice, and the payment for an old
+      // balance is written by the same call, so it cannot be lost on its own.
+      const oldBalancePayment = extraPaid > 0 && selected
+        ? {
+            party_type: partyType,
+            party_id: selected.id,
+            party_name: selected.name,
+            amount: extraPaid,
+            notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
+            method: methodLabel || null,
+            reference: null,
+          }
+        : null;
+      lastAttempt.current = editing ? null : { payload, items, extra: oldBalancePayment ?? undefined };
+      const inv = editing
+        ? await updateInvoice(editing.id, payload, items)
+        : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
       if (!editing) {
@@ -545,16 +583,6 @@ function NewInvoice() {
           })
           .catch(() => undefined);
       }
-      if (extraPaid > 0 && selected && !editing) {
-        try {
-          await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة {n} (تسوية الرصيد القديم + رصيد زائد)", { n: inv.number ?? "" }) : t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });
-        } catch {
-          await qc.invalidateQueries();
-          toast.error(t("الفاتورة اتحفظت لكن دفعة الرصيد القديم ({a}) ماتسجلتش. سجلها من التحصيلات.", { a: formatMoney(extraPaid) }));
-          navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
-          return;
-        }
-      }
       if (creditOverride && !editing) {
         // Tell the managers a credit limit was overridden.
         pushNotification("credit_limit", `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`, inv.id).catch(() => undefined);
@@ -564,8 +592,13 @@ function NewInvoice() {
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       void qc.invalidateQueries();
-    } catch {
-      toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
+    } catch (e) {
+      // A save that fails while the phone still thinks it is online is not thrown away: it waits on
+      // the device under the same key, so sending it later cannot make a second invoice.
+      const queued = await keepFailedSave(e);
+      if (queued) toast.success(t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"));
+      else toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
+      if (!queued && e instanceof Error && e.message) console.warn(e.message);
     } finally {
       setSaving(false);
     }

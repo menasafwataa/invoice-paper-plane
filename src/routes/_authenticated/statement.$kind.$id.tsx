@@ -36,6 +36,8 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
+  validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
   loader: ({ context: { queryClient: qc }, params }) => {
     const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
     return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]);
@@ -53,7 +55,8 @@ function Statement() {
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
-  const [payOpen, setPayOpen] = useState(false);
+  const { pay: openPay } = Route.useSearch();
+  const [payOpen, setPayOpen] = useState(Boolean(openPay));
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [method, setMethod] = useState("نقدي");

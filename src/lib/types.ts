@@ -180,6 +180,7 @@ export interface Payment {
   method?: string | null;
   /** Cheque number or transfer reference, when the method has one. */
   reference?: string | null;
+  created_by?: string;
 }
 
 export interface Expense {
@@ -190,6 +191,7 @@ export interface Expense {
   /** Path of the receipt photo in the receipts storage bucket. */
   receipt_path?: string | null;
   created_at: string;
+  created_by?: string;
 }
 
 export interface Warehouse {

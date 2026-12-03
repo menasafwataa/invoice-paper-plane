@@ -197,6 +197,11 @@ function Collections() {
                   {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: formatMoney(aging.credit) }) : ""}
                 </p>
               </Link>
+              <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} search={{ pay: true }}>
+                <Button variant="success" size="icon" aria-label={isCustomer ? t("تحصيل") : t("سداد")}>
+                  <HandCoins className="size-5" />
+                </Button>
+              </Link>
               {isCustomer && (
                 <Button variant="whatsapp" size="icon" aria-label={t("تذكير واتساب")} onClick={() => remind(p, aging)}>
                   <MessageCircle className="size-5" />
