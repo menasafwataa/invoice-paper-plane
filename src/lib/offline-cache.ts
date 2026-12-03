@@ -233,6 +233,22 @@ export async function hydrateOfflineCache(qc: QueryClient, userId: string): Prom
   }
 }
 
+/**
+ * Takes a deleted invoice out of the saved copy of the lists (and drops its own saved copy), so a
+ * restart does not bring it back from the device while the full history is still downloading.
+ */
+export async function forgetInvoiceInMirror(userId: string, invoiceId: string): Promise<void> {
+  if (!userId) return;
+  const snap = await currentSnapshot(userId);
+  for (const key of ["invoices", "invoices_recent", "invoices_page"] as const) {
+    const entry = snap[key as keyof typeof snap] as { data: unknown; savedAt: number } | undefined;
+    if (entry && Array.isArray(entry.data)) snap[key as keyof typeof snap] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) } as never;
+  }
+  delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
+  mirrorCache = { userId, snap };
+  await writeRaw(userId, serializeSnapshot(snap));
+}
+
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
 export async function readOfflineEntry<T = unknown>(key: string, userId: string | null = null): Promise<T | undefined> {
   const uid = userId ?? (await lastUser());
