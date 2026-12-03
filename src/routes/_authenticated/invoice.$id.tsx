@@ -1,13 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
-import { deleteInvoice, invoiceQuery, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printViaBluetooth } from "@/lib/bluetooth-print";
+import { getPaper } from "@/lib/print-settings";
+import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -26,8 +29,18 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc }, params }) =>
-    Promise.all([qc.ensureQueryData(invoiceQuery(params.id)), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers"))]),
+  loader: async ({ context: { queryClient: qc }, params }) => {
+    // One invoice needs that party's history and its own returns, not the company's whole history.
+    const invoice = await qc.ensureQueryData(invoiceQuery(params.id));
+    return Promise.all([
+      qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(partiesQuery("customers")),
+      qc.ensureQueryData(partiesQuery("suppliers")),
+      qc.ensureQueryData(invoiceReturnsQuery(params.id)),
+      invoice?.party_id ? qc.ensureQueryData(partyInvoicesQuery(invoice.party_id)) : null,
+    ]);
+  },
   component: InvoiceDetail,
 });
 
@@ -35,7 +48,13 @@ function InvoiceDetail() {
   const { id } = Route.useParams();
   const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: allInvoices } = useSuspenseQuery(invoicesQuery());
+  const { data: returns } = useSuspenseQuery(invoiceReturnsQuery(id));
+  // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
+  // of the history. It stays empty for a cash invoice with no party.
+  const { data: partyInvoices = [] } = useQuery({
+    ...partyInvoicesQuery(invoice?.party_id ?? ""),
+    enabled: !!invoice?.party_id,
+  });
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -43,6 +62,7 @@ function InvoiceDetail() {
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [printing, setPrinting] = useState(false);
 
   if (!invoice) {
     return (
@@ -56,9 +76,9 @@ function InvoiceDetail() {
   const items = invoice.invoice_items ?? [];
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
-  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, allInvoices, payments, purchaseSide ? "supplier" : "customer");
+  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer");
 
-  const hasReturns = allInvoices.some((i) => i.ref_invoice_id === invoice.id);
+  const hasReturns = returns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
@@ -66,8 +86,11 @@ function InvoiceDetail() {
     setBusy(true);
     try {
       await deleteInvoice(invoice.id);
-      qc.removeQueries({ queryKey: ["invoice", invoice.id] });
-      await qc.invalidateQueries();
+      // The row is gone on the server: take it out of the lists already on the phone and refresh
+      // the totals in the background. This used to wait for a full refetch of every invoice and
+      // payment, which is what made deleting an invoice feel like a download.
+      forgetInvoice(qc, invoice.id);
+      refreshAfterInvoiceChange(qc);
       toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });
     } catch (e) {
@@ -128,6 +151,50 @@ function InvoiceDetail() {
       toast.error(t("تعذر إنشاء ملف الفاتورة"));
     } finally {
       setBusy(false);
+    }
+  };
+
+  /**
+   * Printing goes straight to the Bluetooth printer, because a phone's print dialog cannot see one.
+   * A4 keeps the print dialog (that is a real office printer), and every other failure says which
+   * failure it was instead of silently doing nothing.
+   */
+  const doPrint = async () => {
+    const paper = getPaper();
+    if (paper === "a4") {
+      printHtml(invoiceHtml(invoice, items, settings, bal));
+      return;
+    }
+    // The installed Android app has its own paired-printer route; it returns false in a browser.
+    if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
+    if (!bleSupported()) {
+      // No Web Bluetooth (iOS, or a browser without it): the print dialog still works, and the page
+      // is now sized to the roll, so it no longer comes out tiny on a full sheet.
+      printHtml(invoiceHtml(invoice, items, settings, bal));
+      return;
+    }
+    setPrinting(true);
+    try {
+      const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
+      let printer = savedPrinter();
+      if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
+      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm));
+      try {
+        await printCanvasToSaved(canvas, printer);
+      } catch (error) {
+        // The browser forgets the printer after a while: pick it again, then print.
+        if (error instanceof ThermalPrintError && error.kind === "not-saved") {
+          printer = await pickPrinter(printer.widthMm);
+          await printCanvasToSaved(canvas, printer);
+        } else {
+          throw error;
+        }
+      }
+      toast.success(t("اتبعتت للطابعة"));
+    } catch (error) {
+      toast.error(failureText(error), { duration: 8000 });
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -196,11 +263,7 @@ function InvoiceDetail() {
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         <div className="mx-auto grid max-w-lg grid-cols-5 gap-2">
-          <Button className="h-14 flex-col gap-1 text-xs" onClick={async () => {
-            // Native Android app: try the paired Bluetooth thermal printer first.
-            if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
-            printHtml(invoiceHtml(invoice, items, settings, bal));
-          }}>
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code)}>

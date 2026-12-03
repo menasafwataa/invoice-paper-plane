@@ -163,6 +163,84 @@ export const invoicesFullQuery = () =>
     queryFn: () => fetchAllRows<Invoice>("invoices", "*, invoice_items(*)", "created_at", false),
   });
 
+/** One party's invoice headers, paged: a party can have thousands, and one screen shows one invoice. */
+async function fetchPartyInvoices(partyId: string): Promise<Invoice[]> {
+  const pageSize = 1000;
+  const out: Invoice[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select("*")
+      .eq("party_id", partyId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as unknown as Invoice[];
+    out.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  return out;
+}
+
+/**
+ * One party's invoices (headers). The invoice screen's balance line only ever looks at that
+ * party's history, so it no longer downloads the whole company's invoices to show one of them.
+ * Offline it falls back to the mirrored list, which is filtered by party where it is used.
+ */
+export const partyInvoicesQuery = (partyId: string) =>
+  queryOptions({
+    queryKey: ["party_invoices", partyId],
+    queryFn: () => withOfflineFallback("invoices", () => fetchPartyInvoices(partyId)),
+    staleTime: 30_000,
+  });
+
+/** The returns written against one invoice (a small, exact list instead of the whole history). */
+export const invoiceReturnsQuery = (invoiceId: string) =>
+  queryOptions({
+    queryKey: ["invoice_returns", invoiceId],
+    queryFn: () =>
+      withOfflineFallback("invoices", async (): Promise<Invoice[]> => {
+        // ref_invoice_id is newer than the generated types (see fromAny).
+        const { data, error } = await fromAny("invoices").select("*").eq("ref_invoice_id", invoiceId);
+        if (error) throw error;
+        return (data ?? []) as unknown as Invoice[];
+      }),
+    staleTime: 30_000,
+  });
+
+/** Invoices WITH their lines created since `fromIso` (null = all), paged by invoice. */
+async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]> {
+  const pageSize = 1000;
+  const out: Invoice[] = [];
+  for (let from = 0; ; from += pageSize) {
+    let q = supabase
+      .from("invoices")
+      .select("*, invoice_items(*)")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true });
+    if (fromIso) q = q.gte("created_at", fromIso);
+    const { data, error } = await q.range(from, from + pageSize - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as unknown as Invoice[];
+    out.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  return out;
+}
+
+/**
+ * The reports and profits screens: invoices with their lines, only for the period they show.
+ * They used to download every line ever written (67k rows, 68 sequential pages) to display one
+ * month, and then filtered it on the phone.
+ */
+export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
+  queryOptions({
+    queryKey: ["invoices_lines_since", fromIso ?? "all"],
+    queryFn: () => fetchInvoicesWithLines(fromIso),
+    staleTime: 30_000,
+  });
+
 /** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
 export const invoiceItemsQuery = () =>
   queryOptions({

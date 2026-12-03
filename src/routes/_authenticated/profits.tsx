@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { TrendingUp, Users } from "lucide-react";
-import { invoiceItemsQuery, invoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { inRange, lineCost, type ReportRange } from "@/lib/accounting";
+import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { inRange, lineCost, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -22,29 +22,22 @@ export const Route = createFileRoute("/_authenticated/profits")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery())]),
+    Promise.all([
+      qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso("month"))),
+      qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(settingsQuery()),
+    ]),
   component: ProfitsPage,
 });
 
 const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
 function ProfitsPage() {
-  const { data: invoiceHeaders } = useSuspenseQuery(invoicesQuery());
-  // Lines are loaded here only (the profits screen), not with the app's invoice list.
-  const { data: allItems } = useSuspenseQuery(invoiceItemsQuery());
-  const invoices = useMemo(() => {
-    const byInvoice = new Map<string, Invoice["invoice_items"]>();
-    for (const it of allItems) {
-      if (!it.invoice_id) continue;
-      const list = byInvoice.get(it.invoice_id);
-      if (list) list.push(it);
-      else byInvoice.set(it.invoice_id, [it]);
-    }
-    return invoiceHeaders.map((inv) => ({ ...inv, invoice_items: byInvoice.get(inv.id) ?? [] }));
-  }, [invoiceHeaders, allItems]);
+  const [range, setRange] = useState<ReportRange>("month");
+  // Only the period on screen, with its lines: no more downloading every line ever written.
+  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const [range, setRange] = useState<ReportRange>("month");
   const [tab, setTab] = useState<"items" | "customers">("items");
 
   const { byItem, byCustomer } = useMemo(() => {

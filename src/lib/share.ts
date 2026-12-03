@@ -3,7 +3,7 @@ import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide } from "./types";
 import { formatDate, formatDateTime, formatMoney } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
-import { getPaper as storedPaper, paperCss, paperWidthPx, type Paper } from "./print-settings";
+import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
 
 /** A document can ask for a specific paper (the invoice PDF is always A4); otherwise the device setting applies. */
 let paperOverride: Paper | null = null;
@@ -437,10 +437,24 @@ export function reportHtml(storeName: string, period: string, rows: Array<[strin
   </div>`;
 }
 
-function fullDoc(inner: string): string {
+function fullDoc(inner: string, paper: Paper = getPaper()): string {
+  // No @page here: the page size needs the height of the receipt, which is only known once it is laid out.
+  const width = printableWidthMm(paper);
   return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
-  <style>${PRINT_CSS}${paperCss(getPaper())}</style></head><body>${inner}</body></html>`;
+  <style>${PRINT_CSS}${paper === "a4" ? "" : `.doc{width:${width}mm;max-width:${width}mm}`}</style></head><body>${inner}</body></html>`;
+}
+
+/**
+ * A receipt is as tall as its content, and `@page{size:72mm auto}` is not valid CSS (browsers drop
+ * it, which is why a receipt used to land tiny at the top of an A4 sheet). So the height is measured
+ * here and written into the page rule: one page, exactly one receipt.
+ */
+function pageStyleFor(doc: Document, paper: Paper): string {
+  if (paper === "a4") return pageCss("a4");
+  const el = doc.querySelector(".doc") as HTMLElement | null;
+  const height = el ? pxToMm(el.getBoundingClientRect().height) : 297;
+  return pageCss(paper, Math.ceil(height + 2));
 }
 
 /** Opens the phone/computer print dialog (paired Bluetooth or Wi-Fi printers appear there). */
@@ -454,6 +468,10 @@ export function printHtml(inner: string) {
   doc.write(fullDoc(inner));
   doc.close();
   const go = () => {
+    // measure at the width it will print at, after fonts and images, then set the page size
+    const style = doc.createElement("style");
+    style.textContent = pageStyleFor(doc, getPaper());
+    doc.head.appendChild(style);
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
     setTimeout(() => iframe.remove(), 60_000);
@@ -488,7 +506,7 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   const page = document.createElement("div");
   Object.assign(page.style, { width: `${paperWidthPx(getPaper())}px`, padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
   page.setAttribute("dir", getDir());
-  page.innerHTML = `<style>${(PRINT_CSS + paperCss(getPaper())).replace(/body\{/, ".__pdf{")}</style>${inner}`;
+  page.innerHTML = `<style>${PRINT_CSS}${pageCss(getPaper()).replace(/@page\{[^}]*\}/, "")}</style>${inner}`;
   page.className = "__pdf";
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
@@ -508,6 +526,48 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   }
 }
 
+/**
+ * Renders the document to a canvas exactly `widthPx` wide: the bitmap a thermal printer takes.
+ * `widthPx` is the number of dots across the print head (576 for an 80mm roll, 384 for 58mm), so
+ * the receipt is drawn at the printer's own resolution and nothing is scaled or clipped on the way.
+ */
+export async function renderDocCanvas(inner: string, widthPx: number): Promise<HTMLCanvasElement> {
+  const { toCanvas } = await import("html-to-image");
+  const font = Math.max(11, Math.round(widthPx / 22)); // legible at 203dpi, not a whole page of type
+  const wrapper = document.createElement("div");
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${widthPx}px`, pointerEvents: "none" });
+  const page = document.createElement("div");
+  Object.assign(page.style, { width: `${widthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  page.setAttribute("dir", getDir());
+  page.className = "__pdf";
+  page.innerHTML =
+    `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}` +
+    `.__pdf{padding:0}.doc{width:100%;max-width:100%;font-size:${font}px}` +
+    `.doc .head h2{font-size:${font + 8}px}.doc .muted,.doc .sum p,.doc .foot{font-size:${font}px}` +
+    `.doc table{font-size:${font}px}.doc th,.doc td{padding:3px 2px}</style>${inner}`;
+  wrapper.appendChild(page);
+  document.body.appendChild(wrapper);
+  try {
+    await document.fonts?.ready;
+    await waitForImages(page);
+    const opts = { pixelRatio: 1, backgroundColor: "#ffffff", width: widthPx, height: page.scrollHeight };
+    // first pass warms up fonts/images (Safari often returns an empty first frame)
+    await toCanvas(page, opts).catch(() => undefined);
+    const raw = await toCanvas(page, opts);
+    const out = document.createElement("canvas");
+    out.width = widthPx;
+    out.height = Math.max(1, raw.height);
+    const ctx = out.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(raw, 0, 0, widthPx, out.height);
+    return out;
+  } finally {
+    wrapper.remove();
+  }
+}
+
 export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
 
 /** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
@@ -516,7 +576,7 @@ export async function buildPdfFile(inner: string, fileName: string): Promise<Fil
   const paper = getPaper();
   if (paper !== "a4") {
     // Receipt paper: one page as wide as the roll and as tall as the receipt.
-    const w = paper === "thermal80" ? 227 : 164; // 80mm / 58mm in points
+    const w = paper === "thermal80" ? 204 : 136; // 72mm / 48mm printable, in points
     const h = Math.max((height * w) / width, 100);
     const roll = new jsPDF({ unit: "pt", format: [w, h], compress: true });
     roll.addImage(dataUrl, "JPEG", 0, 0, w, (height * w) / width);
