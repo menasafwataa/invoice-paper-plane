@@ -2,11 +2,15 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, Bell, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
+import { openWhatsapp } from "@/lib/share";
+
+/** Technical support WhatsApp (the app owner's number). */
+const SUPPORT_WHATSAPP = "+201227525066";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
@@ -33,8 +37,18 @@ export const Route = createFileRoute("/_authenticated/settings")({
     ],
   }),
   loader: ({ context: { queryClient } }) => Promise.all([queryClient.ensureQueryData(settingsQuery()), queryClient.ensureQueryData(teamQuery()).catch(() => null)]),
+  validateSearch: (search: Record<string, unknown>) => ({ sec: typeof search["sec"] === "string" ? (search["sec"] as string) : undefined }),
   component: SettingsPage,
 });
+
+/** Settings home: one tile per section; tapping a tile opens that section's page. */
+const SECTIONS = [
+  { key: "general", title: "عام", sub: "اللغة والمظهر والعملة", icon: SlidersHorizontal, tile: "bg-tile-1" },
+  { key: "company", title: "الشركة والفريق", sub: "الشركة والمندوب والفريق", icon: Building2, tile: "bg-tile-3" },
+  { key: "printing", title: "الطباعة", sub: "مقاس الورق وتذييل الفاتورة", icon: Printer, tile: "bg-tile-5" },
+  { key: "security", title: "الأمان", sub: "قفل البرنامج برقم سري", icon: Lock, tile: "bg-tile-7" },
+  { key: "support", title: "الدعم والخصوصية", sub: "الدعم الفني وبياناتك", icon: Headset, tile: "bg-tile-9" },
+] as const;
 
 const LOCK_TIMEOUTS = [-1, 0, 1, 5, 15, 30] as const;
 const PIN_RE = /^\d{4,8}$/;
@@ -47,6 +61,10 @@ function Section({ icon, title, hint, children }: { icon: ReactNode; title: stri
       {children}
     </section>
   );
+}
+
+function GroupLabel({ children }: { children: ReactNode }) {
+  return <h2 className="px-1 pt-3 text-xs font-bold text-muted-foreground">{children}</h2>;
 }
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -112,6 +130,7 @@ function NotifySection() {
 function SettingsPage() {
   const { data: s } = useSuspenseQuery(settingsQuery());
   const { user } = Route.useRouteContext();
+  const { sec } = Route.useSearch();
   const qc = useQueryClient();
   const signOut = useSignOut();
   const [storeName, setStoreName] = useState(s.store_name);
@@ -206,10 +225,29 @@ function SettingsPage() {
     }
   };
 
+  const current = SECTIONS.find((x) => x.key === sec);
   return (
     <div>
-      <PageHeader title={t("الإعدادات")} subtitle={<span dir="ltr">{user.email}</span>} />
+      {current ? (
+        <PageHeader back title={t(current.title)} subtitle={t(current.sub)} />
+      ) : (
+        <PageHeader title={t("الإعدادات")} subtitle={<span dir="ltr">{user.email}</span>} />
+      )}
       <div className="space-y-3">
+        {!current && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {SECTIONS.map((x) => (
+              <Link key={x.key} to="/settings" search={{ sec: x.key }} className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-card transition-transform active:scale-95">
+                <span className={`mb-2 grid size-12 place-items-center rounded-xl text-tile-foreground ${x.tile}`}>
+                  <x.icon className="size-6" />
+                </span>
+                <span className="text-sm font-bold">{t(x.title)}</span>
+                <span className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{t(x.sub)}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        {sec === "general" && (<>
         <Section icon={<Languages className="size-5 text-primary" />} title={t("اللغة")} hint={t("لغة شاشات البرنامج والفواتير المطبوعة والمشاركة")}>
           <Select value={getLang()} onValueChange={(v) => void changeLanguage(v as Lang)} disabled={langBusy}>
             <SelectTrigger aria-label={t("اللغة")}><SelectValue /></SelectTrigger>
@@ -252,6 +290,8 @@ function SettingsPage() {
           </div>
         </Section>
 
+        </>)}
+        {sec === "company" && (<>
         <Section icon={<Building2 className="size-5 text-primary" />} title={t("بيانات الشركة")} hint={t("تظهر في فواتير البيع والشراء عند الطباعة والمشاركة")}>
           <Field label={t("اسم الشركة *")}><Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder={t("مثال: شركة النور للتوزيع")} /></Field>
           <Field label={t("الهاتف")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" /></Field>
@@ -291,6 +331,12 @@ function SettingsPage() {
           </div>
         </Section>
 
+        <TeamSection />
+
+        <NotifySection />
+
+        </>)}
+        {sec === "printing" && (<>
         <Section icon={<Printer className="size-5 text-info" />} title={t("الطباعة")} hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}>
           <div className="grid grid-cols-3 gap-2">
             {PAPERS.map((p) => (
@@ -302,8 +348,13 @@ function SettingsPage() {
           <p className="text-xs text-muted-foreground">{t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}</p>
         </Section>
 
-        <TeamSection />
+        <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
+          <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
+        </Section>
 
+
+        </>)}
+        {sec === "security" && (<>
         <Section icon={<Lock className="size-5 text-success" />} title={t("قفل البرنامج برقم سري")} hint={t("يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.")}>
           <div className="grid grid-cols-2 gap-2">
             <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}><Lock /> {t("تفعيل القفل")}</Button>
@@ -337,7 +388,14 @@ function SettingsPage() {
           )}
         </Section>
 
-        <NotifySection />
+
+        </>)}
+        {sec === "support" && (<>
+        <Section icon={<Headset className="size-5 text-primary" />} title={t("الدعم الفني")} hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا واتساب")}>
+          <Button variant="outline" className="w-full" onClick={() => openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)}>
+            <MessageCircle /> {t("تواصل واتساب")}
+          </Button>
+        </Section>
 
         <Section icon={<ShieldCheck className="size-5 text-success" />} title={t("الخصوصية وبياناتك")}>
           <Link to="/privacy" className="block text-sm font-semibold text-primary">{t("سياسة الخصوصية")}</Link>
@@ -351,16 +409,19 @@ function SettingsPage() {
           </Button>
         </Section>
 
-        <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
-          <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
-        </Section>
 
-        <Button size="xl" className="w-full" onClick={save} disabled={saving}>
-          <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
-        </Button>
-        <Button variant="outline" className="w-full" onClick={signOut}>
-          <LogOut /> {t("تسجيل الخروج")}
-        </Button>
+        </>)}
+
+        {current && (
+          <>
+            <Button size="xl" className="w-full" onClick={save} disabled={saving}>
+              <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
+            </Button>
+            <Button variant="outline" className="w-full" onClick={signOut}>
+              <LogOut /> {t("تسجيل الخروج")}
+            </Button>
+          </>
+        )}
       </div>
       <ConfirmDialog
         open={confirmAccount}
