@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
+import { rememberInvoice } from "@/lib/invoice-cache";
 import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
@@ -491,6 +492,8 @@ function NewInvoice() {
         }
       }
       const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
+      // Show it on every list straight away instead of waiting for the history to download again.
+      rememberInvoice(qc, inv);
       if (extraPaid > 0 && selected && !editing) {
         try {
           await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة {n} (تسوية الرصيد القديم + رصيد زائد)", { n: inv.number ?? "" }) : t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });

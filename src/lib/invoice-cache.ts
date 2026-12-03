@@ -22,6 +22,29 @@ export function forgetInvoice(qc: QueryClient, id: string): void {
 }
 
 /**
+ * Puts a saved invoice at the top of the lists already on the device.
+ *
+ * Without this the screens wait for the history to download again before they show what he just
+ * saved: the cached list still holds the old rows, and the invoice looks like it never went in.
+ * The row goes into every cached list (and replaces the older copy of itself after an edit), newest
+ * first, the same order the server returns.
+ */
+export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
+  const put = (rows: Invoice[]): Invoice[] => {
+    const rest = rows.filter((row) => row.id !== invoice.id);
+    return [invoice, ...rest].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  };
+  for (const key of EXACT_LISTS) {
+    if (qc.getQueryData(key) !== undefined) qc.setQueryData<Invoice[]>(key, (rows) => (rows ? put(rows) : rows));
+  }
+  for (const prefix of PREFIX_LISTS) {
+    for (const query of qc.getQueryCache().findAll({ queryKey: [prefix] })) {
+      qc.setQueryData<Invoice[]>(query.queryKey, (rows) => (rows ? put(rows) : rows));
+    }
+  }
+}
+
+/**
  * The server-side figures a delete changes: party balances, the home totals, stock, the activity
  * log. Fired in the background and never awaited — waiting for them is what made a delete feel
  * like a download.
