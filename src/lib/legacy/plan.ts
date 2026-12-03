@@ -57,7 +57,7 @@ export interface PlannedInvoiceRow {
   company_id: string;
   created_by: string;
   number: string;
-  invoice_type: "cash_sale" | "credit_sale";
+  invoice_type: "cash_sale" | "credit_sale" | "purchase";
   party_id: string | null;
   party_name: string | null;
   party_phone: null;
@@ -258,7 +258,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       company_id: companyId,
       created_by: userId,
       number,
-      invoice_type: inv.kind === "cash" ? "cash_sale" : "credit_sale",
+      // A bill belonging to a supplier is stock bought from them, not a sale: the app's supplier
+      // balance and supplier aging only count purchase invoices, so mapping these to sales made
+      // every supplier look settled (0 مستحقات) while the old app showed what was still owed.
+      invoice_type: party?.kind === "supplier" ? "purchase" : inv.kind === "cash" ? "cash_sale" : "credit_sale",
       party_id: partyId,
       party_name: partyName,
       party_phone: null,
