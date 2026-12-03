@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso, windowOf, inRange } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -355,5 +355,41 @@ describe("report windows", () => {
     expect(inRange("2026-12-10T23:59:00+02:00", "custom", new Date(), win)).toBe(true);
     expect(inRange("2026-11-30T23:00:00+02:00", "custom", new Date(), win)).toBe(false);
     expect(inRange("2026-12-11T00:00:00+02:00", "custom", new Date(), win)).toBe(false);
+  });
+});
+
+describe("an item's stock over a chosen period", () => {
+  const mv = (date: string, inQty: number, outQty: number) => ({ date, inQty, outQty, type: "cash_sale" as const, number: null, party: null, total: 0, invoiceId: "i" });
+  // Bought 10 in November, sold 4 on 1 December, sold 2 on 10 December. Ten left today.
+  const moves = [mv("2026-11-20T10:00:00+02:00", 10, 0), mv("2026-12-01T10:00:00+02:00", 0, 4), mv("2026-12-10T10:00:00+02:00", 0, 2)];
+
+  it("keeps today's quantity when the period ends today", () => {
+    const r = movementWindow(moves, 4, { from: "2026-12-01", to: "2026-12-03" });
+    expect(r.closing).toBe(6);
+    expect(r.opening).toBe(10);
+    expect(r.totalIn).toBe(0);
+    expect(r.totalOut).toBe(4);
+    expect(r.moves).toHaveLength(1);
+  });
+
+  it("takes back what happened after a past period", () => {
+    const r = movementWindow(moves, 4, { from: "2026-11-01", to: "2026-11-30" });
+    expect(r.opening).toBe(0);
+    expect(r.closing).toBe(10);
+    expect(r.totalIn).toBe(10);
+  });
+
+  it("a period with no movement opens and closes the same", () => {
+    const r = movementWindow(moves, 4, { from: "2026-12-05", to: "2026-12-06" });
+    expect(r.opening).toBe(6);
+    expect(r.closing).toBe(6);
+    expect(r.moves).toHaveLength(0);
+  });
+
+  it("all time opens at zero and closes at the real quantity", () => {
+    const r = movementWindow(moves, 4, null);
+    expect(r.opening).toBe(0);
+    expect(r.closing).toBe(4);
+    expect(r.moves).toHaveLength(3);
   });
 });

@@ -6,7 +6,7 @@ import { invoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
-import { productMovements } from "@/lib/accounting";
+import { movementWindow, productMovements } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -45,20 +45,7 @@ function ProductMovement() {
   if (selected) {
     const all = productMovements(selected.id, invoices);
     const win = periodWindow(period);
-    const inWindow = (m: (typeof all)[number]) => {
-      if (!win) return true;
-      const t = new Date(m.date).getTime();
-      return t >= new Date(`${win.from}T00:00:00`).getTime() && t <= new Date(`${win.to}T00:00:00`).getTime() + 86_400_000 - 1;
-    };
-    const moves = all.filter(inWindow);
-    const net = (m: (typeof all)[number]) => m.inQty - m.outQty;
-    // The item's balance today is a fact; the balance at the end of a past period is that fact
-    // with everything that happened after it taken back off. Opening is closing minus the period.
-    const afterNet = win ? all.filter((m) => new Date(m.date).getTime() > new Date(`${win.to}T00:00:00`).getTime() + 86_400_000 - 1).reduce((s, m) => s + net(m), 0) : 0;
-    const closing = Number(selected.qty) - afterNet;
-    const opening = win ? closing - moves.reduce((s, m) => s + net(m), 0) : closing;
-    const totalIn = moves.reduce((s, m) => s + m.inQty, 0);
-    const totalOut = moves.reduce((s, m) => s + m.outQty, 0);
+    const { moves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}: ${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`).join("\n") +

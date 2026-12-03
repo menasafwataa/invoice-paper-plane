@@ -161,6 +161,36 @@ export function reportFromIso(range: ReportRange, now = new Date(), win?: RangeW
   return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 }
 
+/** One stock movement, as much as the balance maths needs. */
+export interface MovementLike {
+  date: string;
+  inQty: number;
+  outQty: number;
+}
+
+/**
+ * An item's stock over a chosen window.
+ *
+ * Today's quantity is a fact. The quantity at the end of a past window is that fact with everything
+ * that happened after the window taken back off; the opening is the closing minus what moved inside
+ * the window. So opening + in - out = closing always, and a window that ends today ends on the real
+ * quantity.
+ */
+export function movementWindow<T extends MovementLike>(moves: T[], currentQty: number, win: RangeWindow | null) {
+  const endOfDay = (day: string) => dayStart(day).getTime() + 86_400_000 - 1;
+  const inside = (m: T) => {
+    if (!win) return true;
+    const t = new Date(m.date).getTime();
+    return t >= dayStart(win.from).getTime() && t <= endOfDay(win.to);
+  };
+  const shown = moves.filter(inside);
+  const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
+  const net = (list: T[]) => list.reduce((s, m) => s + m.inQty - m.outQty, 0);
+  const closing = currentQty - net(after);
+  const opening = closing - net(shown);
+  return { moves: shown, opening, closing, totalIn: shown.reduce((s, m) => s + m.inQty, 0), totalOut: shown.reduce((s, m) => s + m.outQty, 0) };
+}
+
 export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
   const d = new Date(iso);
   if (range === "custom" && win) {
