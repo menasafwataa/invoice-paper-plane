@@ -537,7 +537,10 @@ function NewInvoice() {
       if (!editing) {
         // A sale for a customer is that day's visit. Never worth failing a saved invoice for.
         try {
-          if (await recordVisitForInvoice(payload)) await qc.invalidateQueries({ queryKey: ["visits"] });
+          // The saved invoice carries the customer the database created for a newly typed name.
+          if (await recordVisitForInvoice({ invoice_type: inv.invoice_type, party_id: inv.party_id, party_name: inv.party_name ?? "" })) {
+            await qc.invalidateQueries({ queryKey: ["visits"] });
+          }
         } catch {
           /* the invoice is saved; the visit can still be logged by hand */
         }

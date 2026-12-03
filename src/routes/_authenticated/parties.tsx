@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { deleteRow, partiesQuery, partyBalancesQuery, settingsQuery, upsertParty } from "@/lib/data";
+import { deleteRow, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, upsertParty } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -35,11 +35,26 @@ export const Route = createFileRoute("/_authenticated/parties")({
   }),
   loaderDeps: ({ search }) => ({ kind: search.kind }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([qc.ensureQueryData(partiesQuery(deps.kind)), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
+    Promise.all([
+      qc.ensureQueryData(partiesQuery(deps.kind)),
+      qc.ensureQueryData(partyBalancesQuery()),
+      qc.ensureQueryData(settingsQuery()),
+      // «آخر عملية» needs the dates, so the list is ordered from what actually happened.
+      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+    ]),
   component: PartiesPage,
 });
 
 const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0 };
+
+type PartySort = "name" | "recent" | "owedDesc" | "owedAsc";
+const SORTS: Array<[PartySort, string]> = [
+  ["name", "أبجدي"],
+  ["recent", "آخر عملية"],
+  ["owedDesc", "المبلغ الأكثر"],
+  ["owedAsc", "المبلغ الأقل"],
+];
 
 function PartiesPage() {
   const { kind } = Route.useSearch();
@@ -48,9 +63,12 @@ function PartiesPage() {
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<PartySort>("name");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
@@ -99,7 +117,25 @@ function PartiesPage() {
   };
 
   const s = search.trim().toLowerCase();
-  const list = parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s));
+  const balanceOf = (p: Party) => round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance));
+  // When each account last moved: an invoice or a payment, whichever came last.
+  const lastAt = new Map<string, number>();
+  const note = (id: string | null | undefined, when: string) => {
+    if (!id) return;
+    const t = new Date(when).getTime();
+    if (!Number.isFinite(t)) return;
+    if ((lastAt.get(id) ?? 0) < t) lastAt.set(id, t);
+  };
+  for (const i of invoices) note(i.party_id, i.created_at);
+  for (const p of payments) note(p.party_id, p.created_at);
+  const sorted = (rows: Party[]) => {
+    const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
+    if (sort === "name") return [...rows].sort(byName);
+    if (sort === "recent") return [...rows].sort((a, b) => (lastAt.get(b.id) ?? 0) - (lastAt.get(a.id) ?? 0) || byName(a, b));
+    if (sort === "owedDesc") return [...rows].sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
+    return [...rows].sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
+  };
+  const list = sorted(parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)));
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),
@@ -145,6 +181,18 @@ function PartiesPage() {
         }
       />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
+      <div className="mt-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
+        </p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {SORTS.map(([k, l]) => (
+            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+              {t(l)}
+            </Button>
+          ))}
+        </div>
+      </div>
       <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <input type="checkbox" checked={onlyOwing} onChange={(e) => setOnlyOwing(e.target.checked)} /> {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
       </label>

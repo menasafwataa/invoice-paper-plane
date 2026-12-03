@@ -112,19 +112,93 @@ export function statementRows(
   });
 }
 
-export type ReportRange = "today" | "month" | "all";
+export type ReportRange = "today" | "month" | "all" | "custom";
+
+/** A chosen period: two local calendar days, both included (YYYY-MM-DD). */
+export type RangeWindow = { from: string; to: string };
+
+/** Local midnight of a YYYY-MM-DD, as a Date. */
+export const dayStart = (day: string) => new Date(`${day}T00:00:00`);
+
+/** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
+export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** The window a report is asked for: a day, a week, a month, or any two dates. */
+export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts: { day?: string; from?: string; to?: string; month?: string } = {}): RangeWindow | null {
+  const today = new Date();
+  if (kind === "all") return null;
+  if (kind === "day") {
+    const day = opts.day ?? dayKey(today);
+    return { from: day, to: day };
+  }
+  if (kind === "week") {
+    const anchor = dayStart(opts.day ?? dayKey(today));
+    // The week runs Saturday to Friday, the way a working week reads here.
+    const back = (anchor.getDay() + 1) % 7;
+    const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - back);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return { from: dayKey(start), to: dayKey(end) };
+  }
+  if (kind === "month") {
+    const key = opts.month ?? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+    const [y, m] = key.split("-").map(Number);
+    const start = new Date(y!, (m ?? 1) - 1, 1);
+    const end = new Date(y!, m ?? 1, 0);
+    return { from: dayKey(start), to: dayKey(end) };
+  }
+  const from = opts.from ?? dayKey(today);
+  const to = opts.to ?? from;
+  return from <= to ? { from, to } : { from: to, to: from };
+}
 
 /**
  * The earliest invoice a report range needs. "today" sits inside the month, so one month-long
  * fetch serves both and switching between them costs nothing; "all" means no bound.
  */
-export function reportFromIso(range: ReportRange, now = new Date()): string | null {
+export function reportFromIso(range: ReportRange, now = new Date(), win?: RangeWindow | null): string | null {
   if (range === "all") return null;
+  if (range === "custom") return win ? dayStart(win.from).toISOString() : new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 }
 
-export function inRange(iso: string, range: ReportRange, now = new Date()): boolean {
+/** One stock movement, as much as the balance maths needs. */
+export interface MovementLike {
+  date: string;
+  inQty: number;
+  outQty: number;
+}
+
+/**
+ * An item's stock over a chosen window.
+ *
+ * Today's quantity is a fact. The quantity at the end of a past window is that fact with everything
+ * that happened after the window taken back off; the opening is the closing minus what moved inside
+ * the window. So opening + in - out = closing always, and a window that ends today ends on the real
+ * quantity.
+ */
+export function movementWindow<T extends MovementLike>(moves: T[], currentQty: number, win: RangeWindow | null) {
+  const endOfDay = (day: string) => dayStart(day).getTime() + 86_400_000 - 1;
+  const inside = (m: T) => {
+    if (!win) return true;
+    const t = new Date(m.date).getTime();
+    return t >= dayStart(win.from).getTime() && t <= endOfDay(win.to);
+  };
+  const shown = moves.filter(inside);
+  const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
+  const net = (list: T[]) => list.reduce((s, m) => s + m.inQty - m.outQty, 0);
+  const closing = currentQty - net(after);
+  const opening = closing - net(shown);
+  return { moves: shown, opening, closing, totalIn: shown.reduce((s, m) => s + m.inQty, 0), totalOut: shown.reduce((s, m) => s + m.outQty, 0) };
+}
+
+export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
   const d = new Date(iso);
+  if (range === "custom" && win) {
+    const t = d.getTime();
+    const from = dayStart(win.from).getTime();
+    const to = dayStart(win.to).getTime() + 86_400_000 - 1;
+    return t >= from && t <= to;
+  }
   if (range === "today") return d.toDateString() === now.toDateString();
   if (range === "month") return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   return true;
@@ -162,12 +236,12 @@ export interface Report {
   uncostedSales: number;
 }
 
-export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = []): Report {
+export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = [], win?: RangeWindow | null): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   for (const inv of invoices) {
-    if (!inRange(inv.created_at, range, now)) continue;
+    if (!inRange(inv.created_at, range, now, win)) continue;
     const total = Number(inv.total);
     if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
       r.sales += total;
@@ -217,12 +291,12 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
     }
   }
   for (const p of payments) {
-    if (!inRange(p.created_at, range, now)) continue;
+    if (!inRange(p.created_at, range, now, win)) continue;
     if (p.party_type === "customer") r.collections += Number(p.amount) || 0;
     else r.supplierPaid += Number(p.amount) || 0;
   }
   r.cashIn += r.collections;
-  r.expenses = expenses.filter((e) => inRange(e.created_at, range, now)).reduce((s, e) => s + Number(e.amount), 0);
+  r.expenses = expenses.filter((e) => inRange(e.created_at, range, now, win)).reduce((s, e) => s + Number(e.amount), 0);
   r.netProfit = r.grossProfit - r.expenses;
   return r;
 }

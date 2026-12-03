@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
@@ -39,13 +40,15 @@ export const Route = createFileRoute("/_authenticated/reports")({
   component: Reports,
 });
 
-const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
-
 function Reports() {
-  const [range, setRange] = useState<ReportRange>("month");
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const win = periodWindow(period);
+  // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
+  const range: ReportRange = win ? "custom" : "all";
+  const periodLabel = periodLabelOf(period);
   // Only the period on screen, with its lines: this used to download every invoice and every
   // line ever written (67k rows) and then filter it down to one month on the phone.
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const pending = usePendingInvoices();
@@ -63,7 +66,7 @@ function Reports() {
       .filter((i) => i.created_by === uid && new Date(i.created_at).getTime() >= monthStart)
       .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
   const [note, setNote] = useState("");
-  const r = buildReport(invoices, expenses, products, range, new Date(), payments);
+  const r = buildReport(invoices, expenses, products, range, new Date(), payments, win);
   const netSales = r.sales - r.returns;
 
   // Most profitable product and invoice in the chosen period, same profit math as the profits screen:
@@ -98,7 +101,7 @@ function Reports() {
   }, [invoices, products, range]);
 
   const reportDoc = () =>
-    reportHtml(settings.store_name || t("مبيعاتي"), range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل"),
+    reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
       metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
         [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
@@ -118,7 +121,7 @@ function Reports() {
   };
 
   const text = () => {
-    const period = range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل");
+    const period = periodLabel;
     return (
       t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
       t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: formatMoney(r.grossSales), v1: formatMoney(r.lineDiscounts), v2: formatMoney(r.promoDiscounts), v3: formatMoney(r.discounts), v4: formatMoney(r.extras) }) +
@@ -153,13 +156,7 @@ function Reports() {
     <div>
       <PageHeader title={t("التقارير")} />
       <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />
-      <div className="flex gap-1.5">
-        {RANGES.map(([k, l]) => (
-          <Button key={k} size="chip" variant={range === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setRange(k)}>
-            {t(l)}
-          </Button>
-        ))}
-      </div>
+      <PeriodPicker value={period} onChange={setPeriod} />
       <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
         {t("تقرير الأرباح لكل صنف ولكل عميل")}
       </Link>

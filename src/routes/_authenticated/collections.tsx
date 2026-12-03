@@ -40,7 +40,8 @@ export const Route = createFileRoute("/_authenticated/collections")({
   component: Collections,
 });
 
-const BUCKETS: Array<[keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">, string, string]> = [
+type BucketKey = keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">;
+const BUCKETS: Array<[BucketKey, string, string]> = [
   ["d0_30", "حتى 30 يوم", "text-success"],
   ["d31_60", "31–60", "text-warning"],
   ["d61_90", "61–90", "text-warning"],
@@ -50,6 +51,7 @@ const BUCKETS: Array<[keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90"
 function Collections() {
   const [kind, setKind] = useState<PartyKind>("customers");
   const [search, setSearch] = useState("");
+  const [bucket, setBucket] = useState<BucketKey | null>(null);
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const invoices = useInvoicesWithPending();
@@ -73,7 +75,10 @@ function Collections() {
   const owing = rows.filter((r) => r.aging.owed > 0.004).sort((a, b) => b.aging.owed - a.aging.owed);
 
   const s = search.trim().toLowerCase();
-  const list = owing.filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+  // A picked bucket shows only the parties who owe inside it; tapping it again shows everyone.
+  const inBucket = (r: (typeof owing)[number]) => !bucket || r.aging[bucket] > 0.004;
+  const list = owing.filter(inBucket).filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+  const bucketLabel = bucket ? t(BUCKETS.find(([k]) => k === bucket)?.[1] ?? "") : "";
 
   // The headline is the sum of the buckets by construction, so the four tiles always add up to it.
   const bucketTotals = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: round2(owing.reduce((sum, r) => sum + r.aging[key], 0)) }));
@@ -130,10 +135,10 @@ function Collections() {
     <div>
       <PageHeader back title={t("التحصيلات وأعمار الديون")} />
       <div className="flex gap-1.5">
-        <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("customers")}>
+        <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("customers"); setBucket(null); }}>
           {t("العملاء")}
         </Button>
-        <Button size="chip" variant={!isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("suppliers")}>
+        <Button size="chip" variant={!isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("suppliers"); setBucket(null); }}>
           {t("الموردين")}
         </Button>
       </div>
@@ -153,12 +158,26 @@ function Collections() {
 
       <div className="mt-3 grid grid-cols-4 gap-2">
         {bucketTotals.map((b) => (
-          <div key={b.key} className="rounded-xl border border-border bg-card p-2 text-center shadow-card">
+          <button
+            key={b.key}
+            type="button"
+            onClick={() => setBucket(bucket === b.key ? null : b.key)}
+            aria-pressed={bucket === b.key}
+            className={`rounded-xl border p-2 text-center shadow-card ${bucket === b.key ? "border-primary bg-primary-soft" : "border-border bg-card"}`}
+          >
             <p className="text-[10px] text-muted-foreground">{t(b.label)}</p>
             <p className={`mt-0.5 text-sm font-bold ${b.cls}`}>{formatMoney(b.value)}</p>
-          </div>
+          </button>
         ))}
       </div>
+      {bucket && (
+        <div className="mt-2 flex items-center justify-between rounded-xl border border-primary/40 bg-primary-soft p-2.5">
+          <p className="text-xs font-bold text-primary">
+            {bucketLabel} — {list.length} {isCustomer ? t("عميل") : t("مورد")}
+          </p>
+          <Button size="chip" variant="chip" onClick={() => setBucket(null)}>{t("كل المتأخرين")}</Button>
+        </div>
+      )}
 
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>

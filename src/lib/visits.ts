@@ -22,11 +22,28 @@ export function isSameLocalDay(when: number | string | Date, now: Date = new Dat
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
+export type VisitInvoice = Pick<NewInvoice, "invoice_type" | "party_id" | "party_name">;
+
 /** The customer an invoice visits, or null: only a sale to a named customer is a visit. */
-export function customerOfInvoice(inv: Pick<NewInvoice, "invoice_type" | "party_id" | "party_name">): { id: string; name: string } | null {
+export function customerOfInvoice(inv: VisitInvoice): { id: string; name: string } | null {
   if (inv.invoice_type !== "cash_sale" && inv.invoice_type !== "credit_sale") return null;
   if (!inv.party_id) return null;
   return { id: inv.party_id, name: (inv.party_name ?? "").trim() || "—" };
+}
+
+/**
+ * The customer id for an invoice typed with a new name.
+ *
+ * An invoice typed with a name that is not a saved customer yet goes out with no party_id; the
+ * database creates the customer while saving it. The saved invoice carries the id, but an invoice
+ * sent from the offline queue does not, so the customer is looked up by the exact name.
+ */
+async function customerIdByName(name: string): Promise<string | null> {
+  const { supabase } = await import("@/integrations/supabase/client");
+  const { data, error } = await (supabase.from as unknown as (t: string) => any)("customers").select("id,name").ilike("name", name).limit(1);
+  if (error) return null;
+  const row = Array.isArray(data) ? data[0] : null;
+  return row?.id ?? null;
 }
 
 /** True when that customer already has a visit on the invoice's local day. */
@@ -48,8 +65,13 @@ export async function hasVisitOn(customerId: string, at: Date): Promise<boolean>
  * A second invoice for the same customer that day writes nothing, so replaying a queued invoice
  * cannot produce a duplicate visit.
  */
-export async function recordVisitForInvoice(inv: NewInvoice, at: Date = new Date()): Promise<boolean> {
-  const customer = customerOfInvoice(inv);
+export async function recordVisitForInvoice(inv: VisitInvoice, at: Date = new Date()): Promise<boolean> {
+  let customer = customerOfInvoice(inv);
+  if (!customer && (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale")) {
+    const name = (inv.party_name ?? "").trim();
+    const id = name ? await customerIdByName(name) : null;
+    if (id) customer = { id, name };
+  }
   if (!customer) return false;
   if (await hasVisitOn(customer.id, at)) return false;
   const { error } = await (await visitsTable()).insert({
