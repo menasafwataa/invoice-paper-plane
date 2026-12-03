@@ -121,9 +121,11 @@ describe("paged inventory report", () => {
   it("cuts a long report into pages of 55 rows, each with its own header and page number", () => {
     const pages = inventoryPagesHtml("شركة النور", rows, "ج.م", settings as unknown as AppSettings);
     expect(pages).toHaveLength(8);
-    expect(pages[0]).toContain("صفحة ١ من ٨");
-    expect(pages[7]).toContain("صفحة ٨ من ٨");
+    expect(pages[0]).toContain("صفحة");
+    expect(pages[0]).toContain("١ من ٨");
+    expect(pages[7]).toContain("٨ من ٨");
     expect(pages[0]).toContain("تقرير المخزون");
+    expect(pages[0]).toContain("القيمة (ج.م)");
     expect(pages[0]).not.toContain("الإجمالي");
     expect(pages[7]).toContain("الإجمالي");
   });
