@@ -13,6 +13,7 @@ import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
+import { NumberField } from "@/components/app/NumberField";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
 import { Button } from "@/components/ui/button";
@@ -720,7 +721,7 @@ function NewInvoice() {
                   </p>
                   <div className="mt-1 flex items-center gap-1">
                     <span className="text-[10px] text-muted-foreground">{t("خصم٪")}</span>
-                    <input className="!h-7 !w-14 text-center text-xs" inputMode="decimal" value={String(it.discount ?? "")} onChange={(e) => setDisc(idx, parseNumber(e.target.value))} aria-label={t("خصم ٪")} placeholder="0" />
+                    <NumberField className="!h-7 !w-14 text-center text-xs" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
                     <span className="text-[10px] text-muted-foreground">({it.unit})</span>
                   </div>
                   {it.promo_name && (
@@ -738,10 +739,10 @@ function NewInvoice() {
                   )}
                 </td>
                 <td>
-                  <input inputMode="decimal" value={String(it.qty)} onChange={(e) => setQty(idx, parseNumber(e.target.value))} aria-label={t("الكمية")} />
+                  <NumberField value={Number(it.qty) || 0} onValue={(v) => setQty(idx, v)} aria-label={t("الكمية")} />
                 </td>
                 <td>
-                  <input inputMode="decimal" value={String(it.price)} onChange={(e) => setPrice(idx, parseNumber(e.target.value))} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} />
+                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} />
                 </td>
                 <td className="font-semibold">{formatMoney(it.total)}</td>
               </tr>
