@@ -2,11 +2,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
-import { productMovementsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
-import { movementWindow, productMovements } from "@/lib/accounting";
+import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -38,6 +38,10 @@ function ProductMovement() {
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
   const { data: itemInvoices } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
+  const { data: warehouses } = useQuery(warehousesQuery());
+  const { data: team } = useQuery(teamQuery());
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
   // All of the item's history until he picks a period, so nothing disappears on opening it.
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("all"));
@@ -47,10 +51,19 @@ function ProductMovement() {
     const loadingMoves = itemInvoices === undefined;
     const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
-    const { moves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
+    const { moves: invMoves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
+    const whName = (wid: string) => warehouses?.find((w) => w.id === wid)?.name ?? "—";
+    const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
+    const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
+    const moves = [...invMoves, ...transferRows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
+    const adjustment = isAdmin && !loadingMoves ? unexplainedStock(Number(selected.qty), all) : 0;
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatMoney(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"}`);
+    const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`);
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
-      moves.map((m) => `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}: ${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`).join("\n") +
+      moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
+      (adjustment ? `\n${t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}: ${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}` : "") +
       `\n------------------------\n${t("داخل")}: ${formatMoney(totalIn)}  ${t("خارج")}: ${formatMoney(totalOut)}\n${t("الرصيد الحالي")}: ${formatMoney(selected.qty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
@@ -61,7 +74,8 @@ function ProductMovement() {
           [t("خارج"), `${formatMoney(totalOut)} ${selected.unit}`],
           [t("الرصيد الحالي"), `${formatMoney(selected.qty)} ${selected.unit}`],
         ] as Array<[string, string]>)
-          .concat(moves.map((m) => [`${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}`, `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`] as [string, string])),
+          .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
+          .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}`] as [string, string]] : []),
         settings.currency,
         null,
         [settings.phone, settings.address].filter(Boolean).join(" — "),
@@ -81,7 +95,24 @@ function ProductMovement() {
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
         </div>
         <div className="mt-3 space-y-2">
-          {moves.map((m, i) => (
+          {adjustment !== 0 && (
+            <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">{t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}</p>
+                <p className="text-xs text-muted-foreground">{t("كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")}</p>
+              </div>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatMoney(adjustment)}</p>
+            </div>
+          )}
+          {moves.map((m, i) => m.kind === "transfer" ? (
+            <div key={`t${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{t("تحويل بين المخازن")}</p>
+                <p className="truncate text-xs text-muted-foreground">{m.transferNote} • {formatDateTime(m.date)}</p>
+              </div>
+              <p className="font-bold text-muted-foreground">{formatMoney(m.transferQty ?? 0)}</p>
+            </div>
+          ) : (
             <Link key={i} to="/invoice/$id" params={{ id: m.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${m.number}` : ""}</p>

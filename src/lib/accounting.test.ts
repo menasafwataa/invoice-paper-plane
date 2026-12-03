@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -438,5 +438,23 @@ describe("an item's stock over a chosen period", () => {
     expect(r.opening).toBe(0);
     expect(r.closing).toBe(4);
     expect(r.moves).toHaveLength(3);
+  });
+});
+
+describe("small stock movement fixes", () => {
+  const line = { product_id: "x", product_name: "س", unit: "قطعة", qty: 5, price: 1, total: 5 } as never;
+  it("skips invoices that never touched the stock", () => {
+    const m = productMovements("x", [inv({ id: "a", invoice_items: [line] }), inv({ id: "b", stock_applied: false, invoice_items: [line] })]);
+    expect(m.map((r) => r.invoiceId)).toEqual(["a"]);
+  });
+  it("shows what the lines do not explain, and nothing when they add up", () => {
+    const m = productMovements("x", [inv({ id: "a", invoice_type: "purchase", invoice_items: [line] })]);
+    expect(unexplainedStock(8, m)).toBe(3);
+    expect(unexplainedStock(5, m)).toBe(0);
+  });
+  it("lists transfers as zero-quantity rows", () => {
+    const rows = transferMovements("x", [{ id: "t", product_id: "x", from_warehouse: "w1", to_warehouse: "w2", qty: 4, created_at: "2026-11-11T00:00:00Z" }, { id: "u", product_id: "y", from_warehouse: "w1", to_warehouse: "w2", qty: 1, created_at: "2026-11-11T00:00:00Z" }], (id) => id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "transfer", inQty: 0, outQty: 0, transferQty: 4 });
   });
 });
