@@ -13,6 +13,14 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
 
+/** The real reason, not a generic "check your connection": a failed backup must say why. */
+function reason(e: unknown): string {
+  const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  const text = raw.replace(/^Error:\s*/i, "").trim();
+  if (!text) return "";
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+}
+
 export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
@@ -69,8 +77,11 @@ function BackupPage() {
       if (!silent) toast.success(t("تم رفع نسخة احتياطية إلى جوجل درايف"));
       await refresh(true);
       return true;
-    } catch {
-      if (!silent) toast.error(t("تعذر إنشاء النسخة الاحتياطية. تحقق من الاتصال."));
+    } catch (e) {
+      if (!silent) {
+        const why = reason(e);
+        toast.error(why ? t("تعذر إنشاء النسخة الاحتياطية: {why}", { why }) : t("تعذر إنشاء النسخة الاحتياطية. تحقق من الاتصال."));
+      }
       return false;
     } finally {
       setBusy(null);
@@ -101,8 +112,9 @@ function BackupPage() {
       const r = await restore({ data: { fileId: file.id } });
       await qc.invalidateQueries();
       toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
-    } catch {
-      toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة ملف النسخة."));
+    } catch (e) {
+      const why = reason(e);
+      toast.error(why ? t("تعذر استرجاع النسخة: {why}", { why }) : t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة ملف النسخة."));
     } finally {
       setRestoringId(null);
     }

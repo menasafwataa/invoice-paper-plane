@@ -1,9 +1,53 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  backupFileName,
+  backupMetadata,
+  buildBackupUploadBody,
+  gunzipText,
+  gzipText,
+  isMissingFunction,
+  looksGzipped,
+} from "@/lib/backup-format";
 
 const DRIVE = "https://connector-gateway.lovable.dev/google_drive";
-const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"] as const;
+const TABLES = [
+  "products",
+  "customers",
+  "suppliers",
+  "invoices",
+  "invoice_items",
+  "payments",
+  "expenses",
+  "quotations",
+  "customer_visits",
+] as const;
+
+/**
+ * The old way: page through every table inside this request. Kept as the fallback for a database
+ * that has not run the SQL that creates backup_json() yet. It is what made a backup take minutes
+ * and then hang: ~86 sequential requests, the whole document in memory, and one huge upload.
+ */
+async function collectBackupSlowly(supabase: { from: (t: string) => unknown }): Promise<Record<string, unknown>> {
+  const backup: Record<string, unknown> = {};
+  for (const t of TABLES) {
+    const rows: unknown[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await (supabase.from(t) as {
+        select: (c: string) => { order: (c: string) => { range: (a: number, b: number) => Promise<{ data: unknown[] | null; error: { message: string } | null }> } };
+      })
+        .select("*")
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw new Error(error.message);
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
+    backup[t] = rows;
+  }
+  return backup;
+}
 
 function driveHeaders(extra?: Record<string, string>): Record<string, string> {
   const lovableKey = process.env["LOVABLE_API_KEY"];
@@ -23,37 +67,33 @@ export const uploadBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const backup: Record<string, unknown> = {};
-    for (const t of TABLES) {
-      const rows: unknown[] = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await supabase.from(t).select("*").order("id").range(from, from + 999);
-        if (error) throw new Error(error.message);
-        rows.push(...(data ?? []));
-        if ((data ?? []).length < 1000) break;
-      }
-      backup[t] = rows;
-    }
-    const { data: settings, error: sErr } = await supabase
-      .from("app_settings")
-      .select("store_name, phone, address, currency, whatsapp_country_code, pricing_mode, invoice_footer, rep_name, rep_phone")
-      .maybeSingle();
-    if (sErr) throw new Error(sErr.message);
-    backup["app_settings"] = settings ? [settings] : [];
-    backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
 
-    const json = JSON.stringify(backup);
-    const fileName = `sales-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    // One read-only call returns the whole document as JSON text (backup_json, see the migration).
+    // The worker then compresses it and uploads a small file: no paging loop, no giant object.
+    let json: string;
+    const { data: packed, error: rpcError } = await supabase.rpc("backup_json" as never);
+    if (!rpcError) {
+      json = String(packed ?? "");
+      if (!json) throw new Error("backup_json returned nothing");
+    } else if (isMissingFunction(rpcError)) {
+      const backup = await collectBackupSlowly(supabase as never);
+      const { data: settings, error: sErr } = await supabase
+        .from("app_settings")
+        .select("store_name, phone, address, currency, whatsapp_country_code, pricing_mode, invoice_footer, rep_name, rep_phone")
+        .maybeSingle();
+      if (sErr) throw new Error(sErr.message);
+      backup["app_settings"] = settings ? [settings] : [];
+      backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
+      json = JSON.stringify(backup);
+    } else {
+      throw new Error(rpcError.message);
+    }
+
+    // 19 MB of JSON is ~1 MB gzipped, and the phone or the worker never has to hold a second copy.
+    const gz = await gzipText(json);
+    const fileName = backupFileName();
     const boundary = "backupBoundary" + Date.now();
-    const metadata = JSON.stringify({
-      name: fileName,
-      parents: ["appDataFolder"],
-      mimeType: "application/json",
-      appProperties: { owner: userId },
-    });
-    const body =
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${json}\r\n--${boundary}--`;
+    const body = buildBackupUploadBody(gz, boundary, backupMetadata(fileName, userId));
 
     const res = await fetch(`${DRIVE}/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,createdTime`, {
       method: "POST",
@@ -62,7 +102,7 @@ export const uploadBackup = createServerFn({ method: "POST" })
     });
     if (!res.ok) await driveFail(res, "upload");
     const file = (await res.json()) as { id: string; name: string; size?: string; createdTime?: string };
-    return { id: file.id, name: file.name, size: Number(file.size ?? json.length), createdTime: file.createdTime ?? new Date().toISOString() };
+    return { id: file.id, name: file.name, size: Number(file.size ?? gz.length), createdTime: file.createdTime ?? new Date().toISOString() };
   });
 
 export const listBackups = createServerFn({ method: "POST" })
@@ -94,7 +134,10 @@ export const restoreBackup = createServerFn({ method: "POST" })
 
     const res = await fetch(`${DRIVE}/drive/v3/files/${data.fileId}?alt=media`, { headers: driveHeaders() });
     if (!res.ok) await driveFail(res, "download");
-    const parsed = (await res.json()) as unknown;
+    // New backups are gzipped; the older plain JSON files still restore.
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const text = looksGzipped(bytes) ? await gunzipText(bytes) : new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(text) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
 
     const { data: restored, error } = await context.supabase.rpc("restore_backup", { p_data: parsed as never });
