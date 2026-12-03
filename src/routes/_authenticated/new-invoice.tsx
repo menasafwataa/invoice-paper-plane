@@ -9,7 +9,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { customerCreditStatus, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
@@ -498,11 +498,20 @@ function NewInvoice() {
       return;
     }
     let creditOverride: { name: string; projected: number; limit: number } | null = null;
-    if (!isQuote && type === "credit_sale" && selected && Number(selected.credit_limit) > 0) {
-      const projected = balance + (total - paidNow) - extraPaid;
-      if (projected > Number(selected.credit_limit) + 0.004) {
-        if (!window.confirm(t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", { name: selected.name, limit: formatMoney(Number(selected.credit_limit)), proj: formatMoney(projected) }))) return;
-        creditOverride = { name: selected.name, projected, limit: Number(selected.credit_limit) };
+    if (!isQuote && type === "credit_sale" && selected) {
+      // A rep's screens hide the limit and the opening balance, so ask the database for the real ones.
+      let limit = Number(selected.credit_limit);
+      let current = balance;
+      if (!isAdmin) {
+        const real = await customerCreditStatus(selected.id);
+        if (real) { limit = real.credit_limit; current = real.balance; }
+      }
+      if (limit > 0) {
+        const projected = current + (total - paidNow) - extraPaid;
+        if (projected > limit + 0.004) {
+          if (!window.confirm(t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", { name: selected.name, limit: formatMoney(limit), proj: formatMoney(projected) }))) return;
+          creditOverride = { name: selected.name, projected, limit };
+        }
       }
     }
     setSaving(true);

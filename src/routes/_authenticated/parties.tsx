@@ -95,13 +95,15 @@ function PartiesPage() {
     }
     setSaving(true);
     try {
-      const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload: {
+      // A rep cannot set the opening balance or credit limit: leave them out so a save never overwrites them.
+      const payload = {
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
-        opening_balance: form.opening,
-        credit_limit: isSupplier ? 0 : Math.max(form.credit_limit, 0),
-      } } });
+        ...(isAdmin ? { opening_balance: form.opening } : {}),
+        ...(isAdmin && !isSupplier ? { credit_limit: Math.max(form.credit_limit, 0) } : {}),
+      } as never;
+      const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload } });
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
@@ -268,8 +270,8 @@ function PartiesPage() {
             <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-            <NumberField placeholder={t("رصيد افتتاحي")} value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />
-            {!isSupplier && <NumberField placeholder={t("حد الائتمان (0 = بلا حد)")} value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />}
+            {isAdmin && <NumberField placeholder={t("رصيد افتتاحي")} value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />}
+            {isAdmin && !isSupplier && <NumberField placeholder={t("حد الائتمان (0 = بلا حد)")} value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
