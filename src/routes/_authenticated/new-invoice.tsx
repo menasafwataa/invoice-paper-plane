@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
+import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -280,8 +281,10 @@ function NewInvoice() {
   const exact = parties.find((p) => p.name.toLowerCase() === q);
 
   const ps = productSearch.trim().toLowerCase();
-  const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps)).slice(0, 8) : [];
-  const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) : undefined;
+  const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) || nameKey(p.name).includes(nameKey(ps))).slice(0, 8) : [];
+  // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
+  // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
+  const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps) : undefined;
   // An exact code works like an exact name: typing the code and pressing Enter adds the item.
   const exactCode = ps ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps) : undefined;
 
