@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { TrendingUp, Users } from "lucide-react";
+import { FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
+import { toast } from "sonner";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
@@ -9,6 +10,8 @@ import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
+import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 
 import { t } from "@/lib/i18n";
 
@@ -80,6 +83,36 @@ function ProfitsPage() {
   const items = [...byItem.entries()].sort((a, b) => b[1].profit - a[1].profit);
   const customers = [...byCustomer.entries()].sort((a, b) => b[1].profit - a[1].profit);
   const totalProfit = (tab === "items" ? items : customers).reduce((s, [, v]) => s + v.profit, 0);
+  const rangeLabel = t(RANGES.find(([k]) => k === range)?.[1] ?? "الكل");
+  const shown = tab === "items" ? items : customers;
+  const reportDoc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      `${t("تقرير الأرباح")} — ${rangeLabel}`,
+      ([
+        [tab === "items" ? t("ربح الأصناف") : t("ربح العميل"), `${formatMoney(totalProfit)} ${settings.currency}`],
+        [t("عدد البنود"), String(shown.length)],
+      ] as Array<[string, string]>)
+        .concat(uncosted > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), String(uncosted)] as [string, string]] : [])
+        .concat(shown.map(([name, v]) => [name, `${formatMoney(v.profit)} ${settings.currency}`] as [string, string])),
+      settings.currency,
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+      [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "),
+    );
+  const reportText = () =>
+    `${t("تقرير الأرباح")} — ${rangeLabel}\n------------------------\n` +
+    shown.map(([name, v]) => `${name}: ${formatMoney(v.profit)} ${settings.currency}`).join("\n") +
+    `\n------------------------\n${t("الإجمالي")}: ${formatMoney(totalProfit)} ${settings.currency}` +
+    (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
+  const pdf = async () => {
+    try {
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
 
   return (
     <div>
@@ -105,6 +138,17 @@ function ProfitsPage() {
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(reportDoc())} disabled={shown.length === 0}>
+          <Printer className="size-4" /> {t("طباعة")}
+        </Button>
+        <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void pdf()} disabled={shown.length === 0}>
+          <FileDown className="size-4" /> {t("مشاركة PDF")}
+        </Button>
+        <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(reportText())} disabled={shown.length === 0}>
+          <MessageCircle className="size-4" /> {t("مشاركة")}
+        </Button>
       </div>
       <div className="mt-3 space-y-2">
         {tab === "items" &&

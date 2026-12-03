@@ -1,12 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ChevronLeft, HandCoins, MessageCircle, Printer } from "lucide-react";
+import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
+import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, partyBalance, type Aging } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
-import { collectionsHtml, openWhatsapp } from "@/lib/share";
+import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
+import { downloadCsv } from "@/lib/csv";
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -90,6 +92,30 @@ function Collections() {
       ),
     );
 
+  const listDoc = () =>
+    collectionsHtml(
+      settings.store_name || t("مبيعاتي"),
+      isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
+      list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+      settings.currency,
+      settings,
+    );
+  const pdfList = async () => {
+    try {
+      const { result } = await sharePdf(listDoc(), `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
+  const csvList = () => {
+    downloadCsv(
+      `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${new Date().toISOString().slice(0, 10)}`,
+      ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
+        list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
+      ),
+    );
+  };
   const remind = (p: Party, aging: Aging) => {
     const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed} {currency}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
       name: p.name,
@@ -137,6 +163,8 @@ function Collections() {
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0}><Printer className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0}><Sheet className="size-5" /></Button>
       </div>
 
       <div className="mt-3 space-y-2">
