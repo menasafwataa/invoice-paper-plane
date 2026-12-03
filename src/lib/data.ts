@@ -414,6 +414,14 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
   return Math.round(qty * price * (1 - d / 100) * 100) / 100;
 }
 
+/**
+ * Calls a database function the generated types do not know yet. It must be called as a method of
+ * the client: a detached copy of `supabase.rpc` loses its `this` and fails before sending anything.
+ */
+type RpcResult = { data: unknown; error: { code?: string | null; message?: string | null } | null };
+const callRpc = (fn: string, args: Record<string, unknown>): Promise<RpcResult> =>
+  (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<RpcResult> }).rpc(fn, args);
+
 /** A name the company already uses: the database's unique index refused it. */
 export class DuplicateNameError extends Error {}
 /** The row was not changed: no permission, or it is gone. Supabase reports 0 rows as success. */
@@ -445,7 +453,7 @@ export async function saveInvoiceOnce(
   clientId: string,
   payment?: { party_type: "customer" | "supplier"; party_id: string | null; party_name: string | null; amount: number; notes: string | null; method?: string | null; reference?: string | null } | null,
 ): Promise<Invoice> {
-  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string | null; message?: string | null } | null }>;
+  const rpc = callRpc;
   const { data, error } = await rpc("save_invoice_once", { p_client_id: clientId, p_invoice: invoice as never, p_items: invoiceLines(items), p_payment: (payment ?? null) as never });
   if (error) throw explain(error);
   return data as unknown as Invoice;
@@ -453,7 +461,7 @@ export async function saveInvoiceOnce(
 
 /** Fills sale lines saved with no cost from the item's last purchase invoice. Returns how many. */
 export async function fillMissingLineCosts(): Promise<number> {
-  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string | null } | null }>;
+  const rpc = callRpc;
   const { data, error } = await rpc("fill_missing_line_costs", { p_company: null });
   if (error) throw new Error(error.message ?? "error");
   return Number(data) || 0;
@@ -461,7 +469,7 @@ export async function fillMissingLineCosts(): Promise<number> {
 
 /** What a restore would do, before it deletes anything. */
 export async function restorePreview(payload: unknown): Promise<{ incoming: Record<string, number>; current: Record<string, number> }> {
-  const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string | null } | null }>;
+  const rpc = callRpc;
   const { data, error } = await rpc("restore_backup_preview", { p_data: payload as never });
   if (error) throw new Error(error.message ?? "error");
   return data as { incoming: Record<string, number>; current: Record<string, number> };
