@@ -121,6 +121,24 @@ describe("uncosted items for a chosen window", () => {
   });
 });
 
+describe("a stored zero cost and the item card", () => {
+  const mk = (unit_cost: number | null, factor = 1) => ({ product_id: "p1", product_name: "س", unit: "قطعة", qty: 2, price: 100, total: 200, unit_cost, unit_factor: factor }) as never;
+  const card = new Map([["p1", 450]]);
+  it("a real stored cost is never replaced by the card", () => {
+    expect(lineCost(mk(300), card)).toBe(300);
+  });
+  it("a stored zero takes the card cost once the item has one", () => {
+    expect(lineCost(mk(0), card)).toBe(450);
+    expect(lineHasCost(mk(0), card)).toBe(true);
+  });
+  it("a stored zero with no card cost stays uncosted", () => {
+    expect(lineHasCost(mk(0), new Map([["p1", 0]]))).toBe(false);
+  });
+  it("the card cost is scaled to the line's unit", () => {
+    expect(lineCost(mk(null, 12), card)).toBe(5400);
+  });
+});
+
 describe("party pricing", () => {
   it("uses the latest price sold to that party", () => {
     const invoices = [

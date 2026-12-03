@@ -310,9 +310,14 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
   return r;
 }
 
-/** Cost basis of one line: the stored unit cost, or the product's current cost scaled to the line's unit. */
+/** Cost basis of one line: the stored unit cost when it is above zero, else the product's current cost scaled to the line's unit. */
 export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number {
-  return it.unit_cost != null ? Number(it.unit_cost) : (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+  // A stored cost above zero is a snapshot and always wins. A stored zero (or none) means no cost
+  // existed when the line was saved, so the item's card cost, if it has one now, stands in for it.
+  // Nothing is rewritten here: the stored figure stays as it is.
+  const stored = it.unit_cost != null ? Number(it.unit_cost) : 0;
+  if (stored > 0) return stored;
+  return (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
 }
 
 /**
