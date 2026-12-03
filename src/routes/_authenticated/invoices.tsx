@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
@@ -73,18 +73,39 @@ function InvoicesPage() {
   const [priceQuery, setPriceQuery] = useState("");
 
   const s = search.trim().toLowerCase();
-  const filtered = invoices.filter((inv) => {
-    if (filter !== "all" && inv.invoice_type !== filter) return false;
-    const day = localDay(inv.created_at);
-    if (from && day < from) return false;
-    if (to && day > to) return false;
-    if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
-    if (!s) return true;
-    const hay = [inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], formatDateTime(inv.created_at), new Date(inv.created_at).toLocaleDateString("en-GB"), String(inv.total), formatMoney(inv.total)]
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(s);
-  });
+
+  // The text each invoice is searched by, built once per data change.
+  // It used to be rebuilt for every invoice on every keystroke, with three Intl formatters per
+  // row: on 13k invoices that is ~1.5s of blocked main thread per character on a laptop, several
+  // seconds on a phone, so the field looked like it was not accepting typing at all.
+  const searchText = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const inv of invoices) {
+      const day = localDay(inv.created_at);
+      const [y, m, d] = day.split("-");
+      map.set(
+        inv.id,
+        [inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], day, `${d}/${m}/${y}`, `${d}/${m}`, String(inv.total), formatMoney(inv.total)]
+          .join(" ")
+          .toLowerCase(),
+      );
+    }
+    return map;
+  }, [invoices]);
+
+  const filtered = useMemo(
+    () =>
+      invoices.filter((inv) => {
+        if (filter !== "all" && inv.invoice_type !== filter) return false;
+        const day = localDay(inv.created_at);
+        if (from && day < from) return false;
+        if (to && day > to) return false;
+        if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
+        if (!s) return true;
+        return (searchText.get(inv.id) ?? "").includes(s);
+      }),
+    [invoices, searchText, filter, from, to, unpaidOnly, s],
+  );
 
   const exportCsv = () =>
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [

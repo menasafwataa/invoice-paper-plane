@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
 import { expensesQuery, invoicesQuery, notificationsQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 
 import { useInvoicesWithPending } from "@/lib/pending";
@@ -88,15 +88,38 @@ function Home() {
     }
     return { today, month, balMap: partyBalanceMap(invoices, payments) };
   }, [invoices, payments]);
-  const receivable = customers.reduce((s, c) => s + balanceFromMap(balMap, "customer", c.id, c.opening_balance), 0);
-  const payable = suppliers.reduce((s, c) => s + balanceFromMap(balMap, "supplier", c.id, c.opening_balance), 0);
+  // The tiles show what is actually owed, the same figure the التحصيلات header shows: a party
+  // that owes us is a receivable even when another party overpaid. The old net sum (credits
+  // subtracted) printed a different number under the same label on the two screens.
+  const side = (list: typeof customers, kind: "customer" | "supplier") => {
+    let owed = 0;
+    let credit = 0;
+    for (const p of list) {
+      const bal = balanceFromMap(balMap, kind, p.id, p.opening_balance);
+      if (bal > 0) owed += bal;
+      else credit -= bal;
+    }
+    return { owed: round2(owed), credit: round2(credit) };
+  };
+  const customerSide = side(customers, "customer");
+  const supplierSide = side(suppliers, "supplier");
   const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
 
   const stats = [
-    { label: t("مبيعات اليوم"), value: today, cls: "border-s-primary text-primary" },
-    { label: t("مبيعات الشهر"), value: month, cls: "border-s-info text-info" },
-    { label: t("مستحقات العملاء"), value: receivable, cls: "border-s-destructive text-destructive" },
-    { label: t("مستحقات الموردين"), value: payable, cls: "border-s-warning text-warning" },
+    { label: t("مبيعات اليوم"), value: today, note: "", cls: "border-s-primary text-primary" },
+    { label: t("مبيعات الشهر"), value: month, note: "", cls: "border-s-info text-info" },
+    {
+      label: t("مستحقات العملاء"),
+      value: customerSide.owed,
+      note: customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : "",
+      cls: "border-s-destructive text-destructive",
+    },
+    {
+      label: t("مستحقات الموردين"),
+      value: supplierSide.owed,
+      note: supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : "",
+      cls: "border-s-warning text-warning",
+    },
   ];
 
   return (
@@ -134,6 +157,7 @@ function Home() {
           <div key={s.label} className={`rounded-xl border border-border border-s-4 bg-card p-3.5 shadow-card ${s.cls}`}>
             <p className="text-xs text-muted-foreground">{s.label}</p>
             <p className="mt-1 text-xl font-bold">{formatMoney(s.value)}</p>
+            {s.note ? <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{s.note}</p> : null}
           </div>
         ))}
       </div>
