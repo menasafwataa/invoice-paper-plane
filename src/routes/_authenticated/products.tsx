@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
-import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, deleteRow, fillMissingLineCosts, productsQuery, teamQuery, upsertProduct } from "@/lib/data";
 import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
@@ -53,7 +53,13 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
 ];
 
 function ProductsPage() {
+  // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
+  // or saving would write the pending figure and the queue would then apply those invoices a second time.
   const products = useProductsWithPending();
+  const { data: serverProducts } = useSuspenseQuery(productsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  const serverQty = new Map(serverProducts.map((x) => [x.id, Number(x.qty)]));
   const qc = useQueryClient();
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -68,7 +74,7 @@ function ProductsPage() {
   const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products) }); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
-    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
+    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
     setOpen(true);
   };
 
@@ -103,10 +109,27 @@ function ProductsPage() {
         unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
       });
       await qc.invalidateQueries({ queryKey: ["products"] });
+      // A cost entered now makes the old lines that had none costed too, from the item's last
+      // purchase invoice. Lines that already had a cost are never touched.
+      const cost = parseNumber(form.cost_price);
+      if (cost > 0) {
+        const fixed = await fillMissingLineCosts().catch(() => 0);
+        if (fixed > 0) {
+          await qc.invalidateQueries({ queryKey: ["invoices"] });
+          await qc.invalidateQueries({ queryKey: ["profits"] });
+          toast.success(t("اتصلح {n} بند قديم كان من غير تكلفة", { n: String(fixed) }));
+        }
+      }
       setOpen(false);
       toast.success(t("تم حفظ الصنف"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : e instanceof NotAllowedError
+            ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
+            : t("تعذر الحفظ"),
+      );
     } finally {
       setSaving(false);
     }
@@ -117,8 +140,8 @@ function ProductsPage() {
       await deleteRow("products", p.id);
       await qc.invalidateQueries({ queryKey: ["products"] });
       toast.success(t("تم حذف الصنف"));
-    } catch {
-      toast.error(t("تعذر الحذف"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الأصناف — كلّم صاحب الحساب") : t("تعذر الحذف"));
     }
   };
 
@@ -184,8 +207,12 @@ function ProductsPage() {
               <Button asChild variant="ghost" size="icon" aria-label={t("حركة الصنف")}>
                 <Link to="/product-movement" search={{ id: p.id }}><MoveHorizontal className="text-primary" /></Link>
               </Button>
-              <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-              <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+              {isAdmin && (
+                <>
+                  <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+                </>
+              )}
             </div>
           );
         })}
