@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
-import { parseSnapshot, serializeSnapshot, withOfflineFallback } from "./offline-cache";
+import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
 
@@ -77,8 +77,8 @@ describe("offline fallback never waits on the network", () => {
 
   it("offline uses the saved copy", async () => {
     setOnline(false);
-    localStorage.setItem("ocache-v1:last", "u1");
-    localStorage.setItem("ocache-v1:u:u1", serializeSnapshot({ team: { data: { me: "x" }, savedAt: 1 } }));
+    localStorage.setItem(offlineLastUserStorageKey(), "u1");
+    localStorage.setItem(offlineStorageKey("u1"), serializeSnapshot({ team: { data: { me: "x" }, savedAt: 1 } }));
     await expect(withOfflineFallback("team", async () => ({ me: "server" as string | null }), { me: null as string | null })).resolves.toEqual({ me: "x" });
   });
 
