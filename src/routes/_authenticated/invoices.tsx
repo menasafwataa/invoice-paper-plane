@@ -65,13 +65,20 @@ function InvoicesPage() {
   const { data: firstPage } = useSuspenseQuery(invoicesFirstPageQuery());
   const { data: allInvoices } = useQuery(invoicesQuery());
   const pendingInvoices = usePendingInvoices();
-  const invoices = useMemo(
-    () => {
-      const base = allInvoices ?? firstPage;
-      return pendingInvoices.length ? [...pendingInvoices, ...base] : base;
-    },
-    [allInvoices, firstPage, pendingInvoices],
-  );
+  // The newest 300 are fetched on every visit; the full history streams in behind them. Take both,
+  // newest first and once each, so an invoice saved a moment ago cannot be hidden by a list that is
+  // still sitting in the cache from an earlier visit.
+  const invoices = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: Invoice[] = [];
+    for (const row of [...firstPage, ...(allInvoices ?? [])]) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      merged.push(row);
+    }
+    merged.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    return pendingInvoices.length ? [...pendingInvoices, ...merged] : merged;
+  }, [allInvoices, firstPage, pendingInvoices]);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
   // Cards on screen: the first 100, then 200 more per tap on عرض المزيد. The count belongs to the
