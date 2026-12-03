@@ -50,6 +50,8 @@ export interface HomeSummary {
   month_sales: number;
   receivable: number;
   payable: number;
+  /** The database function is not installed yet (SQL not run) - the numbers are not real. */
+  unavailable?: boolean;
 }
 const EMPTY_SUMMARY: HomeSummary = { today_sales: 0, month_sales: 0, receivable: 0, payable: 0 };
 
@@ -59,9 +61,16 @@ export const homeSummaryQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "home_summary",
-        async () => {
+        async (): Promise<HomeSummary> => {
           const { data, error } = await supabase.rpc("home_summary" as never);
-          if (error) throw error;
+          if (error) {
+            // The SQL that creates home_summary() has not been run on this database yet: say so on
+            // screen instead of showing zeros that look like real money.
+            if (error.code === "PGRST202" || error.code === "42883" || /could not find the function|does not exist/i.test(error.message ?? "")) {
+              return { ...EMPTY_SUMMARY, unavailable: true };
+            }
+            throw error;
+          }
           const r = (data ?? {}) as Partial<HomeSummary>;
           return {
             today_sales: Number(r.today_sales ?? 0),
