@@ -440,6 +440,50 @@ export function statementHtml(
   return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${total}${docFoot(id)}`);
 }
 
+/** Statement rows per printed sheet: a row is two lines (label and date), so fewer than the stock report. */
+const STATEMENT_PAGE_ROWS = 28;
+
+/**
+ * The statement as one sheet per STATEMENT_PAGE_ROWS rows. A customer with hundreds of movements
+ * used to become one canvas thousands of pixels tall: drawing it and turning it into printer bytes
+ * froze the phone. Each sheet is small; the balance line sits on the last one. A short statement is
+ * one sheet, exactly as before.
+ */
+export function statementPagesHtml(
+  title: string,
+  partyName: string,
+  rows: StatementRow[],
+  finalBalance: number,
+  currency: string,
+  sideLabel = "",
+  settings?: AppSettings | null,
+  perPage: number = STATEMENT_PAGE_ROWS,
+): string[] {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  if (pages === 1) return [statementHtml(title, partyName, rows, finalBalance, currency, sideLabel, settings)];
+  const id = identityOf(settings);
+  const cur = escapeHtml(currency);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
+  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }];
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = rows.slice(i * perPage, (i + 1) * perPage);
+    const body = docTable(
+      cols,
+      slice.map((r) => [
+        `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
+        r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+        pmoney(r.balance),
+      ]),
+    );
+    const last = i === pages - 1;
+    const total = last ? kvRow(t("الرصيد النهائي"), `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`) : "";
+    const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
+    out.push(docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${pageLine}${body}${total}${docFoot(id)}`));
+  }
+  return out;
+}
+
 export function inventoryHtml(
   storeName: string,
   rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
