@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
 import { expensesQuery, invoicesQuery, notificationsQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { partyBalance } from "@/lib/accounting";
+import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
 import { formatDate, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 
@@ -83,8 +83,9 @@ function Home() {
     if (d.toDateString() === now.toDateString()) today += Number(i.total);
     if (d.getTime() >= monthStart) month += Number(i.total);
   }
-  const receivable = customers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "customer"), 0);
-  const payable = suppliers.reduce((s, c) => s + partyBalance(c.id, c.opening_balance, invoices, payments, "supplier"), 0);
+  const balMap = partyBalanceMap(invoices, payments);
+  const receivable = customers.reduce((s, c) => s + balanceFromMap(balMap, "customer", c.id, c.opening_balance), 0);
+  const payable = suppliers.reduce((s, c) => s + balanceFromMap(balMap, "supplier", c.id, c.opening_balance), 0);
   const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
 
   const stats = [

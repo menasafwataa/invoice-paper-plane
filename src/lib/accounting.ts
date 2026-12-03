@@ -35,6 +35,38 @@ export function partyBalance(
   return bal;
 }
 
+/**
+ * Every party's balance in ONE pass over the invoices and payments, keyed by
+ * `party_type:party_id`. Add the party's opening balance to the stored value.
+ * Same math as partyBalance; use it when a screen needs many balances at once
+ * (a full scan per party gets slow with thousands of invoices).
+ */
+export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<string, number> {
+  const map = new Map<string, number>();
+  const add = (type: PartyType, id: string | null | undefined, delta: number) => {
+    if (!id || !delta) return;
+    const key = `${type}:${id}`;
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  for (const inv of invoices) {
+    if (!inv.party_id) continue;
+    if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
+    else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
+    else if (inv.invoice_type === "sale_return") add("customer", inv.party_id, -Number(inv.total));
+    else if (inv.invoice_type === "purchase_return") add("supplier", inv.party_id, -Number(inv.total));
+  }
+  for (const p of payments) {
+    if (!p.party_id) continue;
+    add(p.party_type, p.party_id, -Number(p.amount));
+  }
+  return map;
+}
+
+/** Balance of one party from a precomputed map (see partyBalanceMap). */
+export function balanceFromMap(map: Map<string, number>, partyType: PartyType, partyId: string, opening: number): number {
+  return (Number(opening) || 0) + (map.get(`${partyType}:${partyId}`) ?? 0);
+}
+
 export interface StatementRow {
   date: string;
   label: string;

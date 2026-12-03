@@ -63,6 +63,8 @@ function InvoicesPage() {
   const invoices = useInvoicesWithPending();
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
+  // Render at most `shown` cards: with thousands of invoices, rendering them all freezes the phone.
+  const [shown, setShown] = useState(100);
   const [showFilters, setShowFilters] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -152,7 +154,7 @@ function InvoicesPage() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {filtered.map((inv) => ("pending" in inv ? (
+        {filtered.slice(0, shown).map((inv) => ("pending" in inv ? (
           <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
@@ -179,6 +181,11 @@ function InvoicesPage() {
           </Link>
         )))}
         {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
+        {filtered.length > shown && (
+          <Button variant="outline" className="w-full" onClick={() => setShown((n) => n + 200)}>
+            {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(filtered.length - shown) })}
+          </Button>
+        )}
       </div>
 
       <Dialog open={priceOpen} onOpenChange={setPriceOpen}>

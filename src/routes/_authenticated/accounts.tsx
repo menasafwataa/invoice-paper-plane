@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { partyBalance } from "@/lib/accounting";
+import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { accountsSummaryHtml, printHtml } from "@/lib/share";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,9 @@ function Accounts() {
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const printAll = () => {
+    const balMap = partyBalanceMap(invoices, payments);
     const rows = (list: typeof customers, type: "customer" | "supplier") =>
-      list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(partyBalance(p.id, p.opening_balance, invoices, payments, type)) })).filter((r) => Math.abs(r.balance) > 0.004);
+      list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, type, p.id, p.opening_balance)) })).filter((r) => Math.abs(r.balance) > 0.004);
     printHtml(
       accountsSummaryHtml(
         settings.store_name || t("مبيعاتي"),
