@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { TrendingUp, Users } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { usePendingInvoices } from "@/lib/pending";
 import { inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -35,7 +36,10 @@ const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month",
 function ProfitsPage() {
   const [range, setRange] = useState<ReportRange>("month");
   // Only the period on screen, with its lines: no more downloading every line ever written.
-  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  // Unsent sales count here too, so the profit he reads on the phone matches what he sold.
+  const pending = usePendingInvoices();
+  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
