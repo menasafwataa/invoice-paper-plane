@@ -49,6 +49,7 @@ function ImportLegacyPage() {
   const [phase, setPhase] = useState<Phase>("pick");
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [progress, setProgress] = useState<RunProgress | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -77,7 +78,7 @@ function ImportLegacyPage() {
     setPhase("parsing");
     setFileName(file.name);
     try {
-      const data = await parseBackup(await file.arrayBuffer());
+      const data = await parseBackup(await file.arrayBuffer(), file.name);
       const built = buildPlan(data, { companyId, userId: user.id, existing });
       setPlan(built);
       setPhase("review");
@@ -93,10 +94,13 @@ function ImportLegacyPage() {
     try {
       await runImport(plan, companyId, storageKey, setProgress);
       await qc.invalidateQueries();
+      setLastError(null);
       setPhase("done");
       toast.success(t("تم الاستيراد بنجاح"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("تعذر الاستيراد. جرّب تاني، هيكمل من حيث توقف."));
+      const msg = e instanceof Error ? e.message : String(e);
+      setLastError(msg);
+      toast.error(t("تعذر الاستيراد. جرّب تاني، هيكمل من حيث توقف."));
       setPhase("review");
     }
   };
@@ -204,6 +208,12 @@ function ImportLegacyPage() {
           <Button size="xl" className="w-full" disabled={!reconPassed(plan)} onClick={run}>
             <UploadCloud /> {t("ابدأ الاستيراد")}
           </Button>
+          {lastError && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
+              <p className="font-bold">{t("آخر خطأ — صوّر الشاشة دي وابعتها لنا:")}</p>
+              <p className="mt-1 select-all break-words">{lastError}</p>
+            </div>
+          )}
           {!reconPassed(plan) && failed.length > 0 && (
             <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
           )}
