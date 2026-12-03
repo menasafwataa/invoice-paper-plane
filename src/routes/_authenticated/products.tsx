@@ -8,7 +8,7 @@ import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
-import { formatStockQty, hasUnit2 } from "@/lib/types";
+import { formatStockQty, hasUnit2, isLowStock } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
@@ -155,7 +155,7 @@ function ProductsPage() {
       />
       <div className="mt-3 space-y-2">
         {list.map((p) => {
-          const low = Number(p.qty) <= Number(p.min_qty);
+          const low = isLowStock(p);
           return (
             <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">

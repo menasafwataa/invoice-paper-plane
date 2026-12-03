@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
+import { isLowStock } from "@/lib/types";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,7 @@ function Inventory() {
   };
   const s = search.trim().toLowerCase();
   const filtered = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
-  const low = products.filter((p) => Number(p.qty) <= Number(p.min_qty));
+  const low = products.filter(isLowStock);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
 
   const print = () =>
@@ -95,7 +96,7 @@ function Inventory() {
       )}
       <div className="mt-3 space-y-2">
         {filtered.map((p) => {
-          const isLow = Number(p.qty) <= Number(p.min_qty);
+          const isLow = isLowStock(p);
           return (
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">

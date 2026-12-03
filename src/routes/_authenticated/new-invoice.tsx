@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice, enqueueInvoiceUpdate } from "@/lib/offline-queue";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
@@ -531,6 +532,14 @@ function NewInvoice() {
       const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
+      if (!editing) {
+        // A sale for a customer is that day's visit. Never worth failing a saved invoice for.
+        try {
+          if (await recordVisitForInvoice(payload)) await qc.invalidateQueries({ queryKey: ["visits"] });
+        } catch {
+          /* the invoice is saved; the visit can still be logged by hand */
+        }
+      }
       if (extraPaid > 0 && selected && !editing) {
         try {
           await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة {n} (تسوية الرصيد القديم + رصيد زائد)", { n: inv.number ?? "" }) : t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });

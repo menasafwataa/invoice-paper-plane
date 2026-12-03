@@ -285,5 +285,17 @@ export function invoiceTypeLabel(inv: Invoice): string {
   return `${base} ${t("آجل")}`;
 }
 
+/**
+ * An item is low when it was actually stocked — bought at some point, or given an opening stock —
+ * and has reached its reorder limit. An item nobody ever bought is not "low", it is simply not
+ * stocked: counting those made the alert fire for 393 of 401 items and meant nothing.
+ */
+export function isLowStock(p: Pick<Product, "qty" | "min_qty" | "cost_price">): boolean {
+  const qty = Number(p.qty) || 0;
+  const min = Number(p.min_qty) || 0;
+  const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;
+  return stocked && qty <= min;
+}
+
 export const isPurchaseSide = (t: InvoiceType) => t === "purchase" || t === "purchase_return";
 export const isSaleType = (t: InvoiceType) => t === "cash_sale" || t === "credit_sale";
