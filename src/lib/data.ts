@@ -479,12 +479,12 @@ export async function deleteInvoice(id: string) {
   if (error) throw error;
 }
 
-export async function upsertProduct(id: string | null, payload: Omit<Product, "id" | "created_at">) {
+export async function upsertProduct(id: string | null, payload: Omit<Product, "id" | "created_at">, clientId?: string) {
   // fromAny: the multi-unit columns are newer than the generated Database types.
   // select("id") so a row the database refused (no permission, already deleted) is not reported as saved.
   const { data, error } = id
     ? await fromAny("products").update(payload).eq("id", id).select("id")
-    : await fromAny("products").insert(payload).select("id");
+    : await fromAny("products").insert(clientId ? { id: clientId, ...payload } : payload).select("id");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
@@ -505,21 +505,21 @@ export async function deleteRow(table: TableName, id: string) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function upsertParty(kind: PartyKind, id: string | null, payload: Omit<Party, "id" | "created_at">) {
+export async function upsertParty(kind: PartyKind, id: string | null, payload: Omit<Party, "id" | "created_at">, clientId?: string) {
   const { data, error } = id
     ? await supabase.from(kind).update(payload as never).eq("id", id).select("id")
-    : await supabase.from(kind).insert(payload as never).select("id");
+    : await supabase.from(kind).insert((clientId ? { id: clientId, ...payload } : payload) as never).select("id");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function savePayment(p: Omit<Payment, "id" | "created_at">) {
+export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string }) {
   // fromAny: method and reference are newer than the generated Database types.
   const { error } = await fromAny("payments").insert(p);
   if (error) throw error;
 }
 
-export async function saveExpense(e: Omit<Expense, "id" | "created_at">) {
+export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
   // fromAny: receipt_path is newer than the generated Database types.
   const { error } = await fromAny("expenses").insert(e);
   if (error) throw error;
@@ -661,9 +661,9 @@ export const quotationsQuery = () =>
     queryFn: () => withOfflineFallback("quotations", () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false), []),
   });
 
-export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }) {
+export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }, clientId?: string) {
   const payload = { party_id: q.party_id, party_name: q.party_name, party_phone: q.party_phone, items: q.items, discount: q.discount, extra_charges: q.extra_charges ?? [], total: q.total, notes: q.notes };
-  const { error } = q.id ? await fromAny("quotations").update(payload).eq("id", q.id) : await fromAny("quotations").insert(payload);
+  const { error } = q.id ? await fromAny("quotations").update(payload).eq("id", q.id) : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload);
   if (error) throw error;
 }
 
@@ -699,7 +699,7 @@ export async function deletePromotion(id: string) {
 export const advancesQuery = () =>
   queryOptions({ queryKey: ["advances"], queryFn: () => withOfflineFallback("advances", () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false), []) });
 
-export async function addAdvance(a: { member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
+export async function addAdvance(a: { id?: string; member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
   const { error } = await fromAny("rep_advances").insert(a);
   if (error) throw error;
 }

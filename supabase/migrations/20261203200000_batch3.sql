@@ -175,10 +175,13 @@ CREATE OR REPLACE FUNCTION public.fill_missing_line_costs(p_company uuid DEFAULT
 RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
 DECLARE
   cid uuid := coalesce(p_company, public.my_company_id());
+  every_company boolean := false;
   n integer := 0;
 BEGIN
   IF cid IS NULL THEN
-    RAISE EXCEPTION 'no company found — run it with the company id: select public.fill_missing_line_costs((select company_id from public.company_members limit 1))';
+    -- Inside the app a user always has a company. With no user at all (the SQL editor) this
+    -- runs over every company, each one matched only against its own purchases.
+    IF auth.uid() IS NULL THEN every_company := true; ELSE RETURN 0; END IF;
   END IF;
 
   WITH target AS (
@@ -187,13 +190,14 @@ BEGIN
            (SELECT coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0))
               FROM public.invoice_items pc
               JOIN public.invoices pi ON pi.id = pc.invoice_id
-             WHERE pi.company_id = cid AND pi.invoice_type = 'purchase'
+             WHERE pi.company_id IS NOT DISTINCT FROM si.company_id
+               AND pi.invoice_type = 'purchase'
                AND pc.product_id = ii.product_id
              ORDER BY pi.created_at DESC, pc.id DESC
              LIMIT 1) AS last_cost
     FROM public.invoice_items ii
     JOIN public.invoices si ON si.id = ii.invoice_id
-    WHERE si.company_id = cid
+    WHERE (every_company OR si.company_id = cid)
       AND si.invoice_type IN ('cash_sale', 'credit_sale')
       AND ii.product_id IS NOT NULL
       AND coalesce(ii.unit_cost, 0) = 0

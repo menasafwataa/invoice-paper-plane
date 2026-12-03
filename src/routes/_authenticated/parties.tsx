@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
@@ -93,13 +94,18 @@ function PartiesPage() {
     }
     setSaving(true);
     try {
-      await upsertParty(kind, editing?.id ?? null, {
+      const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload: {
         name: form.name.trim(),
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         opening_balance: form.opening,
         credit_limit: isSupplier ? 0 : Math.max(form.credit_limit, 0),
-      });
+      } } });
+      if (outcome === "queued") {
+        setOpen(false);
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: [kind] });
       setOpen(false);
       toast.success(t("تم الحفظ"));

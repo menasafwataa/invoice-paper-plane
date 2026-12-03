@@ -6,8 +6,9 @@ import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
@@ -203,6 +204,7 @@ function NewInvoice() {
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const { data: stockRows = [] } = useQuery(stockQuery());
   // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
   // database returns the invoice already saved instead of making a second one.
   const saveKey = useRef<string>(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -470,10 +472,21 @@ function NewInvoice() {
       if (!window.confirm(t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"))) return;
     }
     if (isSale || type === "purchase_return") {
-      const short = items.filter((it) => {
-        const prod = it.product_id ? products.find((p) => p.id === it.product_id) : null;
-        return prod && it.qty * (Number(it.unit_factor) || 1) > Number(prod.qty);
-      });
+      // Stock of the warehouse this invoice draws from, not the company total: a carton in the
+      // main store is no help to a rep selling from a vehicle that has none.
+      const wid = warehouseId || mainWarehouse?.id || "";
+      const have = (pid: string) => {
+        const row = wid ? stockRows.find((r) => r.product_id === pid && r.warehouse_id === wid) : undefined;
+        const base = wid ? Number(row?.qty ?? 0) : Number(products.find((p) => p.id === pid)?.qty ?? 0);
+        // Editing: this invoice's own earlier deduction in the same warehouse is already out of stock.
+        const own = editing && (editing.warehouse_id ?? mainWarehouse?.id ?? "") === wid
+          ? (editing.invoice_items ?? []).filter((x) => x.product_id === pid).reduce((sum, x) => sum + Number(x.qty) * (Number(x.unit_factor) || 1), 0)
+          : 0;
+        return base + own;
+      };
+      const need = new Map<string, number>();
+      for (const it of items) if (it.product_id) need.set(it.product_id, (need.get(it.product_id) ?? 0) + it.qty * (Number(it.unit_factor) || 1));
+      const short = [...need.entries()].filter(([pid, n]) => products.some((p) => p.id === pid) && n > have(pid) + 0.0001);
       if (short.length && !window.confirm(t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }))) return;
     }
     // A return without its original invoice is a manager-only action (the server enforces it too).
@@ -492,7 +505,7 @@ function NewInvoice() {
     setSaving(true);
     try {
       if (isQuote) {
-        await saveQuotation({
+        const quoteOutcome = await writeOrQueue({ op: "quotation", args: {
           // Opening a saved quotation in the quote form edits it in place instead of making a copy.
           ...(quote ? { id: quote } : {}),
           party_id: exact?.id ?? partyId,
@@ -503,9 +516,9 @@ function NewInvoice() {
           extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
           total,
           notes: notes.trim() || null,
-        });
+        } });
         await qc.invalidateQueries({ queryKey: ["quotations"] });
-        toast.success(quote ? t("تم تعديل عرض السعر") : t("تم حفظ عرض السعر"));
+        toast.success(quoteOutcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : quote ? t("تم تعديل عرض السعر") : t("تم حفظ عرض السعر"));
         navigate({ to: "/quotations" });
         return;
       }

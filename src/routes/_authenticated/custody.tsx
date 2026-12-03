@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
-import { addAdvance, advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
+import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { useInvoicesWithPending } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -102,8 +103,15 @@ function Custody() {
     }
     setSaving(true);
     try {
-      await addAdvance({ member_id: member, kind, amount: v, note: note.trim() || null });
+      const outcome = await writeOrQueue({ op: "advance", args: { member_id: member, kind, amount: v, note: note.trim() || null } });
       await qc.invalidateQueries({ queryKey: ["advances"] });
+      if (outcome === "queued") {
+        setOpen(false);
+        setAmount(0);
+        setNote("");
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       setOpen(false);
       setAmount(0);
       setNote("");

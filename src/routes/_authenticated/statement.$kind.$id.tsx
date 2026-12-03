@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lucide-react";
-import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
+import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
@@ -139,7 +140,7 @@ function Statement() {
     }
     setSaving(true);
     try {
-      await savePayment({
+      const outcome = await writeOrQueue({ op: "payment", args: {
         party_type: partyType,
         party_id: party.id,
         party_name: party.name,
@@ -147,8 +148,16 @@ function Statement() {
         notes: note.trim() || null,
         method,
         reference: needsReference(method) ? reference.trim() || null : null,
-      });
+      } });
       await qc.invalidateQueries({ queryKey: ["payments"] });
+      if (outcome === "queued") {
+        setPayOpen(false);
+        setAmount(0);
+        setNote("");
+        setReference("");
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       setPayOpen(false);
       setAmount(0);
       setNote("");

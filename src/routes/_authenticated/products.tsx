@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -96,7 +97,7 @@ function ProductsPage() {
     }
     setSaving(true);
     try {
-      await upsertProduct(editing?.id ?? null, {
+      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload: {
         name: form.name.trim(),
         code: form.code.trim() || null,
         unit: form.unit.trim() || "قطعة",
@@ -107,7 +108,12 @@ function ProductsPage() {
         unit2_name: form.unit2_name.trim() || null,
         unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
         unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
-      });
+      } } });
+      if (outcome === "queued") {
+        setOpen(false);
+        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: ["products"] });
       // A cost entered now makes the old lines that had none costed too, from the item's last
       // purchase invoice. Lines that already had a cost are never touched.

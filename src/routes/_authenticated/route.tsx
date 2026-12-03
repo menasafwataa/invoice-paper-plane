@@ -8,6 +8,7 @@ import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
@@ -61,11 +62,11 @@ function AppLayout() {
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
-    const waiting = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const waiting = () => readQueue(user.id).filter((q) => q.kind !== "update").length + readWrites(user.id).length;
     const count = () => setPending(waiting());
     let flushing = false;
     const flush = async () => {
-      if (flushing || !navigator.onLine || readQueue(user.id).length === 0) return;
+      if (flushing || !navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
       flushing = true;
       const before = readQueue(user.id);
       try {
@@ -93,6 +94,13 @@ function AppLayout() {
         }
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
         if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
+        // Receipts, expenses, advances, quotations, products and parties that waited on the device.
+        const w = await flushWrites(user.id);
+        if (w.sent > 0) {
+          toast.success(t("تم إرسال {n} حركة محفوظة بدون اتصال", { n: w.sent }));
+          await qc.invalidateQueries();
+        }
+        if (w.failed > 0) toast.error(t("تعذر إرسال {n} حركة — راجعها وحاول لاحقاً", { n: w.failed }));
       } finally {
         flushing = false;
         count();

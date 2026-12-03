@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { t } from "@/lib/i18n";
+import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   head: () => ({
@@ -126,7 +127,12 @@ function ExpensesPage() {
           ...(receiptPath ? { receipt_path: receiptPath } : {}),
         });
       } else {
-        await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath });
+        const outcome = await writeOrQueue({ op: "expense", args: { description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath } });
+        if (outcome === "queued") {
+          cancelEdit();
+          toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+          return;
+        }
       }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       const wasEditing = !!editing;
