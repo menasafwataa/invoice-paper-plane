@@ -393,7 +393,12 @@ export function agingBuckets(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    credits += Number(p.amount) || 0;
+    const amount = Number(p.amount) || 0;
+    // A negative payment is money we paid out on this account (the old app used customer
+    // accounts as wallets too). partyBalance adds it to what the party owes; aging used to
+    // swallow it as a negative credit and report nothing owed, so the two disagreed.
+    if (amount < 0) debts.push({ at: new Date(p.created_at).getTime(), amount: round2(-amount) });
+    else credits += amount;
   }
   debts.sort((a, b) => a.at - b.at);
   for (const d of debts) {
@@ -401,7 +406,7 @@ export function agingBuckets(
     d.amount = round2(d.amount - use);
     credits = round2(credits - use);
   }
-  const out: Aging = { d0_30: 0, d31_60: 0, d61_90: 0, over90: 0, owed: 0, credit: round2(credits), oldestDays: 0 };
+  const out: Aging = { d0_30: 0, d31_60: 0, d61_90: 0, over90: 0, owed: 0, credit: round2(Math.max(credits, 0)), oldestDays: 0 };
   const day = 86_400_000;
   for (const d of debts) {
     if (d.amount <= 0) continue;

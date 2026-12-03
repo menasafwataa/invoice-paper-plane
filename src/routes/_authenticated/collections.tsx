@@ -3,7 +3,8 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, HandCoins, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, type Aging } from "@/lib/accounting";
+import { agingBuckets, partyBalance, type Aging } from "@/lib/accounting";
+import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, printHtml } from "@/lib/share";
 import type { Party, PartyKind } from "@/lib/types";
@@ -56,16 +57,26 @@ function Collections() {
   const partyType = isCustomer ? "customer" : "supplier";
   const parties = isCustomer ? customers : suppliers;
 
-  const rows = parties
-    .map((p) => ({ party: p, aging: agingBuckets(p.id, p.opening_balance, invoices, payments, partyType) }))
-    .filter((r) => r.aging.owed > 0.004)
-    .sort((a, b) => b.aging.owed - a.aging.owed);
+  // Two views of the same party, kept apart on purpose:
+  //  - balance: the signed account balance, the figure the old app prints (credits reduce it).
+  //  - aging: the unpaid debts split into age buckets, which is what you actually chase.
+  // They differ whenever a party has a credit balance, so the screen shows both instead of
+  // letting one quietly stand in for the other.
+  const rows = parties.map((p) => ({
+    party: p,
+    balance: round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType)),
+    aging: agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),
+  }));
+  const owing = rows.filter((r) => r.aging.owed > 0.004).sort((a, b) => b.aging.owed - a.aging.owed);
 
   const s = search.trim().toLowerCase();
-  const list = rows.filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+  const list = owing.filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
 
-  const totalOwed = rows.reduce((sum, r) => sum + r.aging.owed, 0);
-  const bucketTotals = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: rows.reduce((sum, r) => sum + r.aging[key], 0) }));
+  // The headline is the sum of the buckets by construction, so the four tiles always add up to it.
+  const bucketTotals = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: round2(owing.reduce((sum, r) => sum + r.aging[key], 0)) }));
+  const totalOwed = round2(bucketTotals.reduce((sum, b) => sum + b.value, 0));
+  const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
+  const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
 
   const printList = () =>
     printHtml(
@@ -104,7 +115,12 @@ function Collections() {
         <p className="mt-1 font-display text-3xl font-extrabold">
           {formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
         </p>
-        <p className="mt-1 text-xs opacity-80">{rows.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
+        <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
+        <p className="mt-1 text-[11px] opacity-75">
+          {isCustomer
+            ? t("منها أرصدة دائنة للعملاء {credit} — صافي حساب العملاء {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })
+            : t("منها مدفوع مقدماً للموردين {credit} — صافي حساب الموردين {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })}
+        </p>
       </div>
 
       <div className="mt-3 grid grid-cols-4 gap-2">
