@@ -14,9 +14,15 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+
+/** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
+const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
+/** A cheque and a transfer carry a number; cash and a wallet do not. */
+const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
 
 export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   head: () => ({
@@ -49,6 +55,8 @@ function Statement() {
   const [payOpen, setPayOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [method, setMethod] = useState("نقدي");
+  const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -108,11 +116,20 @@ function Statement() {
     }
     setSaving(true);
     try {
-      await savePayment({ party_type: partyType, party_id: party.id, party_name: party.name, amount: v, notes: note.trim() || null });
+      await savePayment({
+        party_type: partyType,
+        party_id: party.id,
+        party_name: party.name,
+        amount: v,
+        notes: note.trim() || null,
+        method,
+        reference: needsReference(method) ? reference.trim() || null : null,
+      });
       await qc.invalidateQueries({ queryKey: ["payments"] });
       setPayOpen(false);
       setAmount("");
       setNote("");
+      setReference("");
       toast.success(t("تم حفظ السند"));
     } catch {
       toast.error(t("تعذر حفظ السند"));
@@ -207,6 +224,25 @@ function Statement() {
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <Input autoFocus placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Select value={method} onValueChange={setMethod}>
+              <SelectTrigger aria-label={t("طريقة الدفع")}>
+                <SelectValue placeholder={t("طريقة الدفع")} />
+              </SelectTrigger>
+              <SelectContent>
+                {PAY_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {t(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {needsReference(method) && (
+              <Input
+                placeholder={method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+              />
+            )}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">

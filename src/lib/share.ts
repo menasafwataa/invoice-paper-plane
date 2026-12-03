@@ -17,8 +17,47 @@ export function logoPublicUrl(path: string | null | undefined): string | null {
   return data?.publicUrl ?? null;
 }
 
+/**
+ * The logo's own bytes, fetched once and kept for the session.
+ *
+ * A printed page is a canvas capture, and a canvas cannot draw an image it was not allowed to read:
+ * when the fetch behind the logo fails, the capture drops it and the paper comes out with no logo at
+ * all. Holding the bytes means the paper carries the logo even if the network drops at print time.
+ */
+const logoBytes = new Map<string, string>();
+
+export async function warmLogo(path: string | null | undefined): Promise<void> {
+  const url = logoPublicUrl(path);
+  if (!url || url.startsWith("data:") || logoBytes.has(url)) return;
+  // A phone on a weak connection drops one attempt often enough to matter; three tries is cheap.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      logoBytes.set(url, dataUrl);
+      return;
+    } catch {
+      // No bytes this time: the plain URL still goes into the page and the capture tries again.
+    }
+  }
+}
+
+/** The logo to put in a printed page: the bytes we already hold when we have them. */
+export function logoSrc(path: string | null | undefined): string | null {
+  const url = logoPublicUrl(path);
+  if (!url) return null;
+  return logoBytes.get(url) ?? url;
+}
+
 function logoImg(settings: AppSettings | null | undefined): string {
-  const url = logoPublicUrl(settings?.logo_path);
+  const url = logoSrc(settings?.logo_path);
   return url ? `<img src="${escapeHtml(url)}" alt="" crossorigin="anonymous" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : "";
 }
 
@@ -161,7 +200,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoPublicUrl(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${escapeHtml(invoice.number)}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
@@ -224,7 +263,7 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
   return {
     storeName: settings?.store_name || storeName || t("مبيعاتي"),
     contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
-    logoUrl: logoPublicUrl(settings?.logo_path),
+    logoUrl: logoSrc(settings?.logo_path),
     footer: [settings?.rep_name, settings?.rep_phone].filter(Boolean).join(" "),
   };
 }
@@ -296,7 +335,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
 
-  const logoUrl = logoPublicUrl(settings?.logo_path);
+  const logoUrl = logoSrc(settings?.logo_path);
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const store = escapeHtml(settings?.store_name || t("مبيعاتي"));
   const contact = [settings?.phone, settings?.address].filter(Boolean).map((v) => escapeHtml(v as string)).join(" — ");
@@ -420,8 +459,11 @@ export function voucherHtml(settings: AppSettings | null, payment: Payment, part
     moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
     moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
     moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
+  // How the money arrived, when the record knows: a cheque or a transfer also carries its number.
+  const method = payment.method ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method))) : "";
+  const reference = payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
   const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
-  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${notes}${docFoot(id, settings?.invoice_footer)}`);
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id, settings?.invoice_footer)}`);
 }
 
 export interface AccountsSection {
@@ -523,7 +565,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     <div class="hd">
       <div>${t("العميل")}: ${escapeHtml(q.party_name || t("نقدي"))}</div>
       <div class="c">${t("عرض سعر")}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoPublicUrl(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${escapeHtml(q.number || "")}</div>
       <div class="c"><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
       <div class="l">${escapeHtml(settings?.phone || "")}</div>

@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { warmLogo } from "./share";
 import { isOfflineNow, readOfflineEntry, withOfflineFallback } from "./offline-cache";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
@@ -313,7 +314,11 @@ export const settingsQuery = () =>
       withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;
-        if (data) return data as AppSettings;
+        if (data) {
+          // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
+          void warmLogo((data as AppSettings).logo_path);
+          return data as AppSettings;
+        }
         const { data: created, error: insErr } = await supabase.from("app_settings").insert({}).select("*").single();
         if (insErr) throw insErr;
         return created as AppSettings;
@@ -405,7 +410,8 @@ export async function upsertParty(kind: PartyKind, id: string | null, payload: O
 }
 
 export async function savePayment(p: Omit<Payment, "id" | "created_at">) {
-  const { error } = await supabase.from("payments").insert(p);
+  // fromAny: method and reference are newer than the generated Database types.
+  const { error } = await fromAny("payments").insert(p);
   if (error) throw error;
 }
 
