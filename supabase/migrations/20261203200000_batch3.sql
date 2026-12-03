@@ -184,33 +184,36 @@ BEGIN
     IF auth.uid() IS NULL THEN every_company := true; ELSE RETURN 0; END IF;
   END IF;
 
-  WITH target AS (
-    SELECT ii.id, ii.unit_factor,
+  -- Set-based: the last purchase cost of each item is worked out once, then one UPDATE. (A
+  -- per-line subquery over thousands of invoices is too slow to finish.)
+  WITH last_cost AS (
+    SELECT DISTINCT ON (pi.company_id, pc.product_id)
+           pi.company_id, pc.product_id,
            -- Older purchase lines carry the cost in price with unit_cost empty; take either.
-           (SELECT coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0))
-              FROM public.invoice_items pc
-              JOIN public.invoices pi ON pi.id = pc.invoice_id
-             WHERE pi.company_id IS NOT DISTINCT FROM si.company_id
-               AND pi.invoice_type = 'purchase'
-               AND pc.product_id = ii.product_id
-             ORDER BY pi.created_at DESC, pc.id DESC
-             LIMIT 1) AS last_cost
-    FROM public.invoice_items ii
-    JOIN public.invoices si ON si.id = ii.invoice_id
-    WHERE (every_company OR si.company_id = cid)
-      AND si.invoice_type IN ('cash_sale', 'credit_sale')
-      AND ii.product_id IS NOT NULL
-      AND coalesce(ii.unit_cost, 0) = 0
+           coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) AS cost
+    FROM public.invoice_items pc
+    JOIN public.invoices pi ON pi.id = pc.invoice_id
+    WHERE pi.invoice_type = 'purchase'
+      AND pc.product_id IS NOT NULL
+      AND coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) > 0
+      AND (every_company OR pi.company_id = cid)
+    ORDER BY pi.company_id, pc.product_id, pi.created_at DESC, pc.id DESC
   )
   UPDATE public.invoice_items ii
-  SET unit_cost = round(t.last_cost * greatest(coalesce(t.unit_factor, 1), 1), 4)
-  FROM target t
-  WHERE ii.id = t.id AND t.last_cost IS NOT NULL AND t.last_cost > 0;
+  SET unit_cost = round(lc.cost * greatest(coalesce(ii.unit_factor, 1), 1), 4)
+  FROM public.invoices si, last_cost lc
+  WHERE si.id = ii.invoice_id
+    AND si.invoice_type IN ('cash_sale', 'credit_sale')
+    AND coalesce(ii.unit_cost, 0) = 0
+    AND ii.product_id = lc.product_id
+    AND si.company_id IS NOT DISTINCT FROM lc.company_id;
 
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
 END;
 $$;
+CREATE INDEX IF NOT EXISTS invoice_items_product_idx ON public.invoice_items (product_id);
+CREATE INDEX IF NOT EXISTS invoices_type_company_idx ON public.invoices (company_id, invoice_type);
 REVOKE EXECUTE ON FUNCTION public.fill_missing_line_costs(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fill_missing_line_costs(uuid) TO authenticated;
 
