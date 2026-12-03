@@ -2,9 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { HandCoins, Plus } from "lucide-react";
+import { FileDown, HandCoins, Plus, Printer } from "lucide-react";
 import { addAdvance, advancesQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { SearchBox } from "@/components/app/SearchBox";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -39,6 +42,7 @@ function Custody() {
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
 
   const me = team?.me ?? null;
   const members = team?.members ?? [];
@@ -48,6 +52,27 @@ function Custody() {
   const balances = new Map<string, number>();
   for (const a of advances) balances.set(a.member_id, (balances.get(a.member_id) ?? 0) + (a.kind === "give" ? Number(a.amount) : -Number(a.amount)));
   const list = [...advances].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const q = search.trim().toLowerCase();
+  const shown = list.filter((a) => !q || `${nameOf(a.member_id)} ${a.note ?? ""}`.toLowerCase().includes(q));
+  const doc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("العهدة والسلف"),
+      [...balances.entries()]
+        .map(([id, bal]) => [nameOf(id), `${formatMoney(bal)} ${settings.currency}`] as [string, string])
+        .concat(shown.map((a) => [`${nameOf(a.member_id)} — ${a.kind === "give" ? t("تسليم عهدة") : t("تسوية")} — ${formatDateTime(a.created_at)}${a.note ? ` — ${a.note}` : ""}`, `${a.kind === "give" ? "+" : "−"}${formatMoney(a.amount)}`] as [string, string])),
+      settings.currency,
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  const pdf = async () => {
+    try {
+      const { result } = await sharePdf(doc(), `${t("العهدة والسلف")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
 
   const save = async () => {
     const v = amount;
@@ -77,6 +102,11 @@ function Custody() {
         title={t("العهدة والسلف")}
         actions={isAdmin ? <Button onClick={() => { setMember(members.find((m) => m.user_id !== me?.user_id)?.user_id ?? me?.user_id ?? ""); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
       />
+      <div className="mt-3 flex gap-2">
+        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={list.length === 0}><Printer className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
+      </div>
       <div className="space-y-2">
         {[...balances.entries()].map(([id, bal]) => (
           <div key={id} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -88,7 +118,7 @@ function Custody() {
       </div>
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("الحركات")}</h2>
       <div className="space-y-2">
-        {list.map((a) => (
+        {shown.map((a) => (
           <div key={a.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">{nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}</p>

@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { AlertTriangle, FileDown, Printer } from "lucide-react";
+import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
-import { inventoryHtml, inventoryPagesHtml, sharePdf } from "@/lib/share";
+import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -67,6 +67,14 @@ function Inventory() {
 
   const reportRows = () => products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
   const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), settings.currency, settings));
+  const whatsapp = () => {
+    const total = products.reduce((sum, p) => sum + Number(p.qty) * Number(p.cost_price), 0);
+    openWhatsapp(
+      `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
+        products.map((p) => `${p.name}: ${formatMoney(Number(p.qty))} ${p.unit}`).join("\n") +
+        `\n------------------------\n${t("عدد الأصناف")}: ${products.length}\n${t("قيمة المخزون")}: ${formatMoney(total)} ${settings.currency}`,
+    );
+  };
   const pdf = async () => {
     try {
       const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${new Date().toISOString().slice(0, 10)}.pdf`);
@@ -94,6 +102,9 @@ function Inventory() {
       </Button>
       <Button className="mt-2 w-full" variant="outline" onClick={() => void pdf()} disabled={products.length === 0}>
         <FileDown />  {t("مشاركة PDF")}
+      </Button>
+      <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
+        <MessageCircle />  {t("إرسال واتساب")}
       </Button>
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
