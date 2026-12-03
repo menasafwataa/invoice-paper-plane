@@ -215,9 +215,14 @@ function Reports() {
         </Link>
       </div>
       {r.uncostedLines > 0 && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
-          {t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). سجّل سعر الشراء للصنف عشان الربح يبقى صح.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency })}
-        </p>
+        <Link
+          to="/uncosted"
+          search={win ? { from: win.from, to: win.to } : { range: "all" }}
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+        >
+          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency })}</span>
+          <ChevronLeft className="size-4 shrink-0" />
+        </Link>
       )}
       <div className="mt-3">
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("ملاحظة تُطبع مع التقرير (اختياري)")} aria-label={t("ملاحظة التقرير")} />

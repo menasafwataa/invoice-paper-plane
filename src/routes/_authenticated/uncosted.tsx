@@ -14,8 +14,14 @@ import { t } from "@/lib/i18n";
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
 export const Route = createFileRoute("/_authenticated/uncosted")({
-  validateSearch: (s: Record<string, unknown>): { range?: ReportRange | undefined } => {
+  // from/to (YYYY-MM-DD) carry the exact period chosen on the reports screen, so this list
+  // adds up to the number on the banner that opened it.
+  validateSearch: (s: Record<string, unknown>): { range?: ReportRange | undefined; from?: string | undefined; to?: string | undefined } => {
     const r = s["range"];
+    const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const from = day(s["from"]);
+    const to = day(s["to"]);
+    if (from && to) return { range: "custom", from, to };
     return { range: r === "today" || r === "month" || r === "all" ? r : undefined };
   },
   head: () => ({
@@ -28,27 +34,28 @@ export const Route = createFileRoute("/_authenticated/uncosted")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loaderDeps: ({ search }) => ({ range: search.range ?? "month" }),
+  loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range))), qc.ensureQueryData(productsQuery())]),
+    Promise.all([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))), qc.ensureQueryData(productsQuery())]),
   component: UncostedPage,
 });
 
 function UncostedPage() {
-  const { range } = Route.useSearch();
+  const { range, from, to } = Route.useSearch();
   const rangeKey: ReportRange = range ?? "month";
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey)));
+  const win = rangeKey === "custom" && from && to ? { from, to } : null;
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
   // Unsent sales count here too, so this list adds up to the number on the profits banner.
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
   const [search, setSearch] = useState("");
 
-  const rows = uncostedItems(invoices, products, rangeKey);
+  const rows = uncostedItems(invoices, products, rangeKey, new Date(), win);
   const s = search.trim().toLowerCase();
   const list = rows.filter((r) => !s || r.name.toLowerCase().includes(s));
   const lines = rows.reduce((n, r) => n + r.lines, 0);
-  const rangeLabel = t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
+  const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
   return (
     <div>

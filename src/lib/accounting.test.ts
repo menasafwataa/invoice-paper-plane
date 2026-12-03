@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -104,6 +104,20 @@ describe("return profit", () => {
     const ret = inv({ invoice_type: "sale_return", ref_invoice_id: "s1", total: 50, invoice_items: [line(5)] });
     // sale: 100 - 60 - 10 = 30; return: -(50-30) + 5 = -15
     expect(buildReport([sale, ret], [], [], "all").grossProfit).toBe(15);
+  });
+});
+
+describe("uncosted items for a chosen window", () => {
+  const line = { product_id: "p1", product_name: "س", unit: "قطعة", qty: 1, price: 10, total: 10 } as never;
+  const pr = [{ id: "p1", name: "س", cost_price: 0 }] as never;
+  it("counts only the lines inside the window, the same ones the report banner counts", () => {
+    const inside = inv({ created_at: "2026-11-10T10:00:00", invoice_items: [line] });
+    const outside = inv({ created_at: "2026-10-01T10:00:00", invoice_items: [line] });
+    const win = { from: "2026-11-01", to: "2026-11-30" };
+    const rows = uncostedItems([inside, outside], pr, "custom", new Date("2026-12-03T10:00:00"), win);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.lines).toBe(1);
+    expect(buildReport([inside, outside], [], pr, "custom", new Date("2026-12-03T10:00:00"), [], win).uncostedLines).toBe(1);
   });
 });
 

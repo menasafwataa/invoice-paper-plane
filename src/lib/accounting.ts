@@ -344,7 +344,7 @@ export interface UncostedItem {
  * The items whose sale lines carry no cost, so the profit report leaves them out.
  * Same rule as buildReport: no stored line cost and no product cost means uncosted.
  */
-export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date()): UncostedItem[] {
+export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date(), win?: RangeWindow | null): UncostedItem[] {
   const costMap = new Map<string, number>();
   const nameById = new Map<string, string>();
   for (const p of products) {
@@ -353,7 +353,7 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
   }
   const out = new Map<string, UncostedItem>();
   for (const inv of invoices) {
-    if (!inRange(inv.created_at, range, now)) continue;
+    if (!inRange(inv.created_at, range, now, win)) continue;
     const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
     if (!sign) continue;
     for (const it of inv.invoice_items ?? []) {
