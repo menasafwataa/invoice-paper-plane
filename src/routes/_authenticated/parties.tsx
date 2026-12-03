@@ -3,8 +3,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { deleteRow, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, upsertParty } from "@/lib/data";
-import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
+import { deleteRow, partiesQuery, partyBalancesQuery, settingsQuery, upsertParty } from "@/lib/data";
+import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, printHtml, shareText } from "@/lib/share";
@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { useInvoicesWithPending } from "@/lib/pending";
+import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
   }),
   loaderDeps: ({ search }) => ({ kind: search.kind }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([qc.ensureQueryData(partiesQuery(deps.kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]),
+    Promise.all([qc.ensureQueryData(partiesQuery(deps.kind)), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
   component: PartiesPage,
 });
 
@@ -44,8 +44,7 @@ function PartiesPage() {
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
-  const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
@@ -99,7 +98,6 @@ function PartiesPage() {
 
   const s = search.trim().toLowerCase();
   const list = parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s));
-  const balMap = useMemo(() => partyBalanceMap(invoices, payments), [invoices, payments]);
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),

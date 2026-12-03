@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { invoicesQuery, productsQuery } from "./data";
+import { invoicesQuery, partyBalancesQuery, productsQuery } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { stockSign } from "./accounting";
 import type { Invoice, Product } from "./types";
@@ -78,6 +78,28 @@ export function useInvoicesWithPending(): Invoice[] {
   const { data } = useSuspenseQuery(invoicesQuery());
   const pending = usePendingInvoices();
   return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+}
+
+/** Server party balances plus the effect of invoices still queued on the device. */
+export function usePartyBalanceMap(): Map<string, number> {
+  const { data: rows } = useSuspenseQuery(partyBalancesQuery());
+  const pending = usePendingInvoices();
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
+    for (const inv of pending) {
+      if (!inv.party_id) continue;
+      const add = (type: "customer" | "supplier", delta: number) => {
+        const key = `${type}:${inv.party_id}`;
+        map.set(key, (map.get(key) ?? 0) + delta);
+      };
+      if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", Number(inv.total) - Number(inv.paid_amount));
+      else if (inv.invoice_type === "purchase") add("supplier", Number(inv.total) - Number(inv.paid_amount));
+      else if (inv.invoice_type === "sale_return") add("customer", -Number(inv.total));
+      else if (inv.invoice_type === "purchase_return") add("supplier", -Number(inv.total));
+    }
+    return map;
+  }, [rows, pending]);
 }
 
 /** Products with queued invoices' stock effect applied. */

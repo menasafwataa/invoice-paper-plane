@@ -41,6 +41,121 @@ export const invoicesQuery = () =>
     queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false)),
   });
 
+/**
+ * Home screen totals. The database adds up sales, receivable and payable (home_summary() RPC),
+ * so the home screen no longer downloads every invoice and payment to do the sums on the phone.
+ */
+export interface HomeSummary {
+  today_sales: number;
+  month_sales: number;
+  receivable: number;
+  payable: number;
+  /** The database function is not installed yet (SQL not run) - the numbers are not real. */
+  unavailable?: boolean;
+}
+const EMPTY_SUMMARY: HomeSummary = { today_sales: 0, month_sales: 0, receivable: 0, payable: 0 };
+
+export const homeSummaryQuery = () =>
+  queryOptions({
+    queryKey: ["home_summary"],
+    queryFn: () =>
+      withOfflineFallback(
+        "home_summary",
+        async (): Promise<HomeSummary> => {
+          const { data, error } = await supabase.rpc("home_summary" as never);
+          if (error) {
+            // The SQL that creates home_summary() has not been run on this database yet: say so on
+            // screen instead of showing zeros that look like real money.
+            if (error.code === "PGRST202" || error.code === "42883" || /could not find the function|does not exist/i.test(error.message ?? "")) {
+              return { ...EMPTY_SUMMARY, unavailable: true };
+            }
+            throw error;
+          }
+          const r = (data ?? {}) as Partial<HomeSummary>;
+          return {
+            today_sales: Number(r.today_sales ?? 0),
+            month_sales: Number(r.month_sales ?? 0),
+            receivable: Number(r.receivable ?? 0),
+            payable: Number(r.payable ?? 0),
+          };
+        },
+        EMPTY_SUMMARY,
+      ),
+    staleTime: 30_000,
+  });
+
+/** One row per party with money owed, added up by the database (party_balances() RPC). */
+export interface PartyBalanceRow {
+  party_type: "customer" | "supplier";
+  party_id: string;
+  balance: number;
+}
+
+export const partyBalancesQuery = () =>
+  queryOptions({
+    queryKey: ["party_balances"],
+    queryFn: () =>
+      withOfflineFallback(
+        "party_balances",
+        async () => {
+          const { data, error } = await supabase.rpc("party_balances" as never);
+          if (error) throw error;
+          return ((data ?? []) as PartyBalanceRow[]).map((r) => ({
+            party_type: r.party_type,
+            party_id: r.party_id,
+            balance: Number(r.balance) || 0,
+          }));
+        },
+        [] as PartyBalanceRow[],
+      ),
+    staleTime: 30_000,
+  });
+
+/** The newest invoice headers only - what the home screen lists. */
+export const recentInvoicesQuery = () =>
+  queryOptions({
+    queryKey: ["invoices_recent"],
+    queryFn: () =>
+      withOfflineFallback(
+        "invoices_recent",
+        async () => {
+          const { data, error } = await supabase
+            .from("invoices")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(6);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [] as Invoice[],
+      ),
+    staleTime: 30_000,
+  });
+
+/**
+ * The newest invoice headers only (the invoices screen's first paint). The full history still
+ * loads in the background, so search over old invoices keeps working once it lands.
+ */
+export const invoicesFirstPageQuery = (limit = 300) =>
+  queryOptions({
+    queryKey: ["invoices_page", limit],
+    queryFn: () =>
+      withOfflineFallback(
+        "invoices_page",
+        async () => {
+          const { data, error } = await supabase
+            .from("invoices")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(limit);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [] as Invoice[],
+      ),
+    staleTime: 30_000,
+  });
+
 /** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
 export const invoicesFullQuery = () =>
   queryOptions({

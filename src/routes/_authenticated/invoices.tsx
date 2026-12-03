@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
-import { invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { discardPending, useInvoicesWithPending, type PendingInvoice } from "@/lib/pending";
+import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/invoices")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(invoicesQuery()),
+  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(invoicesFirstPageQuery()),
   component: InvoicesPage,
 });
 
@@ -60,7 +60,18 @@ export function localDay(iso: string | Date): string {
 }
 
 function InvoicesPage() {
-  const invoices = useInvoicesWithPending();
+  // The newest invoices open the screen instantly; the rest of the history streams in behind it,
+  // so search and the CSV export still cover every invoice once it has landed.
+  const { data: firstPage } = useSuspenseQuery(invoicesFirstPageQuery());
+  const { data: allInvoices } = useQuery(invoicesQuery());
+  const pendingInvoices = usePendingInvoices();
+  const invoices = useMemo(
+    () => {
+      const base = allInvoices ?? firstPage;
+      return pendingInvoices.length ? [...pendingInvoices, ...base] : base;
+    },
+    [allInvoices, firstPage, pendingInvoices],
+  );
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [search, setSearch] = useState("");
   // Cards on screen: the first 100, then 200 more per tap on عرض المزيد. The count belongs to the

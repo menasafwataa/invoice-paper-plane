@@ -2,12 +2,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
-import { expensesQuery, invoicesQuery, notificationsQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
+import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { balanceFromMap } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 
-import { useInvoicesWithPending } from "@/lib/pending";
+import { usePartyBalanceMap, usePendingInvoices } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -23,11 +23,11 @@ export const Route = createFileRoute("/_authenticated/")({
   }),
   loader: ({ context: { queryClient: qc } }) =>
     Promise.all([
-      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(homeSummaryQuery()),
+      qc.ensureQueryData(recentInvoicesQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(paymentsQuery()),
-      qc.ensureQueryData(expensesQuery()),
+      qc.ensureQueryData(partyBalancesQuery()),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),
       qc.ensureQueryData(teamQuery()).catch(() => null),
@@ -58,14 +58,18 @@ const ACTIONS = [
 ] as const;
 
 function Home() {
-  const invoices = useInvoicesWithPending();
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: summary } = useSuspenseQuery(homeSummaryQuery());
+  const { data: recent } = useSuspenseQuery(recentInvoicesQuery());
+  const pending = usePendingInvoices();
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: notifications } = useSuspenseQuery(notificationsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  // Per-party balances come from the database (party_balances), not from a download of every
+  // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
+  const balMap = usePartyBalanceMap();
 
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
@@ -74,20 +78,24 @@ function Home() {
     ? [...ACTIONS, { title: "سجل النشاط", sub: "من عمل إيه", to: "/activity", icon: History, tile: "bg-tile-7" } as const]
     : ACTIONS;
 
-  const { today, month, balMap } = useMemo(() => {
+  // Sales come from the database (home_summary, on the company's local day). Queued (not yet
+  // sent) invoices are not in those totals, so they are added on top here.
+  const { today, month } = useMemo(() => {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
     const todayKey = now.toDateString();
-    let today = 0;
-    let month = 0;
-    for (const i of invoices) {
+    let today = Number(summary.today_sales) || 0;
+    let month = Number(summary.month_sales) || 0;
+    for (const i of pending) {
       if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
       const d = new Date(i.created_at);
-      if (d.toDateString() === todayKey) today += Number(i.total);
-      if (d.getTime() >= monthStart) month += Number(i.total);
+      const total = Number(i.total) || 0;
+      if (d.toDateString() === todayKey) today += total;
+      if (d.getTime() >= monthStart) month += total;
     }
-    return { today, month, balMap: partyBalanceMap(invoices, payments) };
-  }, [invoices, payments]);
+    return { today, month };
+  }, [summary, pending]);
+
   // The tiles show what is actually owed, the same figure the التحصيلات header shows: a party
   // that owes us is a receivable even when another party overpaid. The old net sum (credits
   // subtracted) printed a different number under the same label on the two screens.
@@ -103,6 +111,8 @@ function Home() {
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
+
+  const invoices = useMemo(() => [...pending, ...recent].slice(0, 5), [pending, recent]);
   const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
 
   const stats = [
@@ -161,6 +171,12 @@ function Home() {
           </div>
         ))}
       </div>
+
+      {summary.unavailable && (
+        <p className="mt-2 rounded-xl bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
+          {t("الإحصائيات مش محدّثة — لازم تشغّل تحديث قاعدة البيانات (ملف SQL) مرة واحدة.")}
+        </p>
+      )}
 
       {lowStock > 0 && (
         <Link to="/inventory" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
