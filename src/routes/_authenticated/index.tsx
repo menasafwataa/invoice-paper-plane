@@ -54,7 +54,7 @@ const ACTIONS = [
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
   { title: "عروض الكميات", sub: "خصم أو بونص تلقائي", to: "/promotions", icon: Gift, tile: "bg-tile-1" },
   { title: "ضبط سعر البيع", sub: "عام أو حسب التاجر", to: "/pricing", icon: Tag, tile: "bg-tile-4" },
-  { title: "النسخ الاحتياطي", sub: "جوجل درايف", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
+  { title: "النسخ الاحتياطي", sub: "على حسابك", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
 ] as const;
 
 function Home() {

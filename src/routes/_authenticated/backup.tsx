@@ -17,9 +17,9 @@ export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
       { title: "النسخ الاحتياطي — المندوب" },
-      { name: "description", content: "رفع نسخة احتياطية من بياناتك إلى جوجل درايف واسترجاعها في أي وقت." },
+      { name: "description", content: "نسخة احتياطية من بياناتك على حسابك واسترجاعها في أي وقت." },
       { property: "og:title", content: "النسخ الاحتياطي — المندوب" },
-      { property: "og:description", content: "نسخ احتياطي واسترجاع عبر جوجل درايف." },
+      { property: "og:description", content: "نسخ احتياطي واسترجاع على حسابك." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -54,7 +54,7 @@ function BackupPage() {
     try {
       const f = await list();
       setFiles(f);
-      if (!quiet && f.length === 0) toast(t("لا توجد نسخ احتياطية في جوجل درايف بعد"));
+      if (!quiet && f.length === 0) toast(t("لا توجد نسخ احتياطية على حسابك بعد"));
     } catch {
       if (!quiet) toast.error(t("تعذر جلب قائمة النسخ. تأكد من الاتصال."));
     } finally {
@@ -69,7 +69,7 @@ function BackupPage() {
       const now = new Date().toISOString();
       localStorage.setItem(lastKey, now);
       setLast(now);
-      if (!silent) toast.success(t("تم رفع نسخة احتياطية إلى جوجل درايف"));
+      if (!silent) toast.success(t("تم حفظ نسخة احتياطية على حسابك"));
       await refresh(true);
       return true;
     } catch {
@@ -126,7 +126,7 @@ function BackupPage() {
 
   return (
     <div>
-      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("جوجل درايف")} />
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على حسابك")} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-3">
           <div className="flex-1">

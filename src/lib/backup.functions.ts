@@ -3,6 +3,9 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const DRIVE = "https://connector-gateway.lovable.dev/google_drive";
+const BUCKET = "backups";
+/** Copies kept per user; older ones are removed after each upload. */
+const KEEP = 15;
 const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"] as const;
 
 function driveHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -43,46 +46,61 @@ export const uploadBackup = createServerFn({ method: "POST" })
     backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
 
     const json = JSON.stringify(backup);
-    const fileName = `sales-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    const boundary = "backupBoundary" + Date.now();
-    const metadata = JSON.stringify({
-      name: fileName,
-      parents: ["appDataFolder"],
-      mimeType: "application/json",
-      appProperties: { owner: userId },
-    });
-    const body =
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${json}\r\n--${boundary}--`;
-
-    const res = await fetch(`${DRIVE}/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,createdTime`, {
-      method: "POST",
-      headers: driveHeaders({ "Content-Type": `multipart/related; boundary=${boundary}` }),
-      body,
-    });
-    if (!res.ok) await driveFail(res, "upload");
-    const file = (await res.json()) as { id: string; name: string; size?: string; createdTime?: string };
-    return { id: file.id, name: file.name, size: Number(file.size ?? json.length), createdTime: file.createdTime ?? new Date().toISOString() };
+    const fileName = `sales-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json.gz`;
+    const bytes = await gzip(json);
+    // The copy lives in the user's own folder of a private bucket; the database's storage rules
+    // let a user read and write only that folder, so one account can never see another's backup.
+    const path = `${userId}/${fileName}`;
+    const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: "application/gzip", upsert: false });
+    if (upErr) throw new Error(upErr.message);
+    // Keep the newest copies only, so a daily auto-backup does not fill the storage.
+    const { data: all } = await supabase.storage.from(BUCKET).list(userId, { limit: 200, sortBy: { column: "name", order: "desc" } });
+    const old = (all ?? []).map((f) => f.name).filter((n) => n.startsWith("sales-backup-")).slice(KEEP);
+    if (old.length) await supabase.storage.from(BUCKET).remove(old.map((n) => `${userId}/${n}`));
+    return { id: fileName, name: fileName, size: bytes.length, createdTime: new Date().toISOString() };
   });
 
 export const listBackups = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const q = `appProperties has { key='owner' and value='${context.userId}' } and trashed = false`;
-    const params = new URLSearchParams({
-      spaces: "appDataFolder",
-      q,
-      fields: "files(id,name,createdTime,size)",
-      orderBy: "createdTime desc",
-      pageSize: "30",
-    });
-    const res = await fetch(`${DRIVE}/drive/v3/files?${params}`, { headers: driveHeaders() });
-    if (!res.ok) await driveFail(res, "list");
-    const json = (await res.json()) as { files?: Array<{ id: string; name: string; createdTime: string; size?: string }> };
-    return (json.files ?? []).map((f) => ({ id: f.id, name: f.name, createdTime: f.createdTime, size: Number(f.size ?? 0) }));
+    const { data, error } = await context.supabase.storage.from(BUCKET).list(context.userId, { limit: 200, sortBy: { column: "name", order: "desc" } });
+    if (error) throw new Error(error.message);
+    const own = (data ?? [])
+      .filter((f) => f.name.startsWith("sales-backup-"))
+      .map((f) => ({ id: f.name, name: f.name, createdTime: f.created_at ?? f.updated_at ?? new Date(0).toISOString(), size: Number((f.metadata as { size?: number } | null)?.size ?? 0) }));
+    // Copies made before backups moved here are still in the shared Drive: list this user's own,
+    // so an old copy can still be restored. A Drive that is not reachable simply adds nothing.
+    let legacy: Array<{ id: string; name: string; createdTime: string; size: number }> = [];
+    try {
+      const params = new URLSearchParams({
+        spaces: "appDataFolder",
+        q: `appProperties has { key='owner' and value='${context.userId}' } and trashed = false`,
+        fields: "files(id,name,createdTime,size)",
+        orderBy: "createdTime desc",
+        pageSize: "30",
+      });
+      const res = await fetch(`${DRIVE}/drive/v3/files?${params}`, { headers: driveHeaders() });
+      if (res.ok) {
+        const json = (await res.json()) as { files?: Array<{ id: string; name: string; createdTime: string; size?: string }> };
+        legacy = (json.files ?? []).map((f) => ({ id: `drive:${f.id}`, name: f.name, createdTime: f.createdTime, size: Number(f.size ?? 0) }));
+      }
+    } catch {
+      legacy = [];
+    }
+    return [...own, ...legacy].sort((a, b) => b.createdTime.localeCompare(a.createdTime));
   });
 
-async function loadBackupFile(fileId: string, userId: string): Promise<object> {
+async function loadBackupFile(fileId: string, userId: string, supabase: { storage: { from: (b: string) => { download: (p: string) => Promise<{ data: Blob | null; error: { message: string } | null }> } } }): Promise<object> {
+  if (fileId.startsWith("drive:")) return loadDriveBackup(fileId.slice(6), userId);
+  // Only a file in this user's own folder can be read (the path is built here, and the storage rules check it too).
+  const { data, error } = await supabase.storage.from(BUCKET).download(`${userId}/${fileId}`);
+  if (error || !data) throw new Error(error?.message ?? "Backup not found");
+  const parsed = JSON.parse(await gunzip(new Uint8Array(await data.arrayBuffer()))) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  return parsed as object;
+}
+
+async function loadDriveBackup(fileId: string, userId: string): Promise<object> {
   // Only files this account uploaded can be restored
   const metaRes = await fetch(`${DRIVE}/drive/v3/files/${fileId}?fields=id,appProperties`, { headers: driveHeaders() });
   if (!metaRes.ok) await driveFail(metaRes, "lookup");
@@ -96,14 +114,14 @@ async function loadBackupFile(fileId: string, userId: string): Promise<object> {
   return parsed as object;
 }
 
-const fileIdInput = (input: unknown) => z.object({ fileId: z.string().regex(/^[\w-]{5,200}$/) }).parse(input);
+const fileIdInput = (input: unknown) => z.object({ fileId: z.string().regex(/^(drive:[\w-]{5,200}|sales-backup-[\w.-]{5,120}\.json\.gz)$/) }).parse(input);
 
 /** Step one of a restore: what the backup holds against what is there now. Changes nothing. */
 export const previewRestore = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(fileIdInput)
   .handler(async ({ data, context }) => {
-    const parsed = await loadBackupFile(data.fileId, context.userId);
+    const parsed = await loadBackupFile(data.fileId, context.userId, context.supabase);
     const rpc = context.supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
     const { data: preview, error } = await rpc("restore_backup_preview", { p_data: parsed });
     if (error) throw new Error(error.message ?? "preview failed");
@@ -115,8 +133,18 @@ export const restoreBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(fileIdInput)
   .handler(async ({ data, context }) => {
-    const parsed = await loadBackupFile(data.fileId, context.userId);
+    const parsed = await loadBackupFile(data.fileId, context.userId, context.supabase);
     const { data: restored, error } = await context.supabase.rpc("restore_backup", { p_data: parsed as never });
     if (error) throw new Error(error.message);
     return { restored: Number(restored ?? 0) };
   });
+
+async function gzip(text: string): Promise<Uint8Array> {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gunzip(bytes: Uint8Array): Promise<string> {
+  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
