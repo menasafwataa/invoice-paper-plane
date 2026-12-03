@@ -43,7 +43,10 @@ function Visits() {
   const pendingIds = pending
     .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && isSameLocalDay(p.created_at))
     .map((p) => p.party_id as string);
-  const visitedIds = new Set([...today.map((v) => v.customer_id).filter(Boolean), ...pendingIds] as string[]);
+  // The count is what the database holds. An invoice still waiting to be sent is a visit in waiting:
+  // it is named under the list instead of being added to a number that would then fall back again.
+  const visitedIds = new Set(today.map((v) => v.customer_id).filter(Boolean) as string[]);
+  const pendingOnly = pendingIds.filter((id) => !visitedIds.has(id));
   const s = search.trim().toLowerCase();
   const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
   const remaining = customers.filter((c) => !visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
@@ -95,6 +98,11 @@ function Visits() {
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
+      {pendingOnly.length > 0 && (
+        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-[11px] font-semibold text-warning">
+          {t("{n} فاتورة لسه ما اتبعتتش — هتتحسب زيارة أول ما تتبعت", { n: pendingOnly.length })}
+        </p>
+      )}
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن عميل...")} />
       </div>

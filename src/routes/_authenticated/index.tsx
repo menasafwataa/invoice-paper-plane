@@ -3,7 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { balanceFromMap } from "@/lib/accounting";
+import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
@@ -115,22 +115,10 @@ function Home() {
   const invoices = useMemo(() => [...pending, ...recent].slice(0, 5), [pending, recent]);
   const lowStock = products.filter(isLowStock).length;
 
-  const stats = [
-    { label: t("مبيعات اليوم"), value: today, note: "", cls: "border-s-primary text-primary" },
-    { label: t("مبيعات الشهر"), value: month, note: "", cls: "border-s-info text-info" },
-    {
-      label: t("مستحقات العملاء"),
-      value: customerSide.owed,
-      note: customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : "",
-      cls: "border-s-destructive text-destructive",
-    },
-    {
-      label: t("مستحقات الموردين"),
-      value: supplierSide.owed,
-      note: supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : "",
-      cls: "border-s-warning text-warning",
-    },
-  ];
+  // Every tile opens the list its number was built from, on the same days.
+  const todayKey = dayKey(new Date());
+  const monthStartKey = dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const saleTypes = "cash_sale,credit_sale";
 
   return (
     <div className="pt-5">
@@ -163,13 +151,18 @@ function Home() {
       </header>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {stats.map((s) => (
-          <div key={s.label} className={`rounded-xl border border-border border-s-4 bg-card p-3.5 shadow-card ${s.cls}`}>
-            <p className="text-xs text-muted-foreground">{s.label}</p>
-            <p className="mt-1 text-xl font-bold">{formatMoney(s.value)}</p>
-            {s.note ? <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{s.note}</p> : null}
-          </div>
-        ))}
+        <Link to="/invoices" search={{ types: saleTypes, from: todayKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card">
+          <Tile label={t("مبيعات اليوم")} value={today} />
+        </Link>
+        <Link to="/invoices" search={{ types: saleTypes, from: monthStartKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card">
+          <Tile label={t("مبيعات الشهر")} value={month} />
+        </Link>
+        <Link to="/parties" search={{ kind: "customers" }} className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card">
+          <Tile label={t("مستحقات العملاء")} value={customerSide.owed} note={customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : ""} />
+        </Link>
+        <Link to="/parties" search={{ kind: "suppliers" }} className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card">
+          <Tile label={t("مستحقات الموردين")} value={supplierSide.owed} note={supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : ""} />
+        </Link>
       </div>
 
       {summary.unavailable && (
@@ -224,5 +217,16 @@ function Home() {
         {invoices.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}</p>}
       </div>
     </div>
+  );
+}
+
+/** One home figure. The tile around it carries the link. */
+function Tile({ label, value, note }: { label: string; value: number; note?: string }) {
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-xl font-bold">{formatMoney(value)}</p>
+      {note ? <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p> : null}
+    </>
   );
 }

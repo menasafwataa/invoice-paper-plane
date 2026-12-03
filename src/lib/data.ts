@@ -157,6 +157,47 @@ export const invoicesFirstPageQuery = (limit = 300) =>
     staleTime: 30_000,
   });
 
+/**
+ * One item's movements, read from its own invoice lines rather than from every invoice.
+ *
+ * The movement screen used to read invoice HEADERS, which carry no lines, so it always said
+ * «لا توجد حركات» while the balance was right. This asks the lines for that item and brings the
+ * invoice each line belongs to with it: small, bounded by the item's own history.
+ */
+export const productMovementsQuery = (productId: string) =>
+  queryOptions({
+    queryKey: ["product_movements", productId],
+    queryFn: async (): Promise<Invoice[]> => {
+      const pageSize = 1000;
+      const out: Invoice[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("invoice_items")
+          .select("*, invoice:invoices(id,number,invoice_type,party_name,created_at)")
+          .eq("product_id", productId)
+          .order("id", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const rows = (data ?? []) as unknown as Array<Record<string, unknown> & { invoice?: Record<string, unknown> | null }>;
+        for (const row of rows) {
+          const head = row["invoice"] as Record<string, unknown> | null | undefined;
+          if (!head) continue;
+          const { invoice: _drop, ...line } = row;
+          out.push({
+            id: String(head["id"]),
+            number: (head["number"] as number | null) ?? null,
+            invoice_type: head["invoice_type"] as Invoice["invoice_type"],
+            party_name: (head["party_name"] as string | null) ?? null,
+            created_at: String(head["created_at"]),
+            invoice_items: [line as unknown as InvoiceItem],
+          } as unknown as Invoice);
+        }
+        if (rows.length < pageSize) break;
+      }
+      return out;
+    },
+  });
+
 /** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
 export const invoicesFullQuery = () =>
   queryOptions({

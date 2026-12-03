@@ -80,17 +80,14 @@ function AppLayout() {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
         }
         // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
+        // Sent after the fact and not awaited: flushing invoices must not wait on visit writes.
         const still = new Set(readQueue(user.id).map((q) => q.localId));
-        let visits = 0;
-        for (const q of before) {
-          if (still.has(q.localId) || (q.kind ?? "create") !== "create") continue;
-          try {
-            if (await recordVisitForInvoice(q.invoice, new Date(q.createdAt))) visits++;
-          } catch {
-            /* the invoice went through; the visit is not worth a retry loop */
-          }
+        const pendingVisits = before.filter((q) => !still.has(q.localId) && (q.kind ?? "create") === "create");
+        if (pendingVisits.length > 0) {
+          void Promise.allSettled(pendingVisits.map((q) => recordVisitForInvoice(q.invoice, new Date(q.createdAt)))).then((results) => {
+            if (results.some((r) => r.status === "fulfilled" && r.value)) void qc.invalidateQueries({ queryKey: ["visits"] });
+          });
         }
-        if (visits > 0) await qc.invalidateQueries({ queryKey: ["visits"] });
         if (r.updated > 0) {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }

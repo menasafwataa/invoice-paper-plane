@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
@@ -135,21 +136,27 @@ function Reports() {
     );
   };
 
-  const metrics = [
-    { label: t("المبيعات (صافي بعد الخصم)"), value: r.sales, icon: TrendingUp, cls: "text-success" },
-    { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info" },
-    { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning" },
-    { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning" },
-    { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning" },
-    { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning" },
-    { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info" },
-    { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive" },
-    { label: t("المشتريات"), value: r.purchases, icon: Truck, cls: "text-warning" },
-    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info" },
-    { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success" },
-    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning" },
-    { label: t("تحصيلات من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success" },
-    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info" },
+  // Every number here opens the list it was built from, on the same days.
+  const inv = (types: string): { to: "/invoices"; search: { types?: string | undefined; from?: string | undefined; to?: string | undefined } } => ({
+    to: "/invoices",
+    search: { types, ...(win ? { from: win.from, to: win.to } : {}) },
+  });
+  const sales = inv("cash_sale,credit_sale");
+  const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink }> = [
+    { label: t("المبيعات (صافي بعد الخصم)"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
+    { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
+    { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
+    { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
+    { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning", link: sales },
+    { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
+    { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
+    { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
+    { label: t("المشتريات"), value: r.purchases, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
+    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
+    { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
+    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" } },
+    { label: t("تحصيلات من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
+    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },
   ];
 
   return (
@@ -189,27 +196,23 @@ function Reports() {
         )}
       </div>
       <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />
-      <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+      <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي المبيعات (بعد الخصم والمرتجعات)")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{settings.currency}</span></p>
-        <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")}</p>
-      </div>
+        <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
+      </Link>
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         {metrics.map((m) => (
-          <div key={m.label} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
-            <m.icon className={`size-5 ${m.cls}`} />
-            <p className="mt-1.5 text-xs text-muted-foreground">{m.label}</p>
-            <p className={`text-lg font-bold ${m.cls}`}>{formatMoney(m.value)}</p>
-          </div>
+          <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} />
         ))}
-        <div className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
+        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.grossProfit)}</p>
-        </div>
-        <div className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
+        </Link>
+        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
-        </div>
+        </Link>
       </div>
       {r.uncostedLines > 0 && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
@@ -355,4 +358,35 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
       )}
     </div>
   );
+}
+
+type MetricLink =
+  | { to: "/invoices"; search: { types?: string | undefined; from?: string | undefined; to?: string | undefined } }
+  | { to: "/payments"; search: { side?: "in" | "out" | undefined } }
+  | { to: "/expenses" }
+  | { to: "/collections" }
+  | { to: "/profits" };
+
+/** One figure of the report: a card that opens the list it was built from. */
+function MetricCard({ label, value, icon: Icon, cls, link }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink }) {
+  const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
+  const body = (
+    <>
+      <Icon className={`size-5 ${cls}`} />
+      <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
+      <p className={`text-lg font-bold ${cls}`}>{formatMoney(value)}</p>
+    </>
+  );
+  switch (link.to) {
+    case "/invoices":
+      return <Link to="/invoices" search={link.search} className={card}>{body}</Link>;
+    case "/payments":
+      return <Link to="/payments" search={link.search} className={card}>{body}</Link>;
+    case "/expenses":
+      return <Link to="/expenses" className={card}>{body}</Link>;
+    case "/collections":
+      return <Link to="/collections" className={card}>{body}</Link>;
+    default:
+      return <Link to="/profits" className={card}>{body}</Link>;
+  }
 }

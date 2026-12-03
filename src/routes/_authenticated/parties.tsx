@@ -8,7 +8,7 @@ import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
-import { accountsSummaryHtml, accountsSummaryText, shareText } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -209,6 +209,24 @@ function PartiesPage() {
                   {!isSupplier && Number(p.credit_limit) > 0 ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}` : ""}
                 </p>
               </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("واتساب")}
+                onClick={() =>
+                  p.phone
+                    ? openWhatsapp(
+                        isSupplier
+                          ? t("المستحق لكم عند {store}: {v} {currency}.", { store: settings.store_name || t("مبيعاتي"), v: formatMoney(Math.abs(bal)), currency: settings.currency })
+                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v} {currency}.", { name: p.name, store: settings.store_name || t("مبيعاتي"), v: formatMoney(Math.abs(bal)), currency: settings.currency }),
+                        p.phone,
+                        settings.whatsapp_country_code,
+                      )
+                    : toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} الأول", { name: p.name }))
+                }
+              >
+                <MessageCircle className="text-whatsapp" />
+              </Button>
               <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
                 <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}><FileText className="text-info" /></Link>
               </Button>

@@ -319,6 +319,53 @@ export function lineProfit(it: InvoiceItem, costMap: Map<string, number>): numbe
   return Number(it.total) - Number(it.qty) * lineCost(it, costMap);
 }
 
+export interface UncostedItem {
+  /** The item these lines belong to, so the screen can open it and take its purchase cost. */
+  productId: string | null;
+  name: string;
+  /** Sale lines left out of the profit because no cost was recorded for them. */
+  lines: number;
+  /** Base units sold on those lines, returns subtracted. */
+  qty: number;
+  /** What those lines sold for, so the profit report can say what it left out. */
+  sales: number;
+}
+
+/**
+ * The items whose sale lines carry no cost, so the profit report leaves them out.
+ * Same rule as buildReport: no stored line cost and no product cost means uncosted.
+ */
+export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date()): UncostedItem[] {
+  const costMap = new Map<string, number>();
+  const nameById = new Map<string, string>();
+  for (const p of products) {
+    costMap.set(p.id, Number(p.cost_price) || 0);
+    nameById.set(p.id, p.name);
+  }
+  const out = new Map<string, UncostedItem>();
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now)) continue;
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (lineHasCost(it, costMap)) continue;
+      const key = it.product_id ?? `name:${it.product_name}`;
+      const cur = out.get(key) ?? {
+        productId: it.product_id ?? null,
+        name: nameById.get(it.product_id ?? "") ?? it.product_name,
+        lines: 0,
+        qty: 0,
+        sales: 0,
+      };
+      cur.lines += 1;
+      cur.qty += sign * Number(it.qty) * (Number(it.unit_factor) || 1);
+      cur.sales += sign * Number(it.total);
+      out.set(key, cur);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "ar"));
+}
+
 /** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
 export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
   let p = 0;
