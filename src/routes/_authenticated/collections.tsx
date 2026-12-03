@@ -6,7 +6,8 @@ import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib
 import { agingBuckets, partyBalance, type Aging } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
-import { collectionsHtml, openWhatsapp, printHtml } from "@/lib/share";
+import { collectionsHtml, openWhatsapp } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -79,12 +80,13 @@ function Collections() {
   const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
 
   const printList = () =>
-    printHtml(
+    void printDoc(
       collectionsHtml(
         settings.store_name || t("مبيعاتي"),
         isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
         list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
         settings.currency,
+        settings,
       ),
     );
 

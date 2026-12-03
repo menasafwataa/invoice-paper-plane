@@ -6,7 +6,8 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lu
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { balanceSide, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -66,8 +67,10 @@ function Statement() {
   const balance = rows.at(-1)?.balance ?? 0;
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
+  // The sheet carries the store name on its own line, so the printed title is just the document type.
+  const docTitle = t("كشف حساب");
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier));
+  const html = () => statementHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
   const pdf = async () => {
     setPdfBusy(true);
     try {
@@ -143,7 +146,7 @@ function Statement() {
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
-        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(html())}><Printer />  {t("طباعة")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDoc(html(), { text: text() })}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
       </div>
@@ -175,7 +178,7 @@ function Statement() {
                     type="button"
                     aria-label={t("طباعة السند")}
                     className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={() => printHtml(voucherHtml(settings, payment, party.name, r.balance))}
+                    onClick={() => void printDoc(voucherHtml(settings, payment, party.name, r.balance))}
                   >
                     <Printer className="size-4" />
                   </button>

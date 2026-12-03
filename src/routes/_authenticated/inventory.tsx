@@ -6,7 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
-import { inventoryHtml, printHtml } from "@/lib/share";
+import { inventoryHtml } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
@@ -63,8 +64,8 @@ function Inventory() {
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
 
   const print = () =>
-    printHtml(
-      inventoryHtml(settings.store_name, products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) })), settings.currency),
+    void printDoc(
+      inventoryHtml(settings.store_name, products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) })), settings.currency, settings),
     );
 
   return (
