@@ -114,6 +114,15 @@ export function statementRows(
 
 export type ReportRange = "today" | "month" | "all";
 
+/**
+ * The earliest invoice a report range needs. "today" sits inside the month, so one month-long
+ * fetch serves both and switching between them costs nothing; "all" means no bound.
+ */
+export function reportFromIso(range: ReportRange, now = new Date()): string | null {
+  if (range === "all") return null;
+  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+}
+
 export function inRange(iso: string, range: ReportRange, now = new Date()): boolean {
   const d = new Date(iso);
   if (range === "today") return d.toDateString() === now.toDateString();

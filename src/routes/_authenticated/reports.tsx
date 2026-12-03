@@ -3,9 +3,9 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
-import { expensesQuery, invoiceItemsQuery, invoicesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
-import { buildReport, inRange, invoiceProfit, lineProfit, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, invoiceProfit, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { openWhatsapp, printHtml, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -27,26 +27,23 @@ export const Route = createFileRoute("/_authenticated/reports")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(expensesQuery()), qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(paymentsQuery())]),
+    Promise.all([
+      qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso("month"))),
+      qc.ensureQueryData(expensesQuery()),
+      qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+    ]),
   component: Reports,
 });
 
 const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
 function Reports() {
-  const { data: invoiceHeaders } = useSuspenseQuery(invoicesQuery());
-  // Lines are loaded here only (the reports screen), not with the app's invoice list.
-  const { data: allItems } = useSuspenseQuery(invoiceItemsQuery());
-  const invoices = useMemo(() => {
-    const byInvoice = new Map<string, Invoice["invoice_items"]>();
-    for (const it of allItems) {
-      if (!it.invoice_id) continue;
-      const list = byInvoice.get(it.invoice_id);
-      if (list) list.push(it);
-      else byInvoice.set(it.invoice_id, [it]);
-    }
-    return invoiceHeaders.map((inv) => ({ ...inv, invoice_items: byInvoice.get(inv.id) ?? [] }));
-  }, [invoiceHeaders, allItems]);
+  const [range, setRange] = useState<ReportRange>("month");
+  // Only the period on screen, with its lines: this used to download every invoice and every
+  // line ever written (67k rows) and then filter it down to one month on the phone.
+  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
   const { data: expenses } = useSuspenseQuery(expensesQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -59,7 +56,6 @@ function Reports() {
     invoices
       .filter((i) => i.created_by === uid && new Date(i.created_at).getTime() >= monthStart)
       .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
-  const [range, setRange] = useState<ReportRange>("month");
   const [note, setNote] = useState("");
   const r = buildReport(invoices, expenses, products, range, new Date(), payments);
   const netSales = r.sales - r.returns;

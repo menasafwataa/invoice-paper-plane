@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
-import { deleteInvoice, invoiceQuery, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -26,8 +27,18 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc }, params }) =>
-    Promise.all([qc.ensureQueryData(invoiceQuery(params.id)), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers"))]),
+  loader: async ({ context: { queryClient: qc }, params }) => {
+    // One invoice needs that party's history and its own returns, not the company's whole history.
+    const invoice = await qc.ensureQueryData(invoiceQuery(params.id));
+    return Promise.all([
+      qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(partiesQuery("customers")),
+      qc.ensureQueryData(partiesQuery("suppliers")),
+      qc.ensureQueryData(invoiceReturnsQuery(params.id)),
+      invoice?.party_id ? qc.ensureQueryData(partyInvoicesQuery(invoice.party_id)) : null,
+    ]);
+  },
   component: InvoiceDetail,
 });
 
@@ -35,7 +46,13 @@ function InvoiceDetail() {
   const { id } = Route.useParams();
   const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: allInvoices } = useSuspenseQuery(invoicesQuery());
+  const { data: returns } = useSuspenseQuery(invoiceReturnsQuery(id));
+  // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
+  // of the history. It stays empty for a cash invoice with no party.
+  const { data: partyInvoices = [] } = useQuery({
+    ...partyInvoicesQuery(invoice?.party_id ?? ""),
+    enabled: !!invoice?.party_id,
+  });
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -56,9 +73,9 @@ function InvoiceDetail() {
   const items = invoice.invoice_items ?? [];
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
-  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, allInvoices, payments, purchaseSide ? "supplier" : "customer");
+  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer");
 
-  const hasReturns = allInvoices.some((i) => i.ref_invoice_id === invoice.id);
+  const hasReturns = returns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
@@ -66,8 +83,11 @@ function InvoiceDetail() {
     setBusy(true);
     try {
       await deleteInvoice(invoice.id);
-      qc.removeQueries({ queryKey: ["invoice", invoice.id] });
-      await qc.invalidateQueries();
+      // The row is gone on the server: take it out of the lists already on the phone and refresh
+      // the totals in the background. This used to wait for a full refetch of every invoice and
+      // payment, which is what made deleting an invoice feel like a download.
+      forgetInvoice(qc, invoice.id);
+      refreshAfterInvoiceChange(qc);
       toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });
     } catch (e) {

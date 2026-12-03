@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, invoiceBalance, reportFromIso } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -187,7 +187,6 @@ describe("whatsapp link", () => {
   });
 });
 
-import { invoiceBalance } from "./accounting";
 describe("invoiceBalance", () => {
   const p = (o: Partial<Payment>): Payment => ({ id: "p", party_type: "customer", party_id: "c1", party_name: null, amount: 0, notes: null, created_at: "2026-11-01T00:00:00Z", ...o } as Payment);
   it("previous + unpaid part = current, ignoring later records", () => {
@@ -254,5 +253,33 @@ describe("partyBalanceMap", () => {
       }
     }
     expect(balanceFromMap(map, "customer", "nobody", 0)).toBe(0);
+  });
+});
+
+describe("one party's history is enough for one invoice", () => {
+  const all = [
+    inv({ id: "a", party_id: "c1", total: 100, paid_amount: 40, created_at: "2026-11-01T10:00:00Z" }),
+    inv({ id: "b", party_id: "c1", total: 200, paid_amount: 0, created_at: "2026-11-05T10:00:00Z" }),
+    inv({ id: "c", party_id: "c2", total: 900, paid_amount: 0, created_at: "2026-11-03T10:00:00Z" }),
+    inv({ id: "d", party_id: "s1", invoice_type: "purchase", total: 500, paid_amount: 100, created_at: "2026-11-04T10:00:00Z" }),
+  ];
+  const payments = [
+    { id: "p1", party_type: "customer", party_id: "c1", party_name: "عميل", amount: 50, notes: null, created_at: "2026-11-04T10:00:00Z" },
+  ] as Payment[];
+
+  it("gives the same balance from the party's invoices as from all of them", () => {
+    const one = all.find((i) => i.id === "b")!;
+    const partyOnly = all.filter((i) => i.party_id === "c1");
+    expect(invoiceBalance(one, 0, partyOnly, payments, "customer")).toEqual(invoiceBalance(one, 0, all, payments, "customer"));
+  });
+
+  it("starts a report range at the first of the month, and leaves all of history unbounded", () => {
+    const now = new Date(2026, 11, 3, 13, 0, 0);
+    const from = reportFromIso("month", now);
+    expect(from).not.toBeNull();
+    expect(new Date(from!).getDate()).toBe(1);
+    expect(new Date(from!).getMonth()).toBe(11);
+    expect(reportFromIso("today", now)).toBe(from);
+    expect(reportFromIso("all", now)).toBeNull();
   });
 });
