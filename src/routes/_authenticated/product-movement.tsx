@@ -3,7 +3,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { openWhatsapp, reportHtml } from "@/lib/share";
+import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
@@ -77,8 +77,9 @@ function ProductMovement() {
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
           .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}`] as [string, string]] : []),
         settings.currency,
-        null,
+        logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
+        [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "),
       );
     return (
       <div>
