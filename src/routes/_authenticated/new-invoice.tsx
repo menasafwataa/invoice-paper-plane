@@ -535,15 +535,15 @@ function NewInvoice() {
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
       if (!editing) {
-        // A sale for a customer is that day's visit. Never worth failing a saved invoice for.
-        try {
-          // The saved invoice carries the customer the database created for a newly typed name.
-          if (await recordVisitForInvoice({ invoice_type: inv.invoice_type, party_id: inv.party_id, party_name: inv.party_name ?? "" })) {
-            await qc.invalidateQueries({ queryKey: ["visits"] });
-          }
-        } catch {
-          /* the invoice is saved; the visit can still be logged by hand */
-        }
+        // A visit is a side effect of the sale, not part of saving it. The invoice is done the moment
+        // the server has it, so this runs after the screen has moved on: a slow visit write can never
+        // hold «جاري الحفظ» or the confirmation. The saved invoice carries the customer the database
+        // created for a newly typed name.
+        void recordVisitForInvoice({ invoice_type: inv.invoice_type, party_id: inv.party_id, party_name: inv.party_name ?? "" })
+          .then((wrote) => {
+            if (wrote) void qc.invalidateQueries({ queryKey: ["visits"] });
+          })
+          .catch(() => undefined);
       }
       if (extraPaid > 0 && selected && !editing) {
         try {
@@ -559,9 +559,11 @@ function NewInvoice() {
         // Tell the managers a credit limit was overridden.
         pushNotification("credit_limit", `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`, inv.id).catch(() => undefined);
       }
-      await qc.invalidateQueries();
+      // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
+      // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
+      void qc.invalidateQueries();
     } catch {
       toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
     } finally {
