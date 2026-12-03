@@ -467,12 +467,37 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
 }
 
 /** A printable version of the reports page. */
-export function reportHtml(storeName: string, period: string, rows: Array<[string, string]>, currency: string, logoUrl?: string | null): string {
-  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join("");
-  return `${docOpen()}
-    <div class="head">${logoUrl ? `<img src="${escapeHtml(logoUrl)}" alt="" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : ""}<h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير")} — ${escapeHtml(period)} — ${formatDateTime(new Date().toISOString())}</p></div>
-    <table><tbody>${body}</tbody></table>
-    <p class="foot">${escapeHtml(currency)}</p>
+/**
+ * Report printout: the same boxed table as the receipt, so a shop that prints both sees one program.
+ * Header line with the logo, a title box, then the rows as bordered label/value cells with the money
+ * column right-aligned in its cell.
+ */
+/**
+ * The period report, on the same boxed sheet as the invoice it belongs to: identity line, a bordered
+ * title, bordered label/value boxes, then the numbers as bordered rows with the money right-aligned
+ * in its own cell. Same markup and type scale as the receipt, so the two printouts read as one set.
+ */
+export function reportHtml(
+  storeName: string,
+  period: string,
+  rows: Array<[string, string]>,
+  currency: string,
+  logoUrl?: string | null,
+  contact?: string | null,
+  footer?: string | null,
+): string {
+  const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  const day = new Date();
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
+  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
+  const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+    <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
+    <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
+    <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
+    <table><thead><tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
   </div>`;
 }
 

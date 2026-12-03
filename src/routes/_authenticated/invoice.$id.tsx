@@ -7,12 +7,8 @@ import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyIn
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { printViaBluetooth } from "@/lib/bluetooth-print";
-import { getPaper, getPrintRoute, mmToPx, printableWidthMm } from "@/lib/print-settings";
-import { escPosRaster } from "@/lib/thermal-ble";
-import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
-import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
+import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -156,75 +152,11 @@ function InvoiceDetail() {
     }
   };
 
-  /**
-   * Printing goes straight to the Bluetooth printer, because a phone's print dialog cannot see one.
-   * A4 keeps the print dialog (that is a real office printer), and every other failure says which
-   * failure it was instead of silently doing nothing.
-   */
-  /**
-   * The same receipt, handed to RawBT instead of the browser: the ESC/POS bytes we already build, or
-   * a JPEG of the same drawing when the receipt is too tall to fit in a link.
-   */
-  const printViaRawbt = async (thermal: "thermal80" | "thermal58") => {
-    try {
-      setPrinting(true);
-      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(thermal === "thermal58" ? 58 : 80), mmToPx(printableWidthMm(thermal)));
-      let link = rawbtLink(escPosRaster(canvas));
-      if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
-      if (!link.ok) {
-        toast.error(t("الفاتورة طويلة على رابط RawBT. استخدم «مشاركة PDF»."));
-        return;
-      }
-      openRawbt(link.url);
-    } catch (error) {
-      toast.error(failureText(error));
-    } finally {
-      setPrinting(false);
-    }
-  };
-
+  /** One tap: the receipt goes to paper through the same path every printed page uses. */
   const doPrint = async () => {
-    const paper = getPaper();
-    if (paper === "a4") {
-      printHtml(invoiceHtml(invoice, items, settings, bal));
-      return;
-    }
-    // The installed Android app has its own paired-printer route; it returns false in a browser.
-    if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
-    if (!bleSupported()) {
-      // No Web Bluetooth (iOS, or a browser without it): the print dialog still works, and the page
-      // is now sized to the roll, so it no longer comes out tiny on a full sheet.
-      printHtml(invoiceHtml(invoice, items, settings, bal));
-      return;
-    }
-    const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
-    if (getPrintRoute() === "rawbt" && rawbtSupported()) {
-      await printViaRawbt(thermal);
-      return;
-    }
     setPrinting(true);
     try {
-      let printer = savedPrinter();
-      if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
-      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm), mmToPx(printableWidthMm(thermal)));
-      try {
-        await printCanvasToSaved(canvas, printer);
-      } catch (error) {
-        // The browser forgets the printer after a while: pick it again, then print.
-        if (error instanceof ThermalPrintError && error.kind === "not-saved") {
-          printer = await pickPrinter(printer.widthMm);
-          await printCanvasToSaved(canvas, printer);
-        } else {
-          throw error;
-        }
-      }
-      toast.success(t("اتبعتت للطابعة"));
-    } catch (error) {
-      // The sentence says what happened; the action offers the route that does work on this printer.
-      toast.error(failureText(error), {
-        duration: 15000,
-        action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void printViaRawbt(thermal) } : undefined,
-      });
+      await printDoc(invoiceHtml(invoice, items, settings, bal), { text: invoiceText(invoice, settings, bal) });
     } finally {
       setPrinting(false);
     }
