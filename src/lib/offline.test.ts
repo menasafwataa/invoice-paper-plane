@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
-import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, withOfflineFallback } from "./offline-cache";
+import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
 
@@ -23,14 +23,14 @@ describe("offline queue", () => {
     const order: number[] = [];
     const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
     expect(order).toEqual([1, 2]);
-    expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, remaining: 0 });
   });
 
   it("keeps a failed entry with its error and continues", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     enqueueInvoice("u1", inv(2), [], 2000);
     const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
-    expect(r).toEqual({ sent: 1, failed: 1, remaining: 1 });
+    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, remaining: 1 });
     const left = readQueue("u1");
     expect(left[0]!.attempts).toBe(1);
     expect(left[0]!.lastError).toBe("rejected");
@@ -39,7 +39,7 @@ describe("offline queue", () => {
   it("does nothing while offline", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
-    expect(r).toEqual({ sent: 0, failed: 0, remaining: 1 });
+    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, remaining: 1 });
   });
 
   it("ignores corrupt storage", () => {
@@ -112,5 +112,40 @@ describe("extra payment with queued invoice", () => {
     const r = await flushQueue("u1", send, () => true, sp);
     expect(invoices).toBe(1);
     expect(r.remaining).toBe(0);
+  });
+});
+
+describe("a copy served from the device says so", () => {
+  const USER = "u-stale";
+  const offline = (on: boolean) => Object.defineProperty(navigator, "onLine", { value: on, configurable: true });
+
+  beforeEach(() => {
+    localStorage.clear();
+    offline(true);
+  });
+
+  const seed = async (key: string, data: unknown) => {
+    localStorage.setItem(offlineStorageKey(USER), serializeSnapshot({ [key]: { data, savedAt: 1700000000000 } } as never));
+    localStorage.setItem(offlineLastUserStorageKey(), USER);
+    offline(false);
+    return withOfflineFallback(key as never, async () => { throw new Error("no network"); }, [] as never);
+  };
+
+  it("marks the key and its saved time when the network cannot answer", async () => {
+    const seen: number[] = [];
+    const off = subscribeServedCopies(() => seen.push(servedCopiesSnapshot().length));
+    const value = await seed("home_summary", { today_sales: 5 });
+    expect(value).toEqual({ today_sales: 5 });
+    expect(servedCopiesSnapshot()).toEqual([{ key: "home_summary", savedAt: 1700000000000 }]);
+    expect(seen.length).toBeGreaterThan(0);
+    off();
+  });
+
+  it("clears the mark as soon as a live answer arrives", async () => {
+    await seed("products", [1]);
+    expect(servedCopiesSnapshot().some((c) => c.key === "products")).toBe(true);
+    offline(true);
+    await withOfflineFallback("products", async () => [2]);
+    expect(servedCopiesSnapshot().some((c) => c.key === "products")).toBe(false);
   });
 });

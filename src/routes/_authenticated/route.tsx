@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
+import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { saveInvoice, savePayment, settingsQuery } from "@/lib/data";
+import { saveInvoice, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
@@ -58,17 +59,28 @@ function AppLayout() {
   useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
 
   useEffect(() => {
-    const count = () => setPending(readQueue(user.id).length);
+    // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
+    const waiting = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const count = () => setPending(waiting());
     let flushing = false;
     const flush = async () => {
       if (flushing || !navigator.onLine || readQueue(user.id).length === 0) return;
       flushing = true;
       try {
-        const r = await flushQueue(user.id, (inv, items) => saveInvoice(inv, items), undefined, (p) => savePayment(p));
+        const r = await flushQueue(
+          user.id,
+          (inv, items) => saveInvoice(inv, items),
+          undefined,
+          (p) => savePayment(p),
+          (id, inv, items) => updateInvoice(id, inv, items),
+        );
         if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
-          await qc.invalidateQueries();
         }
+        if (r.updated > 0) {
+          toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
+        }
+        if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
         if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
       } finally {
         flushing = false;
@@ -135,6 +147,7 @@ function AppLayout() {
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
       <main className={showTabs ? "pb-24" : "pb-6"}>
+        <StaleDataBanner />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}

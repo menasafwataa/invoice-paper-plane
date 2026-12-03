@@ -10,7 +10,8 @@ import type { Invoice, Product } from "./types";
 export type PendingInvoice = Invoice & { pending: true; localId: string; lastError?: string | undefined };
 
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
-  return queue.filter((q) => !q.invoiceSent).map((q) => ({
+  // An edit is not a new invoice: it changes one that is already on the server.
+  return queue.filter((q) => q.kind !== "update" && !q.invoiceSent).map((q) => ({
     id: q.localId,
     localId: q.localId,
     pending: true as const,

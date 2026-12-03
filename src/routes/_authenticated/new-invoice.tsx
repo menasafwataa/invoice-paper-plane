@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner";
 import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { enqueueInvoice } from "@/lib/offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate } from "@/lib/offline-queue";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
@@ -47,8 +47,13 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
   loaderDeps: ({ search }) => ({ edit: search.edit, copy: search.copy, return_of: search.return_of }),
   loader: ({ context: { queryClient: qc }, deps }) =>
     Promise.all([
-      // Editing, duplicating or returning needs the invoice's LINES, so that one query loads here.
-      deps.edit || deps.copy || deps.return_of ? qc.ensureQueryData(invoicesFullQuery()) : Promise.resolve(null),
+      // Editing reads that ONE invoice with its lines, which also survives with no connection (the
+      // copy saved when it was opened). Duplicating or returning needs the whole history's lines.
+      deps.edit
+        ? qc.ensureQueryData(invoiceQuery(deps.edit)).catch(() => null)
+        : deps.copy || deps.return_of
+          ? qc.ensureQueryData(invoicesFullQuery()).catch(() => null)
+          : Promise.resolve(null),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(promotionsQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
@@ -114,10 +119,13 @@ function NewInvoice() {
   const isSale = kind === "sale" || isQuote;
   const isPurchase = kind === "purchase" || kind === "purchase_return";
   const needsLines = !!(edit || copy || return_of);
-  // The invoice list is headers-only; these three flows need the lines, so they read the full copy.
-  const { data: fullInvoices } = useQuery({ ...invoicesFullQuery(), enabled: needsLines });
+  // The invoice list is headers-only; duplicating and returning need the lines of the whole history.
+  const { data: fullInvoices } = useQuery({ ...invoicesFullQuery(), enabled: !!(copy || return_of) });
   const lineInvoices = needsLines && fullInvoices ? fullInvoices : invoices;
-  const editing = edit ? lineInvoices.find((i) => i.id === edit) ?? null : null;
+  // An edit reads its own invoice (with lines) - the loader already put it in the cache, so the form
+  // starts filled even with no connection.
+  const { data: editTarget } = useQuery({ ...invoiceQuery(edit ?? ""), enabled: !!edit });
+  const editing = edit ? editTarget ?? lineInvoices.find((i) => i.id === edit) ?? null : null;
   const source = return_of ? lineInvoices.find((i) => i.id === return_of) ?? null : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
   const copying = copy ? lineInvoices.find((i) => i.id === copy) ?? null : null;
@@ -480,6 +488,25 @@ function NewInvoice() {
         ref_invoice_id: source?.id ?? null,
         warehouse_id: warehouseId || null,
       };
+      if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
+        // No connection: the edit waits on the device and goes in when the signal returns. The
+        // screens show the edited figures now, so the receipt he prints matches what he saved.
+        const { data: u } = await supabase.auth.getSession();
+        const uid = u.session?.user.id;
+        if (uid) {
+          enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now());
+          const merged = {
+            ...editing,
+            ...payload,
+            invoice_items: items.map((it) => ({ ...it, total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0) })),
+          } as unknown as Invoice;
+          qc.setQueryData(["invoice", editing.id], merged);
+          rememberInvoice(qc, merged);
+          toast.success(t("لا يوجد اتصال — التعديل محفوظ على الجهاز وسيُرسل تلقائياً عند عودة الإنترنت"));
+          navigate({ to: "/invoice/$id", params: { id: editing.id } });
+          return;
+        }
+      }
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
         const { data: u } = await supabase.auth.getSession();
         const uid = u.session?.user.id;
