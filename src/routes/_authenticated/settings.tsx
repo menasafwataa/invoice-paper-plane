@@ -2,11 +2,15 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, Bell, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { Building2, Bell, Headset, MessageCircle, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
+import { openWhatsapp } from "@/lib/share";
+
+/** Technical support WhatsApp (the app owner's number). */
+const SUPPORT_WHATSAPP = "+201227525066";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
@@ -47,6 +51,10 @@ function Section({ icon, title, hint, children }: { icon: ReactNode; title: stri
       {children}
     </section>
   );
+}
+
+function GroupLabel({ children }: { children: ReactNode }) {
+  return <h2 className="px-1 pt-3 text-xs font-bold text-muted-foreground">{children}</h2>;
 }
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -210,6 +218,7 @@ function SettingsPage() {
     <div>
       <PageHeader title={t("الإعدادات")} subtitle={<span dir="ltr">{user.email}</span>} />
       <div className="space-y-3">
+        <GroupLabel>{t("عام")}</GroupLabel>
         <Section icon={<Languages className="size-5 text-primary" />} title={t("اللغة")} hint={t("لغة شاشات البرنامج والفواتير المطبوعة والمشاركة")}>
           <Select value={getLang()} onValueChange={(v) => void changeLanguage(v as Lang)} disabled={langBusy}>
             <SelectTrigger aria-label={t("اللغة")}><SelectValue /></SelectTrigger>
@@ -252,6 +261,7 @@ function SettingsPage() {
           </div>
         </Section>
 
+        <GroupLabel>{t("الشركة والفريق")}</GroupLabel>
         <Section icon={<Building2 className="size-5 text-primary" />} title={t("بيانات الشركة")} hint={t("تظهر في فواتير البيع والشراء عند الطباعة والمشاركة")}>
           <Field label={t("اسم الشركة *")}><Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder={t("مثال: شركة النور للتوزيع")} /></Field>
           <Field label={t("الهاتف")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" /></Field>
@@ -291,6 +301,11 @@ function SettingsPage() {
           </div>
         </Section>
 
+        <TeamSection />
+
+        <NotifySection />
+
+        <GroupLabel>{t("الطباعة")}</GroupLabel>
         <Section icon={<Printer className="size-5 text-info" />} title={t("الطباعة")} hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}>
           <div className="grid grid-cols-3 gap-2">
             {PAPERS.map((p) => (
@@ -302,8 +317,12 @@ function SettingsPage() {
           <p className="text-xs text-muted-foreground">{t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}</p>
         </Section>
 
-        <TeamSection />
+        <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
+          <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
+        </Section>
 
+
+        <GroupLabel>{t("الأمان")}</GroupLabel>
         <Section icon={<Lock className="size-5 text-success" />} title={t("قفل البرنامج برقم سري")} hint={t("يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.")}>
           <div className="grid grid-cols-2 gap-2">
             <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}><Lock /> {t("تفعيل القفل")}</Button>
@@ -337,7 +356,13 @@ function SettingsPage() {
           )}
         </Section>
 
-        <NotifySection />
+
+        <GroupLabel>{t("الدعم والخصوصية")}</GroupLabel>
+        <Section icon={<Headset className="size-5 text-primary" />} title={t("الدعم الفني")} hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا واتساب")}>
+          <Button variant="outline" className="w-full" onClick={() => openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)}>
+            <MessageCircle /> {t("تواصل واتساب")}
+          </Button>
+        </Section>
 
         <Section icon={<ShieldCheck className="size-5 text-success" />} title={t("الخصوصية وبياناتك")}>
           <Link to="/privacy" className="block text-sm font-semibold text-primary">{t("سياسة الخصوصية")}</Link>
@@ -351,9 +376,6 @@ function SettingsPage() {
           </Button>
         </Section>
 
-        <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>
-          <Textarea value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")} />
-        </Section>
 
         <Button size="xl" className="w-full" onClick={save} disabled={saving}>
           <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
