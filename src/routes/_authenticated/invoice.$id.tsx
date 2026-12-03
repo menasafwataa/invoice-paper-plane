@@ -10,7 +10,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printViaBluetooth } from "@/lib/bluetooth-print";
 import { getPaper } from "@/lib/print-settings";
-import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
+import { ThermalPrintError, bleSupported, failureDetail, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -177,7 +177,11 @@ function InvoiceDetail() {
     try {
       const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
       let printer = savedPrinter();
-      if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
+      if (!printer) {
+        // Say what the picker is about to show, so an empty list is read as information, not a mystery.
+        toast.info(t("هتفتح قايمة أجهزة البلوتوث. اختار XP-P323B. لو مش ظاهرة في القايمة، اقفل أي تطبيق أو موبايل تاني متوصل بالطابعة، واقفل الطابعة وافتحها وجرب تاني."), { duration: 10000 });
+        printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
+      }
       const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm));
       try {
         await printCanvasToSaved(canvas, printer);
@@ -192,7 +196,11 @@ function InvoiceDetail() {
       }
       toast.success(t("اتبعتت للطابعة"));
     } catch (error) {
-      toast.error(failureText(error), { duration: 8000 });
+      // The sentence is for him; the detail underneath is the cause, so a screenshot of the phone
+      // says which stage failed and what the browser threw.
+      const detail = failureDetail(error);
+      console.warn("[print]", detail);
+      toast.error(failureText(error), { description: detail || undefined, duration: 15000 });
     } finally {
       setPrinting(false);
     }

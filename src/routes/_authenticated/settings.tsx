@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
-import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
+import { bleSupported, failureDetail, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
@@ -364,7 +364,9 @@ function SettingsPage() {
                     setPrinterState(await pickPrinter(paper === "thermal58" ? 58 : 80));
                     toast.success(t("اتحفظت الطابعة"));
                   } catch (error) {
-                    toast.error(failureText(error), { duration: 8000 });
+                    const detail = failureDetail(error);
+                    console.warn("[print]", detail);
+                    toast.error(failureText(error), { description: detail || undefined, duration: 15000 });
                   }
                 }}
               >

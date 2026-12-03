@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ThermalPrintError,
+  failureDetail,
+  pickPrinter,
   chunkBytes,
   classifyError,
   escPosRaster,
@@ -171,5 +173,105 @@ describe("the remembered printer", () => {
     savePrinter({ id: "dev-1", name: "", serviceUuid: "ff00", charUuid: "ff02", widthMm: 58 });
     forgetPrinter();
     expect(savedPrinter()).toBeNull();
+  });
+});
+
+/** A browser stand-in with just enough Bluetooth to drive the picker. */
+function fakeBluetooth(device: unknown) {
+  const bluetooth = {
+    requestDevice: async () => device,
+    getDevices: async () => [device],
+  };
+  Object.defineProperty(navigator, "bluetooth", { configurable: true, value: bluetooth });
+  return bluetooth;
+}
+
+function networkError(message = "GATT Server is disconnected. Cannot perform GATT operations.") {
+  return Object.assign(new Error(message), { name: "NetworkError" });
+}
+
+describe("picking a printer", () => {
+  afterEach(() => {
+    forgetPrinter();
+    // @ts-expect-error the property is added by the test
+    delete navigator.bluetooth;
+  });
+
+  it("remembers the printer it connected to", async () => {
+    const device = {
+      id: "dev-9",
+      name: "XP-P323B",
+      gatt: {
+        connect: async () => ({
+          getPrimaryServices: async () => [
+            {
+              uuid: "0000ff00-0000-1000-8000-00805f9b34fb",
+              getCharacteristics: async () => [character("0000ff02-0000-1000-8000-00805f9b34fb", { write: true })],
+            },
+          ],
+        }),
+      },
+    };
+    fakeBluetooth(device);
+    const printer = await pickPrinter(80);
+    expect(printer).toMatchObject({ id: "dev-9", name: "XP-P323B", charUuid: "0000ff02-0000-1000-8000-00805f9b34fb", widthMm: 80 });
+    expect(savedPrinter()).toEqual(printer);
+  });
+
+  it("says which stage failed and keeps the browser's own error", async () => {
+    fakeBluetooth({
+      id: "dev-1",
+      name: "XP-P323B",
+      gatt: {
+        connect: async () => {
+          throw networkError();
+        },
+        disconnect: () => undefined,
+      },
+    });
+    const error = await pickPrinter(80).catch((e) => e);
+    expect(error).toBeInstanceOf(ThermalPrintError);
+    expect((error as ThermalPrintError).kind).toBe("connect");
+    const detail = failureDetail(error);
+    expect(detail).toContain("NetworkError");
+    expect(detail).toContain("stage=connect");
+    expect(detail).toContain("XP-P323B");
+  });
+
+  it("says when the printer connects but offers nothing to write to", async () => {
+    fakeBluetooth({
+      id: "dev-2",
+      name: "XP-P323B",
+      gatt: {
+        connect: async () => ({
+          getPrimaryServices: async () => [
+            { uuid: "0000180a-0000-1000-8000-00805f9b34fb", getCharacteristics: async () => [character("00002a29", {})] },
+          ],
+        }),
+        disconnect: () => undefined,
+      },
+    });
+    const error = await pickPrinter(80).catch((e) => e);
+    expect((error as ThermalPrintError).kind).toBe("no-writable");
+    const detail = failureDetail(error);
+    expect(detail).toContain("services=0000180a");
+    expect(detail).toContain("writable=none");
+  });
+
+  it("does not retry a printer that simply has nothing to write to", async () => {
+    let connects = 0;
+    fakeBluetooth({
+      id: "dev-3",
+      name: "",
+      gatt: {
+        connect: async () => {
+          connects += 1;
+          return { getPrimaryServices: async () => [] };
+        },
+        disconnect: () => undefined,
+      },
+    });
+    await pickPrinter(58).catch(() => undefined);
+    expect(connects).toBe(1);
   });
 });

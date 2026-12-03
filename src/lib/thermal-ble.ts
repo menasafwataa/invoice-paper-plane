@@ -32,7 +32,8 @@ export type PrintFailure =
 
 const MESSAGES: Record<PrintFailure, string> = {
   unsupported: "المتصفح ده مش بيدعم الطباعة على البلوتوث. افتح البرنامج في كروم على أندرويد.",
-  cancelled: "مختارتش طابعة. دوس طباعة واختار الطابعة من القايمة.",
+  cancelled:
+    "قايمة الأجهزة اتفتحت ومختارتيش جهاز. لو XP-P323B مش ظاهرة في القايمة خالص، يبقى الطابعة مش بتعلن عن نفسها كـ Bluetooth LE — الحل ساعتها RawBT أو كابل USB.",
   permission: "كروم رفض الوصول للبلوتوث. لازم تسمح للبرنامج بـ«الأجهزة القريبة» من إعدادات الموقع.",
   connect: "مقدرتش أوصل بالطابعة. اتأكد إنها شغالة وجنبك، ومش متوصلة بموبايل أو تطبيق تاني.",
   "no-writable": "الطابعة اتوصلت بس مش بتقبل أوامر الطباعة من المتصفح. دي طابعة بلوتوث قديم (Classic) غالبًا.",
@@ -58,6 +59,17 @@ export function failureText(error: unknown): string {
   if (error instanceof ThermalPrintError) return error.message;
   if (error instanceof Error) return error.message;
   return MESSAGES.write;
+}
+
+/**
+ * The technical half of a failure: which stage stopped, the exact error the browser threw, and what
+ * the printer said about itself. Shown small under the sentence so a screenshot of the phone carries
+ * the cause, not just the symptom.
+ */
+export function failureDetail(error: unknown): string {
+  if (error instanceof ThermalPrintError) return error.detail;
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  return "";
 }
 
 // Services a thermal printer may expose. Chrome only lets the page touch services it asked for.
@@ -137,7 +149,7 @@ type GattCharacteristic = {
 };
 type GattService = { uuid: string; getCharacteristics: () => Promise<GattCharacteristic[]> };
 type GattServer = { connected: boolean; connect: () => Promise<GattServer>; getPrimaryServices: () => Promise<GattService[]>; disconnect: () => void };
-type BluetoothDevice = { id: string; name?: string; gatt?: { connect: () => Promise<GattServer> } };
+type BluetoothDevice = { id: string; name?: string; gatt?: { connect: () => Promise<GattServer>; disconnect?: () => void; connected?: boolean } };
 type BluetoothLike = {
   requestDevice: (o: { acceptAllDevices?: boolean; optionalServices?: string[] }) => Promise<BluetoothDevice>;
   getDevices?: () => Promise<BluetoothDevice[]>;
@@ -170,10 +182,35 @@ export function classifyError(error: unknown): PrintFailure {
   }
 }
 
-function wrap(error: unknown): ThermalPrintError {
-  if (error instanceof ThermalPrintError) return error;
+/** Where in the sequence a print stopped: the picker, the GATT connect, the service search, or a write. */
+export type PrintStage = "pick" | "connect" | "services" | "characteristics" | "write";
+
+type Context = { stage: PrintStage; device?: BluetoothDevice; services?: string[]; chars?: string[] };
+
+/** One line that says where it stopped and what the printer looked like, for a screenshot. */
+export function contextLine(context: Context): string {
+  const parts = [`stage=${context.stage}`];
+  if (context.device) parts.push(`device=${context.device.name || "(no name)"} id=${context.device.id}`);
+  if (context.services) parts.push(`services=${context.services.length ? context.services.join(",") : "none"}`);
+  if (context.chars) parts.push(`writable=${context.chars.length ? context.chars.join(",") : "none"}`);
+  return parts.join(" ");
+}
+
+function wrap(error: unknown, context?: Context): ThermalPrintError {
+  const line = context ? contextLine(context) : "";
+  if (error instanceof ThermalPrintError) {
+    return line ? new ThermalPrintError(error.kind, [error.detail, line].filter(Boolean).join(" | ")) : error;
+  }
   const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return new ThermalPrintError(classifyError(error), detail);
+  return new ThermalPrintError(classifyError(error), [detail, line].filter(Boolean).join(" | "));
+}
+
+/** A connect that never answers is a failure too: it must not leave the button spinning forever. */
+const CONNECT_TIMEOUT_MS = 12_000;
+const DISCOVERY_TIMEOUT_MS = 8_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => ThermalPrintError): Promise<T> {
+  return Promise.race([work, new Promise<T>((_, reject) => setTimeout(() => reject(onTimeout()), ms))]);
 }
 
 /** Finds the characteristic the page can write to, preferring the usual printer ones. */
@@ -189,23 +226,59 @@ export function pickWriteCharacteristic(services: GattService[], chars: GattChar
   return onPrinterService ?? writable[0] ?? null;
 }
 
-async function connect(device: BluetoothDevice): Promise<{ server: GattServer; serviceUuid: string; char: GattCharacteristic }> {
-  if (!device.gatt) throw new ThermalPrintError("connect", "device has no GATT");
-  const server = await device.gatt.connect();
-  const services = (await server.getPrimaryServices()) ?? [];
-  const chars: GattCharacteristic[] = [];
-  for (const service of services) {
+async function connectOnce(device: BluetoothDevice): Promise<{ server: GattServer; serviceUuid: string; char: GattCharacteristic }> {
+  if (!device.gatt) throw new ThermalPrintError("connect", `stage=connect device has no GATT | device=${device.name || "(no name)"} id=${device.id}`);
+  let stage: PrintStage = "connect";
+  try {
+    const server = await withTimeout(device.gatt.connect(), CONNECT_TIMEOUT_MS, () => new ThermalPrintError("connect", `connect did not answer within ${CONNECT_TIMEOUT_MS}ms`));
+    stage = "services";
+    const services = (await withTimeout(server.getPrimaryServices(), DISCOVERY_TIMEOUT_MS, () => new ThermalPrintError("no-writable", `service discovery did not answer within ${DISCOVERY_TIMEOUT_MS}ms`))) ?? [];
+    const serviceUuids = services.map((s) => s.uuid);
+    stage = "characteristics";
+    const chars: GattCharacteristic[] = [];
+    for (const service of services) {
+      try {
+        const list = (await service.getCharacteristics()) ?? [];
+        chars.push(...list);
+      } catch {
+        /* a service the page cannot read: skip it, another one may be the printer */
+      }
+    }
+    const writable = chars.filter((c) => c.properties.write || c.properties.writeWithoutResponse).map((c) => c.uuid);
+    const char = pickWriteCharacteristic(services, chars);
+    if (!char) {
+      // Connected, but the printer offers nothing to write to: this is the Classic-only shape.
+      throw new ThermalPrintError("no-writable", `connected, no writable characteristic | ${contextLine({ stage, device, services: serviceUuids, chars: writable })}`);
+    }
+    const serviceUuid = services.find((s) => s.uuid)?.uuid ?? "";
+    return { server, serviceUuid, char };
+  } catch (error) {
+    throw wrap(error, { stage, device });
+  }
+}
+
+/**
+ * One retry. Android's Bluetooth stack fails the first connect often (GATT error 133) when the
+ * printer is still held by the previous connection, and a clean disconnect plus a moment's pause
+ * usually gets through on the second try.
+ */
+async function connect(device: BluetoothDevice, attempts = 2): Promise<{ server: GattServer; serviceUuid: string; char: GattCharacteristic }> {
+  let last: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const list = (await service.getCharacteristics()) ?? [];
-      chars.push(...list);
-    } catch {
-      /* a service the page cannot read: skip it, another one may be the printer */
+      return await connectOnce(device);
+    } catch (error) {
+      last = error;
+      if (error instanceof ThermalPrintError && (error.kind === "no-writable" || error.kind === "unsupported")) throw error;
+      try {
+        device.gatt?.disconnect?.();
+      } catch {
+        /* nothing to disconnect */
+      }
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 600));
     }
   }
-  const char = pickWriteCharacteristic(services, chars);
-  if (!char) throw new ThermalPrintError("no-writable", services.map((s) => s.uuid).join(","));
-  const serviceUuid = services.find((s) => s.uuid)?.uuid ?? "";
-  return { server, serviceUuid, char };
+  throw wrap(last);
 }
 
 /**
@@ -218,13 +291,13 @@ export async function pickPrinter(widthMm: 58 | 80): Promise<Printer> {
   try {
     device = await bt.requestDevice({ acceptAllDevices: true, optionalServices: PRINTER_SERVICES });
   } catch (error) {
-    throw wrap(error);
+    throw wrap(error, { stage: "pick" });
   }
   let connected: Awaited<ReturnType<typeof connect>>;
   try {
     connected = await connect(device);
   } catch (error) {
-    throw wrap(error);
+    throw wrap(error, { stage: "connect", device });
   }
   const printer: Printer = {
     id: device.id,
@@ -320,7 +393,7 @@ async function writeAll(char: GattCharacteristic, bytes: Uint8Array): Promise<vo
         }
         return;
       }
-      throw wrap(error);
+      throw wrap(error, { stage: "write" });
     }
   }
 }
