@@ -29,7 +29,18 @@ export const productsQuery = () =>
   queryOptions({ queryKey: ["products"], queryFn: () => withOfflineFallback("products", () => fetchAllRows<Product>("products", "*", "name", true)) });
 
 export const partiesQuery = (kind: PartyKind) =>
-  queryOptions({ queryKey: [kind], queryFn: () => withOfflineFallback(kind, () => fetchAllRows<Party>(kind, "*", "name", true)) });
+  queryOptions({
+    queryKey: [kind],
+    queryFn: () => withOfflineFallback(kind, async () => {
+      const rows = await fetchAllRows<Party>(kind, "*", "name", true);
+      // A rep's balances come from his own invoices and vouchers only, so the company-wide
+      // opening balance is hidden from him (it is one number on the shared customer row).
+      const { data: u } = await supabase.auth.getUser();
+      const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members").select("role").eq("user_id", u.user?.id ?? "").maybeSingle();
+      if (me?.role !== "rep") return rows;
+      return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
+    }),
+  });
 
 /**
  * Invoice HEADERS only. This is what the app loads on start: with 10k invoices, adding
@@ -421,6 +432,21 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
 type RpcResult = { data: unknown; error: { code?: string | null; message?: string | null } | null };
 const callRpc = (fn: string, args: Record<string, unknown>): Promise<RpcResult> =>
   (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<RpcResult> }).rpc(fn, args);
+
+/**
+ * The customer's real credit limit and full company balance (opening balance included), for a rep
+ * whose own screens hide both. Null when offline or the call fails: the caller skips the warning.
+ */
+export async function customerCreditStatus(customerId: string): Promise<{ credit_limit: number; balance: number } | null> {
+  try {
+    const { data, error } = await callRpc("customer_credit_status", { p_customer: customerId });
+    if (error || !data) return null;
+    const d = data as { credit_limit?: number | string; balance?: number | string };
+    return { credit_limit: Number(d.credit_limit ?? 0), balance: Number(d.balance ?? 0) };
+  } catch {
+    return null;
+  }
+}
 
 /** A name the company already uses: the database's unique index refused it. */
 export class DuplicateNameError extends Error {}
