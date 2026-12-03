@@ -136,7 +136,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -176,92 +176,113 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   </div>`;
 }
 
-const THERMAL_INVOICE_CSS = `<style>
-  /* Designed at 72mm (272 CSS px): two lines per item, so nothing has to fight for five columns. */
-  .rc{font-size:14px;line-height:1.32;color:#000;padding:0;margin:0}
-  .rc .top{text-align:center;padding:0 3px}
-  .rc .top img{max-height:52px;max-width:52mm;margin-bottom:2px}
-  .rc .store{font-size:20px;font-weight:800;line-height:1.2}
+const RECEIPT_TABLE_CSS = `<style>
+  /* Boxed table, like the shop's old program: nothing floats, every value sits in a cell. */
+  .rc{font-size:12px;line-height:1.3;color:#000;padding:0;margin:0}
+  .rc .id{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px 4px}
+  .rc .id .logo{max-height:44px;max-width:40mm}
+  .rc .who{text-align:start;min-width:0}
+  .rc .store{font-size:15px;font-weight:800;line-height:1.2}
   .rc .sub{font-size:11px;margin-top:1px}
-  .rc .meta{display:flex;justify-content:space-between;gap:4px;margin-top:5px;padding:4px 3px 0;border-top:2px solid #000;font-size:12px}
-  .rc .party{margin:7px 0 3px;padding:0 3px;font-size:14px;font-weight:700}
-  .rc .items{margin-top:4px}
-  .rc .it{padding:3px 3px;border-bottom:1px dotted #000}
-  .rc .nm{font-size:15px;font-weight:700;line-height:1.25}
-  .rc .idx{direction:ltr;unicode-bidi:isolate;font-weight:800;margin-inline-end:2px}
-  .rc .calc{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:2px}
-  .rc .calc .tot{font-size:15px;font-weight:800}
-  .rc .note{display:block;font-size:11px}
-  .rc .empty{font-size:13px;padding:4px 0}
-  .rc .sum{margin-top:5px}
-  .rc .row{display:flex;justify-content:space-between;gap:6px;font-size:13px;padding:1.5px 3px}
-  .rc .row .v{font-weight:700;white-space:nowrap}
-  .rc .row.big{font-size:17px;font-weight:800;border-top:1px solid #000;margin-top:3px;padding-top:4px}
-  .rc .row.last{border-top:3px double #000;font-size:18px;font-weight:800;margin-top:2px;padding-top:4px}
-  .rc .ft{margin-top:8px;padding:5px 3px 0;border-top:1px solid #000;text-align:center;font-size:11px}
+  .rc .title{border:1px solid #000;text-align:center;font-size:13px;font-weight:700;padding:4px 3px}
+  .rc .kv{display:flex;border:1px solid #000;margin-top:-1px}
+  .rc .kv .k{flex:1;padding:3px 5px;text-align:start;white-space:nowrap}
+  .rc .kv .v{width:46%;padding:3px 5px;text-align:center;border-inline-start:1px solid #000;word-break:break-word}
+  .rc table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:-1px}
+  .rc th,.rc td{border:1px solid #000;padding:3px 2px;font-size:12px;vertical-align:middle}
+  .rc th{font-weight:700;text-align:center;background:#fff;color:#000}
+  .rc td{text-align:center}
+  .rc td.name{text-align:start;font-weight:600;word-break:break-word}
+  .rc td.money{text-align:right;font-weight:700}
+  .rc tr.tot td{font-weight:800}
+  .rc .note{display:block;font-size:10px;font-weight:400}
+  .rc .acc{margin-top:-1px}
+  .rc .acc .k,.rc .acc .v{font-weight:700}
+  .rc .ft{margin-top:4px;padding:0 3px;font-size:11.5px;text-align:start}
+  .rc .notes{padding:2px 3px 0;font-size:11px}
+</style>`;
+
+/** Kept for the quotation print, which still uses the older compact markup. */
+const QUOTE_THERMAL_CSS = `<style>
+  .inv2t{font-size:12px;line-height:1.3;color:#000}
+  .inv2t .hd{text-align:center;border-bottom:1px solid #000;padding-bottom:4px;margin-bottom:4px}
+  .inv2t .hd h2{margin:0;font-size:16px}
+  .inv2t .hd p{margin:1px 0;font-size:11px}
+  .inv2t table{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}
+  .inv2t th,.inv2t td{border:1px solid #000;padding:2px}
+  .inv2t .note{display:block;font-size:9px}
 </style>`;
 
 /**
- * Thermal receipt, drawn for the roll rather than squeezed into it.
+ * Thermal receipt, drawn as the boxed table the shop already reads: identity on one line, a title
+ * box, three label/value boxes, the item table with its own totals row, the account block, and the
+ * salesperson's line at the foot with no border.
  *
- * An 80mm roll gives 72mm of printing, which is 272 CSS pixels at 96dpi. Five columns do not fit
- * there in any readable way, so each item takes two lines: the name at the largest body size, and
- * quantity × price with the line total beneath it. Separators are dotted rules, not a grid, and the
- * money block ends with the running balance at double size, so the eye lands on what he is owed.
- * Latin digits like the A4; the account block shows only for an invoice with a customer or supplier.
+ * An 80mm roll prints 72mm, which is 272 CSS pixels at 96dpi. The five columns keep their cells and
+ * their borders, and the money column is right-aligned inside its cell so the numbers line up down
+ * the page. Latin digits, like the A4 invoice.
  */
 function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance): string {
   const bal = invoice.party_id ? balIn : undefined;
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
 
-  const lines = items
-    .map((it, i) => {
-      const notes = [
-        Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : "",
-        it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : "",
-      ].join("");
-      return `<div class="it">
-        <div class="nm"><span class="idx">${i + 1}.</span> ${escapeHtml(it.product_name)}${notes}</div>
-        <div class="calc"><span>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${money(it.price)}</span><span class="tot">${money(it.total)}</span></div>
-      </div>`;
-    })
+  const logoUrl = logoPublicUrl(settings?.logo_path);
+  const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  const store = escapeHtml(settings?.store_name || t("مبيعاتي"));
+  const contact = [settings?.phone, settings?.address].filter(Boolean).map((v) => escapeHtml(v as string)).join(" — ");
+  const day = new Date(invoice.created_at);
+  const isoDate = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())}`;
+  const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
+
+  const itemRows = items
+    .map(
+      (it, i) =>
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}</td><td>${money(it.price)}</td><td class="money">${money(it.total)}</td></tr>`,
+    )
     .join("");
+
+  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
 
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
   const previous = bal?.previous ?? 0;
   const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
-  const day = new Date(invoice.created_at);
-  const iso = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
 
-  const row = (k: string, v: string, cls = "") => `<div class="row${cls ? " " + cls : ""}"><span>${k}</span><span class="v">${v}</span></div>`;
-  const sum = [
-    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
-    Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
-    Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
-    promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
-    ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
-    row(t("إجمالي الفاتورة"), money(invoice.total), "big"),
-    bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
-    isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), "last") : "",
+  const kv = (label: string, value: string) => `<div class="kv"><div class="k">${label}</div><div class="v">${value}</div></div>`;
+  const accRows = [
+    bal ? kv(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
+    Number(invoice.discount) > 0 || extras.length > 0 ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
+    promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
+    ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
+    kv(t("اجمالي الفاتورة"), money(invoice.total)),
+    bal ? kv(t("الاجمالي"), money(previous + invoiceEffect)) : "",
+    isReturn ? "" : kv(t("المدفوع"), money(invoice.paid_amount)),
+    bal ? kv(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current)) : "",
   ].join("");
 
-  return `${THERMAL_INVOICE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
-    <div class="top">
-      ${logoImg(settings)}
-      <div class="store">${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      ${settings?.phone || settings?.address ? `<div class="sub">${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</div>` : ""}
-    </div>
-    <div class="meta"><span>${INVOICE_TYPE_LABELS[invoice.invoice_type]} — ${t("رقم:")} ${escapeHtml(invoice.number)}</span><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
-    ${invoice.party_id || invoice.party_name ? `<div class="party">${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || "—")}${invoice.party_phone ? " — " + escapeHtml(invoice.party_phone) : ""}</div>` : ""}
-    <div class="items">${lines || `<div class="empty">${t("لا توجد بنود")}</div>`}</div>
-    <div class="sum">${sum}</div>
-    <div class="ft">${settings?.rep_name ? `<div>${t("المندوب:")} ${escapeHtml(settings.rep_name)}${settings.rep_phone ? " — " + escapeHtml(settings.rep_phone) : ""}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</div><div><span style="direction:ltr;unicode-bidi:isolate">${stamp(new Date())}</span></div></div>
+  const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
+  const notes = invoice.notes ? `<div class="notes">${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : "";
+
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+    <div class="id"><div class="who"><div class="store">${store}</div>${contact ? `<div class="sub">${contact}</div>` : ""}</div>${logo}</div>
+    <div class="title">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
+    ${kv(t("الرقم"), escapeHtml(invoice.number))}
+    ${kv(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
+    ${kv(purchaseSide ? t("المورد") : t("عميل"), partyName)}
+    <table>
+      <thead><tr><th style="width:22px">#</th><th>${t("الصنف")}</th><th style="width:38px">${t("الكمية")}</th><th style="width:40px">${t("السعر")}</th><th style="width:48px">${t("الاجمالي")}</th></tr></thead>
+      <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+        <tr class="tot"><td></td><td class="name">${t("الاجمالي")}</td><td>${money(qtyTotal)}</td><td></td><td class="money">${money(itemsTotal)}</td></tr>
+      </tbody>
+    </table>
+    <div class="acc">${accRows}</div>
+    ${rep ? `<div class="ft">${rep}</div>` : ""}
+    ${notes}
   </div>`;
 }
 
@@ -418,7 +439,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     <div class="ft">${foot}</div>
   </div>`;
   }
-  return `${THERMAL_INVOICE_CSS}<div class="doc inv2t" dir="${getDir()}" lang="${getLang()}">
+  return `${QUOTE_THERMAL_CSS}<div class="doc inv2t" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
       ${logoImg(settings)}
       <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
