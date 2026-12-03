@@ -179,16 +179,16 @@ function NewInvoice() {
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
   const [payOpen, setPayOpen] = useState(false);
-  const [discount, setDiscount] = useState(() => {
+  const [discount, setDiscount] = useState<number>(() => {
     const src = editing ?? copying ?? quoting;
-    return src && Number(src.discount) > 0 ? String(src.discount) : "";
+    return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
   });
   const [discountPct, setDiscountPct] = useState(false);
-  const [extras, setExtras] = useState<Array<{ name: string; amount: string }>>(() => {
+  const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
     const src = editing ?? copying ?? quoting;
-    return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: String(e.amount) })) : [];
+    return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
-  const [paid, setPaid] = useState(editing && editing.invoice_type !== "cash_sale" ? String(editing.paid_amount) : "");
+  const [paid, setPaid] = useState<number>(editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0);
   const [notes, setNotes] = useState(editing?.notes ?? copying?.notes ?? "");
   const [scanning, setScanning] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -210,8 +210,8 @@ function NewInvoice() {
   }, [items, promos, promoUnits, isSale, editing, today]);
 
   const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
-  const discountValue = discountPct ? round2((Math.min(Math.max(parseNumber(discount), 0), 100) / 100) * subtotal) : Math.min(Math.max(parseNumber(discount), 0), subtotal);
-  const extraLines: ExtraCharge[] = extras.map((e) => ({ name: e.name.trim(), amount: round2(Math.max(parseNumber(e.amount), 0)) })).filter((e) => e.amount > 0);
+  const discountValue = discountPct ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal) : Math.min(Math.max(discount, 0), subtotal);
+  const extraLines: ExtraCharge[] = extras.map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) })).filter((e) => e.amount > 0);
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
@@ -219,7 +219,7 @@ function NewInvoice() {
   const balance = selected ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance) : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
-  const typedPaid = Math.max(parseNumber(paid), 0);
+  const typedPaid = Math.max(paid, 0);
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
   const maxExtra = !editing && !isReturnType && !cashSale && selected ? Math.max(round2(balance), 0) : 0;
   const paidNow = cashSale ? total : round2(Math.min(typedPaid, total));
@@ -426,7 +426,7 @@ function NewInvoice() {
       toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
       return;
     }
-    if (!discountPct && parseNumber(discount) > subtotal) {
+    if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
       return;
     }
@@ -552,8 +552,8 @@ function NewInvoice() {
     setShowParties(false);
   };
 
-  const discountAmountShown = discountPct ? String(discountValue || "") : discount;
-  const discountPctShown = discountPct ? discount : discountValue > 0 && subtotal > 0 ? String(round2((discountValue / subtotal) * 100)) : "";
+  const discountAmountShown = discountPct ? discountValue : discount;
+  const discountPctShown = discountPct ? discount : discountValue > 0 && subtotal > 0 ? round2((discountValue / subtotal) * 100) : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
@@ -821,12 +821,11 @@ function NewInvoice() {
             )}
             {!isReturnType && (
               <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
-                <Input
+                <NumberField
                   className="h-10 w-36 text-center"
-                  inputMode="decimal"
                   readOnly={cashSale}
-                  value={cashSale ? String(total) : paid}
-                  onChange={(e) => setPaid(e.target.value)}
+                  value={cashSale ? total : paid}
+                  onValue={setPaid}
                   placeholder="0"
                 />
               </Row>
@@ -838,9 +837,9 @@ function NewInvoice() {
             {maxExtra > 0 && extraPaid === 0 && !cashSale && <p className="text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة — الزيادة تخصم من الرصيد القديم، ولو زادت عنه تتحسب رصيد في الحساب")}</p>}
             <Row label={t("خصم")}>
               <span className="flex items-center gap-1.5">
-                <Input className="h-10 w-20 text-center" inputMode="decimal" value={discountAmountShown} onChange={(e) => { setDiscountPct(false); setDiscount(e.target.value); }} placeholder="0" aria-label={t("خصم مبلغ")} />
+                <NumberField className="h-10 w-20 text-center" value={discountAmountShown} onValue={(v) => { setDiscountPct(false); setDiscount(v); }} placeholder="0" aria-label={t("خصم مبلغ")} />
                 <span className="text-sm">$</span>
-                <Input className="h-10 w-16 text-center" inputMode="decimal" value={discountPctShown} onChange={(e) => { setDiscountPct(true); setDiscount(e.target.value); }} placeholder="0" aria-label={t("خصم ٪")} />
+                <NumberField className="h-10 w-16 text-center" value={discountPctShown} onValue={(v) => { setDiscountPct(true); setDiscount(v); }} placeholder="0" aria-label={t("خصم ٪")} />
                 <span className="text-sm">%</span>
               </span>
             </Row>
@@ -850,15 +849,15 @@ function NewInvoice() {
                 {extras.map((e, i) => (
                   <div key={i} className="mb-1.5 flex items-center gap-1.5">
                     <Input className="h-9 flex-1" value={e.name} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} placeholder={t("اسم المصروف")} />
-                    <Input className="h-9 w-20" inputMode="decimal" value={e.amount} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: ev.target.value } : x)))} placeholder="0" />
+                    <NumberField className="h-9 w-20" value={e.amount} onValue={(v) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: v } : x)))} placeholder="0" />
                     <button type="button" aria-label={t("حذف")} className="px-2 text-destructive" onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}>×</button>
                   </div>
                 ))}
                 <div className="flex flex-wrap gap-1.5">
                   {EXTRA_CHARGE_PRESETS.map((n) => (
-                    <Button key={n} type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: t(n), amount: "" }])}>+ {t(n)}</Button>
+                    <Button key={n} type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: t(n), amount: 0 }])}>+ {t(n)}</Button>
                   ))}
-                  <Button type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: "", amount: "" }])}>+ {t("أخرى")}</Button>
+                  <Button type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: "", amount: 0 }])}>+ {t("أخرى")}</Button>
                 </div>
               </div>
             )}

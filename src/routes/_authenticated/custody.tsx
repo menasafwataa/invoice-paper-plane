@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { HandCoins, Plus } from "lucide-react";
 import { addAdvance, advancesQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +36,7 @@ function Custody() {
   const [open, setOpen] = useState(false);
   const [member, setMember] = useState("");
   const [kind, setKind] = useState<"give" | "settle">("give");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -49,7 +50,7 @@ function Custody() {
   const list = [...advances].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   const save = async () => {
-    const v = parseNumber(amount);
+    const v = amount;
     if (!member || v <= 0) {
       toast.error(t("اختر المندوب واكتب مبلغاً صحيحاً"));
       return;
@@ -59,7 +60,7 @@ function Custody() {
       await addAdvance({ member_id: member, kind, amount: v, note: note.trim() || null });
       await qc.invalidateQueries({ queryKey: ["advances"] });
       setOpen(false);
-      setAmount("");
+      setAmount(0);
       setNote("");
       toast.success(t("تم الحفظ"));
     } catch {
@@ -108,7 +109,7 @@ function Custody() {
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={member} onChange={(e) => setMember(e.target.value)}>
               {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
             </select>
-            <Input placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <NumberField placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">

@@ -6,6 +6,7 @@ import { Gift, Trash2 } from "lucide-react";
 import { deletePromotion, productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
 import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,9 +37,9 @@ function Promotions() {
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
   const [productId, setProductId] = useState<string | null>(null);
-  const [minQty, setMinQty] = useState("");
+  const [minQty, setMinQty] = useState(0);
   const [kind, setKind] = useState<Kind>("percent");
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [saving, setSaving] = useState(false);
@@ -48,15 +49,15 @@ function Promotions() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["promotions"] });
 
   const add = async () => {
-    const mq = parseNumber(minQty);
-    const v = parseNumber(value);
+    const mq = minQty;
+    const v = value;
     if (!productId) { toast.error(t("اختر الصنف")); return; }
     if (mq <= 0 || v <= 0) { toast.error(t("اكتب الكمية والقيمة")); return; }
     if (kind === "percent" && v > 100) { toast.error(t("النسبة لا تزيد عن 100")); return; }
     setSaving(true);
     try {
       await savePromotion({ product_id: productId, name: "", min_qty: mq, kind, value: v, starts_on: from || null, ends_on: to || null, active: true });
-      setSearch(""); setProductId(null); setMinQty(""); setValue(""); setFrom(""); setTo("");
+      setSearch(""); setProductId(null); setMinQty(0); setValue(0); setFrom(""); setTo("");
       await refresh();
       toast.success(t("تم حفظ العرض"));
     } catch {
@@ -76,13 +77,13 @@ function Promotions() {
           {matches.map((p) => (
             <button key={p.id} type="button" className="block w-full rounded-lg border border-border px-3 py-2 text-start text-sm" onClick={() => { setProductId(p.id); setSearch(p.name); }}>{p.name}</button>
           ))}
-          <Input inputMode="decimal" value={minQty} onChange={(e) => setMinQty(e.target.value)} placeholder={t("أقل كمية (مثال 10)")} />
+          <NumberField value={minQty} onValue={setMinQty} placeholder={t("أقل كمية (مثال 10)")} />
           <div className="flex gap-1.5">
             <Button type="button" size="chip" variant={kind === "percent" ? "chipActive" : "chip"} onClick={() => setKind("percent")}>{t("خصم ٪")}</Button>
             <Button type="button" size="chip" variant={kind === "amount" ? "chipActive" : "chip"} onClick={() => setKind("amount")}>{t("خصم مبلغ للوحدة")}</Button>
             <Button type="button" size="chip" variant={kind === "bonus" ? "chipActive" : "chip"} onClick={() => setKind("bonus")}>{t("بونص مجاني")}</Button>
           </div>
-          <Input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "percent" ? t("النسبة ٪") : kind === "amount" ? t("المبلغ المخصوم من سعر الوحدة") : t("عدد الوحدات المجانية لكل كمية كاملة")} />
+          <NumberField value={value} onValue={setValue} placeholder={kind === "percent" ? t("النسبة ٪") : kind === "amount" ? t("المبلغ المخصوم من سعر الوحدة") : t("عدد الوحدات المجانية لكل كمية كاملة")} />
           <div className="flex gap-2">
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t("من تاريخ")} />
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label={t("إلى تاريخ")} />

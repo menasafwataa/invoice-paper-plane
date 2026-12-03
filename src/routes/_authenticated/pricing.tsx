@@ -6,6 +6,7 @@ import { Calculator } from "lucide-react";
 import { invoicesQuery, partiesQuery, productsQuery, settingsQuery, updateSalePrices } from "@/lib/data";
 import { lastPartyPrices } from "@/lib/accounting";
 import { formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ function Pricing() {
   const qc = useQueryClient();
   const [mode, setMode] = useState(settings.pricing_mode);
   const [partyName, setPartyName] = useState("");
-  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
 
   const party = customers.find((c) => c.name.toLowerCase() === partyName.trim().toLowerCase()) ?? null;
@@ -44,7 +45,7 @@ function Pricing() {
 
   const saveAll = async () => {
     setSaving(true);
-    const prices = Object.fromEntries(Object.entries(edits).map(([id, v]) => [id, parseNumber(v)]));
+    const prices = Object.fromEntries(Object.entries(edits).map(([id, v]) => [id, v]));
     const failed = await updateSalePrices(prices);
     await qc.invalidateQueries({ queryKey: ["products"] });
     setSaving(false);
@@ -85,12 +86,11 @@ function Pricing() {
                   <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: formatMoney(last) }) : t("لم يُبع لهذا التاجر")}</p>
                 )}
               </div>
-              <Input
+              <NumberField
                 className="h-10 w-24 text-center"
-                inputMode="decimal"
                 aria-label={t("سعر بيع {name}", { name: p.name })}
-                value={edits[p.id] ?? String(p.sale_price)}
-                onChange={(e) => setEdits({ ...edits, [p.id]: e.target.value })}
+                value={edits[p.id] ?? Number(p.sale_price)}
+                onValue={(v) => setEdits({ ...edits, [p.id]: v })}
               />
             </div>
           );

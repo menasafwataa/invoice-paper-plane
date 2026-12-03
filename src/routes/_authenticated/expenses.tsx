@@ -6,6 +6,7 @@ import { Camera, Paperclip, Plus, Trash2 } from "lucide-react";
 import { deleteRow, expensesQuery, receiptUrl, saveExpense, uploadReceipt } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import type { Expense } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -33,7 +34,7 @@ function ExpensesPage() {
   const { data: expenses } = useSuspenseQuery(expensesQuery());
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(0);
   const [category, setCategory] = useState("عام");
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
@@ -48,7 +49,7 @@ function ExpensesPage() {
   };
 
   const add = async () => {
-    const v = parseNumber(amount);
+    const v = amount;
     if (!desc.trim() || v <= 0) {
       toast.error(t("اكتب وصفاً ومبلغاً صحيحاً"));
       return;
@@ -69,7 +70,7 @@ function ExpensesPage() {
       await saveExpense({ description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath });
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       setDesc("");
-      setAmount("");
+      setAmount(0);
       setReceipt(null);
       if (fileRef.current) fileRef.current.value = "";
       toast.success(t("تم تسجيل المصروف"));
@@ -99,7 +100,7 @@ function ExpensesPage() {
       <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
         <Input placeholder={t("وصف المصروف")} value={desc} onChange={(e) => setDesc(e.target.value)} />
         <div className="grid grid-cols-2 gap-2">
-          <Input placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <NumberField placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
           <Input placeholder={t("التصنيف (عام، مواصلات...)")} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />

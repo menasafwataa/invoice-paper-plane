@@ -18,6 +18,7 @@ import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,22 +92,22 @@ function NotifySection() {
   const me = data?.me ?? null;
   const company = data?.company ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
-  const [over, setOver] = useState("");
-  const [pct, setPct] = useState("");
+  const [over, setOver] = useState(0);
+  const [pct, setPct] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   if (!isAdmin || !company) return null;
   if (!loaded) {
-    setOver(String(company.notify_invoice_over ?? 5000));
-    setPct(String(company.notify_discount_pct ?? 3));
+    setOver(Number(company.notify_invoice_over ?? 5000));
+    setPct(Number(company.notify_discount_pct ?? 3));
     setLoaded(true);
   }
 
   const save = async () => {
     setBusy(true);
     try {
-      await setNotifyThresholds(company.id, Math.max(Number(over) || 0, 0), Math.min(Math.max(Number(pct) || 0, 0), 100));
+      await setNotifyThresholds(company.id, Math.max(over, 0), Math.min(Math.max(pct, 0), 100));
       await qc.invalidateQueries({ queryKey: ["team"] });
       toast.success(t("تم حفظ التنبيهات"));
     } catch {
@@ -121,8 +122,8 @@ function NotifySection() {
       <div className="flex items-center gap-2 font-bold"><Bell className="size-5 text-warning" /> {t("تنبيهات المدير")}</div>
       <p className="-mt-1.5 text-xs text-muted-foreground">{t("يصلك تنبيه في شاشة التنبيهات عند تجاوز هذه الحدود. صفر يعني إيقاف التنبيه.")}</p>
       <div className="grid grid-cols-2 gap-3">
-        <Field label={t("فاتورة بيع أكبر من")} htmlFor="ntf-over"><Input id="ntf-over" inputMode="decimal" value={over} onChange={(e) => setOver(e.target.value)} /></Field>
-        <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct"><Input id="ntf-pct" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></Field>
+        <Field label={t("فاتورة بيع أكبر من")} htmlFor="ntf-over"><NumberField id="ntf-over" value={over} onValue={setOver} emptyWhenZero={false} /></Field>
+        <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct"><NumberField id="ntf-pct" value={pct} onValue={setPct} emptyWhenZero={false} /></Field>
       </div>
       <Button variant="outline" className="w-full" onClick={save} disabled={busy}>{busy ? "..." : t("حفظ التنبيهات")}</Button>
     </section>
