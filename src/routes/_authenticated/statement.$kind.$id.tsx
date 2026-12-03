@@ -234,7 +234,13 @@ function Statement() {
           if (r.paymentId) {
             const payment = payments.find((x) => x.id === r.paymentId);
             return (
-              <div key={i} className={cls}>
+              <div
+                key={i}
+                className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
+                role={payment ? "button" : undefined}
+                tabIndex={payment ? 0 : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, payment, party.name, r.balance)) : undefined}
+              >
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
                 {payment && (
@@ -242,7 +248,7 @@ function Statement() {
                     type="button"
                     aria-label={t("طباعة السند")}
                     className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={() => void printDoc(voucherHtml(settings, payment, party.name, r.balance))}
+                    onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}
                   >
                     <Printer className="size-4" />
                   </button>
