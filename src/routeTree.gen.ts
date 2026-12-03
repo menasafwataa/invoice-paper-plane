@@ -26,6 +26,7 @@ import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
+import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
 import { Route as AuthenticatedPricingRouteImport } from './routes/_authenticated/pricing'
 import { Route as AuthenticatedProductMovementRouteImport } from './routes/_authenticated/product-movement'
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
@@ -127,6 +128,11 @@ const AuthenticatedPartiesRoute = AuthenticatedPartiesRouteImport.update({
   path: '/parties',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPaymentsRoute = AuthenticatedPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPricingRoute = AuthenticatedPricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
@@ -212,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/parties': typeof AuthenticatedPartiesRoute
+  '/payments': typeof AuthenticatedPaymentsRoute
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
   '/products': typeof AuthenticatedProductsRoute
@@ -242,6 +249,7 @@ export interface FileRoutesByTo {
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/parties': typeof AuthenticatedPartiesRoute
+  '/payments': typeof AuthenticatedPaymentsRoute
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
   '/products': typeof AuthenticatedProductsRoute
@@ -275,6 +283,7 @@ export interface FileRoutesById {
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
+  '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
   '/_authenticated/pricing': typeof AuthenticatedPricingRoute
   '/_authenticated/product-movement': typeof AuthenticatedProductMovementRoute
   '/_authenticated/products': typeof AuthenticatedProductsRoute
@@ -309,6 +318,7 @@ export interface FileRouteTypes {
     | '/new-invoice'
     | '/notifications'
     | '/parties'
+    | '/payments'
     | '/pricing'
     | '/product-movement'
     | '/products'
@@ -339,6 +349,7 @@ export interface FileRouteTypes {
     | '/new-invoice'
     | '/notifications'
     | '/parties'
+    | '/payments'
     | '/pricing'
     | '/product-movement'
     | '/products'
@@ -371,6 +382,7 @@ export interface FileRouteTypes {
     | '/_authenticated/new-invoice'
     | '/_authenticated/notifications'
     | '/_authenticated/parties'
+    | '/_authenticated/payments'
     | '/_authenticated/pricing'
     | '/_authenticated/product-movement'
     | '/_authenticated/products'
@@ -515,6 +527,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPartiesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/payments': {
+      id: '/_authenticated/payments'
+      path: '/payments'
+      fullPath: '/payments'
+      preLoaderRoute: typeof AuthenticatedPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/pricing': {
       id: '/_authenticated/pricing'
       path: '/pricing'
@@ -622,6 +641,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
+  AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
   AuthenticatedPricingRoute: typeof AuthenticatedPricingRoute
   AuthenticatedProductMovementRoute: typeof AuthenticatedProductMovementRoute
   AuthenticatedProductsRoute: typeof AuthenticatedProductsRoute
@@ -651,6 +671,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
+  AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
   AuthenticatedPricingRoute: AuthenticatedPricingRoute,
   AuthenticatedProductMovementRoute: AuthenticatedProductMovementRoute,
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,

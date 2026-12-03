@@ -7,7 +7,7 @@ import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery 
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
-import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, voucherHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
@@ -62,6 +62,7 @@ function Statement() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [waBusy, setWaBusy] = useState(false);
 
   const party = parties.find((p) => p.id === params.id);
   if (!party) {
@@ -95,6 +96,24 @@ function Statement() {
       toast.error(t("تعذر إنشاء الملف"));
     } finally {
       setPdfBusy(false);
+    }
+  };
+
+  // Nothing is sent silently: this opens the customer's own chat, or the phone's share sheet.
+  const whatsappPdf = async () => {
+    if (!party.phone) {
+      toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }));
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const r = await sharePdfToWhatsapp(html(), `${t("كشف حساب")}-${party.name}.pdf`, text(), party.phone, settings.whatsapp_country_code);
+      if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else toast.success(t("الملف اتحمّل — اربطه في المحادثة اللي فتحت"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    } finally {
+      setWaBusy(false);
     }
   };
 
@@ -166,8 +185,21 @@ function Statement() {
         <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
         <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDoc(html(), { text: text() })}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
-        <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
+        <Button
+          variant="whatsapp"
+          className="h-14 flex-col gap-1 text-xs"
+          onClick={() =>
+            party.phone
+              ? openWhatsapp(text(), party.phone, settings.whatsapp_country_code)
+              : toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }))
+          }
+        >
+          <MessageCircle />  {t("واتساب")}
+        </Button>
       </div>
+      <Button variant="outline" className="mt-2 h-12 w-full gap-2 rounded-xl" onClick={() => void whatsappPdf()} disabled={waBusy || pdfBusy}>
+        <FileDown className="size-5" /> {t("إرسال كشف الحساب PDF على واتساب")}
+      </Button>
 
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">

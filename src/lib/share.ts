@@ -65,12 +65,29 @@ export function escapeHtml(s: string | null | undefined): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Builds a wa.me link. Local numbers starting with 0 get the store's country code. */
-export function whatsappUrl(text: string, phone?: string | null, countryCode = "20"): string {
+/** The number as WhatsApp wants it: digits only, with the store's country code instead of a leading 0. */
+export function whatsappDigits(phone?: string | null, countryCode = "20"): string {
   let digits = (phone ?? "").replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   else if (digits.startsWith("0")) digits = countryCode + digits.slice(1);
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  return digits;
+}
+
+/** Builds a wa.me link. Local numbers starting with 0 get the store's country code. */
+export function whatsappUrl(text: string, phone?: string | null, countryCode = "20"): string {
+  return `https://wa.me/${whatsappDigits(phone, countryCode)}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * A document on its way to the customer: the phone's own share sheet (WhatsApp included, file
+ * attached) when it can carry a file, otherwise the file is downloaded and WhatsApp opens on the
+ * customer's chat with the text ready, so he only has to attach it. Nothing leaves without his tap.
+ */
+export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened"> {
+  const { result } = await sharePdf(inner, fileName);
+  if (result === "shared") return "shared";
+  window.open(whatsappUrl(text, phone, countryCode), "_blank", "noopener");
+  return "chat-opened";
 }
 
 export function openWhatsapp(text: string, phone?: string | null, countryCode?: string) {

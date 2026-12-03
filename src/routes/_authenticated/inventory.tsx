@@ -27,6 +27,8 @@ const SORTS: Array<[StockSort, string]> = [
 ];
 
 export const Route = createFileRoute("/_authenticated/inventory")({
+  // The router turns ?low=1 into the number 1, so accept the number as well as the string.
+  validateSearch: (s: Record<string, unknown>): { low?: boolean | undefined } => ({ low: s["low"] === true || s["low"] === 1 || s["low"] === "1" || s["low"] === "true" }),
   head: () => ({
     meta: [
       { title: "المخزون — المندوب" },
@@ -49,6 +51,9 @@ function Inventory() {
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<StockSort>("name");
+  const { low: lowParam } = Route.useSearch();
+  // Arriving from the «أصناف منخفضة» tile: show only what reached its order limit.
+  const [lowOnly, setLowOnly] = useState(!!lowParam);
   const [stocktake, setStocktake] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
@@ -75,7 +80,9 @@ function Inventory() {
     if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
     return [...rows].sort(byName);
   };
-  const filtered = sorted(products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
+  const filtered = sorted(
+    products.filter((p) => (!lowOnly || isLowStock(p)) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s))),
+  );
   const low = products.filter(isLowStock);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
 
@@ -102,9 +109,15 @@ function Inventory() {
     <div>
       <PageHeader title={t("المخزون")} />
       <div className="grid grid-cols-3 gap-2">
-        <Stat label={t("عدد الأصناف")} value={String(products.length)} />
-        <Stat label={t("قيمة المخزون")} value={formatMoney(value)} />
-        <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
+        <Link to="/products" className="block">
+          <Stat label={t("عدد الأصناف")} value={String(products.length)} />
+        </Link>
+        <Link to="/products" className="block">
+          <Stat label={t("قيمة المخزون")} value={formatMoney(value)} />
+        </Link>
+        <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
+          <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
+        </button>
       </div>
       {isAdmin && (
         <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={() => (stocktake ? applyStocktake() : setStocktake(true))} disabled={saving}>
@@ -120,6 +133,12 @@ function Inventory() {
       <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
         <MessageCircle />  {t("إرسال واتساب")}
       </Button>
+      {lowOnly && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
+          <span>{t("بتشوف الأصناف اللي وصلت حد الطلب بس — {n} صنف", { n: String(low.length) })}</span>
+          <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
+        </div>
+      )}
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
       </div>
@@ -157,7 +176,7 @@ function Inventory() {
             </Link>
           );
         })}
-        {filtered.length === 0 && <EmptyState>{t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>}
+        {filtered.length === 0 && <EmptyState>{lowOnly ? t("مفيش أصناف وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>}
       </div>
     </div>
   );

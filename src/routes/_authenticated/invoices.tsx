@@ -16,6 +16,12 @@ import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/p
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
+  // Arriving from a number elsewhere in the app: the invoice types it was built from, and the days.
+  validateSearch: (s: Record<string, unknown>): { types?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
+    types: typeof s["types"] === "string" ? s["types"] : undefined,
+    from: typeof s["from"] === "string" ? s["from"] : undefined,
+    to: typeof s["to"] === "string" ? s["to"] : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "الفواتير — المندوب" },
@@ -29,6 +35,14 @@ export const Route = createFileRoute("/_authenticated/invoices")({
   loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(invoicesFirstPageQuery()),
   component: InvoicesPage,
 });
+
+type InvoiceSort = "newest" | "oldest" | "amountDesc" | "amountAsc";
+const SORTS: Array<[InvoiceSort, string]> = [
+  ["newest", "الأحدث"],
+  ["oldest", "الأقدم"],
+  ["amountDesc", "المبلغ الأكثر"],
+  ["amountAsc", "المبلغ الأقل"],
+];
 
 const FILTERS: Array<{ key: InvoiceType | "all"; label: string }> = [
   { key: "all", label: "الكل" },
@@ -60,6 +74,7 @@ export function localDay(iso: string | Date): string {
 }
 
 function InvoicesPage() {
+  const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
   const { data: firstPage } = useSuspenseQuery(invoicesFirstPageQuery());
@@ -80,6 +95,7 @@ function InvoicesPage() {
     return pendingInvoices.length ? [...pendingInvoices, ...merged] : merged;
   }, [allInvoices, firstPage, pendingInvoices]);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
+  const [sort, setSort] = useState<InvoiceSort>("newest");
   const [search, setSearch] = useState("");
   // Cards on screen: the first 100, then 200 more per tap on عرض المزيد. The count belongs to the
   // current search and filters, so changing either starts again from the first 100 instead of
@@ -93,6 +109,8 @@ function InvoicesPage() {
   const [priceQuery, setPriceQuery] = useState("");
 
   const s = search.trim().toLowerCase();
+  // A link from another screen names the invoice types it counted, e.g. cash_sale,credit_sale.
+  const allowedTypes = useMemo(() => (typesParam ? new Set(typesParam.split(",").filter(Boolean)) : null), [typesParam]);
 
   // The text each invoice is searched by, built once per data change.
   // It used to be rebuilt for every invoice on every keystroke, with three Intl formatters per
@@ -117,23 +135,36 @@ function InvoicesPage() {
     () =>
       invoices.filter((inv) => {
         if (filter !== "all" && inv.invoice_type !== filter) return false;
+        if (allowedTypes && !allowedTypes.has(inv.invoice_type)) return false;
         const day = localDay(inv.created_at);
+        if (fromParam && day < fromParam) return false;
+        if (toParam && day > toParam) return false;
         if (from && day < from) return false;
         if (to && day > to) return false;
         if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
         if (!s) return true;
         return (searchText.get(inv.id) ?? "").includes(s);
       }),
-    [invoices, searchText, filter, from, to, unpaidOnly, s],
+    [invoices, searchText, filter, from, to, unpaidOnly, s, allowedTypes, fromParam, toParam],
   );
 
-  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}`;
+  // The order he picked. Newest first is how the list arrives, so it needs no sort.
+  const sorted = useMemo(() => {
+    const rows = [...filtered];
+    if (sort === "oldest") rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    else if (sort === "amountDesc") rows.sort((a, b) => Number(b.total) - Number(a.total));
+    else if (sort === "amountAsc") rows.sort((a, b) => Number(a.total) - Number(b.total));
+    return rows;
+  }, [filtered, sort]);
+  const shownTotal = useMemo(() => round2(sorted.reduce((sum, inv) => sum + Number(inv.total), 0)), [sorted]);
+
+  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${typesParam ?? ""}|${sort}`;
   const shown = expanded.key === listKey ? expanded.n : 100;
 
   const exportCsv = () =>
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [
       [t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"), t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات")],
-      ...filtered.map((inv) => [
+      ...sorted.map((inv) => [
         inv.number ?? "",
         INVOICE_TYPE_LABELS[inv.invoice_type],
         inv.party_name ?? "",
@@ -157,7 +188,7 @@ function InvoicesPage() {
             <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
               <SearchCheck className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={filtered.length === 0}>
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
             <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
@@ -177,6 +208,27 @@ function InvoicesPage() {
           <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
         </Button>
       </div>
+      <div className="mt-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
+        </p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {SORTS.map(([k, l]) => (
+            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+              {t(l)}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {(typesParam || fromParam || toParam) && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary">
+          <span>{t("مفلتر من شاشة تانية — {n} فاتورة", { n: String(sorted.length) })}</span>
+          <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: formatMoney(shownTotal) })}
+      </p>
       {showFilters && (
         <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
           <label className="space-y-1 text-xs text-muted-foreground">
@@ -198,7 +250,7 @@ function InvoicesPage() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {filtered.slice(0, shown).map((inv) => ("pending" in inv ? (
+        {sorted.slice(0, shown).map((inv) => ("pending" in inv ? (
           <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
@@ -224,10 +276,10 @@ function InvoicesPage() {
             <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         )))}
-        {filtered.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
-        {filtered.length > shown && (
+        {sorted.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
+        {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
-            {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(filtered.length - shown) })}
+            {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(sorted.length - shown) })}
           </Button>
         )}
       </div>

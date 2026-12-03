@@ -1,8 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { FileSpreadsheet, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { FileSpreadsheet, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
 import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
 import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
@@ -181,6 +181,9 @@ function ProductsPage() {
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
                 </p>
               </div>
+              <Button asChild variant="ghost" size="icon" aria-label={t("حركة الصنف")}>
+                <Link to="/product-movement" search={{ id: p.id }}><MoveHorizontal className="text-primary" /></Link>
+              </Button>
               <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
               <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
             </div>
