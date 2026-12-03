@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls: Array<{ fn: string; id?: string }> = [];
+const calls: Array<{ fn: string; id?: string | undefined }> = [];
 let behaviour: "ok" | "network" | "dup" | "refuse" = "ok";
 const act = async (fn: string, a: { id?: string }, clientId?: string) => {
   calls.push({ fn, id: a?.id ?? clientId });
