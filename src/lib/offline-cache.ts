@@ -20,7 +20,7 @@ const DB_STORE = "snapshots";
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 export const OFFLINE_KEYS = [
-  "products", "customers", "suppliers", "invoices", "invoices_recent", "home_summary", "party_balances", "payments", "expenses", "settings",
+  "products", "customers", "suppliers", "invoices", "invoices_recent", "invoices_page", "home_summary", "party_balances", "payments", "expenses", "settings",
   "team", "notifications", "warehouses", "product_stock", "stock_transfers", "quotations", "visits", "promotions", "advances", "targets",
 ] as const;
 export type OfflineKey = (typeof OFFLINE_KEYS)[number];

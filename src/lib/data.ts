@@ -123,6 +123,30 @@ export const recentInvoicesQuery = () =>
     staleTime: 30_000,
   });
 
+/**
+ * The newest invoice headers only (the invoices screen's first paint). The full history still
+ * loads in the background, so search over old invoices keeps working once it lands.
+ */
+export const invoicesFirstPageQuery = (limit = 300) =>
+  queryOptions({
+    queryKey: ["invoices_page", limit],
+    queryFn: () =>
+      withOfflineFallback(
+        "invoices_page",
+        async () => {
+          const { data, error } = await supabase
+            .from("invoices")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(limit);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [] as Invoice[],
+      ),
+    staleTime: 30_000,
+  });
+
 /** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
 export const invoicesFullQuery = () =>
   queryOptions({
