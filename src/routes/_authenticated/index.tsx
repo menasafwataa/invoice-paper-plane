@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
 import { expensesQuery, invoicesQuery, notificationsQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
@@ -73,17 +74,20 @@ function Home() {
     ? [...ACTIONS, { title: "سجل النشاط", sub: "من عمل إيه", to: "/activity", icon: History, tile: "bg-tile-7" } as const]
     : ACTIONS;
 
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  let today = 0;
-  let month = 0;
-  for (const i of invoices) {
-    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
-    const d = new Date(i.created_at);
-    if (d.toDateString() === now.toDateString()) today += Number(i.total);
-    if (d.getTime() >= monthStart) month += Number(i.total);
-  }
-  const balMap = partyBalanceMap(invoices, payments);
+  const { today, month, balMap } = useMemo(() => {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const todayKey = now.toDateString();
+    let today = 0;
+    let month = 0;
+    for (const i of invoices) {
+      if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+      const d = new Date(i.created_at);
+      if (d.toDateString() === todayKey) today += Number(i.total);
+      if (d.getTime() >= monthStart) month += Number(i.total);
+    }
+    return { today, month, balMap: partyBalanceMap(invoices, payments) };
+  }, [invoices, payments]);
   const receivable = customers.reduce((s, c) => s + balanceFromMap(balMap, "customer", c.id, c.opening_balance), 0);
   const payable = suppliers.reduce((s, c) => s + balanceFromMap(balMap, "supplier", c.id, c.opening_balance), 0);
   const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
