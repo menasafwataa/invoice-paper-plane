@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
-import { invoicesQuery } from "@/lib/data";
+import { invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
@@ -192,7 +192,7 @@ function InvoicesPage() {
         <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("الاستعلام عن سعر شراء صنف (من فواتير الموردين)")}</DialogTitle></DialogHeader>
           <Input autoFocus value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder={t("اسم الصنف")} aria-label={t("اسم الصنف")} />
-          <PurchasePriceResults query={priceQuery} invoices={invoices} />
+          <PurchasePriceResults query={priceQuery} />
         </DialogContent>
       </Dialog>
     </div>
@@ -200,29 +200,21 @@ function InvoicesPage() {
 }
 
 /** Past purchase prices for an item name, newest first, each linked to its invoice. */
-function PurchasePriceResults({ query, invoices }: { query: string; invoices: Invoice[] }) {
-  const q = query.trim().toLowerCase();
-  const rows = q
-    ? invoices
-        .filter((i) => i.invoice_type === "purchase")
-        .flatMap((i) =>
-          (i.invoice_items ?? [])
-            .filter((it) => it.product_name.toLowerCase().includes(q))
-            .map((it) => ({ key: `${i.id}-${it.product_name}-${it.price}`, name: it.product_name, supplier: i.party_name, date: i.created_at, price: Number(it.price), qty: Number(it.qty), unit: it.unit, invoiceId: i.id })),
-        )
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    : [];
-  if (!q) return <p className="py-4 text-center text-sm text-muted-foreground">{t("اكتب اسم الصنف للبحث في فواتير الشراء")}</p>;
-  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير شراء بهذا الاسم")}</p>;
+function PurchasePriceResults({ query }: { query: string }) {
+  const q = query.trim();
+  // The server filters: only the matching purchase lines come back, not the whole invoice history.
+  const { data: rows = [], isFetching } = useQuery({ ...purchasePriceItemsQuery(q), enabled: q.length >= 2 });
+  if (q.length < 2) return <p className="py-4 text-center text-sm text-muted-foreground">{t("اكتب اسم الصنف للبحث في فواتير الشراء")}</p>;
+  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{isFetching ? t("جارٍ البحث...") : t("لا توجد فواتير شراء بهذا الاسم")}</p>;
   return (
     <div className="mt-2 space-y-1.5">
       {rows.slice(0, 50).map((r) => (
-        <Link key={r.key} to="/invoice/$id" params={{ id: r.invoiceId }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+        <Link key={r.id} to="/invoice/$id" params={{ id: r.invoice_id }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{r.name}</p>
-            <p className="text-xs text-muted-foreground">{r.supplier || t("مورد")} • {formatDate(r.date)} • {formatMoney(r.qty)} {r.unit}</p>
+            <p className="truncate text-sm font-semibold">{r.product_name}</p>
+            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatMoney(Number(r.qty))} {r.unit}</p>
           </div>
-          <span className="text-sm font-bold text-primary">{formatMoney(r.price)}</span>
+          <span className="text-sm font-bold text-primary">{formatMoney(Number(r.price))}</span>
         </Link>
       ))}
     </div>

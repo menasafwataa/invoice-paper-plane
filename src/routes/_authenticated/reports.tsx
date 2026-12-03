@@ -3,10 +3,11 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
-import { expensesQuery, invoicesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { expensesQuery, invoiceItemsQuery, invoicesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { buildReport, inRange, invoiceProfit, lineProfit, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
+import type { Invoice } from "@/lib/types";
 import { openWhatsapp, printHtml, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,19 @@ export const Route = createFileRoute("/_authenticated/reports")({
 const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
 function Reports() {
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: invoiceHeaders } = useSuspenseQuery(invoicesQuery());
+  // Lines are loaded here only (the reports screen), not with the app's invoice list.
+  const { data: allItems } = useSuspenseQuery(invoiceItemsQuery());
+  const invoices = useMemo(() => {
+    const byInvoice = new Map<string, Invoice["invoice_items"]>();
+    for (const it of allItems) {
+      if (!it.invoice_id) continue;
+      const list = byInvoice.get(it.invoice_id);
+      if (list) list.push(it);
+      else byInvoice.set(it.invoice_id, [it]);
+    }
+    return invoiceHeaders.map((inv) => ({ ...inv, invoice_items: byInvoice.get(inv.id) ?? [] }));
+  }, [invoiceHeaders, allItems]);
   const { data: expenses } = useSuspenseQuery(expensesQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
