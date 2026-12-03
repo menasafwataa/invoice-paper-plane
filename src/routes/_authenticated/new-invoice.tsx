@@ -471,6 +471,8 @@ function NewInvoice() {
     try {
       if (isQuote) {
         await saveQuotation({
+          // Opening a saved quotation in the quote form edits it in place instead of making a copy.
+          ...(quote ? { id: quote } : {}),
           party_id: exact?.id ?? partyId,
           party_name: name,
           party_phone: selected?.phone ?? null,
@@ -481,7 +483,7 @@ function NewInvoice() {
           notes: notes.trim() || null,
         });
         await qc.invalidateQueries({ queryKey: ["quotations"] });
-        toast.success(t("تم حفظ عرض السعر"));
+        toast.success(quote ? t("تم تعديل عرض السعر") : t("تم حفظ عرض السعر"));
         navigate({ to: "/quotations" });
         return;
       }
@@ -589,7 +591,7 @@ function NewInvoice() {
         .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
-      <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: editing.number ?? "" }) : isQuote ? t("عرض سعر جديد") : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
+      <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: editing.number ?? "" }) : isQuote ? (quote ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" }) : t("عرض سعر جديد")) : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
 
       {isSale && !isQuote && !editing && (
         <div className="mb-3 flex gap-1.5">

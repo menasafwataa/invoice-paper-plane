@@ -2,10 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FilePlus2, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
+import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { quotationHtml, quotationText, shareText } from "@/lib/share";
+import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -44,6 +44,14 @@ function Quotations() {
     const r = await shareText(quotationText(q, settings));
     if (r === "copied") toast.success(t("تم النسخ"));
   };
+  const pdf = async (q: Quotation) => {
+    try {
+      const { result } = await sharePdf(quotationHtml(q, settings), `${t("عرض سعر")}-${q.number ?? q.id.slice(0, 8)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
   const remove = async (q: Quotation) => {
     try {
       await deleteQuotation(q.id);
@@ -80,7 +88,11 @@ function Quotations() {
               <Button asChild size="sm" variant="info">
                 <Link to="/new-invoice" search={{ type: "sale", quote: q.id }}><FilePlus2 /> {t("تحويل لفاتورة")}</Link>
               </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/new-invoice" search={{ type: "quote", quote: q.id }}><Pencil /> {t("تعديل")}</Link>
+              </Button>
               <Button size="sm" variant="outline" onClick={() => print(q)}><Printer /> {t("طباعة")}</Button>
+              <Button size="sm" variant="outline" onClick={() => void pdf(q)}><FileDown /> {t("PDF")}</Button>
               <Button size="sm" variant="outline" onClick={() => share(q)}><MessageCircle /> {t("مشاركة")}</Button>
               <Button size="sm" variant="outline" className="text-destructive" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
             </div>
