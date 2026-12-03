@@ -106,7 +106,7 @@ function PaymentsPage() {
   return (
     <div>
       <PageHeader back title={t("السندات والمدفوعات")} />
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         {SIDES.map(([k, l]) => (
           <Button key={k} size="chip" variant={side === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSide(k)}>
             {t(l)}
