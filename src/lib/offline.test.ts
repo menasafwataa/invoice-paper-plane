@@ -45,7 +45,7 @@ describe("offline queue", () => {
   it("ignores corrupt storage", () => {
     expect(parseQueue("{bad")).toEqual([]);
     expect(parseSnapshot("nope")).toEqual({});
-    expect(parseSnapshot(serializeSnapshot({ products: { data: [1], savedAt: 5 } })).products?.data).toEqual([1]);
+    expect(parseSnapshot(serializeSnapshot({ products: { data: [1], savedAt: 5 } }))["products"]?.data).toEqual([1]);
   });
 });
 

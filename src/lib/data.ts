@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isOfflineNow, readOfflineEntry, withOfflineFallback } from "./offline-cache";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
-type TableName = "products" | "customers" | "suppliers" | "invoices" | "payments" | "expenses";
+type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
 /** Reads every row (the data API returns at most 1000 rows per request). */
 async function fetchAllRows<T>(table: TableName, select: string, order: string, ascending: boolean): Promise<T[]> {
@@ -30,10 +30,62 @@ export const productsQuery = () =>
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({ queryKey: [kind], queryFn: () => withOfflineFallback(kind, () => fetchAllRows<Party>(kind, "*", "name", true)) });
 
+/**
+ * Invoice HEADERS only. This is what the app loads on start: with 10k invoices, adding
+ * every invoice's lines here made the initial download tens of MB. Screens that need
+ * lines fetch them on demand (invoiceItemsQuery / invoicesFullQuery / partyItemsQuery).
+ */
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
-    queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*, invoice_items(*)", "created_at", false)),
+    queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false)),
+  });
+
+/** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
+export const invoicesFullQuery = () =>
+  queryOptions({
+    queryKey: ["invoices_full"],
+    queryFn: () => fetchAllRows<Invoice>("invoices", "*, invoice_items(*)", "created_at", false),
+  });
+
+/** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
+export const invoiceItemsQuery = () =>
+  queryOptions({
+    queryKey: ["invoice_items"],
+    queryFn: () => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true),
+  });
+
+/** Lines of one party's invoices (price history for the new-invoice screen). */
+export const partyItemsQuery = (partyId: string) =>
+  queryOptions({
+    queryKey: ["party_items", partyId],
+    queryFn: async (): Promise<InvoiceItem[]> => {
+      const { data, error } = await supabase
+        .from("invoice_items")
+        .select("*, invoices!inner(party_id)")
+        .eq("invoices.party_id", partyId)
+        .limit(5000);
+      if (error) throw error;
+      return (data ?? []) as unknown as InvoiceItem[];
+    },
+  });
+
+/** Past purchase prices for an item name, filtered on the server (the purchase-price lookup). */
+export const purchasePriceItemsQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["purchase_price_items", name],
+    queryFn: async () => {
+      const q = name.trim();
+      if (!q) return [];
+      const { data, error } = await supabase
+        .from("invoice_items")
+        .select("id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)")
+        .ilike("product_name", `%${q}%`)
+        .eq("invoices.invoice_type", "purchase")
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as unknown as Array<{ id: string; product_name: string; unit: string; qty: number; price: number; invoice_id: string; invoices: { party_name: string | null; created_at: string } }>;
+    },
   });
 
 export const paymentsQuery = () =>
@@ -52,7 +104,8 @@ export const invoiceQuery = (id: string) =>
         return (data ?? null) as Invoice | null;
       } catch (e) {
         if (isOfflineNow()) {
-          const cached = readOfflineEntry<Invoice[]>("invoices")?.find((i) => i.id === id);
+          const list = await readOfflineEntry<Invoice[]>("invoices");
+          const cached = list?.find((i) => i.id === id) ?? (await readOfflineEntry<Invoice>(`invoice:${id}`));
           if (cached) return cached;
         }
         throw e;

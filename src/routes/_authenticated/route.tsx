@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
-    hydrateOfflineCache(context.queryClient, user.id);
+    await hydrateOfflineCache(context.queryClient, user.id);
     return { user };
   },
   component: AppLayout,

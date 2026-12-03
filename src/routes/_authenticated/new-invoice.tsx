@@ -1,11 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
-import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
@@ -43,8 +43,11 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) =>
+  loaderDeps: ({ search }) => ({ edit: search.edit, copy: search.copy, return_of: search.return_of }),
+  loader: ({ context: { queryClient: qc }, deps }) =>
     Promise.all([
+      // Editing, duplicating or returning needs the invoice's LINES, so that one query loads here.
+      deps.edit || deps.copy || deps.return_of ? qc.ensureQueryData(invoicesFullQuery()) : Promise.resolve(null),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(promotionsQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
@@ -82,7 +85,7 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
         <button key={inv.id} type="button" onClick={() => onPick(inv)} className="flex w-full items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-start">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{inv.number} — {inv.party_name || t("نقدي")}</p>
-            <p className="text-xs text-muted-foreground">{(inv.invoice_items ?? []).length} {t("صنف")} • {formatMoney(inv.total)}</p>
+            <p className="text-xs text-muted-foreground">{inv.invoice_items ? `${inv.invoice_items.length} ${t("صنف")} • ` : ""}{formatMoney(inv.total)}</p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />
         </button>
@@ -109,10 +112,14 @@ function NewInvoice() {
   const isQuote = kind === "quote";
   const isSale = kind === "sale" || isQuote;
   const isPurchase = kind === "purchase" || kind === "purchase_return";
-  const editing = edit ? invoices.find((i) => i.id === edit) ?? null : null;
-  const source = return_of ? invoices.find((i) => i.id === return_of) ?? null : null;
+  const needsLines = !!(edit || copy || return_of);
+  // The invoice list is headers-only; these three flows need the lines, so they read the full copy.
+  const { data: fullInvoices } = useQuery({ ...invoicesFullQuery(), enabled: needsLines });
+  const lineInvoices = needsLines && fullInvoices ? fullInvoices : invoices;
+  const editing = edit ? lineInvoices.find((i) => i.id === edit) ?? null : null;
+  const source = return_of ? lineInvoices.find((i) => i.id === return_of) ?? null : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
-  const copying = copy ? invoices.find((i) => i.id === copy) ?? null : null;
+  const copying = copy ? lineInvoices.find((i) => i.id === copy) ?? null : null;
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? quotations.find((q) => q.id === quote) ?? null : null;
   /** Quantity of each product still returnable from the original invoice, in BASE units. */
@@ -120,12 +127,12 @@ function NewInvoice() {
     const map = new Map<string, number>();
     if (!source) return map;
     for (const it of source.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) + Number(it.qty) * (Number(it.unit_factor) || 1));
-    for (const inv of invoices) {
+    for (const inv of lineInvoices) {
       if (inv.ref_invoice_id !== source.id) continue;
       for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) - Number(it.qty) * (Number(it.unit_factor) || 1));
     }
     return map;
-  }, [source, invoices]);
+  }, [source, lineInvoices]);
   const [saleKind, setSaleKind] = useState<"cash" | "credit">(editing?.invoice_type === "credit_sale" || copying?.invoice_type === "credit_sale" ? "credit" : "cash");
   const [method, setMethod] = useState<Method>(editing?.invoice_type === "credit_sale" ? "credit" : "cash");
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
@@ -211,8 +218,21 @@ function NewInvoice() {
   const extraPaid = cashSale || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
   const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0) - extraPaid);
 
+  // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
+  const { data: partyItems } = useQuery({ ...partyItemsQuery(selected?.id ?? ""), enabled: !!selected?.id });
+  const partyInvoices = useMemo(() => {
+    if (!selected || !partyItems) return [];
+    const byInvoice = new Map<string, Invoice["invoice_items"]>();
+    for (const it of partyItems) {
+      if (!it.invoice_id) continue;
+      const list = byInvoice.get(it.invoice_id);
+      if (list) list.push(it);
+      else byInvoice.set(it.invoice_id, [it]);
+    }
+    return invoices.filter((i) => i.party_id === selected.id).map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
+  }, [selected, partyItems, invoices]);
   const partyPrices = useMemo(
-    () => (selected && !isPurchase && settings.pricing_mode === "party" ? lastPartyPrices(selected.id, invoices) : new Map<string, number>()),
+    () => (selected && !isPurchase && settings.pricing_mode === "party" ? lastPartyPrices(selected.id, partyInvoices) : new Map<string, number>()),
     [selected, isPurchase, settings.pricing_mode, invoices],
   );
 
@@ -222,9 +242,9 @@ function NewInvoice() {
   const returnPrices = useMemo(
     () =>
       isReturnType && selected
-        ? lastPartyNetPrices(selected.id, invoices, isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"])
+        ? lastPartyNetPrices(selected.id, partyInvoices, isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"])
         : new Map<string, number>(),
-    [isReturnType, selected, isPurchase, invoices],
+    [isReturnType, selected, isPurchase, partyInvoices],
   );
 
   const q = partyName.trim().toLowerCase();
@@ -302,11 +322,20 @@ function NewInvoice() {
     addLine();
   };
   /** Imports the lines of an older invoice into this draft (the customer may differ). */
-  const importFrom = (inv: Invoice) => {
+  const importFrom = async (inv: Invoice) => {
     setImportOpen(false);
+    // The list is headers-only, so the picked invoice's lines are fetched here.
+    let full = inv;
+    if (!inv.invoice_items) {
+      try {
+        full = (await qc.fetchQuery(invoiceQuery(inv.id))) ?? inv;
+      } catch {
+        return;
+      }
+    }
     setItems((cur) => {
       const next = [...cur];
-      for (const li of inv.invoice_items ?? []) {
+      for (const li of full.invoice_items ?? []) {
         const ex = li.product_id ? next.find((it) => it.product_id === li.product_id) : next.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase());
         if (ex) {
           const i = next.indexOf(ex);
