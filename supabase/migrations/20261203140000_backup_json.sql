@@ -10,6 +10,9 @@ LANGUAGE sql
 SECURITY INVOKER
 STABLE
 SET search_path = public
+-- Building the whole document in one aggregate is a single pass, but on a small instance it can
+-- outlast the 8s statement timeout the API role carries. Cap it here instead of failing a backup.
+SET statement_timeout = '30s'
 AS $$
   WITH cid AS (SELECT public.my_company_id() AS id)
   SELECT jsonb_build_object(
