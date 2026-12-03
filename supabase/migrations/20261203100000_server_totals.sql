@@ -1,5 +1,5 @@
--- Home screen totals computed in the database.
--- Without this the app downloaded every invoice header + every payment just to add them up.
+-- Server-side totals for the home and accounts screens (both functions, one paste).
+
 -- Read-only: one function, returns numbers, changes nothing.
 
 CREATE OR REPLACE FUNCTION public.home_summary()
@@ -67,3 +67,44 @@ BEGIN
   );
 END;
 $$;
+
+
+-- Per-party balances computed in the database.
+-- Customers/suppliers screens used to download every invoice header and every payment just to add
+-- each party's balance on the phone. Same math as the app's partyBalanceMap; opening balances stay
+-- on the client (they live on the party row, which those screens already load).
+
+CREATE OR REPLACE FUNCTION public.party_balances()
+RETURNS TABLE (party_type text, party_id uuid, balance numeric)
+LANGUAGE sql
+SECURITY INVOKER
+STABLE
+SET search_path = public
+AS $$
+  WITH cid AS (SELECT public.my_company_id() AS id),
+  deltas AS (
+    SELECT CASE WHEN i.invoice_type IN ('credit_sale', 'cash_sale') THEN 'customer' ELSE 'supplier' END AS ptype,
+           i.party_id AS pid,
+           CASE
+             WHEN i.invoice_type IN ('credit_sale', 'cash_sale') THEN i.total - i.paid_amount
+             WHEN i.invoice_type = 'sale_return' THEN -i.total
+             WHEN i.invoice_type = 'purchase' THEN i.total - i.paid_amount
+             WHEN i.invoice_type = 'purchase_return' THEN -i.total
+             ELSE 0
+           END AS delta
+    FROM public.invoices i, cid
+    WHERE i.company_id = cid.id
+      AND i.party_id IS NOT NULL
+      AND i.invoice_type IN ('credit_sale', 'cash_sale', 'sale_return', 'purchase', 'purchase_return')
+    UNION ALL
+    SELECT p.party_type, p.party_id, -p.amount
+    FROM public.payments p, cid
+    WHERE p.company_id = cid.id AND p.party_id IS NOT NULL
+  )
+  SELECT d.ptype, d.pid, round(sum(d.delta), 2)
+  FROM deltas d
+  GROUP BY d.ptype, d.pid;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.party_balances() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.party_balances() TO authenticated;

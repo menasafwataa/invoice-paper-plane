@@ -1,14 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, HandCoins, Printer, UserCog, Users } from "lucide-react";
-import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
+import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
+import { balanceFromMap } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { accountsSummaryHtml, printHtml } from "@/lib/share";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/app/PageHeader";
 
-import { useInvoicesWithPending } from "@/lib/pending";
+import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
@@ -23,18 +23,16 @@ export const Route = createFileRoute("/_authenticated/accounts")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]),
+    Promise.all([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
   component: Accounts,
 });
 
 function Accounts() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const printAll = () => {
-    const balMap = partyBalanceMap(invoices, payments);
     const rows = (list: typeof customers, type: "customer" | "supplier") =>
       list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, type, p.id, p.opening_balance)) })).filter((r) => Math.abs(r.balance) > 0.004);
     printHtml(

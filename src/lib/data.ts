@@ -75,6 +75,33 @@ export const homeSummaryQuery = () =>
     staleTime: 30_000,
   });
 
+/** One row per party with money owed, added up by the database (party_balances() RPC). */
+export interface PartyBalanceRow {
+  party_type: "customer" | "supplier";
+  party_id: string;
+  balance: number;
+}
+
+export const partyBalancesQuery = () =>
+  queryOptions({
+    queryKey: ["party_balances"],
+    queryFn: () =>
+      withOfflineFallback(
+        "party_balances",
+        async () => {
+          const { data, error } = await supabase.rpc("party_balances" as never);
+          if (error) throw error;
+          return ((data ?? []) as PartyBalanceRow[]).map((r) => ({
+            party_type: r.party_type,
+            party_id: r.party_id,
+            balance: Number(r.balance) || 0,
+          }));
+        },
+        [] as PartyBalanceRow[],
+      ),
+    staleTime: 30_000,
+  });
+
 /** The newest invoice headers only - what the home screen lists. */
 export const recentInvoicesQuery = () =>
   queryOptions({
