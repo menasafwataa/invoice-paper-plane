@@ -177,26 +177,39 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
 }
 
 const THERMAL_INVOICE_CSS = `<style>
-  .inv2t{font-size:12px;color:#000;line-height:1.35}
-  .inv2t .hd{text-align:center;padding-bottom:6px;border-bottom:1px solid #000;margin-bottom:6px}
-  .inv2t .hd h2{margin:0 0 2px;font-size:16px;font-weight:700}
-  .inv2t .hd p{margin:1px 0;font-size:11px;color:#333}
-  .inv2t .hd img{max-height:40px;max-width:60mm;vertical-align:middle}
-  .inv2t .party{margin:4px 0;font-size:12px;font-weight:700}
-  .inv2t table{margin:0;width:100%;border-collapse:collapse;font-size:11px}
-  .inv2t table.items th{background:#f1f1f1;color:#000;border:1px solid #999;padding:3px 2px;font-weight:700}
-  .inv2t table.items td{border:1px solid #999;padding:3px 2px;text-align:center;background:none}
-  .inv2t table.items td.name{text-align:start}
-  .inv2t table.items tr.tot td{background:#f1f1f1;font-weight:700}
-  .inv2t .note{display:block;font-size:9px;color:#555}
-  .inv2t table.acc{margin-top:6px;width:100%;border-top:1px solid #000;font-size:11px}
-  .inv2t table.acc td{border:0;border-bottom:1px dashed #999;padding:3px 2px;text-align:start;background:none}
-  .inv2t table.acc td.v{text-align:center;font-weight:700;border-inline-start:1px solid #999;width:34%}
-  .inv2t table.acc tr.hl td.v{background:#a8e0c5;color:#0000cc}
-  .inv2t .ft{border-top:1px solid #000;margin-top:6px;padding-top:4px;font-size:10px;text-align:center;color:#333}
+  /* Designed at 72mm (272 CSS px): two lines per item, so nothing has to fight for five columns. */
+  .rc{font-size:14px;line-height:1.32;color:#000;padding:0 2px}
+  .rc .top{text-align:center}
+  .rc .top img{max-height:52px;max-width:52mm;margin-bottom:2px}
+  .rc .store{font-size:20px;font-weight:800;line-height:1.2}
+  .rc .sub{font-size:11px;margin-top:1px}
+  .rc .meta{display:flex;justify-content:space-between;gap:4px;margin-top:5px;padding-top:4px;border-top:2px solid #000;font-size:12px}
+  .rc .party{margin:7px 0 3px;font-size:14px;font-weight:700}
+  .rc .items{margin-top:4px}
+  .rc .it{padding:3px 0;border-bottom:1px dotted #000}
+  .rc .nm{font-size:15px;font-weight:700;line-height:1.25}
+  .rc .idx{direction:ltr;unicode-bidi:isolate;font-weight:800;margin-inline-end:2px}
+  .rc .calc{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:2px}
+  .rc .calc .tot{font-size:15px;font-weight:800}
+  .rc .note{display:block;font-size:11px}
+  .rc .empty{font-size:13px;padding:4px 0}
+  .rc .sum{margin-top:5px}
+  .rc .row{display:flex;justify-content:space-between;gap:6px;font-size:13px;padding:1.5px 0}
+  .rc .row .v{font-weight:700;white-space:nowrap}
+  .rc .row.big{font-size:17px;font-weight:800;border-top:1px solid #000;margin-top:3px;padding-top:4px}
+  .rc .row.last{border-top:3px double #000;font-size:18px;font-weight:800;margin-top:2px;padding-top:4px}
+  .rc .ft{margin-top:8px;padding-top:5px;border-top:1px solid #000;text-align:center;font-size:11px}
 </style>`;
 
-/** Thermal receipt: the new invoice layout compacted for narrow paper. Latin digits like the A4, account block only with a customer/supplier. */
+/**
+ * Thermal receipt, drawn for the roll rather than squeezed into it.
+ *
+ * An 80mm roll gives 72mm of printing, which is 272 CSS pixels at 96dpi. Five columns do not fit
+ * there in any readable way, so each item takes two lines: the name at the largest body size, and
+ * quantity × price with the line total beneath it. Separators are dotted rules, not a grid, and the
+ * money block ends with the running balance at double size, so the eye lands on what he is owed.
+ * Latin digits like the A4; the account block shows only for an invoice with a customer or supplier.
+ */
 function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance): string {
   const bal = invoice.party_id ? balIn : undefined;
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -204,45 +217,50 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const stamp = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
-  const rows = items
-    .map(
-      (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
-    )
+
+  const lines = items
+    .map((it, i) => {
+      const notes = [
+        Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : "",
+        it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : "",
+      ].join("");
+      return `<div class="it">
+        <div class="nm"><span class="idx">${i + 1}.</span> ${escapeHtml(it.product_name)}${notes}</div>
+        <div class="calc"><span>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${money(it.price)}</span><span class="tot">${money(it.total)}</span></div>
+      </div>`;
+    })
     .join("");
-  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
-  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td>${k}</td><td class="v">${v}</td></tr>`;
+
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
   const previous = bal?.previous ?? 0;
   const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
   const day = new Date(invoice.created_at);
   const iso = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
-  const acc = [
-    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous), true) : "",
+
+  const row = (k: string, v: string, cls = "") => `<div class="row${cls ? " " + cls : ""}"><span>${k}</span><span class="v">${v}</span></div>`;
+  const sum = [
+    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
-    Number(invoice.discount) > 0 ? row(t("الخصم"), money(invoice.discount)) : "",
+    Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
-    row(t("إجمالي الفاتورة"), money(invoice.total)),
+    row(t("إجمالي الفاتورة"), money(invoice.total), "big"),
     bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
+    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), "last") : "",
   ].join("");
-  return `${THERMAL_INVOICE_CSS}<div class="doc inv2t" dir="${getDir()}" lang="${getLang()}">
-    <div class="hd">
+
+  return `${THERMAL_INVOICE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+    <div class="top">
       ${logoImg(settings)}
-      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-      ${settings?.phone || settings?.address ? `<p>${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</p>` : ""}
-      <p>${INVOICE_TYPE_LABELS[invoice.invoice_type]} — ${t("رقم:")} ${escapeHtml(invoice.number)}</p>
-      <p><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></p>
+      <div class="store">${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      ${settings?.phone || settings?.address ? `<div class="sub">${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</div>` : ""}
     </div>
-    ${invoice.party_id || invoice.party_name ? `<p class="party">${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || "—")}${invoice.party_phone ? " — " + escapeHtml(invoice.party_phone) : ""}</p>` : ""}
-    <table class="items"><thead><tr><th style="width:16px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:56px">${t("الكمية")}</th><th style="width:42px">${t("السعر")}</th><th style="width:50px">${t("الإجمالي")}</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
-    <table class="acc"><tbody>${acc}</tbody></table>
+    <div class="meta"><span>${INVOICE_TYPE_LABELS[invoice.invoice_type]} — ${t("رقم:")} ${escapeHtml(invoice.number)}</span><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
+    ${invoice.party_id || invoice.party_name ? `<div class="party">${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || "—")}${invoice.party_phone ? " — " + escapeHtml(invoice.party_phone) : ""}</div>` : ""}
+    <div class="items">${lines || `<div class="empty">${t("لا توجد بنود")}</div>`}</div>
+    <div class="sum">${sum}</div>
     <div class="ft">${settings?.rep_name ? `<div>${t("المندوب:")} ${escapeHtml(settings.rep_name)}${settings.rep_phone ? " — " + escapeHtml(settings.rep_phone) : ""}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</div><div><span style="direction:ltr;unicode-bidi:isolate">${stamp(new Date())}</span></div></div>
   </div>`;
 }
@@ -528,40 +546,40 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
 
 /**
  * Renders the document to a canvas exactly `widthPx` wide: the bitmap a thermal printer takes.
- * `widthPx` is the number of dots across the print head (576 for an 80mm roll, 384 for 58mm), so
- * the receipt is drawn at the printer's own resolution and nothing is scaled or clipped on the way.
+ *
+ * The layout is drawn at `cssWidthPx` — the same 96dpi width the print dialog uses for this paper —
+ * and then captured at a pixel ratio that lands on the printer's own dot count (576 dots for the
+ * 72mm head of an 80mm roll, 384 for the 48mm head of a 58mm roll). So the receipt that goes to the
+ * printer is the same drawing he already approved on paper, at printer resolution, edge to edge of
+ * the print head.
  */
-export async function renderDocCanvas(inner: string, widthPx: number): Promise<HTMLCanvasElement> {
+export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx: number): Promise<HTMLCanvasElement> {
   const { toCanvas } = await import("html-to-image");
-  const font = Math.max(11, Math.round(widthPx / 22)); // legible at 203dpi, not a whole page of type
+  const ratio = widthPx / Math.max(1, cssWidthPx);
   const wrapper = document.createElement("div");
-  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${widthPx}px`, pointerEvents: "none" });
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${cssWidthPx}px`, pointerEvents: "none" });
   const page = document.createElement("div");
-  Object.assign(page.style, { width: `${widthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  Object.assign(page.style, { width: `${cssWidthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
   page.setAttribute("dir", getDir());
   page.className = "__pdf";
-  page.innerHTML =
-    `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}` +
-    `.__pdf{padding:0}.doc{width:100%;max-width:100%;font-size:${font}px}` +
-    `.doc .head h2{font-size:${font + 8}px}.doc .muted,.doc .sum p,.doc .foot{font-size:${font}px}` +
-    `.doc table{font-size:${font}px}.doc th,.doc td{padding:3px 2px}</style>${inner}`;
+  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}.doc{width:100%;max-width:100%}</style>${inner}`;
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
     await waitForImages(page);
-    const opts = { pixelRatio: 1, backgroundColor: "#ffffff", width: widthPx, height: page.scrollHeight };
+    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toCanvas(page, opts).catch(() => undefined);
     const raw = await toCanvas(page, opts);
     const out = document.createElement("canvas");
     out.width = widthPx;
-    out.height = Math.max(1, raw.height);
+    out.height = Math.max(1, Math.round((raw.height / Math.max(1, raw.width)) * widthPx));
     const ctx = out.getContext("2d");
     if (!ctx) throw new Error("no 2d context");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, out.width, out.height);
-    ctx.drawImage(raw, 0, 0, widthPx, out.height);
+    ctx.drawImage(raw, 0, 0, out.width, out.height);
     return out;
   } finally {
     wrapper.remove();
