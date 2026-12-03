@@ -176,6 +176,10 @@ export interface Payment {
   amount: number;
   notes: string | null;
   created_at: string;
+  /** How the money arrived (نقدي / تحويل بنكي / محفظة إلكترونية / شيك); older rows have none. */
+  method?: string | null;
+  /** Cheque number or transfer reference, when the method has one. */
+  reference?: string | null;
 }
 
 export interface Expense {

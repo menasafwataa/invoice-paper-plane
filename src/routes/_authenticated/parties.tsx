@@ -7,7 +7,8 @@ import { deleteRow, partiesQuery, partyBalancesQuery, settingsQuery, upsertParty
 import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
-import { accountsSummaryHtml, accountsSummaryText, printHtml, shareText } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText, shareText } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -106,7 +107,11 @@ function PartiesPage() {
       .map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)) }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
   });
-  const printSummary = () => printHtml(accountsSummaryHtml(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
+  const printSummary = () => {
+    const store = settings.store_name || t("مبيعاتي");
+    const sections = [summarySection()];
+    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), { text: accountsSummaryText(store, sections, settings.currency) });
+  };
   const shareSummary = async () => {
     const r = await shareText(accountsSummaryText(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
     if (r === "copied") toast.success(t("تم النسخ"));

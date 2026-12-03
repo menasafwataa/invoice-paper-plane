@@ -4,7 +4,8 @@ import { ChevronLeft, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
-import { accountsSummaryHtml, printHtml } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/app/PageHeader";
 
@@ -35,16 +36,12 @@ function Accounts() {
   const printAll = () => {
     const rows = (list: typeof customers, type: "customer" | "supplier") =>
       list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, type, p.id, p.opening_balance)) })).filter((r) => Math.abs(r.balance) > 0.004);
-    printHtml(
-      accountsSummaryHtml(
-        settings.store_name || t("مبيعاتي"),
-        [
-          { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },
-          { title: t("الموردين"), balanceLabel: t("المستحق للمورد"), rows: rows(suppliers, "supplier") },
-        ],
-        settings.currency,
-      ),
-    );
+    const store = settings.store_name || t("مبيعاتي");
+    const sections = [
+      { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },
+      { title: t("الموردين"), balanceLabel: t("المستحق للمورد"), rows: rows(suppliers, "supplier") },
+    ];
+    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), { text: accountsSummaryText(store, sections, settings.currency) });
   };
   const items = [
     { kind: "customers" as const, title: "العملاء", sub: "حسابات العملاء وكشوف الحساب والمستحقات", icon: Users, tile: "bg-tile-6" },

@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { FilePlus2, MessageCircle, Plus, Printer, Trash2 } from "lucide-react";
 import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { printHtml, quotationHtml, quotationText, shareText } from "@/lib/share";
+import { quotationHtml, quotationText, shareText } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -38,7 +39,7 @@ function Quotations() {
   const s = search.trim().toLowerCase();
   const list = quotations.filter((q) => !s || `${q.number ?? ""} ${q.party_name ?? ""}`.toLowerCase().includes(s));
 
-  const print = (q: Quotation) => printHtml(quotationHtml(q, settings));
+  const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
   const share = async (q: Quotation) => {
     const r = await shareText(quotationText(q, settings));
     if (r === "copied") toast.success(t("تم النسخ"));

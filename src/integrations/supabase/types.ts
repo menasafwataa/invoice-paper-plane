@@ -238,30 +238,36 @@ export type Database = {
           amount: number
           created_at: string
           id: string
+          method: string | null
           notes: string | null
           party_id: string | null
           party_name: string | null
           party_type: string
+          reference: string | null
           user_id: string
         }
         Insert: {
           amount?: number
           created_at?: string
           id?: string
+          method?: string | null
           notes?: string | null
           party_id?: string | null
           party_name?: string | null
           party_type: string
+          reference?: string | null
           user_id?: string
         }
         Update: {
           amount?: number
           created_at?: string
           id?: string
+          method?: string | null
           notes?: string | null
           party_id?: string | null
           party_name?: string | null
           party_type?: string
+          reference?: string | null
           user_id?: string
         }
         Relationships: []

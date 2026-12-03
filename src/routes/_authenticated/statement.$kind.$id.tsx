@@ -6,16 +6,23 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lu
 import { invoicesQuery, partiesQuery, paymentsQuery, savePayment, settingsQuery } from "@/lib/data";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { balanceSide, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, statementHtml, voucherHtml } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { useInvoicesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+
+/** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
+const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
+/** A cheque and a transfer carry a number; cash and a wallet do not. */
+const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
 
 export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   head: () => ({
@@ -48,6 +55,8 @@ function Statement() {
   const [payOpen, setPayOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [method, setMethod] = useState("نقدي");
+  const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -66,8 +75,10 @@ function Statement() {
   const balance = rows.at(-1)?.balance ?? 0;
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
+  // The sheet carries the store name on its own line, so the printed title is just the document type.
+  const docTitle = t("كشف حساب");
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier));
+  const html = () => statementHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
   const pdf = async () => {
     setPdfBusy(true);
     try {
@@ -105,11 +116,20 @@ function Statement() {
     }
     setSaving(true);
     try {
-      await savePayment({ party_type: partyType, party_id: party.id, party_name: party.name, amount: v, notes: note.trim() || null });
+      await savePayment({
+        party_type: partyType,
+        party_id: party.id,
+        party_name: party.name,
+        amount: v,
+        notes: note.trim() || null,
+        method,
+        reference: needsReference(method) ? reference.trim() || null : null,
+      });
       await qc.invalidateQueries({ queryKey: ["payments"] });
       setPayOpen(false);
       setAmount("");
       setNote("");
+      setReference("");
       toast.success(t("تم حفظ السند"));
     } catch {
       toast.error(t("تعذر حفظ السند"));
@@ -143,7 +163,7 @@ function Statement() {
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
         <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
-        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => printHtml(html())}><Printer />  {t("طباعة")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDoc(html(), { text: text() })}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(text(), party.phone, settings.whatsapp_country_code)}><MessageCircle />  {t("واتساب")}</Button>
       </div>
@@ -175,7 +195,7 @@ function Statement() {
                     type="button"
                     aria-label={t("طباعة السند")}
                     className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={() => printHtml(voucherHtml(settings, payment, party.name, r.balance))}
+                    onClick={() => void printDoc(voucherHtml(settings, payment, party.name, r.balance))}
                   >
                     <Printer className="size-4" />
                   </button>
@@ -204,6 +224,25 @@ function Statement() {
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <Input autoFocus placeholder={t("المبلغ")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Select value={method} onValueChange={setMethod}>
+              <SelectTrigger aria-label={t("طريقة الدفع")}>
+                <SelectValue placeholder={t("طريقة الدفع")} />
+              </SelectTrigger>
+              <SelectContent>
+                {PAY_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {t(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {needsReference(method) && (
+              <Input
+                placeholder={method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+              />
+            )}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">

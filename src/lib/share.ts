@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Payment, Quotation } from "./types";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide } from "./types";
-import { formatDate, formatDateTime, formatMoney } from "./format";
+import { formatDateTime, formatMoney } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -17,8 +17,47 @@ export function logoPublicUrl(path: string | null | undefined): string | null {
   return data?.publicUrl ?? null;
 }
 
+/**
+ * The logo's own bytes, fetched once and kept for the session.
+ *
+ * A printed page is a canvas capture, and a canvas cannot draw an image it was not allowed to read:
+ * when the fetch behind the logo fails, the capture drops it and the paper comes out with no logo at
+ * all. Holding the bytes means the paper carries the logo even if the network drops at print time.
+ */
+const logoBytes = new Map<string, string>();
+
+export async function warmLogo(path: string | null | undefined): Promise<void> {
+  const url = logoPublicUrl(path);
+  if (!url || url.startsWith("data:") || logoBytes.has(url)) return;
+  // A phone on a weak connection drops one attempt often enough to matter; three tries is cheap.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      logoBytes.set(url, dataUrl);
+      return;
+    } catch {
+      // No bytes this time: the plain URL still goes into the page and the capture tries again.
+    }
+  }
+}
+
+/** The logo to put in a printed page: the bytes we already hold when we have them. */
+export function logoSrc(path: string | null | undefined): string | null {
+  const url = logoPublicUrl(path);
+  if (!url) return null;
+  return logoBytes.get(url) ?? url;
+}
+
 function logoImg(settings: AppSettings | null | undefined): string {
-  const url = logoPublicUrl(settings?.logo_path);
+  const url = logoSrc(settings?.logo_path);
   return url ? `<img src="${escapeHtml(url)}" alt="" crossorigin="anonymous" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : "";
 }
 
@@ -101,8 +140,6 @@ const PRINT_CSS = `
   .foot{margin-top:20px;text-align:center;color:#6b7777;font-size:12px}
 `;
 
-const docOpen = () => `<div class="doc" dir="${getDir()}" lang="${getLang()}">`;
-
 const A4_INVOICE_CSS = `<style>
   .inv2{font-size:13px;color:#000}
   .inv2 table{margin:0;font-size:13px}
@@ -163,7 +200,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoPublicUrl(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${escapeHtml(invoice.number)}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
@@ -197,21 +234,90 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc tr.tot td{font-weight:800}
   .rc .note{display:block;font-size:10px;font-weight:400}
   .rc .acc{margin-top:-1px}
+  .rc .kv .v.money{text-align:right;font-weight:700}
   .rc .acc .k,.rc .acc .v{font-weight:700}
+  .rc tr.grp td{font-weight:800;text-align:start;background:#fff}
+  .rc tr.grp .note{display:block;font-size:10px;font-weight:400}
+  .rc .bkt{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}
+  .rc .bkt td{border:0;border-inline-start:1px solid #000;padding:2px 1px;font-size:11px;font-weight:700;text-align:center;line-height:1.15}
+  .rc .bkt td:first-child{border-inline-start:0}
+  .rc .bkt .note{display:block;font-size:9px;font-weight:400;white-space:nowrap}
   .rc .ft{margin-top:4px;padding:0 3px;font-size:11.5px;text-align:start}
   .rc .notes{padding:2px 3px 0;font-size:11px}
 </style>`;
 
-/** Kept for the quotation print, which still uses the older compact markup. */
-const QUOTE_THERMAL_CSS = `<style>
-  .inv2t{font-size:12px;line-height:1.3;color:#000}
-  .inv2t .hd{text-align:center;border-bottom:1px solid #000;padding-bottom:4px;margin-bottom:4px}
-  .inv2t .hd h2{margin:0;font-size:16px}
-  .inv2t .hd p{margin:1px 0;font-size:11px}
-  .inv2t table{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}
-  .inv2t th,.inv2t td{border:1px solid #000;padding:2px}
-  .inv2t .note{display:block;font-size:9px}
-</style>`;
+/**
+ * One sheet for every printed page, whatever the document is: identity line, bordered title box,
+ * bordered label/value boxes, then the document's own body and the salesperson's line at the foot.
+ * The receipt, the report, the statement and the rest all wear this, so a shop that prints them all
+ * reads one program instead of four.
+ */
+export interface DocIdentity {
+  storeName: string;
+  contact: string;
+  logoUrl: string | null;
+  footer: string;
+}
+
+function identityOf(settings: AppSettings | null | undefined, storeName?: string | null): DocIdentity {
+  return {
+    storeName: settings?.store_name || storeName || t("مبيعاتي"),
+    contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
+    logoUrl: logoSrc(settings?.logo_path),
+    footer: [settings?.rep_name, settings?.rep_phone].filter(Boolean).join(" "),
+  };
+}
+
+/** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
+const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const p2 = (n: number) => String(n).padStart(2, "0");
+const pdate = (value: string | Date) => {
+  const d = typeof value === "string" ? new Date(value) : value;
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+};
+const pstamp = (value: string | Date = new Date()) => {
+  const d = typeof value === "string" ? new Date(value) : value;
+  return `<span style="direction:ltr;unicode-bidi:isolate">${pdate(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}</span>`;
+};
+
+/** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
+const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
+
+const kvRow = (k: string, v: string) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+
+function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> = []): string {
+  const logo = id.logoUrl ? `<img class="logo" src="${escapeHtml(id.logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  return `<div class="id"><div class="who"><div class="store">${escapeHtml(id.storeName)}</div>${id.contact ? `<div class="sub">${escapeHtml(id.contact)}</div>` : ""}</div>${logo}</div>
+    <div class="title">${title}</div>
+    ${meta.map(([k, v]) => kvRow(k, v)).join("")}`;
+}
+
+const docFoot = (id: DocIdentity, extra?: string | null) => {
+  const line = [id.footer ? escapeHtml(id.footer) : "", extra ? escapeHtml(extra) : ""].filter(Boolean).join(" — ");
+  return line ? `<div class="ft">${line}</div>` : "";
+};
+
+export interface DocCol {
+  label: string;
+  width?: number;
+  kind?: "name" | "money";
+}
+
+/** The bordered table every document body uses: header row, bordered rows, optional totals row. */
+function docTable(cols: DocCol[], rows: string[][], totals?: string[], empty?: string): string {
+  const cell = (c: string, i: number, tag: "td" | "th") => {
+    const kind = tag === "td" && cols[i]?.kind ? ` class="${cols[i].kind}"` : "";
+    const width = tag === "th" && cols[i]?.width ? ` style="width:${cols[i].width}px"` : "";
+    const body = tag === "td" && cols[i]?.kind === "money" && c ? pnum(c) : c;
+    return `<${tag}${kind}${width}>${body}</${tag}>`;
+  };
+  const head = cols.map((c, i) => cell(c.label, i, "th")).join("");
+  const body = rows.length ? rows.map((r) => `<tr>${r.map((c, i) => cell(c, i, "td")).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}">${empty ?? t("لا توجد بيانات")}</td></tr>`;
+  const foot = totals ? `<tr class="tot">${totals.map((c, i) => cell(c, i, "td")).join("")}</tr>` : "";
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
+}
+
+const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;
 
 /**
  * Thermal receipt, drawn as the boxed table the shop already reads: identity on one line, a title
@@ -229,7 +335,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
 
-  const logoUrl = logoPublicUrl(settings?.logo_path);
+  const logoUrl = logoSrc(settings?.logo_path);
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const store = escapeHtml(settings?.store_name || t("مبيعاتي"));
   const contact = [settings?.phone, settings?.address].filter(Boolean).map((v) => escapeHtml(v as string)).join(" — ");
@@ -291,50 +397,73 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return invoiceHtmlThermal(invoice, items, settings, bal);
 }
 
-export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string, sideLabel = ""): string {
-  const body = rows
-    .map(
-      (r) => `<tr><td>${r.date ? formatDate(r.date) : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? formatMoney(r.debit) : "—"}</td><td>${r.credit ? formatMoney(r.credit) : "—"}</td><td>${formatMoney(r.balance)}</td></tr>`,
-    )
-    .join("");
-  return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(partyName)}</p></div>
-    <table><thead><tr><th>${t("التاريخ")}</th><th>${t("البيان")}</th><th>${t("مدين")}</th><th>${t("دائن")}</th><th>${t("الرصيد")}</th></tr></thead>
-    <tbody>${body || `<tr><td colspan="5">${t("لا توجد حركات")}</td></tr>`}</tbody></table>
-    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}</p></div>
-  </div>`;
+export function statementHtml(
+  title: string,
+  partyName: string,
+  rows: StatementRow[],
+  finalBalance: number,
+  currency: string,
+  sideLabel = "",
+  settings?: AppSettings | null,
+): string {
+  const id = identityOf(settings);
+  // The same three columns the screen shows: what moved, and where the balance landed after it.
+  const cur = escapeHtml(currency);
+  const body = docTable(
+    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }],
+    rows.map((r) => [
+      `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
+      r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+      pmoney(r.balance),
+    ]),
+    undefined,
+    t("لا توجد حركات"),
+  );
+  const total = kvRow(t("الرصيد النهائي"), `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`);
+  return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${total}${docFoot(id)}`);
 }
 
-export function inventoryHtml(storeName: string, rows: Array<{ name: string; unit: string; qty: number; cost: number }>, currency: string): string {
+export function inventoryHtml(
+  storeName: string,
+  rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+): string {
+  const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
-  const body = rows
-    .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}</td><td>${formatMoney(r.qty)} ${escapeHtml(r.unit)}</td><td>${formatMoney(r.cost)}</td><td>${formatMoney(r.qty * r.cost)}</td></tr>`)
-    .join("");
-  return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير المخزون")} — ${formatDate(new Date().toISOString())}</p></div>
-    <table><thead><tr><th>${t("م")}</th><th>${t("الصنف")}</th><th>${t("الكمية")}</th><th>${t("التكلفة")}</th><th>${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
-    <div class="sum"><p><b>${t("إجمالي قيمة المخزون:")}</b> ${formatMoney(total)} ${escapeHtml(currency)}</p></div>
-  </div>`;
+  const body = docTable(
+    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: `${t("القيمة")} (${escapeHtml(currency)})`, kind: "money", width: 62 }],
+    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+    [t("الإجمالي"), "", "", pmoney(total)],
+  );
+  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
 }
 
-/** A receipt/payment voucher (سند قبض / سند صرف), sized to the active paper. */
+/** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */
 export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number): string {
+  const id = identityOf(settings);
   const cur = escapeHtml(settings?.currency);
   const isReceipt = payment.party_type === "customer";
-  return `${docOpen()}
-    <div class="head">
-      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-      <p class="muted">${isReceipt ? t("سند قبض") : t("سند صرف")} — ${formatDateTime(payment.created_at)}</p>
-    </div>
-    <table><tbody>
-      <tr><td class="name"><b>${isReceipt ? t("استلمنا من") : t("دفعنا إلى")}</b></td><td>${escapeHtml(partyName)}</td></tr>
-      <tr><td class="name"><b>${t("المبلغ")}</b></td><td><b>${formatMoney(payment.amount)} ${cur}</b></td></tr>
-      ${payment.notes ? `<tr><td class="name"><b>${t("ملاحظات")}</b></td><td>${escapeHtml(payment.notes)}</td></tr>` : ""}
-      <tr><td class="name"><b>${isReceipt ? t("الرصيد المستحق بعد القبض") : t("الرصيد المستحق بعد الصرف")}</b></td><td>${formatMoney(balanceAfter)} ${cur}</td></tr>
-    </tbody></table>
-    ${settings?.rep_name ? `<p class="muted">${t("المندوب:")} ${escapeHtml(settings.rep_name)}</p>` : ""}
-    <p class="foot">${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</p>
-  </div>`;
+  // The paper has to answer the question by itself: what the account stood at, what this payment
+  // did, and where it left the account. A payment always moves the balance down by its own amount,
+  // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
+  const amount = Number(payment.amount) || 0;
+  const after = Number(balanceAfter) || 0;
+  const before = after + amount;
+  const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
+  const meta: Array<[string, string]> = [
+    [t("التاريخ"), pstamp(payment.created_at)],
+    [isReceipt ? t("استلمنا من") : t("دفعنا إلى"), escapeHtml(partyName)],
+  ];
+  const account =
+    moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
+    moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
+    moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
+  // How the money arrived, when the record knows: a cheque or a transfer also carries its number.
+  const method = payment.method ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method))) : "";
+  const reference = payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
+  const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id, settings?.invoice_footer)}`);
 }
 
 export interface AccountsSection {
@@ -345,24 +474,23 @@ export interface AccountsSection {
 }
 
 /** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
-export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string): string {
+export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null): string {
+  const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
-  const body = sections
-    .map((s) => {
-      const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
-      const rows = s.rows
-        .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}${r.phone ? `<br><span class="muted">${escapeHtml(r.phone)}</span>` : ""}</td><td>${formatMoney(r.balance)}</td></tr>`)
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
+    .map((section) => {
+      const total = section.rows.reduce((sum, r) => sum + r.balance, 0);
+      const rows = section.rows
+        .map((r) => `<tr><td class="name">${escapeHtml(r.name)}${r.phone ? `<span class="note">${escapeHtml(r.phone)}</span>` : ""}</td><td class="money">${pnum(pmoney(r.balance))}</td></tr>`)
         .join("");
-      return `<h3 style="margin:14px 0 0;color:#1d7471">${escapeHtml(s.title)}</h3>
-      <table><thead><tr><th>${t("م")}</th><th>${t("الاسم")}</th><th>${escapeHtml(s.balanceLabel)}</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="3">${t("لا توجد بيانات")}</td></tr>`}</tbody></table>
-      <div class="sum"><p><b>${t("الإجمالي:")}</b> ${formatMoney(total)} ${cur}</p></div>`;
+      return (
+        `<tr class="grp"><td colspan="2">${escapeHtml(section.title)}<span class="note">${escapeHtml(section.balanceLabel)}</span></td></tr>` +
+        (rows || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`) +
+        `<tr class="tot"><td class="name">${t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>`
+      );
     })
-    .join("");
-  return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("كشف الحسابات")} — ${formatDateTime(new Date().toISOString())}</p></div>
-    ${body}
-  </div>`;
+    .join("")}</tbody></table>`;
+  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
 }
 
 export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string): string {
@@ -377,26 +505,37 @@ export function accountsSummaryText(storeName: string, sections: AccountsSection
   );
 }
 
-/** Collections / debt aging printout (التحصيل): who owes, how much, and since when. */
+/**
+ * Collections / debt aging printout (التحصيل): who owes, how much, and since when.
+ *
+ * Seven columns do not fit 72mm of paper, so each customer is two bordered rows: the name and what
+ * they owe, then their four age buckets side by side under it. Every field survives, and the money
+ * still lines up in one column.
+ */
 export function collectionsHtml(
   storeName: string,
   title: string,
   rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
   currency: string,
+  settings?: AppSettings | null,
 ): string {
+  const id = identityOf(settings, storeName);
+  const cur = escapeHtml(currency);
   const total = rows.reduce((s, r) => s + r.owed, 0);
+  const bucket = (label: string, value: number) => `<td><span class="note">${label}</span>${pnum(pmoney(value))}</td>`;
   const body = rows
-    .map((r, i) => `<tr><td>${i + 1}</td><td class="name">${escapeHtml(r.name)}<br><span class="muted">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td>${formatMoney(r.d0_30)}</td><td>${formatMoney(r.d31_60)}</td><td>${formatMoney(r.d61_90)}</td><td>${formatMoney(r.over90)}</td><td><b>${formatMoney(r.owed)}</b></td></tr>`)
+    .map(
+      (r) =>
+        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
+        `<tr class="bk"><td colspan="2" style="padding:0"><table class="bkt"><tbody><tr>${bucket(t("حتى 30"), r.d0_30)}${bucket("31–60", r.d31_60)}${bucket("61–90", r.d61_90)}${bucket("+90", r.over90)}</tr></tbody></table></td></tr>`,
+    )
     .join("");
-  return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${escapeHtml(title)} — ${formatDateTime(new Date().toISOString())}</p></div>
-    <table><thead><tr><th>${t("م")}</th><th>${t("الاسم")}</th><th>${t("حتى 30 يوم")}</th><th>31–60</th><th>61–90</th><th>+90</th><th>${t("المستحق")}</th></tr></thead>
-    <tbody>${body || `<tr><td colspan="7">${t("لا توجد بيانات")}</td></tr>`}</tbody></table>
-    <div class="sum"><p><b>${t("الإجمالي:")}</b> ${formatMoney(total)} ${escapeHtml(currency)}</p></div>
-  </div>`;
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("المستحق")} (${cur})</th></tr></thead><tbody>${
+    body || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`
+  }${rows.length ? `<tr class="tot"><td class="name">${t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}</tbody></table>`;
+  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
 }
 
-/** A price quotation (عرض سعر), A4 or thermal. */
 export function quotationHtml(q: Quotation, settings: AppSettings | null, paper: Paper = getPaper()): string {
   // Latin digits on the printed quotation, like the invoice.
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -414,7 +553,6 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
   const extras = q.extra_charges ?? [];
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
-  const trow = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td>${k}</td><td class="v">${v}</td></tr>`;
   const accRows = [
     Number(q.discount) > 0 || extras.length > 0 ? [t("إجمالي البنود"), money(subtotal), false] as const : null,
     Number(q.discount) > 0 ? [t("الخصم"), money(q.discount), false] as const : null,
@@ -427,7 +565,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     <div class="hd">
       <div>${t("العميل")}: ${escapeHtml(q.party_name || t("نقدي"))}</div>
       <div class="c">${t("عرض سعر")}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoPublicUrl(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${escapeHtml(q.number || "")}</div>
       <div class="c"><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
       <div class="l">${escapeHtml(settings?.phone || "")}</div>
@@ -439,21 +577,27 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     <div class="ft">${foot}</div>
   </div>`;
   }
-  return `${QUOTE_THERMAL_CSS}<div class="doc inv2t" dir="${getDir()}" lang="${getLang()}">
-    <div class="hd">
-      ${logoImg(settings)}
-      <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-      ${settings?.phone || settings?.address ? `<p>${escapeHtml([settings?.phone, settings?.address].filter(Boolean).join(" — "))}</p>` : ""}
-      <p>${t("عرض سعر")}${q.number ? ` — ${t("رقم:")} ${escapeHtml(q.number)}` : ""}</p>
-      <p><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></p>
-    </div>
-    ${q.party_name ? `<p class="party">${t("العميل")}: ${escapeHtml(q.party_name)}${q.party_phone ? " — " + escapeHtml(q.party_phone) : ""}</p>` : ""}
-    <table class="items"><thead><tr><th style="width:16px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:56px">${t("الكمية")}</th><th style="width:42px">${t("السعر")}</th><th style="width:50px">${t("الإجمالي")}</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
-    <table class="acc"><tbody>${accRows.map((r) => trow(r[0], r[1], r[2])).join("")}</tbody></table>
-    <div class="ft">${foot}</div>
-  </div>`;
+  const id = identityOf(settings);
+  const meta: Array<[string, string]> = [
+    ...(q.number ? [[t("الرقم"), escapeHtml(q.number)] as [string, string]] : []),
+    [t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${iso}</span>`],
+    [t("العميل"), `${escapeHtml(q.party_name || t("نقدي"))}${q.party_phone ? `<span class="note">${escapeHtml(q.party_phone)}</span>` : ""}`],
+  ];
+  const table = docTable(
+    [{ label: "#", width: 22 }, { label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 38 }, { label: t("السعر"), width: 40 }, { label: t("الاجمالي"), kind: "money", width: 48 }],
+    (q.items ?? []).map((it, i) => [
+      String(i + 1),
+      `${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}`,
+      money(it.qty),
+      money(it.price),
+      money(it.total),
+    ]),
+    ["", t("الاجمالي"), money(qtyTotal), "", money(subtotal)],
+    t("لا توجد بنود"),
+  );
+  const account = accRows.map(([k, v, hl]) => kvRow(k, hl ? `<b>${v}</b>` : v)).join("");
+  const notes = q.notes ? kvRow(t("ملاحظات"), escapeHtml(q.notes)) : "";
+  return docShell(`${docHead(id, t("عرض سعر"), meta)}${table}${account}${notes}${docFoot(id, settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}`);
 }
 
 export function quotationText(q: Quotation, settings: AppSettings | null): string {
@@ -467,12 +611,37 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
 }
 
 /** A printable version of the reports page. */
-export function reportHtml(storeName: string, period: string, rows: Array<[string, string]>, currency: string, logoUrl?: string | null): string {
-  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join("");
-  return `${docOpen()}
-    <div class="head">${logoUrl ? `<img src="${escapeHtml(logoUrl)}" alt="" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : ""}<h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير")} — ${escapeHtml(period)} — ${formatDateTime(new Date().toISOString())}</p></div>
-    <table><tbody>${body}</tbody></table>
-    <p class="foot">${escapeHtml(currency)}</p>
+/**
+ * Report printout: the same boxed table as the receipt, so a shop that prints both sees one program.
+ * Header line with the logo, a title box, then the rows as bordered label/value cells with the money
+ * column right-aligned in its cell.
+ */
+/**
+ * The period report, on the same boxed sheet as the invoice it belongs to: identity line, a bordered
+ * title, bordered label/value boxes, then the numbers as bordered rows with the money right-aligned
+ * in its own cell. Same markup and type scale as the receipt, so the two printouts read as one set.
+ */
+export function reportHtml(
+  storeName: string,
+  period: string,
+  rows: Array<[string, string]>,
+  currency: string,
+  logoUrl?: string | null,
+  contact?: string | null,
+  footer?: string | null,
+): string {
+  const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  const day = new Date();
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
+  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
+  const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+    <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
+    <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
+    <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
+    <table><thead><tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
   </div>`;
 }
 
@@ -481,7 +650,12 @@ function fullDoc(inner: string, paper: Paper = getPaper()): string {
   const width = printableWidthMm(paper);
   return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
-  <style>${PRINT_CSS}${paper === "a4" ? "" : `.doc{width:${width}mm;max-width:${width}mm}`}</style></head><body>${inner}</body></html>`;
+  <style>${PRINT_CSS}${
+    paper === "a4"
+      ? // The boxed sheet on a full page: same design, type scaled for a sheet instead of a roll.
+        ` .doc.rc{max-width:180mm;font-size:14px} .rc table th,.rc table td,.rc .kv .k,.rc .kv .v{font-size:14px} .rc .store{font-size:19px} .rc .title{font-size:16px}`
+      : `.doc{width:${width}mm;max-width:${width}mm}`
+  }</style></head><body>${inner}</body></html>`;
 }
 
 /**
