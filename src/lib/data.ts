@@ -622,6 +622,18 @@ export const transfersQuery = () =>
     }, []),
   });
 
+/** One item's warehouse transfers (a rep sees only his own: the database filters them). */
+export const productTransfersQuery = (productId: string) =>
+  queryOptions({
+    queryKey: ["stock_transfers", "product", productId],
+    queryFn: async (): Promise<StockTransfer[]> => {
+      const { data, error } = await fromAny("stock_transfers").select("*").eq("product_id", productId).order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      return (data ?? []) as StockTransfer[];
+    },
+    staleTime: 30_000,
+  });
+
 /** Activity log (admin only; the database hides it from reps). */
 export const activityQuery = () =>
   queryOptions({

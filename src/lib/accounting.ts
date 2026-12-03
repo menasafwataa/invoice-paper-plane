@@ -388,6 +388,10 @@ export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): numbe
 }
 
 export interface Movement {
+  /** "transfer" rows move stock between warehouses: they change no total, so inQty/outQty are 0. */
+  kind?: "invoice" | "transfer";
+  transferNote?: string;
+  transferQty?: number;
   invoiceId: string;
   number: string | null;
   date: string;
@@ -402,6 +406,8 @@ export interface Movement {
 export function productMovements(productId: string, invoices: Invoice[]): Movement[] {
   const rows: Movement[] = [];
   for (const inv of invoices) {
+    // An invoice that never touched the stock (pending or unapplied) is not a stock movement.
+    if (inv.stock_applied === false) continue;
     for (const it of inv.invoice_items ?? []) {
       if (it.product_id !== productId) continue;
       const qty = Number(it.qty);
@@ -421,6 +427,37 @@ export function productMovements(productId: string, invoices: Invoice[]): Moveme
   }
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   return rows;
+}
+
+/**
+ * What the item's quantity holds that no dated line explains: opening stock, hand edits of the
+ * quantity, a restored backup, reversals. Shown as its own line instead of hiding inside the
+ * period's opening balance. Zero when the lines add up to the quantity.
+ */
+export function unexplainedStock(currentQty: number, moves: MovementLike[]): number {
+  const net = moves.reduce((sum, m) => sum + m.inQty - m.outQty, 0);
+  const diff = Math.round((currentQty - net) * 1000) / 1000;
+  return Math.abs(diff) < 0.0005 ? 0 : diff;
+}
+
+/** Warehouse transfers of one item as zero-quantity rows for the movement list. */
+export function transferMovements(productId: string, transfers: Array<{ id: string; product_id: string; from_warehouse: string; to_warehouse: string; qty: number; created_at: string }>, warehouseName: (id: string) => string): Movement[] {
+  return transfers
+    .filter((tr) => tr.product_id === productId)
+    .map((tr) => ({
+      kind: "transfer" as const,
+      transferNote: `${warehouseName(tr.from_warehouse)} ← ${warehouseName(tr.to_warehouse)}`,
+      transferQty: Number(tr.qty),
+      invoiceId: tr.id,
+      number: null,
+      date: tr.created_at,
+      type: "cash_sale" as InvoiceType,
+      party: null,
+      price: 0,
+      total: 0,
+      inQty: 0,
+      outQty: 0,
+    }));
 }
 
 /** Last price each product was sold at to a given party (newest sale wins). */
