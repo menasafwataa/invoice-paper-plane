@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
 import { deleteRow, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, upsertParty } from "@/lib/data";
-import { partyBalance } from "@/lib/accounting";
+import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, printHtml, shareText } from "@/lib/share";
@@ -99,12 +99,13 @@ function PartiesPage() {
 
   const s = search.trim().toLowerCase();
   const list = parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s));
+  const balMap = useMemo(() => partyBalanceMap(invoices, payments), [invoices, payments]);
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),
     balanceLabel: isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
     rows: list
-      .map((p) => ({ name: p.name, phone: p.phone, balance: round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType)) }))
+      .map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)) }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
   });
   const printSummary = () => printHtml(accountsSummaryHtml(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
@@ -116,7 +117,7 @@ function PartiesPage() {
   const exportCsv = () =>
     downloadCsv(`${isSupplier ? t("الموردين") : t("العملاء")}-${new Date().toISOString().slice(0, 10)}.csv`, [
       [t("الاسم"), t("الهاتف"), t("العنوان"), t("الرصيد الافتتاحي"), isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")],
-      ...list.map((p) => [p.name, p.phone ?? "", p.address ?? "", Number(p.opening_balance), round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))]),
+      ...list.map((p) => [p.name, p.phone ?? "", p.address ?? "", Number(p.opening_balance), round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance))]),
     ]);
 
   return (
@@ -145,7 +146,7 @@ function PartiesPage() {
       </label>
       <div className="mt-3 space-y-2">
         {list.map((p) => {
-          const bal = partyBalance(p.id, p.opening_balance, invoices, payments, partyType);
+          const bal = balanceFromMap(balMap, partyType, p.id, p.opening_balance);
           return (
             <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">

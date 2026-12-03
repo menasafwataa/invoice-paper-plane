@@ -6,7 +6,7 @@ import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice } from "@/lib/offline-queue";
 import { invoicesQuery, lineTotal, partiesQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
-import { lastPartyNetPrices, lastPartyPrices, partyBalance } from "@/lib/accounting";
+import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
@@ -198,7 +198,8 @@ function NewInvoice() {
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
-  const balance = selected ? partyBalance(selected.id, selected.opening_balance, invoices, payments, partyType) : 0;
+  const balMap = useMemo(() => partyBalanceMap(invoices, payments), [invoices, payments]);
+  const balance = selected ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance) : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
   const typedPaid = Math.max(parseNumber(paid), 0);
@@ -543,7 +544,7 @@ function NewInvoice() {
                     <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
                       <p className="text-sm font-semibold">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(partyBalance(p.id, p.opening_balance, invoices, payments, partyType))}
+                        {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
                       </p>
                     </button>
                   </li>

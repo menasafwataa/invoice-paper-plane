@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, partyBalance, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -229,5 +229,30 @@ describe("extra charges", () => {
     expect(partyBalance("c1", 0, [sale], [], "customer")).toBe(100);
     expect(buildReport([sale], [], [], "all").grossProfit).toBe(65);
     expect(buildReport([sale], [], [], "all").sales).toBe(125);
+  });
+});
+
+describe("partyBalanceMap", () => {
+  const invoices = [
+    inv({ id: "i1", invoice_type: "credit_sale", party_id: "c1", total: 800, paid_amount: 300 }),
+    inv({ id: "i2", invoice_type: "cash_sale", party_id: "c1", total: 100, paid_amount: 100 }),
+    inv({ id: "i3", invoice_type: "sale_return", party_id: "c1", total: 50 }),
+    inv({ id: "i4", invoice_type: "purchase", party_id: "s1", total: 900, paid_amount: 400 }),
+    inv({ id: "i5", invoice_type: "purchase_return", party_id: "s1", total: 70 }),
+  ];
+  const payments = [
+    { id: "p1", party_type: "customer", party_id: "c1", party_name: null, amount: 120, notes: null, created_at: "2026-11-11T10:00:00Z" },
+    { id: "p2", party_type: "supplier", party_id: "s1", party_name: null, amount: -60, notes: null, created_at: "2026-11-11T10:00:00Z" },
+  ] as Payment[];
+  it("matches partyBalance for every party and type", () => {
+    const map = partyBalanceMap(invoices, payments);
+    for (const type of ["customer", "supplier"] as const) {
+      for (const id of ["c1", "s1"]) {
+        for (const opening of [0, 500]) {
+          expect(balanceFromMap(map, type, id, opening)).toBeCloseTo(partyBalance(id, opening, invoices, payments, type), 10);
+        }
+      }
+    }
+    expect(balanceFromMap(map, "customer", "nobody", 0)).toBe(0);
   });
 });
