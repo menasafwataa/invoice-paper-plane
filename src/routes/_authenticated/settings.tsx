@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
+import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
@@ -156,6 +157,7 @@ function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [langBusy, setLangBusy] = useState(false);
   const [paper, setPaperState] = useState<Paper>(getPaper());
+  const [printer, setPrinterState] = useState<SavedPrinter | null>(() => savedPrinter());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
@@ -346,6 +348,38 @@ function SettingsPage() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">{t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}</p>
+          <div className="mt-3 rounded-lg border border-border p-2">
+            <p className="text-xs font-bold">{t("طابعة البلوتوث")}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {printer
+                ? `${t("الطابعة المحفوظة:")} ${printer.name || t("بدون اسم")} — ${printer.widthMm} ${t("مم")}`
+                : t("لم يتم اختيار طابعة بعد. تختارها أول مرة تطبع، والبرنامج يفتكرها بعد كده.")}
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                disabled={!bleSupported()}
+                onClick={async () => {
+                  try {
+                    setPrinterState(await pickPrinter(paper === "thermal58" ? 58 : 80));
+                    toast.success(t("اتحفظت الطابعة"));
+                  } catch (error) {
+                    toast.error(failureText(error), { duration: 8000 });
+                  }
+                }}
+              >
+                <Printer /> {printer ? t("تغيير الطابعة") : t("اختيار طابعة")}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!printer}
+                onClick={() => { forgetPrinter(); setPrinterState(null); toast.success(t("اتنسيت الطابعة")); }}
+              >
+                {t("نسيان الطابعة")}
+              </Button>
+            </div>
+            {!bleSupported() && <p className="mt-2 text-xs text-muted-foreground">{t("الطباعة على البلوتوث من المتصفح تحتاج كروم على أندرويد.")}</p>}
+          </div>
         </Section>
 
         <Section icon={<ClipboardList className="size-5 text-info" />} title={t("تذييل الفاتورة")}>

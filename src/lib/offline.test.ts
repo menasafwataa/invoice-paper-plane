@@ -49,13 +49,13 @@ describe("offline queue", () => {
   });
 });
 
-import { paperCss, paperWidthPx } from "./print-settings";
+import { pageCss, paperWidthPx } from "./print-settings";
 import { adsAllowedOn } from "./ads-config";
 describe("print + ads settings", () => {
   it("fits receipt paper", () => {
-    expect(paperCss("thermal58")).toContain("size:58mm auto");
-    expect(paperCss("thermal80")).toContain("size:80mm auto");
-    expect(paperCss("a4")).toContain("margin:10mm");
+    expect(pageCss("thermal58", 80)).toContain("size:48mm 80mm");
+    expect(pageCss("thermal80", 123)).toContain("size:72mm 123mm");
+    expect(pageCss("a4")).toContain("margin:10mm");
     expect(paperWidthPx("thermal58")).toBeLessThan(paperWidthPx("thermal80"));
   });
   it("never shows ads while ads are disabled or on invoice screens", () => {

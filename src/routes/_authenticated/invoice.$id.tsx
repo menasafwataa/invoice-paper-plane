@@ -7,8 +7,10 @@ import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyIn
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { invoiceHtml, invoiceText, openWhatsapp, printHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printViaBluetooth } from "@/lib/bluetooth-print";
+import { getPaper } from "@/lib/print-settings";
+import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -60,6 +62,7 @@ function InvoiceDetail() {
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [printing, setPrinting] = useState(false);
 
   if (!invoice) {
     return (
@@ -151,6 +154,50 @@ function InvoiceDetail() {
     }
   };
 
+  /**
+   * Printing goes straight to the Bluetooth printer, because a phone's print dialog cannot see one.
+   * A4 keeps the print dialog (that is a real office printer), and every other failure says which
+   * failure it was instead of silently doing nothing.
+   */
+  const doPrint = async () => {
+    const paper = getPaper();
+    if (paper === "a4") {
+      printHtml(invoiceHtml(invoice, items, settings, bal));
+      return;
+    }
+    // The installed Android app has its own paired-printer route; it returns false in a browser.
+    if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
+    if (!bleSupported()) {
+      // No Web Bluetooth (iOS, or a browser without it): the print dialog still works, and the page
+      // is now sized to the roll, so it no longer comes out tiny on a full sheet.
+      printHtml(invoiceHtml(invoice, items, settings, bal));
+      return;
+    }
+    setPrinting(true);
+    try {
+      const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
+      let printer = savedPrinter();
+      if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
+      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm));
+      try {
+        await printCanvasToSaved(canvas, printer);
+      } catch (error) {
+        // The browser forgets the printer after a while: pick it again, then print.
+        if (error instanceof ThermalPrintError && error.kind === "not-saved") {
+          printer = await pickPrinter(printer.widthMm);
+          await printCanvasToSaved(canvas, printer);
+        } else {
+          throw error;
+        }
+      }
+      toast.success(t("اتبعتت للطابعة"));
+    } catch (error) {
+      toast.error(failureText(error), { duration: 8000 });
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   return (
     <div className="pb-24">
       <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
@@ -216,11 +263,7 @@ function InvoiceDetail() {
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         <div className="mx-auto grid max-w-lg grid-cols-5 gap-2">
-          <Button className="h-14 flex-col gap-1 text-xs" onClick={async () => {
-            // Native Android app: try the paired Bluetooth thermal printer first.
-            if (await printViaBluetooth(invoiceText(invoice, settings, bal))) return;
-            printHtml(invoiceHtml(invoice, items, settings, bal));
-          }}>
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code)}>
