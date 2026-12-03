@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
+import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
@@ -131,9 +131,14 @@ function ProfitsPage() {
         </Button>
       </div>
       {uncosted > 0 && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
-          {t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. سجّل سعر الشراء للصنف عشان الربح يبقى صح.", { n: uncosted })}
-        </p>
+        <Link
+          to="/uncosted"
+          search={{ range }}
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+        >
+          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: uncosted })}</span>
+          <ChevronLeft className="size-4 shrink-0" />
+        </Link>
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}</p>

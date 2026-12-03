@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
 import { deleteRow, productsQuery, upsertProduct } from "@/lib/data";
@@ -22,6 +22,7 @@ import { useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/products")({
+  validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
   head: () => ({
     meta: [
       { title: "الأصناف — المندوب" },
@@ -54,6 +55,8 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
 function ProductsPage() {
   const products = useProductsWithPending();
   const qc = useQueryClient();
+  const { id: focusId } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -68,6 +71,17 @@ function ProductsPage() {
     setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
     setOpen(true);
   };
+
+  // Arriving from a list that names one item (أصناف من غير تكلفة): open it ready for its cost.
+  const [openedFrom, setOpenedFrom] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusId || openedFrom === focusId) return;
+    const p = products.find((x) => x.id === focusId);
+    if (!p) return;
+    setOpenedFrom(focusId);
+    openEdit(p);
+    void navigate({ search: {}, replace: true });
+  }, [focusId, openedFrom, products, navigate]);
 
   const save = async () => {
     if (!form.name.trim()) {
