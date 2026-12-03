@@ -528,40 +528,40 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
 
 /**
  * Renders the document to a canvas exactly `widthPx` wide: the bitmap a thermal printer takes.
- * `widthPx` is the number of dots across the print head (576 for an 80mm roll, 384 for 58mm), so
- * the receipt is drawn at the printer's own resolution and nothing is scaled or clipped on the way.
+ *
+ * The layout is drawn at `cssWidthPx` — the same 96dpi width the print dialog uses for this paper —
+ * and then captured at a pixel ratio that lands on the printer's own dot count (576 dots for the
+ * 72mm head of an 80mm roll, 384 for the 48mm head of a 58mm roll). So the receipt that goes to the
+ * printer is the same drawing he already approved on paper, at printer resolution, edge to edge of
+ * the print head.
  */
-export async function renderDocCanvas(inner: string, widthPx: number): Promise<HTMLCanvasElement> {
+export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx: number): Promise<HTMLCanvasElement> {
   const { toCanvas } = await import("html-to-image");
-  const font = Math.max(11, Math.round(widthPx / 22)); // legible at 203dpi, not a whole page of type
+  const ratio = widthPx / Math.max(1, cssWidthPx);
   const wrapper = document.createElement("div");
-  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${widthPx}px`, pointerEvents: "none" });
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${cssWidthPx}px`, pointerEvents: "none" });
   const page = document.createElement("div");
-  Object.assign(page.style, { width: `${widthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  Object.assign(page.style, { width: `${cssWidthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
   page.setAttribute("dir", getDir());
   page.className = "__pdf";
-  page.innerHTML =
-    `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}` +
-    `.__pdf{padding:0}.doc{width:100%;max-width:100%;font-size:${font}px}` +
-    `.doc .head h2{font-size:${font + 8}px}.doc .muted,.doc .sum p,.doc .foot{font-size:${font}px}` +
-    `.doc table{font-size:${font}px}.doc th,.doc td{padding:3px 2px}</style>${inner}`;
+  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}.doc{width:100%;max-width:100%}</style>${inner}`;
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
     await document.fonts?.ready;
     await waitForImages(page);
-    const opts = { pixelRatio: 1, backgroundColor: "#ffffff", width: widthPx, height: page.scrollHeight };
+    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toCanvas(page, opts).catch(() => undefined);
     const raw = await toCanvas(page, opts);
     const out = document.createElement("canvas");
     out.width = widthPx;
-    out.height = Math.max(1, raw.height);
+    out.height = Math.max(1, Math.round((raw.height / Math.max(1, raw.width)) * widthPx));
     const ctx = out.getContext("2d");
     if (!ctx) throw new Error("no 2d context");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, out.width, out.height);
-    ctx.drawImage(raw, 0, 0, widthPx, out.height);
+    ctx.drawImage(raw, 0, 0, out.width, out.height);
     return out;
   } finally {
     wrapper.remove();

@@ -9,7 +9,7 @@ import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printViaBluetooth } from "@/lib/bluetooth-print";
-import { getPaper, getPrintRoute } from "@/lib/print-settings";
+import { getPaper, getPrintRoute, mmToPx, printableWidthMm } from "@/lib/print-settings";
 import { escPosRaster } from "@/lib/thermal-ble";
 import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
@@ -168,7 +168,7 @@ function InvoiceDetail() {
   const printViaRawbt = async (thermal: "thermal80" | "thermal58") => {
     try {
       setPrinting(true);
-      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(thermal === "thermal58" ? 58 : 80));
+      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(thermal === "thermal58" ? 58 : 80), mmToPx(printableWidthMm(thermal)));
       let link = rawbtLink(escPosRaster(canvas));
       if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
       if (!link.ok) {
@@ -206,7 +206,7 @@ function InvoiceDetail() {
     try {
       let printer = savedPrinter();
       if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
-      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm));
+      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm), mmToPx(printableWidthMm(thermal)));
       try {
         await printCanvasToSaved(canvas, printer);
       } catch (error) {
