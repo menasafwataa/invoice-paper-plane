@@ -432,7 +432,7 @@ export function inventoryHtml(
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
   const body = docTable(
-    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: `${t("القيمة")} (${escapeHtml(currency)})`, kind: "money", width: 62 }],
+    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }],
     rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
     [t("الإجمالي"), "", "", pmoney(total)],
   );
@@ -459,7 +459,7 @@ export function inventoryPagesHtml(
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
   const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
-  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: `${t("القيمة")} (${escapeHtml(currency)})`, kind: "money", width: 62 }];
+  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
     const slice = rows.slice(i * perPage, (i + 1) * perPage);
@@ -469,7 +469,7 @@ export function inventoryPagesHtml(
       slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
       last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
     );
-    const pageLine = `<div class="title" style="font-size:22px">${t("صفحة")} ${num(i + 1)} ${t("من")} ${num(pages)}</div>`;
+    const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
     out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
   }
   return out;
