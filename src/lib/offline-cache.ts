@@ -289,22 +289,83 @@ export function isOfflineNow(): boolean {
   return typeof navigator !== "undefined" && !navigator.onLine;
 }
 
-/** Runs fn; when it fails while offline, falls back to the mirrored value for key. */
+/* ---- figures and lists that came from the device copy instead of the server ---- */
+
+/**
+ * What is on screen right now that the server did not answer for, and when that copy was saved.
+ *
+ * A fallback that says nothing is worse than an error: the screen shows yesterday's totals with
+ * the same confidence as live ones. Every screen reads this and says so until a live answer comes.
+ */
+export interface ServedCopy {
+  key: string;
+  savedAt: number;
+}
+
+const servedCopies = new Map<string, number>();
+const servedListeners = new Set<() => void>();
+
+function notifyServed(): void {
+  for (const listener of servedListeners) listener();
+}
+
+/** Listen for a change in what is being shown from the device copy. Returns unsubscribe. */
+export function subscribeServedCopies(listener: () => void): () => void {
+  servedListeners.add(listener);
+  return () => {
+    servedListeners.delete(listener);
+  };
+}
+
+/** The copies on screen now, oldest first. */
+export function servedCopiesSnapshot(): ServedCopy[] {
+  return [...servedCopies.entries()].map(([key, savedAt]) => ({ key, savedAt })).sort((a, b) => a.savedAt - b.savedAt);
+}
+
+function markServed(key: string, savedAt: number): void {
+  if (servedCopies.get(key) === savedAt) return;
+  servedCopies.set(key, savedAt);
+  notifyServed();
+}
+
+function clearServed(key: string): void {
+  if (servedCopies.delete(key)) notifyServed();
+}
+
+/** The saved copy for key with the time it was saved. */
+async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number } | undefined> {
+  const userId = await lastUser();
+  const entry = (await read(userId))[key];
+  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+}
+
+/**
+ * Runs fn; when the network cannot answer, falls back to the mirrored value for key and marks it
+ * as a copy, so the screens can say the figures are old instead of showing them as live.
+ */
 export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<T>, empty?: T): Promise<T> {
   if (isOfflineNow()) {
     // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
-    const cached = await readOfflineEntry<T>(key);
-    if (cached !== undefined) return cached;
+    const copy = await readCopy<T>(key);
+    if (copy) {
+      markServed(key, copy.savedAt);
+      return copy.data;
+    }
     if (empty !== undefined) return empty;
   }
   try {
-    return await fn();
+    const live = await fn();
+    clearServed(key);
+    return live;
   } catch (e) {
-    if (isOfflineNow()) {
-      const cached = await readOfflineEntry<T>(key);
-      if (cached !== undefined) return cached;
-      if (empty !== undefined) return empty;
+    // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
+    // blank screen or a number that looks live. Only a key with nothing saved still throws.
+    const copy = await readCopy<T>(key);
+    if (copy) {
+      markServed(key, copy.savedAt);
+      return copy.data;
     }
+    if (empty !== undefined) return empty;
     throw e;
   }
 }

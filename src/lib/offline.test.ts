@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
-import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, withOfflineFallback } from "./offline-cache";
+import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
 
@@ -112,5 +112,40 @@ describe("extra payment with queued invoice", () => {
     const r = await flushQueue("u1", send, () => true, sp);
     expect(invoices).toBe(1);
     expect(r.remaining).toBe(0);
+  });
+});
+
+describe("a copy served from the device says so", () => {
+  const USER = "u-stale";
+  const offline = (on: boolean) => Object.defineProperty(navigator, "onLine", { value: on, configurable: true });
+
+  beforeEach(() => {
+    localStorage.clear();
+    offline(true);
+  });
+
+  const seed = async (key: string, data: unknown) => {
+    localStorage.setItem(offlineStorageKey(USER), serializeSnapshot({ [key]: { data, savedAt: 1700000000000 } } as never));
+    localStorage.setItem(offlineLastUserStorageKey(), USER);
+    offline(false);
+    return withOfflineFallback(key as never, async () => { throw new Error("no network"); }, [] as never);
+  };
+
+  it("marks the key and its saved time when the network cannot answer", async () => {
+    const seen: number[] = [];
+    const off = subscribeServedCopies(() => seen.push(servedCopiesSnapshot().length));
+    const value = await seed("home_summary", { today_sales: 5 });
+    expect(value).toEqual({ today_sales: 5 });
+    expect(servedCopiesSnapshot()).toEqual([{ key: "home_summary", savedAt: 1700000000000 }]);
+    expect(seen.length).toBeGreaterThan(0);
+    off();
+  });
+
+  it("clears the mark as soon as a live answer arrives", async () => {
+    await seed("products", [1]);
+    expect(servedCopiesSnapshot().some((c) => c.key === "products")).toBe(true);
+    offline(true);
+    await withOfflineFallback("products", async () => [2]);
+    expect(servedCopiesSnapshot().some((c) => c.key === "products")).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
+import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoice, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
@@ -146,6 +147,7 @@ function AppLayout() {
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
       <main className={showTabs ? "pb-24" : "pb-6"}>
+        <StaleDataBanner />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
