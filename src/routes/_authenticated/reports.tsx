@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { buildReport, inRange, invoiceProfit, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
-import { openWhatsapp, printHtml, reportHtml, sharePdf, shareText } from "@/lib/share";
+import { logoPublicUrl, openWhatsapp, printHtml, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -92,7 +92,7 @@ function Reports() {
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t("عدد الفواتير"), String(r.count)],
-      ]).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency);
+      ]).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoPublicUrl(settings.logo_path));
 
   const pdf = async () => {
     try {

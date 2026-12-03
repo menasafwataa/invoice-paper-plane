@@ -446,10 +446,10 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
 }
 
 /** A printable version of the reports page. */
-export function reportHtml(storeName: string, period: string, rows: Array<[string, string]>, currency: string): string {
+export function reportHtml(storeName: string, period: string, rows: Array<[string, string]>, currency: string, logoUrl?: string | null): string {
   const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join("");
   return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير")} — ${escapeHtml(period)} — ${formatDateTime(new Date().toISOString())}</p></div>
+    <div class="head">${logoUrl ? `<img src="${escapeHtml(logoUrl)}" alt="" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : ""}<h2>${escapeHtml(storeName)}</h2><p class="muted">${t("تقرير")} — ${escapeHtml(period)} — ${formatDateTime(new Date().toISOString())}</p></div>
     <table><tbody>${body}</tbody></table>
     <p class="foot">${escapeHtml(currency)}</p>
   </div>`;
@@ -496,6 +496,39 @@ export function printHtml(inner: string) {
   };
   // give fonts a moment to load, then wait for the logo and any other images before printing
   setTimeout(() => void waitForImages(doc).then(go), 600);
+}
+
+/**
+ * Replaces every image with a copy of its own bytes before a canvas capture.
+ *
+ * A logo lives on the storage host, and a canvas cannot draw a cross-origin image it was not
+ * allowed to read: the capture either drops it or leaves a black box where the shop's logo should
+ * be. Reading the bytes once and inlining them removes the question. An image that still cannot be
+ * read is removed, because a receipt with no logo reads better than one with a dark rectangle on it.
+ */
+async function inlineImages(root: HTMLElement): Promise<void> {
+  const images = Array.from(root.querySelectorAll("img"));
+  await Promise.all(
+    images.map(async (img) => {
+      const src = img.getAttribute("src") ?? "";
+      if (!src || src.startsWith("data:")) return;
+      try {
+        const response = await fetch(src, { mode: "cors", credentials: "omit" });
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const blob = await response.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        img.src = dataUrl;
+        await img.decode?.().catch(() => undefined);
+      } catch {
+        img.remove();
+      }
+    }),
+  );
 }
 
 /** Resolves when every image under root has loaded or failed (capped), so the logo is not missing from prints and PDF renders. */
@@ -566,6 +599,7 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
+    await inlineImages(page);
     await document.fonts?.ready;
     await waitForImages(page);
     const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
