@@ -195,6 +195,7 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc tr.tot td{font-weight:800}
   .rc .note{display:block;font-size:10px;font-weight:400}
   .rc .acc{margin-top:-1px}
+  .rc .kv .v.money{text-align:right;font-weight:700}
   .rc .acc .k,.rc .acc .v{font-weight:700}
   .rc tr.grp td{font-weight:800;text-align:start;background:#fff}
   .rc tr.grp .note{display:block;font-size:10px;font-weight:400}
@@ -404,14 +405,23 @@ export function voucherHtml(settings: AppSettings | null, payment: Payment, part
   const id = identityOf(settings);
   const cur = escapeHtml(settings?.currency);
   const isReceipt = payment.party_type === "customer";
+  // The paper has to answer the question by itself: what the account stood at, what this payment
+  // did, and where it left the account. A payment always moves the balance down by its own amount,
+  // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
+  const amount = Number(payment.amount) || 0;
+  const after = Number(balanceAfter) || 0;
+  const before = after + amount;
+  const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
   const meta: Array<[string, string]> = [
     [t("التاريخ"), pstamp(payment.created_at)],
     [isReceipt ? t("استلمنا من") : t("دفعنا إلى"), escapeHtml(partyName)],
-    [t("المبلغ"), `<b>${pmoney(payment.amount)} ${cur}</b>`],
-    [isReceipt ? t("الرصيد المستحق بعد القبض") : t("الرصيد المستحق بعد الصرف"), `${pmoney(balanceAfter)} ${cur}`],
   ];
+  const account =
+    moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
+    moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
+    moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
   const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
-  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${notes}${docFoot(id, settings?.invoice_footer)}`);
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${notes}${docFoot(id, settings?.invoice_footer)}`);
 }
 
 export interface AccountsSection {
