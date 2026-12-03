@@ -33,12 +33,18 @@ export const Route = createFileRoute("/_authenticated/custody")({
   component: Custody,
 });
 
+/** The calendar day on this device (Cairo for him), not the UTC day: a sale at 1 AM belongs to that morning. */
+function localDay(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
   const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: expenses } = useSuspenseQuery(expensesQuery());
-  const [closeDate, setCloseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -61,7 +67,7 @@ function Custody() {
   // Cash that should physically be with each member: what he collected (cash sales + customer
   // receipts), minus what he spent (expenses), minus the custody he already handed over
   // (تسليم net of تسوية). A sale return hands cash back, so it counts against the sales.
-  const dayKey = (iso: string) => iso.slice(0, 10);
+  const dayKey = localDay;
   const cashOf = (id: string, day?: string) => {
     const inDay = (iso: string) => !day || dayKey(iso) === day;
     const sales = invoices.filter((i) => i.created_by === id && inDay(i.created_at));
