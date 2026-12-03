@@ -1,3 +1,4 @@
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -107,6 +108,7 @@ function PartiesPage() {
         return;
       }
       await qc.invalidateQueries({ queryKey: [kind] });
+      refreshAfterMoneyChange(qc);
       setOpen(false);
       toast.success(t("تم الحفظ"));
     } catch (e) {
@@ -126,6 +128,7 @@ function PartiesPage() {
     try {
       await deleteRow(kind, p.id);
       await qc.invalidateQueries({ queryKey: [kind] });
+      refreshAfterMoneyChange(qc);
       toast.success(t("تم الحذف"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب") : t("تعذر الحذف"));

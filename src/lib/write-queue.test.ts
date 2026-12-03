@@ -14,6 +14,9 @@ vi.mock("./data", () => ({
   addAdvance: (a: { id?: string }) => act("advance", a),
   saveQuotation: (a: { id?: string }, c?: string) => act("quotation", a, c),
   upsertProduct: (_i: unknown, _p: unknown, c?: string) => act("product", {}, c),
+  updatePayment: (id: string) => act("payment_update", { id }),
+  deleteRow: (_t: string, id: string) => act("payment_delete", { id }),
+  NotAllowedError: class NotAllowedError extends Error {},
   upsertParty: (_k: unknown, _i: unknown, _p: unknown, c?: string) => act("party", {}, c),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) } } }));
@@ -70,5 +73,15 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r.failed).toBe(2);
     expect(readWrites("u1")[0]!.lastError).toBeTruthy();
+  });
+
+  it("a voucher edit and delete made offline are sent later against the same row, once each", async () => {
+    behaviour = "network";
+    expect(await writeOrQueue({ op: "payment_update", args: { id: "p1", patch: { amount: 70 } } })).toBe("queued");
+    expect(await writeOrQueue({ op: "payment_delete", args: { id: "p2" } })).toBe("queued");
+    behaviour = "ok";
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
+    expect(calls.filter((c) => c.fn === "payment_update" || c.fn === "payment_delete").slice(-2).map((c) => c.id)).toEqual(["p1", "p2"]);
   });
 });

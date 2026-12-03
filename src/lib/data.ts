@@ -527,6 +527,14 @@ export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?:
   if (error) throw error;
 }
 
+/** Corrects a recorded receipt or payment voucher in place (amount, note, date, method). */
+export async function updatePayment(id: string, patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference">>) {
+  // select("id") so a voucher the database refused (no permission) is not reported as saved.
+  const { data, error } = await fromAny("payments").update(patch).eq("id", id).select("id");
+  if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
 export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
   // fromAny: receipt_path is newer than the generated Database types.
   const { error } = await fromAny("expenses").insert(e);

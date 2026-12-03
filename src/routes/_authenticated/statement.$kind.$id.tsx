@@ -1,9 +1,12 @@
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Printer } from "lucide-react";
-import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
+import { NotAllowedError, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import type { Payment } from "@/lib/types";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -65,6 +68,9 @@ function Statement() {
   const [saving, setSaving] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [editing, setEditing] = useState<Payment | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
 
@@ -132,6 +138,76 @@ function Statement() {
       ...rows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
     ]);
 
+  const startEdit = (p: Payment) => {
+    setEditing(p);
+    setAmount(Number(p.amount));
+    setNote(p.notes ?? "");
+    setMethod(p.method || "نقدي");
+    setReference(p.reference ?? "");
+    const d = new Date(p.created_at);
+    setEditDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    setPayOpen(true);
+  };
+  const closeDialog = () => {
+    setPayOpen(false);
+    setEditing(null);
+    setAmount(0);
+    setNote("");
+    setReference("");
+  };
+
+  const removePayment = async (p: Payment) => {
+    try {
+      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (amount <= 0) {
+      toast.error(t("اكتب مبلغاً صحيحاً"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const old = new Date(editing.created_at);
+      const oldDay = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, "0")}-${String(old.getDate()).padStart(2, "0")}`;
+      const patch: Parameters<typeof updatePayment>[1] = {
+        amount,
+        notes: note.trim() || null,
+        method,
+        reference: needsReference(method) ? reference.trim() || null : null,
+      };
+      // Only a changed day moves the voucher; it keeps its time of day.
+      if (editDate && editDate !== oldDay) {
+        const moved = new Date(`${editDate}T00:00:00`);
+        moved.setHours(old.getHours(), old.getMinutes(), old.getSeconds());
+        patch.created_at = moved.toISOString();
+      }
+      const outcome = await writeOrQueue({ op: "payment_update", args: { id: editing.id, patch } });
+      // Shown at once either way; when it waited on the device the server catches up later.
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.map((x) => (x.id === editing.id ? { ...x, ...patch } : x)));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
+      closeDialog();
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const pay = async () => {
     const v = amount;
     if (v <= 0) {
@@ -150,6 +226,7 @@ function Statement() {
         reference: needsReference(method) ? reference.trim() || null : null,
       } });
       await qc.invalidateQueries({ queryKey: ["payments"] });
+      refreshAfterMoneyChange(qc);
       if (outcome === "queued") {
         setPayOpen(false);
         setAmount(0);
@@ -232,18 +309,27 @@ function Statement() {
           if (r.paymentId) {
             const payment = payments.find((x) => x.id === r.paymentId);
             return (
-              <div key={i} className={cls}>
+              <div
+                key={i}
+                className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
+                role={payment ? "button" : undefined}
+                tabIndex={payment ? 0 : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, payment, party.name, r.balance)) : undefined}
+              >
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
                 {payment && (
-                  <button
-                    type="button"
-                    aria-label={t("طباعة السند")}
-                    className="col-span-3 -mt-1 justify-self-end text-primary"
-                    onClick={() => void printDoc(voucherHtml(settings, payment, party.name, r.balance))}
-                  >
-                    <Printer className="size-4" />
-                  </button>
+                  <div className="col-span-3 -mt-1 flex items-center justify-end gap-3">
+                    <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
+                      <Pencil className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
+                      <Trash2 className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}>
+                      <Printer className="size-4" />
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -264,9 +350,17 @@ function Statement() {
         </div>
       </div>
 
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف السند")}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: formatMoney(Number(toDelete.amount)) }) : ""}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && removePayment(toDelete)}
+      />
+      <Dialog open={payOpen} onOpenChange={(o) => (o ? setPayOpen(true) : closeDialog())}>
         <DialogContent className="max-w-sm">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <NumberField autoFocus placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
             <Select value={method} onValueChange={setMethod}>
@@ -289,10 +383,11 @@ function Statement() {
               />
             )}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
+            {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<Input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} /></label>}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
-            <Button variant="outline" onClick={() => setPayOpen(false)}>{t("إلغاء")}</Button>
+            <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={closeDialog}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

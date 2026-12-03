@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
 import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { forgetInvoiceInMirror } from "@/lib/offline-cache";
+import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -87,7 +89,9 @@ function InvoiceDetail() {
       // The row is gone on the server: take it out of the lists already on the phone and refresh
       // the totals in the background. This used to wait for a full refetch of every invoice and
       // payment, which is what made deleting an invoice feel like a download.
+      await Promise.all(["invoices", "invoices_page", "invoices_recent"].map((k) => qc.cancelQueries({ queryKey: [k] })));
       forgetInvoice(qc, invoice.id);
+      void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
       refreshAfterInvoiceChange(qc);
       toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });

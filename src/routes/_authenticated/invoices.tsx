@@ -73,6 +73,9 @@ export function localDay(iso: string | Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Rows in the live first page (invoicesFirstPageQuery's default limit). */
+const FIRST_PAGE = 300;
+
 function InvoicesPage() {
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
@@ -86,8 +89,17 @@ function InvoicesPage() {
   const invoices = useMemo(() => {
     const seen = new Set<string>();
     const merged: Invoice[] = [];
-    for (const row of [...firstPage, ...(allInvoices ?? [])]) {
+    for (const row of firstPage) {
+      seen.add(row.id);
+      merged.push(row);
+    }
+    // The newest page is always fetched live, so it is the truth for its own time window. A row of
+    // the full history that falls inside that window but is not in the page was deleted: a copy of
+    // the history kept on the device (or one that failed to refresh) must not bring it back.
+    const windowStart = firstPage.length >= FIRST_PAGE ? firstPage[firstPage.length - 1]!.created_at : "";
+    for (const row of allInvoices ?? []) {
       if (seen.has(row.id)) continue;
+      if (row.created_at >= windowStart) continue;
       seen.add(row.id);
       merged.push(row);
     }
