@@ -26,6 +26,18 @@ export function escapeHtml(s: string | null | undefined): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
+/** Print output uses Latin digits on every document, like the invoices already do. */
+const moneyLatin = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const dateLatin = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+const stampLatin = (iso: string) => {
+  const d = new Date(iso);
+  return `${dateLatin(iso)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
 /** Builds a wa.me link. Local numbers starting with 0 get the store's country code. */
 export function whatsappUrl(text: string, phone?: string | null, countryCode = "20"): string {
   let digits = (phone ?? "").replace(/\D/g, "");
@@ -136,7 +148,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -207,7 +219,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -252,17 +264,17 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return invoiceHtmlThermal(invoice, items, settings, bal);
 }
 
-export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string, sideLabel = ""): string {
+export function statementHtml(title: string, partyName: string, rows: StatementRow[], finalBalance: number, currency: string, sideLabel = "", settings?: AppSettings | null): string {
   const body = rows
     .map(
-      (r) => `<tr><td>${r.date ? formatDate(r.date) : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? formatMoney(r.debit) : "—"}</td><td>${r.credit ? formatMoney(r.credit) : "—"}</td><td>${formatMoney(r.balance)}</td></tr>`,
+      (r) => `<tr><td style="white-space:nowrap;width:1%">${r.date ? dateLatin(r.date) : ""}</td><td class="name">${escapeHtml(r.label)}</td><td>${r.debit ? moneyLatin(r.debit) : "—"}</td><td>${r.credit ? moneyLatin(r.credit) : "—"}</td><td>${moneyLatin(r.balance)}</td></tr>`,
     )
     .join("");
   return `${docOpen()}
-    <div class="head"><h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(partyName)}</p></div>
+    <div class="head">${logoImg(settings)}<h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(partyName)}</p></div>
     <table><thead><tr><th>${t("التاريخ")}</th><th>${t("البيان")}</th><th>${t("مدين")}</th><th>${t("دائن")}</th><th>${t("الرصيد")}</th></tr></thead>
     <tbody>${body || `<tr><td colspan="5">${t("لا توجد حركات")}</td></tr>`}</tbody></table>
-    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${formatMoney(finalBalance)} ${escapeHtml(currency)}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}</p></div>
+    <div class="sum"><p><b>${t("الرصيد النهائي:")}</b> ${moneyLatin(finalBalance)} ${escapeHtml(currency)}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}</p></div>
   </div>`;
 }
 
@@ -284,14 +296,15 @@ export function voucherHtml(settings: AppSettings | null, payment: Payment, part
   const isReceipt = payment.party_type === "customer";
   return `${docOpen()}
     <div class="head">
+      ${logoImg(settings)}
       <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-      <p class="muted">${isReceipt ? t("سند قبض") : t("سند صرف")} — ${formatDateTime(payment.created_at)}</p>
+      <p class="muted">${isReceipt ? t("سند قبض") : t("سند صرف")} — <span style="direction:ltr;unicode-bidi:isolate">${stampLatin(payment.created_at)}</span></p>
     </div>
     <table><tbody>
       <tr><td class="name"><b>${isReceipt ? t("استلمنا من") : t("دفعنا إلى")}</b></td><td>${escapeHtml(partyName)}</td></tr>
-      <tr><td class="name"><b>${t("المبلغ")}</b></td><td><b>${formatMoney(payment.amount)} ${cur}</b></td></tr>
+      <tr><td class="name"><b>${t("المبلغ")}</b></td><td><b>${moneyLatin(payment.amount)} ${cur}</b></td></tr>
       ${payment.notes ? `<tr><td class="name"><b>${t("ملاحظات")}</b></td><td>${escapeHtml(payment.notes)}</td></tr>` : ""}
-      <tr><td class="name"><b>${isReceipt ? t("الرصيد المستحق بعد القبض") : t("الرصيد المستحق بعد الصرف")}</b></td><td>${formatMoney(balanceAfter)} ${cur}</td></tr>
+      <tr><td class="name"><b>${isReceipt ? t("الرصيد المستحق بعد القبض") : t("الرصيد المستحق بعد الصرف")}</b></td><td>${moneyLatin(balanceAfter)} ${cur}</td></tr>
     </tbody></table>
     ${settings?.rep_name ? `<p class="muted">${t("المندوب:")} ${escapeHtml(settings.rep_name)}</p>` : ""}
     <p class="foot">${escapeHtml(settings?.invoice_footer || t("شكراً لتعاملكم معنا"))}</p>
@@ -368,7 +381,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   const rows = (q.items ?? [])
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = (q.items ?? []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -437,7 +450,8 @@ export function reportHtml(storeName: string, period: string, rows: Array<[strin
   </div>`;
 }
 
-function fullDoc(inner: string): string {
+/** Full printable document (fonts + paper CSS). Exported for visual render tests. */
+export function fullDoc(inner: string): string {
   return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
   <style>${PRINT_CSS}${paperCss(getPaper())}</style></head><body>${inner}</body></html>`;

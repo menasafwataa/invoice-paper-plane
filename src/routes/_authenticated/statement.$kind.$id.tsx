@@ -67,7 +67,7 @@ function Statement() {
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier));
+  const html = () => statementHtml(title, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
   const pdf = async () => {
     setPdfBusy(true);
     try {
