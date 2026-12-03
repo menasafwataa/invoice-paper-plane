@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
-import { buildReport, inRange, invoiceProfit, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -68,17 +68,23 @@ function Reports() {
     for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
     const byItem = new Map<string, number>();
     const byInvoice = new Map<string, { id: string; label: string; profit: number }>();
+    // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
+    const costedProfit = (inv: Invoice) => {
+      let p = 0;
+      for (const it of inv.invoice_items ?? []) if (lineHasCost(it, costMap)) p += lineProfit(it, costMap);
+      return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+    };
     for (const inv of invoices) {
       if (!inRange(inv.created_at, range)) continue;
       const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
       if (!sign) continue;
-      for (const it of inv.invoice_items ?? []) byItem.set(it.product_name, (byItem.get(it.product_name) ?? 0) + sign * lineProfit(it, costMap));
+      for (const it of inv.invoice_items ?? []) if (lineHasCost(it, costMap)) byItem.set(it.product_name, (byItem.get(it.product_name) ?? 0) + sign * lineProfit(it, costMap));
       // A return lowers the profit of the original invoice it belongs to.
       const key = sign === 1 ? inv.id : inv.ref_invoice_id;
       if (!key) continue;
       const cur = byInvoice.get(key) ?? { id: key, label: "", profit: 0 };
       if (sign === 1) cur.label = `${inv.number ? `#${inv.number} — ` : ""}${inv.party_name || t("نقدي")}`;
-      cur.profit += sign * invoiceProfit(inv, costMap);
+      cur.profit += sign * costedProfit(inv);
       byInvoice.set(key, cur);
     }
     const item = [...byItem.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -93,7 +99,7 @@ function Reports() {
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t("عدد الفواتير"), String(r.count)],
-      ]).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
+      ]).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -116,6 +122,7 @@ function Reports() {
       t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
       t("تحصيلات من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد الفواتير: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
+      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
     );
   };
@@ -202,6 +209,11 @@ function Reports() {
           <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
         </div>
       </div>
+      {r.uncostedLines > 0 && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). سجّل سعر الشراء للصنف عشان الربح يبقى صح.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency })}
+        </p>
+      )}
       <div className="mt-3">
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("ملاحظة تُطبع مع التقرير (اختياري)")} aria-label={t("ملاحظة التقرير")} />
       </div>

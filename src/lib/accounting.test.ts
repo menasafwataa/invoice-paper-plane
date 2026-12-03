@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, invoiceBalance, reportFromIso } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -281,5 +281,40 @@ describe("one party's history is enough for one invoice", () => {
     expect(new Date(from!).getMonth()).toBe(11);
     expect(reportFromIso("today", now)).toBe(from);
     expect(reportFromIso("all", now)).toBeNull();
+  });
+});
+
+describe("a line with no cost recorded", () => {
+  const line = (o: Record<string, unknown>) => [{ product_id: "p1", product_name: "س", unit: "قطعة", qty: 1, price: 1100, total: 1100, discount: 0, unit_factor: 1, unit_cost: null, ...o }] as never;
+
+  it("is left out of profit and counted, instead of showing the whole sale as profit", () => {
+    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: line({}) })], [], [], "all");
+    expect(r.sales).toBe(1100);
+    expect(r.grossProfit).toBe(0);
+    expect(r.uncostedLines).toBe(1);
+    expect(r.uncostedSales).toBe(1100);
+  });
+
+  it("still uses a stored snapshot, even when the product's cost changed since", () => {
+    const products: Product[] = [{ id: "p1", name: "س", code: null, unit: "قطعة", cost_price: 120, sale_price: 1100, qty: 0, min_qty: 0, created_at: "" }];
+    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: line({ unit_cost: 550 }) })], [], products, "all");
+    expect(r.grossProfit).toBe(550);
+    expect(r.uncostedLines).toBe(0);
+  });
+
+  it("costs a carton line by its unit factor, the same way the profits screen does", () => {
+    const products: Product[] = [{ id: "p1", name: "س", code: null, unit: "قطعة", cost_price: 120, sale_price: 1100, qty: 0, min_qty: 0, created_at: "" }];
+    const items = line({ unit: "كرتونة", unit_factor: 2 });
+    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: items })], [], products, "all");
+    expect(r.grossProfit).toBe(1100 - 240);
+    expect(invoiceProfit(inv({ subtotal: 1100, total: 1100, invoice_items: items }), new Map([["p1", 120]]))).toBe(860);
+    expect(lineHasCost((items as never[])[0] as never, new Map([["p1", 120]]))).toBe(true);
+  });
+
+  it("counts a zero product cost as no cost", () => {
+    const products: Product[] = [{ id: "p1", name: "س", code: null, unit: "قطعة", cost_price: 0, sale_price: 1100, qty: 0, min_qty: 0, created_at: "" }];
+    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: line({}) })], [], products, "all");
+    expect(r.grossProfit).toBe(0);
+    expect(r.uncostedLines).toBe(1);
   });
 });
