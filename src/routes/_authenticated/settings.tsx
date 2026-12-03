@@ -4,7 +4,8 @@ import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
-import { getPaper, PAPERS, setPaper, type Paper } from "@/lib/print-settings";
+import { getPaper, getPrintRoute, PAPERS, setPaper, setPrintRoute, type Paper, type PrintRoute } from "@/lib/print-settings";
+import { rawbtSupported } from "@/lib/rawbt";
 import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { hashPin } from "@/lib/pin";
@@ -158,6 +159,7 @@ function SettingsPage() {
   const [langBusy, setLangBusy] = useState(false);
   const [paper, setPaperState] = useState<Paper>(getPaper());
   const [printer, setPrinterState] = useState<SavedPrinter | null>(() => savedPrinter());
+  const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
@@ -379,6 +381,31 @@ function SettingsPage() {
               </Button>
             </div>
             {!bleSupported() && <p className="mt-2 text-xs text-muted-foreground">{t("الطباعة على البلوتوث من المتصفح تحتاج كروم على أندرويد.")}</p>}
+          </div>
+          <div className="mt-3 rounded-lg border border-border p-2">
+            <p className="text-xs font-bold">{t("طريقة الطباعة")}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Button
+                variant={route === "ble" ? "default" : "outline"}
+                className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                onClick={() => { setPrintRoute("ble"); setRouteState("ble"); }}
+              >
+                {t("من البرنامج")}
+              </Button>
+              <Button
+                variant={route === "rawbt" ? "default" : "outline"}
+                className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                disabled={!rawbtSupported()}
+                onClick={() => { setPrintRoute("rawbt"); setRouteState("rawbt"); }}
+              >
+                RawBT
+              </Button>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {route === "rawbt"
+                ? t("الزرار هيبعت الإيصال لـ RawBT على طول. لو RawBT مش متسطب، الرابط هيفتح صفحته على بلاي ستور.")
+                : t("الزرار بيوصل بالطابعة من البرنامج نفسه. لو مش عارف يوصل، بيظهرلك اختيار «جرّب RawBT».")}
+            </p>
           </div>
         </Section>
 

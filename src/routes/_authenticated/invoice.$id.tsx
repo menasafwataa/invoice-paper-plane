@@ -9,7 +9,9 @@ import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, printHtml, renderDocCanvas, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printViaBluetooth } from "@/lib/bluetooth-print";
-import { getPaper } from "@/lib/print-settings";
+import { getPaper, getPrintRoute } from "@/lib/print-settings";
+import { escPosRaster } from "@/lib/thermal-ble";
+import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { ThermalPrintError, bleSupported, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -159,6 +161,28 @@ function InvoiceDetail() {
    * A4 keeps the print dialog (that is a real office printer), and every other failure says which
    * failure it was instead of silently doing nothing.
    */
+  /**
+   * The same receipt, handed to RawBT instead of the browser: the ESC/POS bytes we already build, or
+   * a JPEG of the same drawing when the receipt is too tall to fit in a link.
+   */
+  const printViaRawbt = async (thermal: "thermal80" | "thermal58") => {
+    try {
+      setPrinting(true);
+      const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(thermal === "thermal58" ? 58 : 80));
+      let link = rawbtLink(escPosRaster(canvas));
+      if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
+      if (!link.ok) {
+        toast.error(t("الفاتورة طويلة على رابط RawBT. استخدم «مشاركة PDF»."));
+        return;
+      }
+      openRawbt(link.url);
+    } catch (error) {
+      toast.error(failureText(error));
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const doPrint = async () => {
     const paper = getPaper();
     if (paper === "a4") {
@@ -173,9 +197,13 @@ function InvoiceDetail() {
       printHtml(invoiceHtml(invoice, items, settings, bal));
       return;
     }
+    const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
+    if (getPrintRoute() === "rawbt" && rawbtSupported()) {
+      await printViaRawbt(thermal);
+      return;
+    }
     setPrinting(true);
     try {
-      const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
       let printer = savedPrinter();
       if (!printer) printer = await pickPrinter(thermal === "thermal58" ? 58 : 80);
       const canvas = await renderDocCanvas(invoiceHtml(invoice, items, settings, bal, thermal), headDots(printer.widthMm));
@@ -192,7 +220,11 @@ function InvoiceDetail() {
       }
       toast.success(t("اتبعتت للطابعة"));
     } catch (error) {
-      toast.error(failureText(error), { duration: 8000 });
+      // The sentence says what happened; the action offers the route that does work on this printer.
+      toast.error(failureText(error), {
+        duration: 15000,
+        action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void printViaRawbt(thermal) } : undefined,
+      });
     } finally {
       setPrinting(false);
     }
