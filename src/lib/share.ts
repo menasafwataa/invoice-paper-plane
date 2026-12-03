@@ -178,15 +178,15 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
 
 const THERMAL_INVOICE_CSS = `<style>
   /* Designed at 72mm (272 CSS px): two lines per item, so nothing has to fight for five columns. */
-  .rc{font-size:14px;line-height:1.32;color:#000;padding:0 2px}
-  .rc .top{text-align:center}
+  .rc{font-size:14px;line-height:1.32;color:#000;padding:0;margin:0}
+  .rc .top{text-align:center;padding:0 3px}
   .rc .top img{max-height:52px;max-width:52mm;margin-bottom:2px}
   .rc .store{font-size:20px;font-weight:800;line-height:1.2}
   .rc .sub{font-size:11px;margin-top:1px}
-  .rc .meta{display:flex;justify-content:space-between;gap:4px;margin-top:5px;padding-top:4px;border-top:2px solid #000;font-size:12px}
-  .rc .party{margin:7px 0 3px;font-size:14px;font-weight:700}
+  .rc .meta{display:flex;justify-content:space-between;gap:4px;margin-top:5px;padding:4px 3px 0;border-top:2px solid #000;font-size:12px}
+  .rc .party{margin:7px 0 3px;padding:0 3px;font-size:14px;font-weight:700}
   .rc .items{margin-top:4px}
-  .rc .it{padding:3px 0;border-bottom:1px dotted #000}
+  .rc .it{padding:3px 3px;border-bottom:1px dotted #000}
   .rc .nm{font-size:15px;font-weight:700;line-height:1.25}
   .rc .idx{direction:ltr;unicode-bidi:isolate;font-weight:800;margin-inline-end:2px}
   .rc .calc{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:2px}
@@ -194,11 +194,11 @@ const THERMAL_INVOICE_CSS = `<style>
   .rc .note{display:block;font-size:11px}
   .rc .empty{font-size:13px;padding:4px 0}
   .rc .sum{margin-top:5px}
-  .rc .row{display:flex;justify-content:space-between;gap:6px;font-size:13px;padding:1.5px 0}
+  .rc .row{display:flex;justify-content:space-between;gap:6px;font-size:13px;padding:1.5px 3px}
   .rc .row .v{font-weight:700;white-space:nowrap}
   .rc .row.big{font-size:17px;font-weight:800;border-top:1px solid #000;margin-top:3px;padding-top:4px}
   .rc .row.last{border-top:3px double #000;font-size:18px;font-weight:800;margin-top:2px;padding-top:4px}
-  .rc .ft{margin-top:8px;padding-top:5px;border-top:1px solid #000;text-align:center;font-size:11px}
+  .rc .ft{margin-top:8px;padding:5px 3px 0;border-top:1px solid #000;text-align:center;font-size:11px}
 </style>`;
 
 /**
@@ -595,7 +595,9 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
   Object.assign(page.style, { width: `${cssWidthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
   page.setAttribute("dir", getDir());
   page.className = "__pdf";
-  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}.doc{width:100%;max-width:100%}</style>${inner}`;
+  // No side padding anywhere: the receipt runs to the edge of the print head, and the only white
+  // left on the paper is the printer's own margin, which is narrower than the roll.
+  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}.__pdf{padding:0;margin:0}.doc{width:100%;max-width:100%}</style>${inner}`;
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
