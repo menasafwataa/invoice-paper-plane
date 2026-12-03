@@ -13,7 +13,7 @@ import type { Invoice } from "./types";
  * opened, and the list keeps the invoice headers only.
  */
 
-const VERSION = "ocache-v1";
+const VERSION = "ocache-v2";
 const LAST_KEY = `${VERSION}:last`;
 const DB_NAME = "mandoob-offline";
 const DB_STORE = "snapshots";
@@ -100,10 +100,42 @@ async function readRaw(userId: string): Promise<string | null> {
 async function writeRaw(userId: string, text: string): Promise<void> {
   const db = await openDb();
   if (db) {
-    await new Promise<void>((resolve) => {
+    const ok = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readwrite");
         tx.objectStore(DB_STORE).put(text, userKey(userId));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+    if (ok) return;
+    // The write failed (quota, blocked storage, a transaction killed by the browser). Say so
+    // instead of silently freezing the mirror, and try the smaller localStorage copy so the
+    // next start still gets a recent snapshot. The stale IndexedDB copy is dropped first,
+    // because reads prefer it and it would shadow the newer one.
+    let stored = false;
+    try {
+      const ls = localStore();
+      if (ls) {
+        ls.setItem(userKey(userId), text);
+        stored = true;
+      }
+    } catch {
+      stored = false;
+    }
+    console.warn(
+      stored
+        ? "offline mirror: IndexedDB write failed, kept the snapshot in localStorage"
+        : "offline mirror: IndexedDB and localStorage writes both failed, the mirror stays as it was",
+    );
+    if (!stored) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(DB_STORE, "readwrite");
+        tx.objectStore(DB_STORE).delete(userKey(userId));
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       } catch {
@@ -170,12 +202,34 @@ async function read(userId: string | null): Promise<OfflineSnapshot> {
 
 /* ---- public API ---- */
 
-/** Copies the saved snapshot into the query cache so screens have data before/without a fetch. */
+/** Storage keys of the mirror. Exported for tests and for wiping the mirror on sign-out. */
+export const offlineStorageKey = (userId: string) => userKey(userId);
+export const offlineLastUserStorageKey = () => LAST_KEY;
+
+/** The snapshot this session last read or wrote, so a flush can merge instead of rebuilding it. */
+let mirrorCache: { userId: string; snap: OfflineSnapshot } | null = null;
+
+async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
+  if (mirrorCache && mirrorCache.userId === userId) return { ...mirrorCache.snap };
+  const snap = await read(userId);
+  mirrorCache = { userId, snap };
+  return { ...snap };
+}
+
+/**
+ * Copies the saved snapshot into the query cache so screens have data before/without a fetch.
+ *
+ * The saved time travels with the data: `updatedAt` makes the hydrated copy count as old, so
+ * react-query refetches it on mount instead of trusting it. Stamping it as fresh (the default)
+ * is what let a snapshot from before a batch of invoices — or from the middle of the old-app
+ * import — keep being shown on every start, with the newest rows missing.
+ */
 export async function hydrateOfflineCache(qc: QueryClient, userId: string): Promise<void> {
   const snap = await read(userId);
+  mirrorCache = { userId, snap };
   for (const key of OFFLINE_KEYS) {
     const entry = snap[key];
-    if (entry) qc.setQueryData([key], entry.data);
+    if (entry) qc.setQueryData([key], entry.data, { updatedAt: entry.savedAt });
   }
 }
 
@@ -196,22 +250,28 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     timer = null;
-    const snap: OfflineSnapshot = {};
-    for (const key of OFFLINE_KEYS) {
-      const q = qc.getQueryCache().find({ queryKey: [key], exact: true });
-      if (q?.state.status === "success" && q.state.data !== undefined) {
-        const data = key === "invoices" && Array.isArray(q.state.data) ? slimInvoices(q.state.data as Invoice[]) : q.state.data;
-        snap[key] = { data, savedAt: Date.now() };
+    void (async () => {
+      // Merge into what is already saved: a list that is not currently loaded (or whose last
+      // fetch failed) keeps its older entry instead of being dropped from the mirror.
+      const snap = await currentSnapshot(userId);
+      for (const key of OFFLINE_KEYS) {
+        const q = qc.getQueryCache().find({ queryKey: [key], exact: true });
+        if (q?.state.status === "success" && q.state.data !== undefined) {
+          const data = key === "invoices" && Array.isArray(q.state.data) ? slimInvoices(q.state.data as Invoice[]) : q.state.data;
+          snap[key] = { data, savedAt: Date.now() };
+        }
       }
-    }
-    // Lines of invoices that were opened (their detail query is ["invoice", id]).
-    for (const q of qc.getQueryCache().getAll()) {
-      const k = q.queryKey;
-      if (Array.isArray(k) && k.length === 2 && k[0] === "invoice" && typeof k[1] === "string" && q.state.status === "success" && q.state.data) {
-        snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: Date.now() };
+      // Lines of invoices that were opened (their detail query is ["invoice", id]).
+      for (const q of qc.getQueryCache().getAll()) {
+        const k = q.queryKey;
+        if (Array.isArray(k) && k.length === 2 && k[0] === "invoice" && typeof k[1] === "string" && q.state.status === "success" && q.state.data) {
+          snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: Date.now() };
+        }
       }
-    }
-    void writeRaw(userId, serializeSnapshot(snap)).then(() => setLastUser(userId));
+      mirrorCache = { userId, snap };
+      await writeRaw(userId, serializeSnapshot(snap));
+      await setLastUser(userId);
+    })();
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);
