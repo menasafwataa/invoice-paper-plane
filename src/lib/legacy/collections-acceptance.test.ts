@@ -36,8 +36,8 @@ describe.skipIf(!real)('collections acceptance against the old app', () => {
     for (const row of plan.suppliers) byId.set(row.id, { name: row.name, kind: 'supplier' });
 
     const side = {
-      customer: { signed: 0, credits: 0, aging: 0, rows: 0, bucketSum: 0 },
-      supplier: { signed: 0, credits: 0, aging: 0, rows: 0, bucketSum: 0 },
+      customer: { signed: 0, credits: 0, gross: 0, aging: 0, rows: 0, bucketSum: 0 },
+      supplier: { signed: 0, credits: 0, gross: 0, aging: 0, rows: 0, bucketSum: 0 },
     };
     let partiesOff = 0;
 
@@ -47,6 +47,7 @@ describe.skipIf(!real)('collections acceptance against the old app', () => {
       const aging = agingBuckets(id, 0, invoices, payments, info.kind);
       t.signed = round2(t.signed + balance);
       if (balance < -0.004) t.credits = round2(t.credits + -balance);
+      t.gross = round2(t.gross + Math.max(balance, 0));
       const bucketSum = round2(aging.d0_30 + aging.d31_60 + aging.d61_90 + aging.over90);
       expect(aging.owed).toBe(bucketSum);
       if (aging.owed > 0.004) {
@@ -70,6 +71,10 @@ describe.skipIf(!real)('collections acceptance against the old app', () => {
     // Gross aging is the signed balance plus the credit balances that offset it, and the
     // four tiles add up to that gross by construction.
     expect(side.customer.aging).toBeCloseTo(side.customer.signed + side.customer.credits, 1);
+    // The home tiles sum positive balances only; that has to be the same gross the header shows,
+    // otherwise the two screens print different numbers under the same label.
+    expect(side.customer.gross).toBeCloseTo(side.customer.aging, 1);
+    expect(side.supplier.gross).toBeCloseTo(side.supplier.aging, 1);
     expect(side.customer.bucketSum).toBeCloseTo(side.customer.aging, 1);
     expect(side.supplier.bucketSum).toBeCloseTo(side.supplier.aging, 1);
   }, 120000);
