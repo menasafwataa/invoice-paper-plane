@@ -271,5 +271,19 @@ export const INVOICE_TYPE_LABELS = new Proxy(INVOICE_TYPE_AR, {
   get: (o, k) => (typeof k === "string" && k in o ? t(o[k as InvoiceType]) : undefined),
 }) as Record<InvoiceType, string>;
 
+/**
+ * What the paper calls the invoice. A purchase has one type in the database, so cash or on account
+ * is read from what was paid: paid in full is نقدي, nothing paid is آجل, part of it says so.
+ */
+export function invoiceTypeLabel(inv: Invoice): string {
+  const base = INVOICE_TYPE_LABELS[inv.invoice_type];
+  if (inv.invoice_type !== "purchase") return base;
+  const total = Number(inv.total) || 0;
+  const paid = Number(inv.paid_amount) || 0;
+  if (total > 0 && paid >= total - 0.004) return `${base} ${t("نقدي")}`;
+  if (paid > 0) return `${base} ${t("مدفوع منه")}`;
+  return `${base} ${t("آجل")}`;
+}
+
 export const isPurchaseSide = (t: InvoiceType) => t === "purchase" || t === "purchase_return";
 export const isSaleType = (t: InvoiceType) => t === "cash_sale" || t === "credit_sale";

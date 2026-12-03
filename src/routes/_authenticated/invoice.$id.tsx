@@ -9,7 +9,7 @@ import { invoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
-import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide, type Invoice } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -164,9 +164,9 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={INVOICE_TYPE_LABELS[invoice.invoice_type]} />
+      <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={invoiceTypeLabel(invoice)} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-        <p className="text-lg font-bold text-primary">{INVOICE_TYPE_LABELS[invoice.invoice_type]}</p>
+        <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoice.number}</p>
         <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>

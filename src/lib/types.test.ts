@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatStockQty, type Product } from "./types";
+import { formatStockQty, invoiceTypeLabel, type Invoice, type Product } from "./types";
 
 const prod = (qty: number, o: Partial<Product> = {}): Product => ({
   id: "p1", name: "ملوخية", code: null, unit: "كيس", cost_price: 10, sale_price: 30, qty, min_qty: 0, created_at: "", ...o,
@@ -32,5 +32,21 @@ describe("formatStockQty", () => {
     expect(formatStockQty(prod(55, inv))).toBe("55 كرتونة");
     expect(formatStockQty(prod(0.5, inv))).toBe("10 كيس");
     expect(formatStockQty(prod(1.25, inv))).toBe("1 كرتونة و 5 كيس");
+  });
+});
+
+describe("invoiceTypeLabel", () => {
+  const purchase = (paid: number) => ({ invoice_type: "purchase", total: 1440, paid_amount: paid }) as Invoice;
+  it("calls a purchase paid in full نقدي", () => {
+    expect(invoiceTypeLabel(purchase(1440))).toBe("فاتورة شراء نقدي");
+  });
+  it("calls a purchase with nothing paid آجل", () => {
+    expect(invoiceTypeLabel(purchase(0))).toBe("فاتورة شراء آجل");
+  });
+  it("says when part of a purchase was paid", () => {
+    expect(invoiceTypeLabel(purchase(400))).toBe("فاتورة شراء مدفوع منه");
+  });
+  it("leaves a sale as it was", () => {
+    expect(invoiceTypeLabel({ invoice_type: "cash_sale", total: 50, paid_amount: 50 } as Invoice)).toBe("فاتورة نقدي");
   });
 });
