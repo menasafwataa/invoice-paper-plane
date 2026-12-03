@@ -5,7 +5,7 @@ import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, P
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
-import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
 import { usePartyBalanceMap, usePendingInvoices } from "@/lib/pending";
 import { t } from "@/lib/i18n";
@@ -113,7 +113,7 @@ function Home() {
   const supplierSide = side(suppliers, "supplier");
 
   const invoices = useMemo(() => [...pending, ...recent].slice(0, 5), [pending, recent]);
-  const lowStock = products.filter((p) => Number(p.qty) <= Number(p.min_qty)).length;
+  const lowStock = products.filter(isLowStock).length;
 
   const stats = [
     { label: t("مبيعات اليوم"), value: today, note: "", cls: "border-s-primary text-primary" },

@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { enqueueInvoice, enqueueInvoiceUpdate } from "@/lib/offline-queue";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoice, savePayment, saveQuotation, settingsQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
@@ -144,6 +145,13 @@ function NewInvoice() {
     return map;
   }, [source, lineInvoices]);
   const [saleKind, setSaleKind] = useState<"cash" | "credit">(editing?.invoice_type === "credit_sale" || copying?.invoice_type === "credit_sale" ? "credit" : "cash");
+  // A purchase is one type in the database: cash means paid in full when it is saved, credit means
+  // it lands on the supplier's balance. Editing reads it back from what was paid.
+  const [purchaseKind, setPurchaseKind] = useState<"cash" | "credit">(() => {
+    if (!editing || editing.invoice_type !== "purchase") return "credit";
+    const total = Number(editing.total) || 0;
+    return total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit";
+  });
   const [method, setMethod] = useState<Method>(editing?.invoice_type === "credit_sale" ? "credit" : "cash");
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
   const parties = isPurchase ? suppliers : customers;
@@ -219,13 +227,15 @@ function NewInvoice() {
   const balance = selected ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance) : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
+  const cashPurchase = type === "purchase" && purchaseKind === "cash";
+  const cashMode = cashSale || cashPurchase;
   const typedPaid = Math.max(paid, 0);
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
-  const maxExtra = !editing && !isReturnType && !cashSale && selected ? Math.max(round2(balance), 0) : 0;
-  const paidNow = cashSale ? total : round2(Math.min(typedPaid, total));
+  const maxExtra = !editing && !isReturnType && !cashMode && selected ? Math.max(round2(balance), 0) : 0;
+  const paidNow = cashMode ? total : round2(Math.min(typedPaid, total));
   // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
   // so anything beyond the old balance becomes a credit balance in the party's favor.
-  const extraPaid = cashSale || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
+  const extraPaid = cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
   const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0) - extraPaid);
 
   // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
@@ -522,6 +532,14 @@ function NewInvoice() {
       const inv = editing ? await updateInvoice(editing.id, payload, items) : await saveInvoice(payload, items);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
+      if (!editing) {
+        // A sale for a customer is that day's visit. Never worth failing a saved invoice for.
+        try {
+          if (await recordVisitForInvoice(payload)) await qc.invalidateQueries({ queryKey: ["visits"] });
+        } catch {
+          /* the invoice is saved; the visit can still be logged by hand */
+        }
+      }
       if (extraPaid > 0 && selected && !editing) {
         try {
           await savePayment({ party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة {n} (تسوية الرصيد القديم + رصيد زائد)", { n: inv.number ?? "" }) : t("دفعة مع فاتورة {n} (تسوية الرصيد القديم)", { n: inv.number ?? "" }) });
@@ -801,6 +819,14 @@ function NewInvoice() {
                 <span className={`rounded-lg px-4 py-1.5 text-sm font-bold text-white ${saleKind === "credit" ? "bg-blue-600" : "bg-[#5b8c2a]"}`}>{saleKind === "credit" ? t("آجل") : t("نقدي")}</span>
               </Row>
             )}
+            {type === "purchase" && (
+              <Row label={t("نوع الفاتورة")}>
+                <span className="flex gap-1.5">
+                  <Button type="button" size="chip" variant={purchaseKind === "cash" ? "chipActive" : "chip"} onClick={() => setPurchaseKind("cash")}>{t("نقدي")}</Button>
+                  <Button type="button" size="chip" variant={purchaseKind === "credit" ? "chipActive" : "chip"} onClick={() => setPurchaseKind("credit")}>{t("آجل")}</Button>
+                </span>
+              </Row>
+            )}
             {isSale && !editing && !noParty && (
               <Row label={t("طريقة الدفع")}>
                 <select
@@ -823,8 +849,8 @@ function NewInvoice() {
               <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
                 <NumberField
                   className="h-10 w-36 text-center"
-                  readOnly={cashSale}
-                  value={cashSale ? total : paid}
+                  readOnly={cashMode}
+                  value={cashMode ? total : paid}
                   onValue={setPaid}
                   placeholder="0"
                 />

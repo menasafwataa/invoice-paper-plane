@@ -4,6 +4,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Check, MapPinCheck } from "lucide-react";
 import { addVisit, partiesQuery, visitsQuery } from "@/lib/data";
+import { usePendingInvoices } from "@/lib/pending";
+import { isSameLocalDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -34,7 +36,12 @@ function Visits() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const today = visits.filter((v) => sameDay(v.visited_at));
-  const visitedIds = new Set(today.map((v) => v.customer_id).filter(Boolean));
+  // A sale invoice saved with no connection is a visit already: it counts before it is sent.
+  const pending = usePendingInvoices();
+  const pendingIds = pending
+    .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && isSameLocalDay(p.created_at))
+    .map((p) => p.party_id as string);
+  const visitedIds = new Set([...today.map((v) => v.customer_id).filter(Boolean), ...pendingIds] as string[]);
   const s = search.trim().toLowerCase();
   const remaining = customers.filter((c) => !visitedIds.has(c.id)).filter((c) => !s || `${c.name} ${c.phone ?? ""}`.toLowerCase().includes(s));
   const done = customers.filter((c) => visitedIds.has(c.id));

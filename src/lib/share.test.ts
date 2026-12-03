@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSide, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
+import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
 import type { AppSettings, Invoice, Quotation } from "./types";
 
 const settings = {
@@ -93,5 +93,40 @@ describe("balance side labels", () => {
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
     expect(html).toContain("(علينا)");
+  });
+});
+
+describe("a purchase on paper", () => {
+  const buy = (paid: number) => ({ ...invoice, invoice_type: "purchase", party_name: "مورد", total: 1440, paid_amount: paid, invoice_items: [{ product_id: "x", product_name: "صنف", unit: "قطعة", qty: 12, price: 120, total: 1440, discount: 0, unit_factor: 1 }] }) as unknown as Invoice;
+
+  it("prints نقدي when it was paid in full", () => {
+    expect(invoiceHtml(buy(1440), buy(1440).invoice_items ?? [], settings, undefined, "thermal80")).toContain("فاتورة شراء نقدي");
+    expect(invoiceHtml(buy(1440), buy(1440).invoice_items ?? [], settings, undefined, "a4")).toContain("فاتورة شراء نقدي");
+    expect(invoiceText(buy(1440), settings)).toContain("فاتورة شراء نقدي");
+  });
+
+  it("prints آجل when it was not paid", () => {
+    expect(invoiceHtml(buy(0), buy(0).invoice_items ?? [], settings, undefined, "thermal80")).toContain("فاتورة شراء آجل");
+  });
+});
+
+describe("paged inventory report", () => {
+  const rows = Array.from({ length: 401 }, (_, i) => ({ name: `صنف ${i + 1}`, unit: "علبة", qty: 2, cost: 10 }));
+
+  it("keeps a short report as one page with no page line", () => {
+    const pages = inventoryPagesHtml("شركة النور", rows.slice(0, 20), "ج.م", settings as unknown as AppSettings);
+    expect(pages).toEqual([inventoryHtml("شركة النور", rows.slice(0, 20), "ج.م", settings as unknown as AppSettings)]);
+  });
+
+  it("cuts a long report into pages of 55 rows, each with its own header and page number", () => {
+    const pages = inventoryPagesHtml("شركة النور", rows, "ج.م", settings as unknown as AppSettings);
+    expect(pages).toHaveLength(8);
+    expect(pages[0]).toContain("صفحة");
+    expect(pages[0]).toContain("١ من ٨");
+    expect(pages[7]).toContain("٨ من ٨");
+    expect(pages[0]).toContain("تقرير المخزون");
+    expect(pages[0]).toContain("القيمة (ج.م)");
+    expect(pages[0]).not.toContain("الإجمالي");
+    expect(pages[7]).toContain("الإجمالي");
   });
 });

@@ -271,5 +271,31 @@ export const INVOICE_TYPE_LABELS = new Proxy(INVOICE_TYPE_AR, {
   get: (o, k) => (typeof k === "string" && k in o ? t(o[k as InvoiceType]) : undefined),
 }) as Record<InvoiceType, string>;
 
+/**
+ * What the paper calls the invoice. A purchase has one type in the database, so cash or on account
+ * is read from what was paid: paid in full is نقدي, nothing paid is آجل, part of it says so.
+ */
+export function invoiceTypeLabel(inv: Invoice): string {
+  const base = INVOICE_TYPE_LABELS[inv.invoice_type];
+  if (inv.invoice_type !== "purchase") return base;
+  const total = Number(inv.total) || 0;
+  const paid = Number(inv.paid_amount) || 0;
+  if (total > 0 && paid >= total - 0.004) return `${base} ${t("نقدي")}`;
+  if (paid > 0) return `${base} ${t("مدفوع منه")}`;
+  return `${base} ${t("آجل")}`;
+}
+
+/**
+ * An item is low when it was actually stocked — bought at some point, or given an opening stock —
+ * and has reached its reorder limit. An item nobody ever bought is not "low", it is simply not
+ * stocked: counting those made the alert fire for 393 of 401 items and meant nothing.
+ */
+export function isLowStock(p: Pick<Product, "qty" | "min_qty" | "cost_price">): boolean {
+  const qty = Number(p.qty) || 0;
+  const min = Number(p.min_qty) || 0;
+  const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;
+  return stocked && qty <= min;
+}
+
 export const isPurchaseSide = (t: InvoiceType) => t === "purchase" || t === "purchase_return";
 export const isSaleType = (t: InvoiceType) => t === "cash_sale" || t === "credit_sale";

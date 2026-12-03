@@ -318,3 +318,17 @@ describe("a line with no cost recorded", () => {
     expect(r.uncostedLines).toBe(1);
   });
 });
+
+describe("a purchase paid in full", () => {
+  const buy = (paid: number) => inv({ id: "b1", invoice_type: "purchase", party_id: "s1", total: 1440, paid_amount: paid });
+
+  it("leaves the supplier's balance alone, with no payment row on top", () => {
+    const map = partyBalanceMap([buy(1440)], []);
+    expect(balanceFromMap(map, "supplier", "s1", 0)).toBe(0);
+  });
+
+  it("puts a credit purchase on the supplier's balance", () => {
+    const map = partyBalanceMap([buy(0)], []);
+    expect(balanceFromMap(map, "supplier", "s1", 0)).toBe(1440);
+  });
+});

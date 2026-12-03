@@ -1,5 +1,5 @@
 import type { AppSettings, Invoice, InvoiceItem, Payment, Quotation } from "./types";
-import { INVOICE_TYPE_LABELS, invoiceExtras, isPurchaseSide } from "./types";
+import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { formatDateTime, formatMoney } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
@@ -108,7 +108,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
   return (
     `${settings?.store_name || t("مبيعاتي")}\n` +
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
-    `${INVOICE_TYPE_LABELS[invoice.invoice_type]} ${t("رقم:")} ${invoice.number || ""}\n` +
+    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoice.number || ""}\n` +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
     `${t("التاريخ:")} ${formatDateTime(invoice.created_at)}\n` +
     `------------------------\n` +
@@ -199,7 +199,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
-      <div class="c">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
+      <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${escapeHtml(invoice.number)}</div>
       <div class="c">${iso}</div>
@@ -376,7 +376,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
 
   return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${store}</div>${contact ? `<div class="sub">${contact}</div>` : ""}</div>${logo}</div>
-    <div class="title">${INVOICE_TYPE_LABELS[invoice.invoice_type]}</div>
+    <div class="title">${invoiceTypeLabel(invoice)}</div>
     ${kv(t("الرقم"), escapeHtml(invoice.number))}
     ${kv(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
     ${kv(purchaseSide ? t("المورد") : t("عميل"), partyName)}
@@ -432,11 +432,47 @@ export function inventoryHtml(
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
   const body = docTable(
-    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: `${t("القيمة")} (${escapeHtml(currency)})`, kind: "money", width: 62 }],
+    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }],
     rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
     [t("الإجمالي"), "", "", pmoney(total)],
   );
   return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
+}
+
+/** Rows per thermal page: about what one RawBT job carries as a 576-dot raster. */
+export const INVENTORY_PAGE_ROWS = 55;
+
+/**
+ * The inventory report cut into pages for a thermal printer. Every page is a whole boxed sheet of
+ * its own (store, title, «صفحة ١ من ٧», its rows); the grand total sits on the last page only.
+ * A short report is one page and carries no page line, exactly as before.
+ */
+export function inventoryPagesHtml(
+  storeName: string,
+  rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+  perPage: number = INVENTORY_PAGE_ROWS,
+): string[] {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
+  const id = identityOf(settings, storeName);
+  const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
+  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }];
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = rows.slice(i * perPage, (i + 1) * perPage);
+    const last = i === pages - 1;
+    const body = docTable(
+      cols,
+      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+      last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
+    );
+    const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
+    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
+  }
+  return out;
 }
 
 /** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */

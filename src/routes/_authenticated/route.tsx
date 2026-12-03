@@ -8,6 +8,7 @@ import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoice, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
@@ -66,6 +67,7 @@ function AppLayout() {
     const flush = async () => {
       if (flushing || !navigator.onLine || readQueue(user.id).length === 0) return;
       flushing = true;
+      const before = readQueue(user.id);
       try {
         const r = await flushQueue(
           user.id,
@@ -77,6 +79,18 @@ function AppLayout() {
         if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
         }
+        // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
+        const still = new Set(readQueue(user.id).map((q) => q.localId));
+        let visits = 0;
+        for (const q of before) {
+          if (still.has(q.localId) || (q.kind ?? "create") !== "create") continue;
+          try {
+            if (await recordVisitForInvoice(q.invoice, new Date(q.createdAt))) visits++;
+          } catch {
+            /* the invoice went through; the visit is not worth a retry loop */
+          }
+        }
+        if (visits > 0) await qc.invalidateQueries({ queryKey: ["visits"] });
         if (r.updated > 0) {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }

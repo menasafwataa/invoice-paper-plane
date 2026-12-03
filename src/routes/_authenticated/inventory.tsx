@@ -1,17 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { AlertTriangle, Printer } from "lucide-react";
+import { AlertTriangle, FileDown, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
-import { inventoryHtml } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { inventoryHtml, inventoryPagesHtml, sharePdf } from "@/lib/share";
+import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
+import { isLowStock } from "@/lib/types";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -61,13 +62,19 @@ function Inventory() {
   };
   const s = search.trim().toLowerCase();
   const filtered = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
-  const low = products.filter((p) => Number(p.qty) <= Number(p.min_qty));
+  const low = products.filter(isLowStock);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
 
-  const print = () =>
-    void printDoc(
-      inventoryHtml(settings.store_name, products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) })), settings.currency, settings),
-    );
+  const reportRows = () => products.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), settings.currency, settings));
+  const pdf = async () => {
+    try {
+      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف"));
+    }
+  };
 
   return (
     <div>
@@ -85,6 +92,9 @@ function Inventory() {
       <Button className="mt-3 w-full" variant="info" onClick={print} disabled={products.length === 0}>
         <Printer />  {t("طباعة تقرير المخزون")}
       </Button>
+      <Button className="mt-2 w-full" variant="outline" onClick={() => void pdf()} disabled={products.length === 0}>
+        <FileDown />  {t("مشاركة PDF")}
+      </Button>
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
       </div>
@@ -95,7 +105,7 @@ function Inventory() {
       )}
       <div className="mt-3 space-y-2">
         {filtered.map((p) => {
-          const isLow = Number(p.qty) <= Number(p.min_qty);
+          const isLow = isLowStock(p);
           return (
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
