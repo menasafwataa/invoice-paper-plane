@@ -11,6 +11,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 import { t } from "@/lib/i18n";
 
@@ -37,20 +38,35 @@ function ProductMovement() {
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
+  // All of the item's history until he picks a period, so nothing disappears on opening it.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("all"));
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
 
   if (selected) {
-    const moves = productMovements(selected.id, invoices);
+    const all = productMovements(selected.id, invoices);
+    const win = periodWindow(period);
+    const inWindow = (m: (typeof all)[number]) => {
+      if (!win) return true;
+      const t = new Date(m.date).getTime();
+      return t >= new Date(`${win.from}T00:00:00`).getTime() && t <= new Date(`${win.to}T00:00:00`).getTime() + 86_400_000 - 1;
+    };
+    const moves = all.filter(inWindow);
+    const net = (m: (typeof all)[number]) => m.inQty - m.outQty;
+    // The item's balance today is a fact; the balance at the end of a past period is that fact
+    // with everything that happened after it taken back off. Opening is closing minus the period.
+    const afterNet = win ? all.filter((m) => new Date(m.date).getTime() > new Date(`${win.to}T00:00:00`).getTime() + 86_400_000 - 1).reduce((s, m) => s + net(m), 0) : 0;
+    const closing = Number(selected.qty) - afterNet;
+    const opening = win ? closing - moves.reduce((s, m) => s + net(m), 0) : closing;
     const totalIn = moves.reduce((s, m) => s + m.inQty, 0);
     const totalOut = moves.reduce((s, m) => s + m.outQty, 0);
     const moveText = () =>
-      `${t("حركة الصنف")}: ${selected.name}\n------------------------\n` +
+      `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"} • ${formatDateTime(m.date)}: ${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`).join("\n") +
       `\n------------------------\n${t("داخل")}: ${formatMoney(totalIn)}  ${t("خارج")}: ${formatMoney(totalOut)}\n${t("الرصيد الحالي")}: ${formatMoney(selected.qty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
         settings.store_name || t("مبيعاتي"),
-        `${t("حركة الصنف")} — ${selected.name}`,
+        `${t("حركة الصنف")} — ${selected.name} — ${periodLabelOf(period)}`,
         ([
           [t("داخل"), `${formatMoney(totalIn)} ${selected.unit}`],
           [t("خارج"), `${formatMoney(totalOut)} ${selected.unit}`],
@@ -64,10 +80,12 @@ function ProductMovement() {
     return (
       <div>
         <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
-        <div className="grid grid-cols-3 gap-2">
+        <PeriodPicker value={period} onChange={setPeriod} />
+        <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
+          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatMoney(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
           <Mini label={t("داخل")} value={formatMoney(totalIn)} cls="text-success" />
           <Mini label={t("خارج")} value={formatMoney(totalOut)} cls="text-destructive" />
-          <Mini label={t("الرصيد الحالي")} value={`${formatMoney(selected.qty)} ${selected.unit}`} cls="text-primary" />
+          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatMoney(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
         <div className="mt-2 flex gap-2">
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(moveDoc())}><Printer className="size-4" /> {t("طباعة")}</Button>

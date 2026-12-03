@@ -6,7 +6,7 @@ import { Banknote, ChevronLeft, FileDown, HandCoins, Hourglass, Landmark, Messag
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
-import { buildReport, dayKey, inRange, lineHasCost, lineProfit, reportFromIso, windowOf, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
@@ -39,42 +40,12 @@ export const Route = createFileRoute("/_authenticated/reports")({
   component: Reports,
 });
 
-/** Moves a YYYY-MM-DD by whole days, staying on the local calendar. */
-const shiftDay = (day: string, days: number) => {
-  const d = new Date(`${day}T00:00:00`);
-  return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days));
-};
-
-type PeriodKind = "day" | "week" | "month" | "range" | "all";
-const PERIODS: Array<[PeriodKind, string]> = [["day", "يوم"], ["week", "أسبوع"], ["month", "شهر"], ["range", "فترة"], ["all", "الكل"]];
-
-/** «٣ ديسمبر ٢٠٢٦» — the day as he reads it, not as the input writes it. */
-const prettyDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
-const prettyShort = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long" });
-const prettyMonth = (key: string) => {
-  const [y, m] = key.split("-").map(Number);
-  return new Date(y!, (m ?? 1) - 1, 1).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
-};
-
 function Reports() {
-  const [period, setPeriod] = useState<PeriodKind>("month");
-  const todayKey = dayKey(new Date());
-  const [day, setDay] = useState(todayKey);
-  const [from, setFrom] = useState(todayKey);
-  const [to, setTo] = useState(todayKey);
-  const [month, setMonth] = useState(todayKey.slice(0, 7));
-  const win = windowOf(period, { day, from, to, month });
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const win = periodWindow(period);
   // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
   const range: ReportRange = win ? "custom" : "all";
-  const periodLabel = !win
-    ? t("كل الفترات")
-    : period === "day"
-      ? prettyDay(win.from)
-      : period === "month"
-        ? prettyMonth(month)
-        : period === "week"
-          ? `${prettyShort(win.from)} – ${prettyShort(win.to)}`
-          : `${prettyShort(win.from)} – ${prettyShort(win.to)}`;
+  const periodLabel = periodLabelOf(period);
   // Only the period on screen, with its lines: this used to download every invoice and every
   // line ever written (67k rows) and then filter it down to one month on the phone.
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
@@ -185,42 +156,7 @@ function Reports() {
     <div>
       <PageHeader title={t("التقارير")} />
       <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />
-      <div className="flex gap-1.5">
-        {PERIODS.map(([k, l]) => (
-          <Button key={k} size="chip" variant={period === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setPeriod(k)}>
-            {t(l)}
-          </Button>
-        ))}
-      </div>
-      <div className="mt-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
-        <p className="text-center text-xs text-muted-foreground">{t("الفترة")}</p>
-        <p className="mt-0.5 text-center text-sm font-bold text-primary">{periodLabel}</p>
-        {period === "day" && (
-          <input type="date" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={day} max={todayKey} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label={t("اليوم")} />
-        )}
-        {period === "week" && (
-          <div className="mt-2 flex items-center gap-2">
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع اللي فات")} onClick={() => setDay(shiftDay(win?.from ?? day, -7))}><ChevronLeft className="size-4 ltr:rotate-180" /></Button>
-            <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={day} max={todayKey} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label={t("أي يوم في الأسبوع")} />
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع الجاي")} onClick={() => setDay(shiftDay(win?.from ?? day, 7))}><ChevronLeft className="size-4 rotate-180 ltr:rotate-0" /></Button>
-          </div>
-        )}
-        {period === "month" && (
-          <input type="month" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={month} max={todayKey.slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t("الشهر")} />
-        )}
-        {period === "range" && (
-          <div className="mt-2 space-y-2">
-            <label className="flex items-center gap-2 text-xs">
-              <span className="w-10 shrink-0 text-muted-foreground">{t("من")}</span>
-              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label={t("من تاريخ")} />
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <span className="w-10 shrink-0 text-muted-foreground">{t("إلى")}</span>
-              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={to} min={from} max={todayKey} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label={t("إلى تاريخ")} />
-            </label>
-          </div>
-        )}
-      </div>
+      <PeriodPicker value={period} onChange={setPeriod} />
       <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
         {t("تقرير الأرباح لكل صنف ولكل عميل")}
       </Link>
