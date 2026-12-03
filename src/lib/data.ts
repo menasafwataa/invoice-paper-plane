@@ -52,7 +52,8 @@ export const invoiceQuery = (id: string) =>
         return (data ?? null) as Invoice | null;
       } catch (e) {
         if (isOfflineNow()) {
-          const cached = readOfflineEntry<Invoice[]>("invoices")?.find((i) => i.id === id);
+          const list = await readOfflineEntry<Invoice[]>("invoices");
+          const cached = list?.find((i) => i.id === id) ?? (await readOfflineEntry<Invoice>(`invoice:${id}`));
           if (cached) return cached;
         }
         throw e;
