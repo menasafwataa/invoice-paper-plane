@@ -1,3 +1,4 @@
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -150,6 +151,7 @@ function Statement() {
         reference: needsReference(method) ? reference.trim() || null : null,
       } });
       await qc.invalidateQueries({ queryKey: ["payments"] });
+      refreshAfterMoneyChange(qc);
       if (outcome === "queued") {
         setPayOpen(false);
         setAmount(0);

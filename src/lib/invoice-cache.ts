@@ -65,3 +65,12 @@ export function refreshAfterInvoiceChange(qc: QueryClient): void {
   ];
   for (const key of keys) void qc.invalidateQueries({ queryKey: [key] });
 }
+
+/**
+ * A receipt or payment voucher, or a changed opening balance, moves what each party owes and the
+ * home totals. Those come from the server, so they must be fetched again or the customers list
+ * and the home screen keep showing the old number. Never awaited.
+ */
+export function refreshAfterMoneyChange(qc: QueryClient): void {
+  for (const key of ["payments", "party_balances", "home_summary", "activity_log", "notifications"]) void qc.invalidateQueries({ queryKey: [key] });
+}
