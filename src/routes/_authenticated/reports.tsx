@@ -2,11 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
-import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { buildReport, dayKey, inRange, lineHasCost, lineProfit, reportFromIso, windowOf, type ReportRange } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -39,13 +39,45 @@ export const Route = createFileRoute("/_authenticated/reports")({
   component: Reports,
 });
 
-const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
+/** Moves a YYYY-MM-DD by whole days, staying on the local calendar. */
+const shiftDay = (day: string, days: number) => {
+  const d = new Date(`${day}T00:00:00`);
+  return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days));
+};
+
+type PeriodKind = "day" | "week" | "month" | "range" | "all";
+const PERIODS: Array<[PeriodKind, string]> = [["day", "يوم"], ["week", "أسبوع"], ["month", "شهر"], ["range", "فترة"], ["all", "الكل"]];
+
+/** «٣ ديسمبر ٢٠٢٦» — the day as he reads it, not as the input writes it. */
+const prettyDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+const prettyShort = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long" });
+const prettyMonth = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y!, (m ?? 1) - 1, 1).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+};
 
 function Reports() {
-  const [range, setRange] = useState<ReportRange>("month");
+  const [period, setPeriod] = useState<PeriodKind>("month");
+  const todayKey = dayKey(new Date());
+  const [day, setDay] = useState(todayKey);
+  const [from, setFrom] = useState(todayKey);
+  const [to, setTo] = useState(todayKey);
+  const [month, setMonth] = useState(todayKey.slice(0, 7));
+  const win = windowOf(period, { day, from, to, month });
+  // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
+  const range: ReportRange = win ? "custom" : "all";
+  const periodLabel = !win
+    ? t("كل الفترات")
+    : period === "day"
+      ? prettyDay(win.from)
+      : period === "month"
+        ? prettyMonth(month)
+        : period === "week"
+          ? `${prettyShort(win.from)} – ${prettyShort(win.to)}`
+          : `${prettyShort(win.from)} – ${prettyShort(win.to)}`;
   // Only the period on screen, with its lines: this used to download every invoice and every
   // line ever written (67k rows) and then filter it down to one month on the phone.
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const pending = usePendingInvoices();
@@ -63,7 +95,7 @@ function Reports() {
       .filter((i) => i.created_by === uid && new Date(i.created_at).getTime() >= monthStart)
       .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
   const [note, setNote] = useState("");
-  const r = buildReport(invoices, expenses, products, range, new Date(), payments);
+  const r = buildReport(invoices, expenses, products, range, new Date(), payments, win);
   const netSales = r.sales - r.returns;
 
   // Most profitable product and invoice in the chosen period, same profit math as the profits screen:
@@ -98,7 +130,7 @@ function Reports() {
   }, [invoices, products, range]);
 
   const reportDoc = () =>
-    reportHtml(settings.store_name || t("مبيعاتي"), range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل"),
+    reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
       metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
         [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
@@ -118,7 +150,7 @@ function Reports() {
   };
 
   const text = () => {
-    const period = range === "today" ? t("اليوم") : range === "month" ? t("هذا الشهر") : t("الكل");
+    const period = periodLabel;
     return (
       t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
       t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: formatMoney(r.grossSales), v1: formatMoney(r.lineDiscounts), v2: formatMoney(r.promoDiscounts), v3: formatMoney(r.discounts), v4: formatMoney(r.extras) }) +
@@ -154,11 +186,40 @@ function Reports() {
       <PageHeader title={t("التقارير")} />
       <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />
       <div className="flex gap-1.5">
-        {RANGES.map(([k, l]) => (
-          <Button key={k} size="chip" variant={range === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setRange(k)}>
+        {PERIODS.map(([k, l]) => (
+          <Button key={k} size="chip" variant={period === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setPeriod(k)}>
             {t(l)}
           </Button>
         ))}
+      </div>
+      <div className="mt-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
+        <p className="text-center text-xs text-muted-foreground">{t("الفترة")}</p>
+        <p className="mt-0.5 text-center text-sm font-bold text-primary">{periodLabel}</p>
+        {period === "day" && (
+          <input type="date" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={day} max={todayKey} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label={t("اليوم")} />
+        )}
+        {period === "week" && (
+          <div className="mt-2 flex items-center gap-2">
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع اللي فات")} onClick={() => setDay(shiftDay(win?.from ?? day, -7))}><ChevronLeft className="size-4 ltr:rotate-180" /></Button>
+            <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={day} max={todayKey} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label={t("أي يوم في الأسبوع")} />
+            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع الجاي")} onClick={() => setDay(shiftDay(win?.from ?? day, 7))}><ChevronLeft className="size-4 rotate-180 ltr:rotate-0" /></Button>
+          </div>
+        )}
+        {period === "month" && (
+          <input type="month" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={month} max={todayKey.slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t("الشهر")} />
+        )}
+        {period === "range" && (
+          <div className="mt-2 space-y-2">
+            <label className="flex items-center gap-2 text-xs">
+              <span className="w-10 shrink-0 text-muted-foreground">{t("من")}</span>
+              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label={t("من تاريخ")} />
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <span className="w-10 shrink-0 text-muted-foreground">{t("إلى")}</span>
+              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={to} min={from} max={todayKey} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label={t("إلى تاريخ")} />
+            </label>
+          </div>
+        )}
       </div>
       <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
         {t("تقرير الأرباح لكل صنف ولكل عميل")}

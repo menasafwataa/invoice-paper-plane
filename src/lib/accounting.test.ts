@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso } from "./accounting";
+import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, invoiceBalance, reportFromIso, windowOf, inRange } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, Payment, Product } from "./types";
 
@@ -330,5 +330,30 @@ describe("a purchase paid in full", () => {
   it("puts a credit purchase on the supplier's balance", () => {
     const map = partyBalanceMap([buy(0)], []);
     expect(balanceFromMap(map, "supplier", "s1", 0)).toBe(1440);
+  });
+});
+
+describe("report windows", () => {
+  it("a single day is one day", () => {
+    expect(windowOf("day", { day: "2026-12-03" })).toEqual({ from: "2026-12-03", to: "2026-12-03" });
+  });
+  it("a week runs Saturday to Friday", () => {
+    expect(windowOf("week", { day: "2026-12-03" })).toEqual({ from: "2026-11-28", to: "2026-12-04" });
+  });
+  it("a month covers its own last day", () => {
+    expect(windowOf("month", { month: "2026-02" })).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+  });
+  it("two dates in the wrong order are put right", () => {
+    expect(windowOf("range", { from: "2026-12-10", to: "2026-12-01" })).toEqual({ from: "2026-12-01", to: "2026-12-10" });
+  });
+  it("كل الفترات has no window", () => {
+    expect(windowOf("all")).toBeNull();
+  });
+  it("a custom window includes both ends and nothing outside", () => {
+    const win = { from: "2026-12-01", to: "2026-12-10" };
+    expect(inRange("2026-12-01T00:00:00+02:00", "custom", new Date(), win)).toBe(true);
+    expect(inRange("2026-12-10T23:59:00+02:00", "custom", new Date(), win)).toBe(true);
+    expect(inRange("2026-11-30T23:00:00+02:00", "custom", new Date(), win)).toBe(false);
+    expect(inRange("2026-12-11T00:00:00+02:00", "custom", new Date(), win)).toBe(false);
   });
 });
