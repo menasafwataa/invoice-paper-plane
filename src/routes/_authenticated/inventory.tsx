@@ -2,11 +2,13 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
+import { usePendingStockCounts } from "@/lib/pending";
+import { writeOrQueue } from "@/lib/write-queue";
 import { formatMoney } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
@@ -46,7 +48,13 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 });
 
 function Inventory() {
-  const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: savedProducts } = useSuspenseQuery(productsQuery());
+  // A count approved on the device is the number that counts, until the server has it too.
+  const counted = usePendingStockCounts();
+  const products = useMemo(
+    () => (counted.size === 0 ? savedProducts : savedProducts.map((p) => (counted.has(p.id) ? { ...p, qty: counted.get(p.id)! } : p))),
+    [savedProducts, counted],
+  );
   const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -64,16 +72,24 @@ function Inventory() {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) { setStocktake(false); return; }
     setSaving(true);
+    // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
+    // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
+    qc.setQueryData<Product[]>(productsQuery().queryKey, (old) => (old ? old.map((p) => (counts[p.id] !== undefined ? { ...p, qty: counts[p.id]! } : p)) : old));
     let failed = 0;
+    let queued = 0;
     for (const p of changes) {
-      const { error } = await supabase.from("products").update({ qty: counts[p.id] ?? 0 }).eq("id", p.id);
-      if (error) failed++;
+      try {
+        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0 } })) === "queued") queued++;
+      } catch {
+        failed++;
+      }
     }
     setSaving(false);
-    await qc.invalidateQueries({ queryKey: ["products"] });
+    void qc.invalidateQueries({ queryKey: ["products"] }).catch(() => undefined);
     setCounts({});
     setStocktake(false);
     if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
+    else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) — هيتحدّث أول ما النت يرجع", { n: String(changes.length) }));
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();

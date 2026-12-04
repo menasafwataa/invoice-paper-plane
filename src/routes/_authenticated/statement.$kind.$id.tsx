@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { useInvoicesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 
@@ -58,7 +58,8 @@ function Statement() {
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const payments = usePaymentsWithPending();
   const invoicesMissing = useNotLoaded("invoices");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();

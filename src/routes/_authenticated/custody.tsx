@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { useInvoicesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -49,8 +49,9 @@ function Custody() {
   const paymentsMissing = useNotLoaded("payments");
   const expensesMissing = useNotLoaded("expenses");
   const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
-  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const payments = usePaymentsWithPending();
+  const expenses = useExpensesWithPending();
   const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());

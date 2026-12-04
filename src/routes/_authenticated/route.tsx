@@ -125,9 +125,14 @@ function AppLayout() {
       setPendingMoves(waitingMoves());
     };
     let flushing = false;
+    let startedAt = 0;
     const flush = async () => {
-      if (flushing || !navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
+      if (!navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
+      // A flush that never finished (a request that hung) must not block every later attempt: the
+      // queue is the promise that what he did in a shop reaches the server when the signal returns.
+      if (flushing && Date.now() - startedAt < 30_000) return;
       flushing = true;
+      startedAt = Date.now();
       const before = readQueue(user.id);
       try {
         const r = await flushQueue(
@@ -175,7 +180,18 @@ function AppLayout() {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
+    // The phone does not always announce that the network is back (a WebView can miss it), so the
+    // queue is also tried on a slow beat while anything is waiting, and whenever the app returns.
+    const retry = setInterval(() => {
+      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) void flush();
+    }, 45_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void flush();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      clearInterval(retry);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
       window.removeEventListener("oqueue-change", count);

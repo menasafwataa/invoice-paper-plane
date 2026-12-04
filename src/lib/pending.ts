@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { invoicesQuery, partyBalancesQuery, productsQuery } from "./data";
+import { expensesQuery, invoicesQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
-import type { Invoice, Product } from "./types";
+import type { Expense, Invoice, Payment, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & { pending: true; localId: string; lastError?: string | undefined };
@@ -83,26 +83,132 @@ export function useInvoicesWithPending(): Invoice[] {
   return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
 }
 
+/** The writes waiting on the device, kept live so a queued row shows up the moment it is made. */
+function useQueuedWrites(): QueuedWrite[] {
+  const [uid, setUid] = useState<string | null>(null);
+  const [writes, setWrites] = useState<QueuedWrite[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => { if (alive) setUid(id); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () => setWrites(readWrites(uid));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return writes;
+}
+
+/**
+ * A receipt or a payment saved with no connection: the device gave it its id before the first
+ * attempt, so it can be listed, opened and printed exactly like one that reached the server.
+ */
+export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
+  return writes
+    .filter((w) => w.op === "payment")
+    .map((w) => ({
+      ...(w as Extract<QueuedWrite, { op: "payment" }>).args,
+      id: w.clientId,
+      created_at: new Date(w.createdAt).toISOString(),
+    })) as Payment[];
+}
+
+export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
+  return writes
+    .filter((w) => w.op === "expense")
+    .map((w) => ({
+      ...(w as Extract<QueuedWrite, { op: "expense" }>).args,
+      id: w.clientId,
+      created_at: new Date(w.createdAt).toISOString(),
+    })) as Expense[];
+}
+
+export function usePendingPayments(): Payment[] {
+  const writes = useQueuedWrites();
+  return useMemo(() => pendingAsPayments(writes), [writes]);
+}
+
+export function usePendingExpenses(): Expense[] {
+  const writes = useQueuedWrites();
+  return useMemo(() => pendingAsExpenses(writes), [writes]);
+}
+
+/** Warehouses made on the device: they belong in the list and in every picker at once. */
+export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
+  return writes
+    .filter((w) => w.op === "warehouse")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "warehouse" }>).args;
+      return { id: w.clientId, name: args.name, kind: "vehicle" as const, member_id: args.memberId, created_at: new Date(w.createdAt).toISOString() };
+    });
+}
+
+export function usePendingWarehouses(): Warehouse[] {
+  const writes = useQueuedWrites();
+  return useMemo(() => pendingAsWarehouses(writes), [writes]);
+}
+
+/** Every warehouse, including the ones still on the device. */
+export function useWarehousesWithPending(): Warehouse[] {
+  const { data } = useSuspenseQuery(warehousesQuery());
+  const pending = usePendingWarehouses();
+  return useMemo(() => (pending.length ? [...data, ...pending] : data), [data, pending]);
+}
+
+/** Counted quantities from approved stocktakes that have not reached the server yet. */
+export function usePendingStockCounts(): Map<string, number> {
+  const writes = useQueuedWrites();
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
+    return map;
+  }, [writes]);
+}
+
+/** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */
+export function usePaymentsWithPending(): Payment[] {
+  const { data } = useSuspenseQuery(paymentsQuery());
+  const pending = usePendingPayments();
+  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+}
+
+/** Every expense, including the ones still on the device. */
+export function useExpensesWithPending(): Expense[] {
+  const { data } = useSuspenseQuery(expensesQuery());
+  const pending = usePendingExpenses();
+  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+}
+
 /** Server party balances plus the effect of invoices still queued on the device. */
 export function usePartyBalanceMap(): Map<string, number> {
   const { data: rows } = useSuspenseQuery(partyBalancesQuery());
   const pending = usePendingInvoices();
+  const pendingPayments = usePendingPayments();
   return useMemo(() => {
     const map = new Map<string, number>();
     for (const r of rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
+    const add = (type: "customer" | "supplier", partyId: string, delta: number) => {
+      const key = `${type}:${partyId}`;
+      map.set(key, (map.get(key) ?? 0) + delta);
+    };
     for (const inv of pending) {
       if (!inv.party_id) continue;
-      const add = (type: "customer" | "supplier", delta: number) => {
-        const key = `${type}:${inv.party_id}`;
-        map.set(key, (map.get(key) ?? 0) + delta);
-      };
-      if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", Number(inv.total) - Number(inv.paid_amount));
-      else if (inv.invoice_type === "purchase") add("supplier", Number(inv.total) - Number(inv.paid_amount));
-      else if (inv.invoice_type === "sale_return") add("customer", -Number(inv.total));
-      else if (inv.invoice_type === "purchase_return") add("supplier", -Number(inv.total));
+      const bump = (type: "customer" | "supplier", delta: number) => add(type, inv.party_id!, delta);
+      if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") bump("customer", Number(inv.total) - Number(inv.paid_amount));
+      else if (inv.invoice_type === "purchase") bump("supplier", Number(inv.total) - Number(inv.paid_amount));
+      else if (inv.invoice_type === "sale_return") bump("customer", -Number(inv.total));
+      else if (inv.invoice_type === "purchase_return") bump("supplier", -Number(inv.total));
+    }
+    // Money collected or paid on the device lowers the balance the same way it will once it is sent.
+    for (const pay of pendingPayments) {
+      if (!pay.party_id) continue;
+      add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, -Number(pay.amount));
     }
     return map;
-  }, [rows, pending]);
+  }, [rows, pending, pendingPayments]);
 }
 
 /** Products with queued invoices' stock effect applied. */

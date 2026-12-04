@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  NotAllowedError, addAdvance, addVisit, deleteInvoice, deleteRow, saveExpense, savePayment, saveQuotation,
-  updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
+  NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveExpense, savePayment, saveQuotation,
+  setProductQty, updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { currentUserId } from "./session";
@@ -32,7 +32,10 @@ export type WriteOp =
   | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } }
   | { op: "party_delete"; args: { kind: Parameters<typeof upsertParty>[0]; id: string } }
   | { op: "visit"; args: Parameters<typeof addVisit>[0] }
-  | { op: "invoice_delete"; args: { id: string } };
+  | { op: "invoice_delete"; args: { id: string } }
+  /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
+  | { op: "stock_count"; args: { id: string; qty: number } }
+  | { op: "warehouse"; args: { name: string; memberId: string | null } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -116,6 +119,8 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     }
     case "visit": return addVisit(w.args, clientId);
+    case "stock_count": return setProductQty(w.args.id, w.args.qty);
+    case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
     case "invoice_delete":
       try {
         return await deleteInvoice(w.args.id);

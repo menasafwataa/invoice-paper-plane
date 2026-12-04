@@ -811,8 +811,15 @@ export const warehousesQuery = () =>
   });
 
 /** Creates a vehicle warehouse for a rep (admin only). */
-export async function addWarehouse(name: string, memberId: string | null) {
-  const { error } = await fromAny("warehouses").insert({ name, kind: "vehicle", member_id: memberId });
+export async function addWarehouse(name: string, memberId: string | null, id?: string) {
+  // The id is made on the device when the warehouse waits there, so a retry cannot make a second one.
+  const { error } = await fromAny("warehouses").insert(id ? { id, name, kind: "vehicle", member_id: memberId } : { name, kind: "vehicle", member_id: memberId });
+  if (error) throw error;
+}
+
+/** The counted quantity of one product, from an approved stocktake. */
+export async function setProductQty(id: string, qty: number) {
+  const { error } = await fromAny("products").update({ qty }).eq("id", id);
   if (error) throw error;
 }
 

@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import { useInvoicesWithPending, useProductsWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
@@ -126,7 +126,8 @@ function NewInvoice() {
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: quotations } = useSuspenseQuery(quotationsQuery());
-  const { data: warehouses } = useSuspenseQuery(warehousesQuery());
+  // Includes a warehouse made on the device that has not reached the server yet.
+  const warehouses = useWarehousesWithPending();
   const { data: team } = useSuspenseQuery(teamQuery());
 
   const isQuote = kind === "quote";

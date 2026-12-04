@@ -9,6 +9,7 @@ import { Camera, FileDown, Paperclip, Pencil, Plus, Printer, Sheet, Trash2 } fro
 import { expensesQuery, settingsQuery, receiptUrl, uploadReceipt } from "@/lib/data";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { newReceiptKey, putPendingReceipt } from "@/lib/receipt-store";
+import { useExpensesWithPending } from "@/lib/pending";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 });
 
 function ExpensesPage() {
-  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const expenses = useExpensesWithPending();
   // A total of zero from a list that never downloaded is the lie this screen must not tell.
   const expensesMissing = useNotLoaded("expenses");
   const { data: settings } = useSuspenseQuery(settingsQuery());
