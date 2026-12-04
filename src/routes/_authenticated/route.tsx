@@ -12,7 +12,9 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
-import { withDeadline } from "@/lib/offline-errors";
+import { isOnline, withDeadline } from "@/lib/offline-errors";
+import { storedSession, verifySession } from "@/lib/auth-session";
+import type { User } from "@supabase/supabase-js";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -28,20 +30,28 @@ import { useSignOut } from "@/hooks/use-sign-out";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location, context }) => {
-    // The stored session is what opens the app. It is read from the device, so it answers with no
-    // connection; asking the server first is what left a cold start on a blank page, because that
-    // request cannot finish offline and does not fail politely either.
-    const session = await withDeadline(
-      supabase.auth
-        .getSession()
-        .then(({ data }) => data.session)
-        .catch(() => null),
-      3000,
-    ).catch(() => null);
-    let user = session?.user ?? null;
+    // Who is signed in is answered by the device first. A rep who signed in once opens the app with
+    // no connection, and the app does not go looking for a token refresh on the way in: that is the
+    // request that used to end on the login screen with no network to finish it.
+    const stored = storedSession();
+    let user = (stored?.user?.id
+      ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User)
+      : null) as User | null;
     if (!user) {
-      // No stored session (a fresh install, or a browser that dropped it): ask the server, which
-      // is the only thing that can still say who this is. It gets a deadline like everything else.
+      // Nothing on the device (a fresh install, or the session was cleared): the client may still
+      // have one it read from its own storage, and it answers without a request.
+      const session = await withDeadline(
+        supabase.auth
+          .getSession()
+          .then(({ data }) => data.session)
+          .catch(() => null),
+        3000,
+      ).catch(() => null);
+      user = session?.user ?? null;
+    }
+    if (!user && isOnline()) {
+      // A first sign-in on this device has to reach the server; with no connection it is not asked
+      // at all, so the login screen can say what is missing instead of failing in the dark.
       user = await withDeadline(
         supabase.auth
           .getUser()
@@ -86,6 +96,24 @@ function AppLayout() {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
+
+  // A session the server has really dropped ends here, with the login screen and a reason. A session
+  // that only lost its connection keeps the app exactly where it is, so nothing about being offline
+  // can sign the rep out.
+  useEffect(() => {
+    let stopped = false;
+    const check = () => {
+      void verifySession().then((rejected) => {
+        if (rejected && !stopped) window.location.replace("/auth?expired=1");
+      });
+    };
+    check();
+    window.addEventListener("online", check);
+    return () => {
+      stopped = true;
+      window.removeEventListener("online", check);
+    };
+  }, []);
 
   // Keep the offline mirror of the app's lists up to date.
   useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);

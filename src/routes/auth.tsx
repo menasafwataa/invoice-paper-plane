@@ -1,5 +1,5 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import logo from "@/assets/logo.png";
 
 import { t } from "@/lib/i18n";
+import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
+import { storedSession } from "@/lib/auth-session";
 
 type Mode = "signin" | "signup" | "forgot";
 
@@ -23,10 +25,16 @@ function siteOrigin(): string {
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
-  validateSearch: (s: Record<string, unknown>): { redirect?: string | undefined } => ({
-    redirect: typeof s["redirect"] === "string" ? s["redirect"] : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; expired?: boolean } => {
+    const redirect = typeof s["redirect"] === "string" ? s["redirect"] : undefined;
+    const expired = s["expired"] === "1" || s["expired"] === true || s["expired"] === "true";
+    // Only what was actually there: a bare /auth stays a bare /auth in the address bar.
+    return { ...(redirect ? { redirect } : {}), ...(expired ? { expired } : {}) };
+  },
   beforeLoad: async () => {
+    // A session saved on this phone is enough to be inside the app. This screen is for someone who
+    // never signed in here, or whose session the server itself ended.
+    if (storedSession()) throw redirect({ to: "/" });
     const { data } = await supabase.auth.getSession();
     if (data.session) throw redirect({ to: "/" });
   },
@@ -54,6 +62,30 @@ function safePath(p?: string): string {
   }
 }
 
+/**
+ * What actually went wrong, in words a rep can act on.
+ *
+ * The generic line used to cover everything: a connection that never happened, a server asking us
+ * to slow down, an outage. Three different situations, three different ways forward, so they are
+ * told apart here. Anything still unknown keeps its own text underneath, so the next occurrence
+ * names itself instead of hiding.
+ */
+function authFailure(err: unknown): { text: string; detail?: string } {
+  const e = err as { message?: string; code?: string; status?: number } | null;
+  const msg = String(e?.message ?? err ?? "");
+  const status = Number(e?.status ?? 0);
+  if (!isOnline() || isNetworkFailure(err)) return { text: "مفيش نت — أول تسجيل دخول محتاج اتصال" };
+  if (status === 429 || /rate limit/i.test(msg)) return { text: "محاولات كتير — استنى شوية وجرّب تاني" };
+  if (/invalid login/i.test(msg)) return { text: "البريد أو كلمة المرور غير صحيحة" };
+  if (/not confirmed/i.test(msg)) return { text: "أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك" };
+  if (/not allowed|invalid/i.test(msg) && /email/i.test(msg))
+    return { text: "عنوان البريد غير صالح — استخدم بريداً حقيقياً" };
+  if (/already registered/i.test(msg)) return { text: "هذا البريد مسجل بالفعل — سجّل الدخول" };
+  if (/password/i.test(msg)) return { text: "كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل" };
+  if (status >= 500) return { text: "الخدمة مشغولة دلوقتي — جرّب بعد شوية" };
+  return { text: "تعذر إتمام العملية، حاول مرة أخرى", detail: msg.slice(0, 200) };
+}
+
 function AuthPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -62,10 +94,24 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [online, setOnline] = useState(isOnline());
+
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setDetail(null);
     try {
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -88,13 +134,9 @@ function AuthPage() {
         setSentTo(email);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (/invalid login/i.test(msg)) toast.error(t("البريد أو كلمة المرور غير صحيحة"));
-      else if (/not confirmed/i.test(msg)) toast.error(t("أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك"));
-      else if (/not allowed|invalid/i.test(msg) && /email/i.test(msg)) toast.error(t("عنوان البريد غير صالح — استخدم بريداً حقيقياً"));
-      else if (/already registered/i.test(msg)) toast.error(t("هذا البريد مسجل بالفعل — سجّل الدخول"));
-      else if (/password/i.test(msg)) toast.error(t("كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل"));
-      else toast.error(t("تعذر إتمام العملية، حاول مرة أخرى"));
+      const failure = authFailure(err);
+      toast.error(t(failure.text));
+      setDetail(failure.detail ?? null);
     } finally {
       setBusy(false);
     }
@@ -107,6 +149,18 @@ function AuthPage() {
         <h1 className="mt-4 text-3xl font-extrabold">{t("المندوب")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t("برنامج مبيعات المندوب — فواتير، مخزون، وحسابات")}</p>
       </div>
+
+      {!online && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          {t("مفيش نت دلوقتي — أول تسجيل دخول على الجهاز ده محتاج اتصال بالإنترنت.")}
+        </div>
+      )}
+
+      {search.expired && (
+        <div className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          {t("انتهت الجلسة على السيرفر — سجّل الدخول تاني.")}
+        </div>
+      )}
 
       {sentTo ? (
         <div className="rounded-xl border border-border bg-card p-5 text-center shadow-card">
@@ -138,6 +192,11 @@ function AuthPage() {
           <Button type="submit" size="xl" className="w-full" disabled={busy}>
             {busy ? "..." : mode === "signin" ? t("دخول") : mode === "signup" ? t("إنشاء الحساب") : t("إرسال رابط الاستعادة")}
           </Button>
+          {detail && (
+            <p dir="ltr" className="break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-5 text-muted-foreground">
+              {detail}
+            </p>
+          )}
           <div className="flex flex-wrap justify-between gap-2 text-sm">
             {mode === "signin" ? (
               <>
