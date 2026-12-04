@@ -7,6 +7,8 @@ import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types
 import { formatDate, formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,6 +85,8 @@ function InvoicesPage() {
   const { data: firstPage } = useSuspenseQuery(invoicesFirstPageQuery());
   const { data: allInvoices } = useQuery(invoicesQuery());
   const pendingInvoices = usePendingInvoices();
+  // Nothing saved on the device and no answer from the server: an empty list here is not "none".
+  const notLoaded = useNotLoaded("invoices_page");
   // The newest 300 are fetched on every visit; the full history streams in behind them. Take both,
   // newest first and once each, so an invoice saved a moment ago cannot be hidden by a list that is
   // still sitting in the cache from an earlier visit.
@@ -238,9 +242,12 @@ function InvoicesPage() {
           <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
         </div>
       )}
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: formatMoney(shownTotal) })}
-      </p>
+      {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
+      {!notLoaded && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: formatMoney(shownTotal) })}
+        </p>
+      )}
       {showFilters && (
         <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
           <label className="space-y-1 text-xs text-muted-foreground">
@@ -288,7 +295,11 @@ function InvoicesPage() {
             <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         )))}
-        {sorted.length === 0 && <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>}
+        {sorted.length === 0 && (notLoaded ? (
+          <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
+        ) : (
+          <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>
+        ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
             {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(sorted.length - shown) })}

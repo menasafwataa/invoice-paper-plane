@@ -1,0 +1,85 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouteContext } from "@tanstack/react-router";
+import { CloudDownload, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { formatDateTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { useLastSyncedAt, useOnlineNow } from "@/lib/offline-status";
+import { startWarmUp, useWarmState } from "@/lib/warmup";
+
+/**
+ * The one place that says whether the phone actually holds the data, and when it last did.
+ *
+ * It stays out of the way once the device is filled and fresh; it appears while the data is being
+ * downloaded, when nothing has been downloaded yet, and when the copy is more than a day old.
+ */
+export function OfflineReadyCard() {
+  const qc = useQueryClient();
+  const { user } = useRouteContext({ from: "/_authenticated" });
+  const warm = useWarmState();
+  const lastSynced = useLastSyncedAt();
+  const online = useOnlineNow();
+
+  const never = lastSynced === 0;
+  const stale = !never && Date.now() - lastSynced > 24 * 60 * 60 * 1000;
+  if (!warm.running && !never && !stale) return null;
+
+  const pct = warm.total > 0 ? Math.round((warm.done / warm.total) * 100) : 0;
+  const busy = warm.running;
+
+  return (
+    <div className="mt-3 rounded-xl border border-border bg-card p-3 shadow-card">
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+          <CloudDownload className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">
+            {busy
+              ? t("بينزّل البيانات للنزول بدون نت — {a} من {b}", {
+                  a: String(warm.done),
+                  b: String(warm.total),
+                })
+              : never
+                ? t("البيانات لسه مش على الموبايل")
+                : t("آخر تحديث من السيرفر: {d}", {
+                    d: formatDateTime(new Date(lastSynced).toISOString()),
+                  })}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {busy
+              ? t(warm.label || "بيبدأ")
+              : never
+                ? t("نزّلها مرة واحدة وأنت متصل، وبعدها التطبيق يفتح من غير نت.")
+                : t("نزّلها تاني عشان تبقى أحدث نسخة على الموبايل.")}
+          </p>
+          {busy && (
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          )}
+        </div>
+        {!busy && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0 gap-1"
+            disabled={!online}
+            onClick={() => void startWarmUp(qc, user.id)}
+          >
+            <RefreshCw className="size-3.5" />
+            {never ? t("حمّل الكل") : t("تحديث")}
+          </Button>
+        )}
+      </div>
+      {!online && (
+        <p className="mt-2 text-[11px] font-semibold text-warning">
+          {t("محتاج نت عشان ينزّل — الشبكة مش موجودة دلوقتي.")}
+        </p>
+      )}
+    </div>
+  );
+}

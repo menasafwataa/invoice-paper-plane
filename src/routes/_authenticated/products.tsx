@@ -13,6 +13,8 @@ import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
 import { formatStockQty, hasUnit2, isLowStock } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -60,6 +62,7 @@ function ProductsPage() {
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
   const products = useProductsWithPending();
   const { data: serverProducts } = useSuspenseQuery(productsQuery());
+  const notLoaded = useNotLoaded("products");
   const { data: team } = useSuspenseQuery(teamQuery());
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const serverQty = new Map(serverProducts.map((x) => [x.id, Number(x.qty)]));
@@ -257,7 +260,11 @@ function ProductsPage() {
             </div>
           );
         })}
-        {list.length === 0 && <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>}
+        {list.length === 0 && (notLoaded ? (
+          <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
+        ) : (
+          <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
+        ))}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>

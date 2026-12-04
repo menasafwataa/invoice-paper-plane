@@ -7,7 +7,7 @@ type FakeCap = {
 };
 
 function setCapacitor(cap: FakeCap | undefined) {
-  (window as unknown as { Capacitor?: FakeCap }).Capacitor = cap;
+  (window as unknown as { Capacitor?: FakeCap | undefined }).Capacitor = cap;
 }
 
 afterEach(() => {

@@ -8,6 +8,9 @@ import { formatDate, formatMoney, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
 import { usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
+import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -73,6 +76,10 @@ function Home() {
   // Per-party balances come from the database (party_balances), not from a download of every
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
   const balMap = usePartyBalanceMap();
+  // A tile whose figure is not on the device must not read 0: zeros look like real money.
+  const summaryMissing = useNotLoaded("home_summary");
+  const balancesMissing = useNotLoaded("party_balances");
+  const recentMissing = useNotLoaded("invoices_recent");
 
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
@@ -155,18 +162,32 @@ function Home() {
 
       <div className="grid grid-cols-2 gap-2.5">
         <Link to="/invoices" search={{ types: saleTypes, from: todayKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card">
-          <Tile label={t("مبيعات اليوم")} value={today} />
+          <Tile label={t("مبيعات اليوم")} value={summaryMissing ? "—" : today} />
         </Link>
         <Link to="/invoices" search={{ types: saleTypes, from: monthStartKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card">
-          <Tile label={t("مبيعات الشهر")} value={month} />
+          <Tile label={t("مبيعات الشهر")} value={summaryMissing ? "—" : month} />
         </Link>
         <Link to="/parties" search={{ kind: "customers" }} className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card">
-          <Tile label={t("مستحقات العملاء")} value={customerSide.owed} note={customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : ""} />
+          <Tile
+            label={t("مستحقات العملاء")}
+            value={balancesMissing ? "—" : customerSide.owed}
+            note={balancesMissing ? "" : customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : ""}
+          />
         </Link>
         <Link to="/parties" search={{ kind: "suppliers" }} className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card">
-          <Tile label={t("مستحقات الموردين")} value={supplierSide.owed} note={supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : ""} />
+          <Tile
+            label={t("مستحقات الموردين")}
+            value={balancesMissing ? "—" : supplierSide.owed}
+            note={balancesMissing ? "" : supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : ""}
+          />
         </Link>
       </div>
+
+      {(summaryMissing || balancesMissing) && (
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
+        </p>
+      )}
 
       {summary.unavailable && (
         <p className="mt-2 rounded-xl bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
@@ -179,6 +200,8 @@ function Home() {
           <AlertTriangle className="size-4 shrink-0" /> {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
         </Link>
       )}
+
+      <OfflineReadyCard />
 
       <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
       <div className="grid grid-cols-3 gap-2.5">
@@ -217,18 +240,23 @@ function Home() {
             <span className="font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         ))}
-        {invoices.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}</p>}
+        {invoices.length === 0 &&
+          (recentMissing ? (
+            <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}</p>
+          ))}
       </div>
     </div>
   );
 }
 
 /** One home figure. The tile around it carries the link. */
-function Tile({ label, value, note }: { label: string; value: number; note?: string }) {
+function Tile({ label, value, note }: { label: string; value: number | string; note?: string }) {
   return (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-xl font-bold">{formatMoney(value)}</p>
+      <p className="mt-1 text-xl font-bold">{typeof value === "string" ? value : formatMoney(value)}</p>
       {note ? <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p> : null}
     </>
   );

@@ -21,14 +21,39 @@ const DB_STORE = "snapshots";
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 export const OFFLINE_KEYS = [
-  "products", "customers", "suppliers", "invoices", "invoices_recent", "invoices_page", "home_summary", "party_balances", "payments", "expenses", "settings",
-  "team", "notifications", "warehouses", "product_stock", "stock_transfers", "quotations", "visits", "promotions", "advances", "targets",
+  "products",
+  "customers",
+  "suppliers",
+  "invoices",
+  "invoices_recent",
+  "invoices_page",
+  "home_summary",
+  "party_balances",
+  "payments",
+  "expenses",
+  "settings",
+  "team",
+  "notifications",
+  "warehouses",
+  "product_stock",
+  "stock_transfers",
+  "quotations",
+  "visits",
+  "promotions",
+  "advances",
+  "targets",
 ] as const;
 export type OfflineKey = (typeof OFFLINE_KEYS)[number];
 
 export interface OfflineEntry {
   data: unknown;
   savedAt: number;
+  /**
+   * The query key the data belongs to, for a list keyed with a parameter (the newest invoices are
+   * `["invoices_page", 300]`). Without it the copy is saved under a name no screen ever asks for,
+   * which is why the invoice list came back empty offline even after it had been used online.
+   */
+  queryKey?: string[];
 }
 /** Keyed by list name, plus `invoice:<id>` for the lines of invoices that were opened. */
 export type OfflineSnapshot = Partial<Record<string, OfflineEntry>>;
@@ -231,9 +256,13 @@ async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
 export async function hydrateOfflineCache(qc: QueryClient, userId: string): Promise<void> {
   const snap = await read(userId);
   mirrorCache = { userId, snap };
-  for (const key of OFFLINE_KEYS) {
-    const entry = snap[key];
-    if (entry) qc.setQueryData([key], entry.data, { updatedAt: entry.savedAt });
+  for (const [key, entry] of Object.entries(snap)) {
+    if (!entry) continue;
+    // A list keyed with a parameter is restored under the key the screen asks for, not the name
+    // it is stored under.
+    if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt: entry.savedAt });
+    else if ((OFFLINE_KEYS as readonly string[]).includes(key))
+      qc.setQueryData([key], entry.data, { updatedAt: entry.savedAt });
   }
 }
 
@@ -244,9 +273,12 @@ export async function hydrateOfflineCache(qc: QueryClient, userId: string): Prom
 export async function forgetInvoiceInMirror(userId: string, invoiceId: string): Promise<void> {
   if (!userId) return;
   const snap = await currentSnapshot(userId);
-  for (const key of ["invoices", "invoices_recent", "invoices_page"] as const) {
-    const entry = snap[key as keyof typeof snap] as { data: unknown; savedAt: number } | undefined;
-    if (entry && Array.isArray(entry.data)) snap[key as keyof typeof snap] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) } as never;
+  const invoiceLists = ["invoices", "invoices_recent", "invoices_page"];
+  for (const key of Object.keys(snap)) {
+    if (!invoiceLists.includes(key.split(":")[0] ?? "")) continue;
+    const entry = snap[key];
+    if (entry && Array.isArray(entry.data))
+      snap[key] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) };
   }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
   mirrorCache = { userId, snap };
@@ -263,7 +295,10 @@ export async function lastUserId(): Promise<string | null> {
   }
 }
 
-export async function readOfflineEntry<T = unknown>(key: string, userId: string | null = null): Promise<T | undefined> {
+export async function readOfflineEntry<T = unknown>(
+  key: string,
+  userId: string | null = null,
+): Promise<T | undefined> {
   const uid = userId ?? (await lastUser());
   return (await read(uid))[key]?.data as T | undefined;
 }
@@ -305,7 +340,11 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
  * day the 90-day warm-up failed still ends up with the month the person actually opened, and a
  * newer copy of an invoice replaces the older one instead of sitting beside it.
  */
-export async function saveLinesFromQuery(rows: Invoice[], fromIso: string | null, userId?: string | null): Promise<void> {
+export async function saveLinesFromQuery(
+  rows: Invoice[],
+  fromIso: string | null,
+  userId?: string | null,
+): Promise<void> {
   const uid = userId ?? (await lastUser());
   if (!uid) return;
   const existing = await readLinesMirror(uid);
@@ -314,14 +353,23 @@ export async function saveLinesFromQuery(rows: Invoice[], fromIso: string | null
     return;
   }
   // The wider of the two windows is the one the merged copy can honestly claim.
-  const from = existing.fromIso === null || fromIso === null ? null : existing.fromIso < fromIso ? existing.fromIso : fromIso;
+  const from =
+    existing.fromIso === null || fromIso === null
+      ? null
+      : existing.fromIso < fromIso
+        ? existing.fromIso
+        : fromIso;
   const byId = new Map(existing.rows.map((r) => [r.id, r]));
   for (const r of rows) byId.set(r.id, r);
   const all = [...byId.values()].filter((r) => !from || r.created_at >= from);
   await writeLinesMirror(uid, all, from);
 }
 
-export async function writeLinesMirror(userId: string, rows: Invoice[], fromIso: string | null): Promise<void> {
+export async function writeLinesMirror(
+  userId: string,
+  rows: Invoice[],
+  fromIso: string | null,
+): Promise<void> {
   if (!userId) return;
   const snap: LinesMirror = { rows, fromIso, savedAt: Date.now() };
   await writeRawKey(LINES_KEY(userId), JSON.stringify(snap));
@@ -342,17 +390,36 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
-      for (const key of OFFLINE_KEYS) {
-        const q = qc.getQueryCache().find({ queryKey: [key], exact: true });
-        if (q?.state.status === "success" && q.state.data !== undefined) {
-          const data = key === "invoices" && Array.isArray(q.state.data) ? slimInvoices(q.state.data as Invoice[]) : q.state.data;
-          snap[key] = { data, savedAt: Date.now() };
-        }
+      for (const q of qc.getQueryCache().getAll()) {
+        const k = q.queryKey;
+        if (!Array.isArray(k) || k.length === 0) continue;
+        const base = String(k[0]);
+        if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
+        if (q.state.status !== "success" || q.state.data === undefined) continue;
+        const name =
+          k.length === 1
+            ? base
+            : `${base}:${k
+                .slice(1)
+                .map((part) => String(part))
+                .join(":")}`;
+        const data =
+          base === "invoices" && Array.isArray(q.state.data)
+            ? slimInvoices(q.state.data as Invoice[])
+            : q.state.data;
+        snap[name] = { data, savedAt: Date.now(), queryKey: k.map((part) => String(part)) };
       }
       // Lines of invoices that were opened (their detail query is ["invoice", id]).
       for (const q of qc.getQueryCache().getAll()) {
         const k = q.queryKey;
-        if (Array.isArray(k) && k.length === 2 && k[0] === "invoice" && typeof k[1] === "string" && q.state.status === "success" && q.state.data) {
+        if (
+          Array.isArray(k) &&
+          k.length === 2 &&
+          k[0] === "invoice" &&
+          typeof k[1] === "string" &&
+          q.state.status === "success" &&
+          q.state.data
+        ) {
           snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: Date.now() };
         }
       }
@@ -407,7 +474,9 @@ export function subscribeServedCopies(listener: () => void): () => void {
 
 /** The copies on screen now, oldest first. */
 export function servedCopiesSnapshot(): ServedCopy[] {
-  return [...servedCopies.entries()].map(([key, savedAt]) => ({ key, savedAt })).sort((a, b) => a.savedAt - b.savedAt);
+  return [...servedCopies.entries()]
+    .map(([key, savedAt]) => ({ key, savedAt }))
+    .sort((a, b) => a.savedAt - b.savedAt);
 }
 
 export function markServedFromDevice(key: string, savedAt: number): void {
@@ -424,22 +493,115 @@ function clearServed(key: string): void {
   if (servedCopies.delete(key)) notifyServed();
 }
 
+/* ---- lists the device has nothing for ---- */
+
+/**
+ * A list with nothing saved on the device and no answer from the server comes back as an empty
+ * list, so the screen can still open. That empty list is a lie unless the screen says so, and
+ * "لا توجد فواتير" while the invoices are simply not downloaded is the worst of them. Every key
+ * that was answered with a substituted empty value is recorded here until a real answer arrives.
+ */
+const notLoaded = new Set<string>();
+const notLoadedListeners = new Set<() => void>();
+let notLoadedVersion = 0;
+
+export function isNotLoaded(key: string): boolean {
+  return notLoaded.has(key);
+}
+
+/** A number that changes whenever the set changes, for useSyncExternalStore. */
+export function notLoadedVersionSnapshot(): number {
+  return notLoadedVersion;
+}
+
+export function subscribeNotLoaded(listener: () => void): () => void {
+  notLoadedListeners.add(listener);
+  return () => {
+    notLoadedListeners.delete(listener);
+  };
+}
+
+function markNotLoaded(key: string): void {
+  if (notLoaded.has(key)) return;
+  notLoaded.add(key);
+  notLoadedVersion += 1;
+  for (const listener of notLoadedListeners) listener();
+}
+
+function clearNotLoaded(key: string): void {
+  if (!notLoaded.delete(key)) return;
+  notLoadedVersion += 1;
+  for (const listener of notLoadedListeners) listener();
+}
+
+/* ---- when the server last answered on this device ---- */
+
+const LAST_LIVE_KEY = `${VERSION}:lastlive`;
+const liveListeners = new Set<() => void>();
+
+function readLastLive(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const v = Number(localStorage.getItem(LAST_LIVE_KEY));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let lastLiveAt = readLastLive();
+
+/** When the server last answered a read here, 0 if never. */
+export function lastLiveAtSnapshot(): number {
+  return lastLiveAt;
+}
+
+export function subscribeLastLive(listener: () => void): () => void {
+  liveListeners.add(listener);
+  return () => {
+    liveListeners.delete(listener);
+  };
+}
+
+function markLive(): void {
+  lastLiveAt = Date.now();
+  try {
+    localStorage.setItem(LAST_LIVE_KEY, String(lastLiveAt));
+  } catch {
+    // Storage full or disabled: the figure is still right for this session.
+  }
+  for (const listener of liveListeners) listener();
+}
+
 /** The saved copy for key with the time it was saved. */
 async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number } | undefined> {
   const userId = await lastUser();
-  const entry = (await read(userId))[key];
-  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  const snap = await read(userId);
+  const own = snap[key];
+  if (own) return { data: own.data as T, savedAt: own.savedAt };
+  // A list keyed with a parameter is stored as `invoices_page:300`: any saved copy of it will do.
+  let best: OfflineEntry | undefined;
+  for (const [name, entry] of Object.entries(snap)) {
+    if (!entry || !name.startsWith(`${key}:`)) continue;
+    if (!best || entry.savedAt > best.savedAt) best = entry;
+  }
+  return best ? { data: best.data as T, savedAt: best.savedAt } : undefined;
 }
 
 /**
  * Runs fn; when the network cannot answer, falls back to the mirrored value for key and marks it
  * as a copy, so the screens can say the figures are old instead of showing them as live.
  */
-export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<T>, empty?: T): Promise<T> {
+export async function withOfflineFallback<T>(
+  key: OfflineKey,
+  fn: () => Promise<T>,
+  empty?: T,
+): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
     const copy = await readCopy<T>(key);
     if (copy) {
       markServed(key, copy.savedAt);
+      clearNotLoaded(key);
       return copy.data;
     }
     return undefined;
@@ -448,7 +610,10 @@ export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<
     // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
     const copy = await saved();
     if (copy !== undefined) return copy;
-    if (empty !== undefined) return empty;
+    if (empty !== undefined) {
+      markNotLoaded(key);
+      return empty;
+    }
   }
   try {
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
@@ -457,17 +622,25 @@ export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<
     if (live === null) {
       const copy = await saved();
       if (copy !== undefined) return copy;
-      if (empty !== undefined) return empty;
+      if (empty !== undefined) {
+        markNotLoaded(key);
+        return empty;
+      }
       throw new NeedsConnectionError();
     }
     clearServed(key);
+    clearNotLoaded(key);
+    markLive();
     return live;
   } catch (e) {
     // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
     // blank screen or a number that looks live. Only a key with nothing saved still throws.
     const copy = await saved();
     if (copy !== undefined) return copy;
-    if (empty !== undefined) return empty;
+    if (empty !== undefined) {
+      markNotLoaded(key);
+      return empty;
+    }
     throw e;
   }
 }
