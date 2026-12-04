@@ -56,9 +56,36 @@ cp android-apk/native/*.java "$JAVA_DIR/"
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 
+# One signing key for every build. Android refuses to install a build signed with a different key
+# over the old one ("حزمة التثبيت تتعارض مع حزمة حالية"), and a fresh key each run is exactly what
+# the Gradle debug signing does: it generates ~/.android/debug.keystore on the runner the first
+# time it is used. Putting our own file there makes every run sign with the same certificate, so a
+# new APK installs straight over the old one and the device keeps its data.
+#
+# This is a TEST key, committed on purpose: it only signs debug builds. A Play release must use a
+# separate upload key that never lives in this repository.
+echo "== one signing key for every build =="
+KEYSTORE="android-apk/debug.keystore.b64"
+test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
+mkdir -p "$HOME/.android"
+base64 -d "$KEYSTORE" > "$HOME/.android/debug.keystore"
+chmod 600 "$HOME/.android/debug.keystore"
+keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
+
 echo "== building the APK =="
 cd android
 chmod +x gradlew
 ./gradlew assembleDebug --no-daemon
 
 ls -l app/build/outputs/apk/debug/
+
+# Print the certificate the APK actually carries, so two runs can be compared in the log without a
+# phone: the line has to read the same SHA-256 fingerprint every time.
+APK=app/build/outputs/apk/debug/app-debug.apk
+APKSIGNER=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+if [ -n "$APKSIGNER" ]; then
+  echo "== APK signing certificate =="
+  "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+else
+  echo "apksigner not found; the APK certificate was not printed"
+fi
