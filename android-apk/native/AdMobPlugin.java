@@ -1,6 +1,9 @@
 package com.almandoub.app;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
@@ -20,6 +23,7 @@ import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.FullScreenContentCallback;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
+import com.google.android.gms.ads.appopen.AppOpenAd;
 import com.google.android.gms.ads.interstitial.InterstitialAd;
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 
@@ -42,6 +46,12 @@ import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 public class AdMobPlugin extends Plugin {
     /** At most one full-screen ad this often, however many break points the app reports. */
     private static final long MIN_GAP_MS = 3 * 60 * 1000L;
+    /** The app-open ad shows at most once in this window, across launches. */
+    private static final long APP_OPEN_GAP_MS = 4 * 60 * 60 * 1000L;
+    private static final String PREFS = "admob";
+    private static final String KEY_APP_OPEN_AT = "appOpenShownAt";
+    /** Long enough for the first screen to paint, so the app is never held back by an ad. */
+    private static final long APP_OPEN_DELAY_MS = 900L;
 
     private AdView banner;
     private InterstitialAd interstitial;
@@ -57,8 +67,86 @@ public class AdMobPlugin extends Plugin {
             MobileAds.initialize(context, status -> {});
             createBanner();
             loadInterstitial();
+            scheduleAppOpen();
         } catch (Throwable ignored) {
             // An ad system that cannot start is not a reason for the app not to.
+        }
+    }
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * The app-open ad, at most once every four hours across launches. It waits for the first screen to
+     * paint and then asks for an ad; with no unit id, no ad loaded, no connection or a refused fill it
+     * simply never appears. Nothing here runs before the app is usable, and nothing here waits.
+     */
+    private void scheduleAppOpen() {
+        if (AdMobIds.APP_OPEN_UNIT.isEmpty()) return;
+        try {
+            final long shownAt = prefs().getLong(KEY_APP_OPEN_AT, 0L);
+            if (System.currentTimeMillis() - shownAt < APP_OPEN_GAP_MS) return;
+            new Handler(Looper.getMainLooper()).postDelayed(this::loadAppOpen, APP_OPEN_DELAY_MS);
+        } catch (Throwable ignored) {
+            // an app-open ad that cannot be scheduled is not a reason to start slower
+        }
+    }
+
+    private void loadAppOpen() {
+        if (AdMobIds.APP_OPEN_UNIT.isEmpty()) return;
+        try {
+            AppOpenAd.load(
+                getContext(),
+                AdMobIds.APP_OPEN_UNIT,
+                new AdRequest.Builder().build(),
+                new AppOpenAd.AppOpenAdLoadCallback() {
+                    @Override
+                    public void onAdLoaded(AppOpenAd ad) {
+                        showAppOpen(ad);
+                    }
+
+                    @Override
+                    public void onAdFailedToLoad(LoadAdError error) {
+                        // No fill or no network: the app carries on, and the next launch tries again.
+                    }
+                }
+            );
+        } catch (Throwable ignored) {
+            // nothing to show
+        }
+    }
+
+    private void showAppOpen(final AppOpenAd ad) {
+        try {
+            // The window is checked again here: the ad may have taken a while to arrive.
+            if (System.currentTimeMillis() - prefs().getLong(KEY_APP_OPEN_AT, 0L) < APP_OPEN_GAP_MS) return;
+            ad.setFullScreenContentCallback(
+                new FullScreenContentCallback() {
+                    @Override
+                    public void onAdShowedFullScreenContent() {
+                        markAppOpenShown();
+                    }
+                }
+            );
+            getActivity().runOnUiThread(() -> {
+                try {
+                    ad.show(getActivity());
+                } catch (Throwable ignored) {
+                    // an ad that cannot show must not be in the way of the app
+                }
+            });
+        } catch (Throwable ignored) {
+            // nothing to do
+        }
+    }
+
+    /** Only an ad that actually appeared counts against the four hours. */
+    private void markAppOpenShown() {
+        try {
+            prefs().edit().putLong(KEY_APP_OPEN_AT, System.currentTimeMillis()).apply();
+        } catch (Throwable ignored) {
+            // worst case the next launch asks again
         }
     }
 
