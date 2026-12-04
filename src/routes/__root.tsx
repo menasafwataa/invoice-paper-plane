@@ -18,6 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { PendingScreen } from "@/components/app/PendingScreen";
 
 function NotFoundComponent() {
   return (
@@ -116,6 +117,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
   errorComponent: ErrorComponent,
+  // Even the first load of a route says something after a few seconds instead of a bare spinner.
+  pendingComponent: PendingScreen,
 });
 
 function RootShell({ children }: { children: ReactNode }) {

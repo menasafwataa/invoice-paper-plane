@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
+import { NeedsConnectionError, withDeadline } from "./offline-errors";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -288,6 +289,29 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
   }
 }
 
+/**
+ * Saves what a screen just fetched, keeping whatever the device already had.
+ *
+ * Every successful reports fetch passes through here, so the copy on the device heals itself: a
+ * day the 90-day warm-up failed still ends up with the month the person actually opened, and a
+ * newer copy of an invoice replaces the older one instead of sitting beside it.
+ */
+export async function saveLinesFromQuery(rows: Invoice[], fromIso: string | null, userId?: string | null): Promise<void> {
+  const uid = userId ?? (await lastUser());
+  if (!uid) return;
+  const existing = await readLinesMirror(uid);
+  if (!existing) {
+    await writeLinesMirror(uid, rows, fromIso);
+    return;
+  }
+  // The wider of the two windows is the one the merged copy can honestly claim.
+  const from = existing.fromIso === null || fromIso === null ? null : existing.fromIso < fromIso ? existing.fromIso : fromIso;
+  const byId = new Map(existing.rows.map((r) => [r.id, r]));
+  for (const r of rows) byId.set(r.id, r);
+  const all = [...byId.values()].filter((r) => !from || r.created_at >= from);
+  await writeLinesMirror(uid, all, from);
+}
+
 export async function writeLinesMirror(userId: string, rows: Invoice[], fromIso: string | null): Promise<void> {
   if (!userId) return;
   const snap: LinesMirror = { rows, fromIso, savedAt: Date.now() };
@@ -403,27 +427,37 @@ async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number 
  * as a copy, so the screens can say the figures are old instead of showing them as live.
  */
 export async function withOfflineFallback<T>(key: OfflineKey, fn: () => Promise<T>, empty?: T): Promise<T> {
-  if (isOfflineNow()) {
-    // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
+  const saved = async (): Promise<T | undefined> => {
     const copy = await readCopy<T>(key);
     if (copy) {
       markServed(key, copy.savedAt);
       return copy.data;
     }
+    return undefined;
+  };
+  if (isOfflineNow()) {
+    // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
+    const copy = await saved();
+    if (copy !== undefined) return copy;
     if (empty !== undefined) return empty;
   }
   try {
-    const live = await fn();
+    // A connection that reports itself up but carries nothing leaves the request hanging, so every
+    // read gets a deadline and the saved copy answers when it passes.
+    const live = await withDeadline(fn());
+    if (live === null) {
+      const copy = await saved();
+      if (copy !== undefined) return copy;
+      if (empty !== undefined) return empty;
+      throw new NeedsConnectionError();
+    }
     clearServed(key);
     return live;
   } catch (e) {
     // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
     // blank screen or a number that looks live. Only a key with nothing saved still throws.
-    const copy = await readCopy<T>(key);
-    if (copy) {
-      markServed(key, copy.savedAt);
-      return copy.data;
-    }
+    const copy = await saved();
+    if (copy !== undefined) return copy;
     if (empty !== undefined) return empty;
     throw e;
   }

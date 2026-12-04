@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { NeedsConnectionError } from "@/lib/offline-errors";
 import { routeTree } from "./routeTree.gen";
 import { PagePending } from "./components/app/PageHeader";
 
@@ -11,7 +12,10 @@ export const getRouter = () => {
         staleTime: 30_000,
         // Run the query function even with no connection: it answers from the saved copy instead of waiting forever.
         networkMode: "offlineFirst",
-        retry: (count) => (typeof navigator !== "undefined" && !navigator.onLine ? false : count < 2),
+        // A screen that answered from the device, or said it needs the connection, is not a
+        // failure worth retrying: retrying it just adds seconds of spinner to every offline open.
+        retry: (count, error) =>
+          error instanceof NeedsConnectionError ? false : typeof navigator !== "undefined" && !navigator.onLine ? false : count < 2,
       },
     },
   });
