@@ -22,11 +22,11 @@ const KINDS: Array<[PeriodKind, string]> = [
 ];
 
 /** «٣ ديسمبر ٢٠٢٦» — the day as he reads it, not as the input writes it. */
-export const prettyDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
-export const prettyShort = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG", { day: "numeric", month: "long" });
+export const prettyDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG-u-nu-latn", { day: "numeric", month: "long", year: "numeric" });
+export const prettyShort = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString("ar-EG-u-nu-latn", { day: "numeric", month: "long" });
 export const prettyMonth = (key: string) => {
   const [y, m] = key.split("-").map(Number);
-  return new Date(y!, (m ?? 1) - 1, 1).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+  return new Date(y!, (m ?? 1) - 1, 1).toLocaleDateString("ar-EG-u-nu-latn", { month: "long", year: "numeric" });
 };
 
 /** Moves a YYYY-MM-DD by whole days, staying on the local calendar. */

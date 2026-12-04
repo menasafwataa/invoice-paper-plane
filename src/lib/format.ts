@@ -41,17 +41,31 @@ function timeFormat(): Intl.DateTimeFormat {
   return timeFormatter;
 }
 
+/**
+ * The app shows numbers in Latin digits everywhere: inputs, cells, totals, reports, the
+ * printed invoice and the PDF. Arabic words and month names stay Arabic; only the digits
+ * change. The Arabic locale asks for Latin digits (`ar-EG-u-nu-latn`); this is the second
+ * guard for anything formatted with a locale that still answers in Arabic-Indic digits.
+ */
+export function latinDigits(s: string): string {
+  return String(s)
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\u066c/g, ",")
+    .replace(/\u066b/g, ".");
+}
+
 export function formatMoney(n: number | string | null | undefined): string {
-  return moneyFormat().format(Number(n) || 0);
+  return latinDigits(moneyFormat().format(Number(n) || 0));
 }
 
 export function formatDate(iso: string): string {
-  return dayFormat().format(new Date(iso));
+  return latinDigits(dayFormat().format(new Date(iso)));
 }
 
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
-  return `${dayFormat().format(d)} ${timeFormat().format(d)}`;
+  return latinDigits(`${dayFormat().format(d)} ${timeFormat().format(d)}`);
 }
 
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */

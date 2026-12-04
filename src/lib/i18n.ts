@@ -6,7 +6,7 @@
 export type Lang = (typeof LANGUAGES)[number]["code"];
 
 export const LANGUAGES = [
-  { code: "ar", name: "العربية", locale: "ar-EG", dir: "rtl" },
+  { code: "ar", name: "العربية", locale: "ar-EG-u-nu-latn", dir: "rtl" },
   { code: "en", name: "English", locale: "en-US", dir: "ltr" },
   { code: "fr", name: "Français", locale: "fr-FR", dir: "ltr" },
   { code: "es", name: "Español", locale: "es-ES", dir: "ltr" },

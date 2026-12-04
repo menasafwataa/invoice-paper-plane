@@ -39,10 +39,10 @@ function ToolButton({ label, onClick, children }: { label: string; onClick: () =
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-center gap-0.5 rounded-lg py-1 text-muted-foreground active:bg-muted"
+      className="flex flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-muted-foreground active:bg-muted"
     >
-      {children}
-      <span className="text-[9px] font-semibold leading-3">{label}</span>
+      <span className="grid size-6 place-items-center">{children}</span>
+      <span className="text-[10px] font-semibold leading-none">{label}</span>
     </button>
   );
 }
@@ -288,7 +288,11 @@ function NewInvoice() {
     return invoices.filter((i) => i.party_id === selected.id).map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
   }, [selected, partyItems, invoices]);
   const partyPrices = useMemo(
-    () => (selected && !isPurchase && settings.pricing_mode === "party" ? lastPartyPrices(selected.id, partyInvoices) : new Map<string, number>()),
+    // Both sides: a customer's last price for the item, and a supplier's last price for it too.
+    () =>
+      selected && settings.pricing_mode === "party"
+        ? lastPartyPrices(selected.id, partyInvoices, isPurchase ? ["purchase", "purchase_return"] : ["cash_sale", "credit_sale"])
+        : new Map<string, number>(),
     [selected, isPurchase, settings.pricing_mode, invoices],
   );
 
@@ -482,7 +486,14 @@ function NewInvoice() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupProductId, setLookupProductId] = useState<string | null>(null);
   const [lookupSearched, setLookupSearched] = useState(false);
+  /**
+   * The purchase history lives on the invoice lines, and the invoice list in memory is headers only:
+   * the lines of the last 90 days are fetched on demand. The lookup used to read the headers, so it
+   * answered «مفيش مشتريات» for every item. It now asks for the lines as soon as the box opens.
+   */
+  const { data: lookupInvoices } = useQuery({ ...invoicesFullQuery(), enabled: lookupOpen });
 
   /** What is on the form right now, shaped like a saved invoice, so print and PDF can read it. */
   const draftInvoice = (): Invoice =>
@@ -567,21 +578,29 @@ function NewInvoice() {
    * Newest first, and the date reads the way it does on the paper: dd-mm-yyyy.
    */
   const purchaseRows = useMemo(() => {
-    const q = lookupQuery.trim().toLowerCase();
-    if (!q) return [] as Array<{ party: string; when: string; date: string; price: number }>;
+    const q = nameKey(lookupQuery);
+    if (!q && !lookupProductId) return [] as Array<{ party: string; when: string; date: string; price: number }>;
     const rows: Array<{ party: string; when: string; date: string; price: number }> = [];
     const pad = (n: number) => String(n).padStart(2, "0");
-    for (const inv of lineInvoices) {
+    for (const inv of lookupInvoices ?? lineInvoices) {
       if (inv.invoice_type !== "purchase") continue;
       const day = new Date(inv.created_at);
       const date = `${pad(day.getDate())}-${pad(day.getMonth() + 1)}-${day.getFullYear()}`;
       for (const it of inv.invoice_items ?? []) {
-        if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
+        const sameItem = !!lookupProductId && it.product_id === lookupProductId;
+        if (!sameItem && !(q && nameKey(it.product_name ?? "").includes(q))) continue;
         rows.push({ party: inv.party_name ?? "", when: inv.created_at, date, price: Number(it.price) || 0 });
       }
     }
     return rows.sort((a, b) => (a.when < b.when ? 1 : -1));
-  }, [lookupQuery, lineInvoices]);
+  }, [lookupQuery, lookupProductId, lookupInvoices, lineInvoices]);
+
+  /** His own items, two letters in: the picker he asked for instead of typing a name blind. */
+  const lookupMatches = useMemo(() => {
+    const q = nameKey(lookupQuery);
+    if (q.length < 2) return [] as Product[];
+    return products.filter((p) => nameKey(p.name).includes(q)).slice(0, 8);
+  }, [lookupQuery, products]);
 
   const save = async () => {
     if (items.length === 0) {
@@ -784,10 +803,16 @@ function NewInvoice() {
         /* The table on the screen, not on the paper. Fixed columns, so the quantity and price boxes
            are the same width every time and wide enough for 99999 and 999999.99; the item name takes
            what is left. The printed invoice keeps its own rules above. */
-        .nv table.items.screen{table-layout:fixed}
-        .nv table.items.screen th{padding:4px 2px;font-size:11px}
-        .nv table.items.screen td{padding:2px;font-size:12px;vertical-align:middle}
-        .nv table.items.screen td input{height:30px;padding:0 2px;font-size:12px}
+        .nv table.items.screen{table-layout:fixed;border:1px solid #d7e3c9}
+        .nv table.items.screen th{padding:5px 2px;font-size:11px;font-weight:700;color:#33691e;background:#eef4e6;border:1px solid #d7e3c9}
+        .nv table.items.screen td{padding:4px 2px;font-size:13px;vertical-align:middle;border:1px solid #d7e3c9;background:transparent}
+        .nv table.items.screen td.nm{padding:5px 6px;text-align:start}
+        /* The number boxes are drawn as plain text inside their cell: no border, no radius, no white
+           fill. A field inside a cell made every row read as a row of separate inputs instead of one
+           table. Tapping the cell still edits it, and focus marks the cell it is editing. */
+        .nv table.items.screen td input{height:26px;padding:0;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;font-size:13px;font-weight:600;text-align:center;color:inherit}
+        .nv table.items.screen td input.disc{width:2.25rem !important;font-size:12px}
+        .nv table.items.screen td input:focus{outline:none;box-shadow:inset 0 -2px 0 #5b8c2a !important}
         .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
@@ -923,19 +948,19 @@ function NewInvoice() {
       */}
       <table className="items screen w-full">
         <colgroup>
-          <col style={{ width: 22 }} />
+          <col style={{ width: 24 }} />
           <col />
-          <col style={{ width: 52 }} />
-          <col style={{ width: 76 }} />
-          <col style={{ width: 80 }} />
+          <col style={{ width: 46 }} />
+          <col style={{ width: 66 }} />
+          <col style={{ width: 74 }} />
         </colgroup>
         <thead>
-          <tr className="text-[11px] text-muted-foreground">
-            <th className="pb-1">#</th>
-            <th className="pb-1">{t("الصنف")}</th>
-            <th className="pb-1">{t("الكمية")}</th>
-            <th className="pb-1">{t("السعر")}</th>
-            <th className="pb-1">{t("الاجمالي")}</th>
+          <tr>
+            <th>#</th>
+            <th>{t("الصنف")}</th>
+            <th>{t("الكمية")}</th>
+            <th>{t("السعر")}</th>
+            <th>{t("الاجمالي")}</th>
           </tr>
         </thead>
         <tbody>
@@ -945,22 +970,24 @@ function NewInvoice() {
             // Selling at or below what the item cost: shown on the line while he types. Never blocks.
             const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
             return (
-              <tr key={`${it.product_id}-${idx}`} className="border-t border-border/60 align-middle">
-                <td className="py-1 align-middle">
+              <tr key={`${it.product_id}-${idx}`} className="align-middle">
+                <td>
                   <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
                     <Trash2 className="mx-auto size-4" />
                   </button>
-                  <span className="text-[10px] text-muted-foreground">{idx + 1}</span>
+                  <span className="block text-[10px] leading-none text-muted-foreground">{idx + 1}</span>
                 </td>
-                <td className="nm px-1 py-1 align-middle">
-                  <p className="flex items-center gap-1 text-sm font-bold">
+                <td className="nm">
+                  <p className="flex items-center gap-1 text-[13px] font-bold leading-tight">
                     {costWarn && <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />}
-                    {it.product_name}
+                    <span>{it.product_name}</span>
                   </p>
-                  <div className="mt-1 flex items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground">{t("خصم٪")}</span>
-                    <NumberField className="!h-7 !w-12 shrink-0 text-center !text-[11px]" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
-                    <span className="text-[10px] text-muted-foreground">({it.unit})</span>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                    <span className="flex items-center gap-1 whitespace-nowrap">
+                      {t("خصم٪")}
+                      <NumberField className="disc shrink-0 tabular-nums" dir="ltr" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
+                    </span>
+                    <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
                   </div>
                   {it.promo_name && (
                     <p className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success" role="status">
@@ -981,15 +1008,16 @@ function NewInvoice() {
                     </div>
                   )}
                 </td>
-                <td className="px-0.5 py-1 align-middle">
+                <td>
                   <NumberField
-                    className="!h-8 !px-0.5 text-center !text-[11px] tabular-nums"
+                    className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
+                    dir="ltr"
                     value={Number(it.qty) || 0}
                     onValue={(v) => setQty(idx, v)}
                     aria-label={t("الكمية")}
                   />
                 </td>
-                <td className={`relative px-0.5 py-1 align-middle ${costWarn ? "bg-warning/50" : ""}`}>
+                <td className={costWarn ? "relative bg-warning/50" : "relative"}>
                   {/* Selling under the purchase price is a normal case for him: an item can be slow
                       and he clears it at a loss on purpose. So this is a mark, not a gate: it says
                       the price is under what the item cost, it never blocks adding the line or
@@ -1004,7 +1032,8 @@ function NewInvoice() {
                     </span>
                   )}
                   <NumberField
-                    className={`!h-8 !px-0.5 text-center !text-[11px] tabular-nums ${costWarn ? "!border-warning !bg-warning/30" : ""}`}
+                    className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
+                    dir="ltr"
                     value={Number(it.price) || 0}
                     onValue={(v) => {
                       setPrice(idx, v);
@@ -1019,7 +1048,7 @@ function NewInvoice() {
                     aria-label={t("السعر")}
                   />
                 </td>
-                <td className="whitespace-nowrap px-0.5 py-1 text-[11px] font-semibold leading-tight tabular-nums align-middle">{formatMoney(it.total)}</td>
+                <td className="whitespace-nowrap text-[13px] font-bold leading-tight tabular-nums">{formatMoney(it.total)}</td>
               </tr>
             );
           })}
@@ -1072,7 +1101,7 @@ function NewInvoice() {
           </div>
 
           {/* His seven tools, right to left in the order he gave them, each with its own word. */}
-          <div className="mt-2 grid grid-cols-6 gap-1">
+          <div className="mt-2 grid grid-cols-6 items-stretch gap-1.5">
             <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
               <CalculatorIcon className="size-5" />
             </ToolButton>
@@ -1124,6 +1153,7 @@ function NewInvoice() {
           setLookupOpen(v);
           if (!v) {
             setLookupQuery("");
+            setLookupProductId(null);
             setLookupSearched(false);
           }
         }}
@@ -1138,17 +1168,38 @@ function NewInvoice() {
               setLookupSearched(true);
             }}
           >
-            <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-2">
               <span className="shrink-0 text-xs font-bold">{t("اسم الصنف")}</span>
               <Input
                 className="h-11 flex-1"
                 value={lookupQuery}
                 onChange={(e) => {
                   setLookupQuery(e.target.value);
+                  setLookupProductId(null);
                   setLookupSearched(false);
                 }}
                 placeholder={t("اسم الصنف")}
               />
+              {lookupMatches.length > 0 && (
+                <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+                  {lookupMatches.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLookupQuery(p.name);
+                          setLookupProductId(p.id);
+                          setLookupSearched(true);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 border-b border-border px-3 py-2 text-start last:border-0 hover:bg-secondary"
+                      >
+                        <span className="truncate text-sm font-semibold">{p.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(p.sale_price)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div className="mt-3 flex items-center justify-between gap-3">
               <Button type="submit" className="gbtn h-11 w-32">

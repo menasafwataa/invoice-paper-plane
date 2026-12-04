@@ -8,6 +8,10 @@ import { t } from "@/lib/i18n";
  * customer with a price in his head, and switching apps costs him the sale. It adds, subtracts,
  * multiplies and divides, and the number on the display is the number he says out loud, so it is
  * rounded to two decimals the way money is.
+ *
+ * The board is the one he asked for: twenty round keys, all the same size, in a 4 x 4 grid with the
+ * familiar rows — AC % ⌫ ÷ on top, then 7 8 9, 4 5 6, 1 2 3, and 00 0 . = at the foot. Digits run
+ * left to right even though the app is right to left, because that is how a calculator is read.
  */
 export function Calculator({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [display, setDisplay] = useState("0");
@@ -25,8 +29,9 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
 
   const digit = (d: string) => {
     setDisplay((cur) => {
-      if (fresh) return d === "." ? "0." : d;
+      if (fresh) return d === "." ? "0." : d === "00" ? "0" : d;
       if (d === "." && cur.includes(".")) return cur;
+      if (d === "00") return cur === "0" ? "0" : `${cur}00`;
       return cur === "0" && d !== "." ? d : cur + d;
     });
     setFresh(false);
@@ -39,6 +44,12 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
     setOp(o);
     setDisplay(String(round2(next)));
     setFresh(true);
+  };
+
+  const percent = () => {
+    const next = round2((Number(display) || 0) / 100);
+    setDisplay(String(next));
+    setFresh(false);
   };
 
   const equals = () => {
@@ -62,41 +73,53 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
     setFresh(false);
   };
 
-  const key = "flex h-14 items-center justify-center rounded-xl border border-border bg-card text-xl font-bold active:bg-muted";
+  // Every key is a circle of the same diameter: the grid sets the width, aspect-square makes the
+  // circle, and the three colours are the reference's three — grey for what changes the operation,
+  // white for the digits, orange for the key that finishes the sum.
+  const key = "grid aspect-square w-full place-items-center rounded-full text-[22px] font-semibold tabular-nums transition-colors active:brightness-95";
+  const grey = `${key} bg-[#dfe3e7] text-foreground`;
+  const white = `${key} bg-white text-foreground shadow-sm`;
+  const orange = `${key} bg-[#ff8a00] text-white`;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-2xl p-4">
-        <DialogTitle className="text-start text-base font-bold">{t("آلة حاسبة")}</DialogTitle>
+      <DialogContent className="w-[calc(100%-2rem)] max-w-[21rem] gap-3 rounded-2xl border-none bg-[#eef1f3] p-4">
+        <DialogTitle className="text-start text-base font-bold text-muted-foreground">{t("آلة حاسبة")}</DialogTitle>
+        {/* A large display, as on the phone's own calculator: the number sits at its foot, right
+            aligned, and there is room above it for a long figure. */}
         <div
           dir="ltr"
-          className="rounded-xl border-2 border-border bg-muted px-3 py-4 text-end text-3xl font-extrabold tabular-nums"
+          className="flex min-h-[6rem] items-end justify-end overflow-hidden whitespace-nowrap px-2 pb-1 text-[38px] font-semibold leading-tight tabular-nums"
         >
           {display}
         </div>
-        <div className="grid grid-cols-4 gap-2">
-          <button type="button" className={key} onClick={clear}>{t("مسح")}</button>
-          <button type="button" className={key} onClick={back}>⌫</button>
-          <button type="button" className={key} onClick={() => operator("÷")}>÷</button>
-          <button type="button" className={key} onClick={() => operator("×")}>×</button>
+        {/* dir=ltr so the digits read 7-8-9 / 4-5-6 / 1-2-3 from the left, the way a calculator is
+            read, even though the rest of the app is right to left. */}
+        <div dir="ltr" className="grid grid-cols-4 gap-2.5">
+          <button type="button" className={grey} onClick={clear} aria-label={t("مسح الكل")}>AC</button>
+          <button type="button" className={grey} onClick={percent} aria-label={t("بالمية")}>%</button>
+          <button type="button" className={grey} onClick={back} aria-label={t("امسح رقم")}>⌫</button>
+          <button type="button" className={grey} onClick={() => operator("÷")} aria-label={t("قسمة")}>÷</button>
 
           {["7", "8", "9"].map((d) => (
-            <button key={d} type="button" className={key} onClick={() => digit(d)}>{d}</button>
+            <button key={d} type="button" className={white} onClick={() => digit(d)}>{d}</button>
           ))}
-          <button type="button" className={key} onClick={() => operator("−")}>−</button>
+          <button type="button" className={grey} onClick={() => operator("×")} aria-label={t("ضرب")}>×</button>
 
           {["4", "5", "6"].map((d) => (
-            <button key={d} type="button" className={key} onClick={() => digit(d)}>{d}</button>
+            <button key={d} type="button" className={white} onClick={() => digit(d)}>{d}</button>
           ))}
-          <button type="button" className={key} onClick={() => operator("+")}>+</button>
+          <button type="button" className={grey} onClick={() => operator("−")} aria-label={t("طرح")}>−</button>
 
           {["1", "2", "3"].map((d) => (
-            <button key={d} type="button" className={key} onClick={() => digit(d)}>{d}</button>
+            <button key={d} type="button" className={white} onClick={() => digit(d)}>{d}</button>
           ))}
-          <button type="button" className={`${key} row-span-2 bg-primary text-primary-foreground`} onClick={equals}>=</button>
+          <button type="button" className={grey} onClick={() => operator("+")} aria-label={t("جمع")}>+</button>
 
-          <button type="button" className={`${key} col-span-2`} onClick={() => digit("0")}>0</button>
-          <button type="button" className={key} onClick={() => digit(".")}>.</button>
+          <button type="button" className={white} onClick={() => digit("00")}>00</button>
+          <button type="button" className={white} onClick={() => digit("0")}>0</button>
+          <button type="button" className={white} onClick={() => digit(".")}>.</button>
+          <button type="button" className={orange} onClick={equals} aria-label={t("يساوي")}>=</button>
         </div>
       </DialogContent>
     </Dialog>

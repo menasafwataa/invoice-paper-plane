@@ -84,10 +84,10 @@ describe("toCsv", () => {
 describe("formatters", () => {
   it("prints the same text the old per-call path printed", () => {
     const d = new Date("2026-11-30T20:00:00Z");
-    expect(formatMoney(12345.678)).toBe((12345.678).toLocaleString("ar-EG", { maximumFractionDigits: 2 }));
-    expect(formatDate("2026-11-30T20:00:00Z")).toBe(d.toLocaleDateString("ar-EG", { year: "numeric", month: "2-digit", day: "2-digit" }));
+    expect(formatMoney(12345.678)).toBe((12345.678).toLocaleString("ar-EG-u-nu-latn", { maximumFractionDigits: 2 }));
+    expect(formatDate("2026-11-30T20:00:00Z")).toBe(d.toLocaleDateString("ar-EG-u-nu-latn", { year: "numeric", month: "2-digit", day: "2-digit" }));
     expect(formatDateTime("2026-11-30T20:00:00Z")).toBe(
-      `${d.toLocaleDateString("ar-EG", { year: "numeric", month: "2-digit", day: "2-digit" })} ${d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}`,
+      `${d.toLocaleDateString("ar-EG-u-nu-latn", { year: "numeric", month: "2-digit", day: "2-digit" })} ${d.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}`,
     );
   });
 
