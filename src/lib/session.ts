@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { storedUserId } from "./auth-session";
 import { lastUserId } from "./offline-cache";
 import { withDeadline } from "./offline-errors";
 
@@ -11,6 +12,8 @@ import { withDeadline } from "./offline-errors";
  * if even that cannot answer, the user the mirror was last saved for is the same person.
  */
 export async function currentUserId(): Promise<string | null> {
+  const onDevice = storedUserId();
+  if (onDevice) return onDevice;
   try {
     const result = await withDeadline(supabase.auth.getSession(), 2500);
     const id = result?.data.session?.user.id;
