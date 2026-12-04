@@ -320,6 +320,32 @@ export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number 
   return (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
 }
 
+/** How a sale price sits against what the item cost: below it, or exactly at it. */
+export interface PriceVsCost {
+  kind: "below" | "at";
+  /** The price actually taken per unit, after the line's own discount. */
+  net: number;
+  /** What that unit cost. */
+  cost: number;
+  /** How much under cost, per unit. Zero when it is exactly at cost. */
+  diff: number;
+}
+
+/**
+ * The check behind the warning on a sale line: selling at or below cost loses money on every unit,
+ * and the man should see it on the line he is typing, not find it in the profit report later.
+ * A line discount counts, because that is money he does not take. No cost on the item means no
+ * warning: a zero cost is an item nobody priced for purchase, not a free one.
+ */
+export function priceVsCost(price: number, unitCost: number, lineDiscountPct = 0): PriceVsCost | null {
+  const cost = Number(unitCost) || 0;
+  if (cost <= 0) return null;
+  const pct = Math.min(Math.max(Number(lineDiscountPct) || 0, 0), 100);
+  const net = round2((Number(price) || 0) * (1 - pct / 100));
+  if (net > cost) return null;
+  return { kind: net < cost ? "below" : "at", net, cost: round2(cost), diff: round2(cost - net) };
+}
+
 /**
  * True when a line has a cost worth using: a stored snapshot, or a product cost that is not zero.
  * A zero cost is what an item that was never priced for purchase looks like, so it counts as none.

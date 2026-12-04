@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
+import { priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
 import { whatsappUrl } from "./share";
-import type { Invoice, Payment, Product } from "./types";
+import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
 const inv = (o: Partial<Invoice>): Invoice => ({
   id: o.id ?? Math.random().toString(36),
@@ -456,5 +456,28 @@ describe("small stock movement fixes", () => {
     const rows = transferMovements("x", [{ id: "t", product_id: "x", from_warehouse: "w1", to_warehouse: "w2", qty: 4, created_at: "2026-11-11T00:00:00Z" }, { id: "u", product_id: "y", from_warehouse: "w1", to_warehouse: "w2", qty: 1, created_at: "2026-11-11T00:00:00Z" }], (id) => id);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "transfer", inQty: 0, outQty: 0, transferQty: 4 });
+  });
+
+  it("warns when a line sells at or below cost, with the difference per unit", () => {
+    expect(priceVsCost(5, 10)).toEqual({ kind: "below", net: 5, cost: 10, diff: 5 });
+    expect(priceVsCost(10, 10)).toEqual({ kind: "at", net: 10, cost: 10, diff: 0 });
+    expect(priceVsCost(12, 10)).toBeNull();
+  });
+
+  it("counts the line discount, because that money is not taken", () => {
+    expect(priceVsCost(100, 95, 10)).toEqual({ kind: "below", net: 90, cost: 95, diff: 5 });
+    expect(priceVsCost(100, 95, 0)).toBeNull();
+  });
+
+  it("measures a carton against what a carton cost, not a single piece", () => {
+    const cost = new Map([["p1", 20]]);
+    const carton = { product_id: "p1", unit_factor: 20, price: 350, qty: 1, total: 350, discount: 0 } as unknown as InvoiceItem;
+    const warn = priceVsCost(Number(carton.price), lineCost(carton, cost));
+    expect(warn).toEqual({ kind: "below", net: 350, cost: 400, diff: 50 });
+  });
+
+  it("says nothing about an item nobody priced for purchase", () => {
+    expect(priceVsCost(0, 0)).toBeNull();
+    expect(priceVsCost(50, 0)).toBeNull();
   });
 });

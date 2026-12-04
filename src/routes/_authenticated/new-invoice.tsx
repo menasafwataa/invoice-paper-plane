@@ -12,7 +12,7 @@ import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { customerCreditStatus, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
-import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
+import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
@@ -430,13 +430,8 @@ function NewInvoice() {
   };
   const setPrice = (idx: number, price: number) =>
     setItems((cur) => cur.map((it, i) => (i === idx ? { ...it, price: Math.max(price, 0), total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0) } : it)));
-  const checkPrice = (idx: number) => {
-    const it = items[idx];
-    if (isPurchase || !it?.product_id || it.price <= 0) return;
-    const prod = products.find((p) => p.id === it.product_id);
-    if (prod && it.price <= Number(prod.cost_price))
-      toast.warning(t("سعر البيع {v0} أقل من أو يساوي سعر الشراء ({v1}). ستبيع بخسارة.", { v0: formatMoney(it.price), v1: formatMoney(prod.cost_price) }));
-  };
+  // What each item costs per base unit, so a line sold by the carton is measured against the carton.
+  const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
 
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
@@ -788,6 +783,8 @@ function NewInvoice() {
           {items.map((it, idx) => {
             const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
             const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
+            // Selling at or below what the item cost: shown on the line while he types. Never blocks.
+            const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
             return (
               <tr key={`${it.product_id}-${idx}`}>
                 <td>
@@ -812,6 +809,11 @@ function NewInvoice() {
                     </p>
                   )}
                   {nxt && <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">{t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}</p>}
+                  {costWarn && (
+                    <p className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive" style={{ whiteSpace: "normal", lineHeight: 1.6 }} role="status">
+                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")} {formatMoney(costWarn.cost)}
+                    </p>
+                  )}
                   {prod && hasUnit2(prod) && (
                     <div className="mt-1 flex gap-1">
                       <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"} onClick={() => setUnit(idx, false)}>{prod.unit}</Button>
@@ -823,7 +825,7 @@ function NewInvoice() {
                   <NumberField value={Number(it.qty) || 0} onValue={(v) => setQty(idx, v)} aria-label={t("الكمية")} />
                 </td>
                 <td>
-                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} />
+                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} aria-label={t("السعر")} />
                 </td>
                 <td className="font-semibold">{formatMoney(it.total)}</td>
               </tr>
