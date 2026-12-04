@@ -7,6 +7,10 @@
 - الملف اللي بيتبني: `app-debug.apk` — موقّع بمفتاح الـdebug، بيتثبت على أي تليفون مباشرة، ومينفعش يترفع على Google Play (لازم نسخة release موقّعة بمفتاحك).
 - الملف اللي في الفولدر ده (`build-apk.yml`) هو اللي بيتحط في `.github/workflows/build-apk.yml`. التوكن بتاع التعديلات مش مسموح له يكتب في `.github/workflows`، فالمستخدم بيلصقه من المتصفح.
 
+## لو الملف طلع فاضي
+
+الملف اللي بيتلصق لازم يكون فيه محتوى. لو اتعمل commit والملف فاضي (ده اللي حصل أول مرة)، الـworkflow بيفشل في ثانية. الحل: افتح الملف من الريبو ← علامة القلم (Edit) ← الصق المحتوى ← Commit changes.
+
 ## الخطوات من الموبايل
 
 1. افتح `github.com/menasafwataa/invoice-paper-plane` في كروم على التليفون.
@@ -17,7 +21,7 @@
    .github/workflows/build-apk.yml
    ```
 
-4. في الخانة الكبيرة الصق محتوى `android-apk/build-apk.yml` كله.
+4. في الخانة الكبيرة الصق محتوى `android-apk/build-apk.yml` كله (النسخة القصيرة، ١٤ سطر). أسهل طريقة: افتح `android-apk/build-apk.yml` في الريبو ← زرار **Raw** ← علّم على الكل وانسخ.
 5. انزل تحت ← **Commit changes** ← **Commit changes** (على `main` مباشرة).
 6. افتح تاب **Actions** ← اختار **Build Android APK** من الشمال ← **Run workflow** ← **Run workflow** (الزرار الأخضر).
 7. استنى ٥–١٠ دقايق، وافتح الـrun اللي ظهر (دائرة صفراء بتتحول لعلامة خضراء).
