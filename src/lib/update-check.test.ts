@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkForUpdate, dismissUpdate } from "./update-check";
+import { checkForUpdate, declaredBuild, dismissUpdate } from "./update-check";
 
 const RELEASE = {
   tag_name: "v2.0.0",
@@ -55,7 +55,35 @@ describe("update check", () => {
   it("keeps asking after a failed check instead of remembering the silence", async () => {
     vi.stubGlobal("fetch", answer({}, false));
     expect(await checkForUpdate()).toBeNull();
-    expect(localStorage.getItem("update-check:v1")).toBeNull();
+    expect(localStorage.getItem("update-check:v2")).toBeNull();
+  });
+
+  it("reads the build stamp the release notes declare", () => {
+    expect(declaredBuild("آخر نسخة من برنامج المندوب.\n\nbuild: 2026-12-04T14:11:28Z\ncommit: 210f344")).toBe(
+      Date.parse("2026-12-04T14:11:28Z"),
+    );
+    expect(Number.isNaN(declaredBuild("آخر نسخة، مبنية من الكود"))).toBe(true);
+    expect(Number.isNaN(declaredBuild(undefined))).toBe(true);
+  });
+
+  it("compares against the declared build, not the day the release was first published", async () => {
+    // The download page is one release whose APK is replaced: its publish date never moves, so a
+    // copy built after the build it offers must stay quiet even though the release looks old.
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, published_at: "2026-12-01T10:00:00Z", body: "build: 2025-11-01T09:00:00Z\ncommit: aaaaaaa" }),
+    );
+    expect(await checkForUpdate()).toBeNull();
+  });
+
+  it("announces the release when its notes declare a build newer than this copy", async () => {
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z", body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }),
+    );
+    const found = await checkForUpdate();
+    expect(found?.tag).toBe("v2.0.0");
+    expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
   });
 
   it("says nothing at all for a build that does not know when it was made", async () => {
