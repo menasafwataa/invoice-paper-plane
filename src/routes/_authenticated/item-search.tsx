@@ -1,0 +1,157 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+import { reportFromIso, type ReportRange } from "@/lib/accounting";
+import { formatMoney, round2 } from "@/lib/format";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+import type { Invoice } from "@/lib/types";
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/item-search")({
+  head: () => ({
+    meta: [
+      { title: "بحث الأصناف — المندوب" },
+      { name: "description", content: "ابحث عن صنف في فواتير العملاء أو فواتير الموردين وشوف الكمية والسعر والإجمالي." },
+      { property: "og:title", content: "بحث الأصناف — المندوب" },
+      { property: "og:description", content: "بحث الأصناف في فواتير البيع والشراء." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: ItemSearch,
+});
+
+type Side = "customers" | "suppliers";
+
+const isSale = (k: string) => k === "cash_sale" || k === "credit_sale" || k === "sale_return";
+const isPurchase = (k: string) => k === "purchase" || k === "purchase_return";
+
+function ItemSearch() {
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const win = periodWindow(period);
+  const range: ReportRange = win ? "custom" : "all";
+  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
+  const [side, setSide] = useState<Side>("customers");
+  const [typed, setTyped] = useState("");
+  const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState(false);
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [] as Array<{ key: string; name: string; qty: number; price: number; total: number; invoice: Invoice }>;
+    const out: Array<{ key: string; name: string; qty: number; price: number; total: number; invoice: Invoice }> = [];
+    for (const inv of invoices) {
+      const wanted = side === "customers" ? isSale(inv.invoice_type) : isPurchase(inv.invoice_type);
+      if (!wanted) continue;
+      for (const it of inv.invoice_items ?? []) {
+        if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
+        out.push({
+          key: `${inv.id}:${it.id ?? it.product_name}`,
+          name: it.product_name ?? "",
+          qty: Number(it.qty) || 0,
+          price: Number(it.price) || 0,
+          total: Number(it.total) || round2((Number(it.qty) || 0) * (Number(it.price) || 0)),
+          invoice: inv,
+        });
+      }
+    }
+    return out.sort((a, b) => (a.invoice.created_at < b.invoice.created_at ? 1 : -1));
+  }, [invoices, query, side]);
+
+  const totals = useMemo(
+    () => ({
+      qty: round2(rows.reduce((s, r) => s + r.qty, 0)),
+      amount: round2(rows.reduce((s, r) => s + r.total, 0)),
+    }),
+    [rows],
+  );
+
+  const run = () => {
+    setQuery(typed);
+    setSearched(true);
+  };
+
+  return (
+    <div>
+      <PageHeader back title={t("بحث الأصناف")} />
+      <div className="flex gap-1.5">
+        <Button size="chip" variant={side === "customers" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSide("customers")}>
+          {t("فواتير العملاء")}
+        </Button>
+        <Button size="chip" variant={side === "suppliers" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSide("suppliers")}>
+          {t("فواتير الموردين")}
+        </Button>
+      </div>
+      <div className="mt-2">
+        <PeriodPicker value={period} onChange={setPeriod} />
+      </div>
+      <form
+        className="mt-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run();
+        }}
+      >
+        <SearchBox value={typed} onChange={setTyped} placeholder={t("اسم الصنف...")} />
+        <Button type="submit" className="mt-2 w-full" disabled={!typed.trim()}>
+          <Search className="size-4" /> {t("بحث")}
+        </Button>
+      </form>
+
+      {searched && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t("{a} بند — إجمالي الكمية {b} — إجمالي القيمة {c}", { a: formatMoney(rows.length), b: formatMoney(totals.qty), c: formatMoney(totals.amount) })}
+        </p>
+      )}
+
+      {rows.length > 0 && (
+        <div className="mt-2 overflow-hidden rounded-xl border border-border shadow-card">
+          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 bg-muted px-2 py-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span>{t("الصنف")}</span>
+            <span className="text-center">{t("الكمية")}</span>
+            <span className="text-center">{t("السعر")}</span>
+            <span className="text-center">{t("الإجمالي")}</span>
+          </div>
+          {rows.map((r) => (
+            <Link
+              key={r.key}
+              to="/invoice/$id"
+              params={{ id: r.invoice.id }}
+              className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t border-border px-2 py-2 text-xs"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{r.name}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  {r.invoice.party_name || t("نقدي")} • {new Date(r.invoice.created_at).toLocaleDateString("ar-EG")}
+                </span>
+              </span>
+              <span className="whitespace-nowrap text-center">{formatMoney(r.qty)}</span>
+              <span className="whitespace-nowrap text-center">{formatMoney(r.price)}</span>
+              <span className={`whitespace-nowrap text-center font-bold ${r.total < 0 ? "text-destructive" : ""}`}>{formatMoney(r.total)}</span>
+            </Link>
+          ))}
+          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary">
+            <span>{t("الإجمالي")}</span>
+            <span className="whitespace-nowrap text-center">{formatMoney(totals.qty)}</span>
+            <span />
+            <span className="whitespace-nowrap text-center">{formatMoney(totals.amount)}</span>
+          </div>
+        </div>
+      )}
+
+      {searched && rows.length === 0 && (
+        <EmptyState>
+          {t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
+        </EmptyState>
+      )}
+      <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: settings.currency })}</p>
+    </div>
+  );
+}

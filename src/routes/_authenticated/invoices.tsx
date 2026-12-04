@@ -124,6 +124,10 @@ function InvoicesPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [unpaidOnly, setUnpaidOnly] = useState(false);
+  // Whose invoices: a customer's or a supplier's. Purchase types are the supplier side.
+  const [partySide, setPartySide] = useState<"all" | "customers" | "suppliers">("all");
+  // Cash or credit: the invoice type itself, so nothing new has to be stored.
+  const [payKind, setPayKind] = useState<"all" | "cash" | "credit">("all");
   const [priceOpen, setPriceOpen] = useState(false);
   const [priceQuery, setPriceQuery] = useState("");
 
@@ -161,10 +165,15 @@ function InvoicesPage() {
         if (from && day < from) return false;
         if (to && day > to) return false;
         if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
+        const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
+        if (partySide === "customers" && supplierSide) return false;
+        if (partySide === "suppliers" && !supplierSide) return false;
+        if (payKind === "cash" && inv.invoice_type !== "cash_sale") return false;
+        if (payKind === "credit" && inv.invoice_type !== "credit_sale") return false;
         if (!s) return true;
         return (searchText.get(inv.id) ?? "").includes(s);
       }),
-    [invoices, searchText, filter, from, to, unpaidOnly, s, allowedTypes, fromParam, toParam],
+    [invoices, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
   );
 
   // The order he picked. Newest first is how the list arrives, so it needs no sort.
@@ -177,7 +186,7 @@ function InvoicesPage() {
   }, [filtered, sort]);
   const shownTotal = useMemo(() => round2(sorted.reduce((sum, inv) => sum + Number(inv.total), 0)), [sorted]);
 
-  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${typesParam ?? ""}|${sort}`;
+  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
   const shown = expanded.key === listKey ? expanded.n : 100;
 
   const exportCsv = () =>
@@ -223,7 +232,7 @@ function InvoicesPage() {
             {t(f.label)}
           </Button>
         ))}
-        <Button size="chip" variant={showFilters || from || to || unpaidOnly ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
+        <Button size="chip" variant={showFilters || from || to || unpaidOnly || partySide !== "all" || payKind !== "all" ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
           <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
         </Button>
       </div>
@@ -264,8 +273,28 @@ function InvoicesPage() {
           <Button size="chip" variant={unpaidOnly ? "chipActive" : "chip"} className="col-span-2" onClick={() => setUnpaidOnly((v) => !v)}>
             {t("غير المسددة بالكامل فقط")}
           </Button>
-          {(from || to || unpaidOnly) && (
-            <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); }}>
+          <div className="col-span-2">
+            <p className="mb-1 text-xs text-muted-foreground">{t("التاجر")}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {([["all", "الكل"], ["customers", "عملاء"], ["suppliers", "موردين"]] as const).map(([k, l]) => (
+                <Button key={k} size="chip" variant={partySide === k ? "chipActive" : "chip"} onClick={() => setPartySide(k)}>
+                  {t(l)}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="col-span-2">
+            <p className="mb-1 text-xs text-muted-foreground">{t("طريقة الدفع")}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {([["all", "الكل"], ["cash", "نقدي"], ["credit", "آجل"]] as const).map(([k, l]) => (
+                <Button key={k} size="chip" variant={payKind === k ? "chipActive" : "chip"} onClick={() => setPayKind(k)}>
+                  {t(l)}
+                </Button>
+              ))}
+            </div>
+          </div>
+          {(from || to || unpaidOnly || partySide !== "all" || payKind !== "all") && (
+            <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); setPartySide("all"); setPayKind("all"); }}>
               {t("مسح الفلاتر")}
             </Button>
           )}
@@ -282,7 +311,7 @@ function InvoicesPage() {
               {(inv as PendingInvoice).lastError && <p className="text-[11px] text-destructive">{(inv as PendingInvoice).lastError}</p>}
             </div>
             <div className="flex flex-col items-end gap-1">
-              <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
+              <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>
               <button type="button" className="text-xs text-destructive underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
           </Link>
@@ -295,7 +324,7 @@ function InvoicesPage() {
               <p className="mt-1 text-sm font-bold">{inv.number}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
             </div>
-            <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
+            <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>
           </Link>
         )))}
         {sorted.length === 0 && (notLoaded ? (

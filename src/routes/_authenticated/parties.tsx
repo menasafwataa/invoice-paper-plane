@@ -1,7 +1,7 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
@@ -197,6 +197,17 @@ function PartiesPage() {
       ...list.map((p) => [p.name, p.phone ?? "", p.address ?? "", Number(p.opening_balance), round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance))]),
     ]);
 
+  // The other side of the ledger, so the footer can total both without a second screen.
+  const { data: otherParties = [] } = useQuery(partiesQuery(isSupplier ? "customers" : "suppliers"));
+  const totals = useMemo(() => {
+    const sumOf = (rows: Party[], type: "customer" | "supplier") =>
+      round2(rows.reduce((acc, p) => acc + balanceFromMap(balMap, type, p.id, p.opening_balance), 0));
+    const customers = sumOf(isSupplier ? otherParties : parties, "customer");
+    const suppliers = sumOf(isSupplier ? parties : otherParties, "supplier");
+    // Owed to the suppliers minus owed by the customers: what the shop still has to find.
+    return { customers, suppliers, net: round2(suppliers - customers) };
+  }, [parties, otherParties, balMap, isSupplier]);
+
   return (
     <div>
       <PageHeader
@@ -233,7 +244,12 @@ function PartiesPage() {
       <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <input type="checkbox" checked={onlyOwing} onChange={(e) => setOnlyOwing(e.target.checked)} /> {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
       </label>
-      <div className="mt-3 space-y-2">
+      {!notLoaded && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t("ظاهر {a} من {b}", { a: formatMoney(list.length), b: formatMoney(parties.length) })}
+        </p>
+      )}
+      <div className="mt-2 space-y-2">
         {list.map((p) => {
           const bal = balanceFromMap(balMap, partyType, p.id, p.opening_balance);
           return (
@@ -282,6 +298,23 @@ function PartiesPage() {
           <EmptyState>{t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}</EmptyState>
         ))}
       </div>
+
+      {!notLoaded && (
+        <div className="mt-3 overflow-hidden rounded-xl border border-border shadow-card">
+          <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
+            <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
+            <span className="font-bold">{formatMoney(totals.customers)}</span>
+          </div>
+          <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
+            <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
+            <span className="font-bold">{formatMoney(totals.suppliers)}</span>
+          </div>
+          <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
+            <span className="font-semibold">{totals.net < 0 ? t("الصافي (لكم)") : t("الصافي (عليكم)")}</span>
+            <span className="font-bold">{formatMoney(Math.abs(totals.net))}</span>
+          </div>
+        </div>
+      )}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-sm">

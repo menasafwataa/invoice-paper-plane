@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck, HandCoins } from "lucide-react";
+import { AlertTriangle, BarChart3, Bell, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
@@ -50,6 +50,7 @@ const ACTIONS = [
   { title: "زيارات اليوم", sub: "من اتزار ومن فاضل", to: "/visits", icon: MapPinCheck, tile: "bg-tile-9" },
   { title: "حركة الصنف", sub: "حركات الأصناف", to: "/product-movement", icon: MoveHorizontal, tile: "bg-tile-4" },
   { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
+  { title: "بحث الأصناف", sub: "صنف في فواتير العملاء والموردين", to: "/item-search", icon: SearchCheck, tile: "bg-tile-6" },
   { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
   { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
   { title: "السندات", sub: "قبض وصرف", to: "/payments", icon: HandCoins, tile: "bg-tile-8" },
