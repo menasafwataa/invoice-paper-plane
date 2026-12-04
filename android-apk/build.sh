@@ -24,17 +24,28 @@ export PATH="$JAVA_HOME/bin:$PATH"
 echo "JAVA_HOME=$JAVA_HOME"
 java -version 2>&1 | head -1
 
-# The app is a Bun project (bun.lock, no package-lock.json) and its dependency tree cannot be
-# installed with npm, so `npm ci` fails here in a second. It does not need to be installed at all:
-# the APK wraps the published site. We install Capacitor alone, from its own package.json, then put
-# it where the CLI looks for the platform.
-echo "== tools for the wrapper =="
+# Tools: Capacitor, plus Bun (the app's lockfile is Bun's, so npm cannot install the app).
+echo "== tools ==" 
 npm --prefix android-apk install --no-audit --no-fund
-[ -d node_modules ] || mv android-apk/node_modules node_modules
+BUN="$PWD/android-apk/node_modules/.bin/bun"
 
-echo "== wrapping the published site =="
-mkdir -p www
-[ -f www/index.html ] || printf '<!doctype html><meta charset="utf-8"><title>المندوب</title>' > www/index.html
+# Build the web app as a static copy (APK_BUILD=1 switches on the single-page shell, see
+# vite.config.ts) so the APK carries it and opens with no network.
+echo "== building the web app =="
+"$BUN" install
+APK_BUILD=1 "$BUN" run build
+test -f .output/public/_shell.html
+rm -rf www && mkdir -p www
+cp -r .output/public/. www/
+mv www/_shell.html www/index.html
+# The service worker is for the browser. In the APK the files are already local.
+rm -f www/sw.js www/_headers
+
+# Capacitor and TypeScript go where the CLI looks for them, next to the app's own packages.
+mkdir -p node_modules
+cp -rn android-apk/node_modules/. node_modules/ || true
+
+echo "== wrapping it =="
 npx --no-install cap add android
 npx --no-install cap sync android
 

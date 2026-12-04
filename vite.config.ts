@@ -9,10 +9,16 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// The Android build (android-apk/build.sh) sets APK_BUILD=1 to get a static copy of the app:
+// one HTML shell plus the scripts, which the APK carries inside itself so it opens with no network.
+// The published site is built without it and is unchanged.
+const apk = process.env.APK_BUILD === "1";
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    ...(apk ? { spa: { enabled: true } } : {}),
   },
 });
