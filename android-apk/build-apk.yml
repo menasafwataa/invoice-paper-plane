@@ -24,6 +24,9 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: App icon and splash screen
+        run: cp -r android-apk/res/. android/app/src/main/res/
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
