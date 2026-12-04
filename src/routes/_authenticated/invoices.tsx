@@ -34,7 +34,6 @@ export const Route = createFileRoute("/_authenticated/invoices")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(invoicesFirstPageQuery()),
   component: InvoicesPage,
 });
 
@@ -82,7 +81,10 @@ function InvoicesPage() {
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
-  const { data: firstPage } = useSuspenseQuery(invoicesFirstPageQuery());
+  // Not a suspense read: the screen paints from the copy on the device at once and fills in behind
+  // it. A loader that waited on this request is what left a bare spinner on the whole screen.
+  const firstPageRead = useQuery(invoicesFirstPageQuery());
+  const firstPage = firstPageRead.data;
   const { data: allInvoices } = useQuery(invoicesQuery());
   const pendingInvoices = usePendingInvoices();
   // Nothing saved on the device and no answer from the server: an empty list here is not "none".
@@ -93,14 +95,15 @@ function InvoicesPage() {
   const invoices = useMemo(() => {
     const seen = new Set<string>();
     const merged: Invoice[] = [];
-    for (const row of firstPage) {
+    const page = firstPage ?? [];
+    for (const row of page) {
       seen.add(row.id);
       merged.push(row);
     }
     // The newest page is always fetched live, so it is the truth for its own time window. A row of
     // the full history that falls inside that window but is not in the page was deleted: a copy of
     // the history kept on the device (or one that failed to refresh) must not bring it back.
-    const windowStart = firstPage.length >= FIRST_PAGE ? firstPage[firstPage.length - 1]!.created_at : "";
+    const windowStart = page.length >= FIRST_PAGE ? page[page.length - 1]!.created_at : "";
     for (const row of allInvoices ?? []) {
       if (seen.has(row.id)) continue;
       if (row.created_at >= windowStart) continue;
@@ -243,7 +246,7 @@ function InvoicesPage() {
         </div>
       )}
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
-      {!notLoaded && (
+      {!notLoaded && firstPage !== undefined && (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: notLoaded ? "—" : formatMoney(shownTotal) })}
         </p>
@@ -270,7 +273,7 @@ function InvoicesPage() {
       )}
       <div className="mt-3 space-y-2">
         {sorted.slice(0, shown).map((inv) => ("pending" in inv ? (
-          <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
+          <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>
@@ -280,9 +283,9 @@ function InvoicesPage() {
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className="text-lg font-bold text-primary">{formatMoney(inv.total)}</span>
-              <button type="button" className="text-xs text-destructive underline" onClick={() => { if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
+              <button type="button" className="text-xs text-destructive underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
-          </div>
+          </Link>
         ) : (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
@@ -297,6 +300,9 @@ function InvoicesPage() {
         )))}
         {sorted.length === 0 && (notLoaded ? (
           <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
+        ) : firstPage === undefined ? (
+          // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
+          <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>
         ) : (
           <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>
         ))}

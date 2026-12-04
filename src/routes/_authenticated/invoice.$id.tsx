@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
-import { invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { InvoiceOfflineError, isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
@@ -32,19 +32,8 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: async ({ context: { queryClient: qc }, params }) => {
-    // One invoice needs that party's history and its own returns, not the company's whole history.
-    const invoice = await qc.ensureQueryData(invoiceQuery(params.id));
-    return Promise.all([
-      qc.ensureQueryData(settingsQuery()),
-      qc.ensureQueryData(paymentsQuery()),
-      qc.ensureQueryData(partiesQuery("customers")),
-      qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(invoiceReturnsQuery(params.id)),
-      qc.ensureQueryData(productsQuery()).catch(() => []),
-      invoice?.party_id ? qc.ensureQueryData(partyInvoicesQuery(invoice.party_id)) : null,
-    ]);
-  },
+  // No loader: the screen reads the invoice itself, from the device first. Anything awaited here
+  // is time the person spends looking at nothing, and with no connection it is the whole timeout.
   component: InvoiceDetail,
   // An invoice whose lines are not on the device says exactly that, instead of a generic page
   // about the connection: the way out is to open this invoice once with the network on.
@@ -54,6 +43,11 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
 function InvoiceError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} />;
+  return <InvoiceOfflineNotice error={error} onRetry={() => { void router.invalidate(); reset(); }} />;
+}
+
+function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; onRetry: () => void }) {
+  const navigate = useNavigate();
   const older = error.message === "older";
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
@@ -67,8 +61,8 @@ function InvoiceError({ error, reset }: ErrorComponentProps) {
             : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button onClick={() => { void router.invalidate(); reset(); }}>{t("إعادة المحاولة")}</Button>
-          <Button variant="outline" onClick={() => void router.navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
+          <Button onClick={onRetry}>{t("إعادة المحاولة")}</Button>
+          <Button variant="outline" onClick={() => void navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
         </div>
       </div>
     </div>
@@ -77,27 +71,63 @@ function InvoiceError({ error, reset }: ErrorComponentProps) {
 
 function InvoiceDetail() {
   const { id } = Route.useParams();
-  const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
+  // Nothing on this screen is awaited in a loader: the invoice comes from the device first, and
+  // everything around it fills in without holding up the invoice itself.
+  const invoiceRead = useQuery(invoiceQuery(id));
+  const invoice = invoiceRead.data;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: products = [] } = useQuery(productsQuery());
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: returns } = useSuspenseQuery(invoiceReturnsQuery(id));
+  const { data: settings = null } = useQuery(settingsQuery());
+  const { data: returns = [] } = useQuery(invoiceReturnsQuery(id));
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
   // of the history. It stays empty for a cash invoice with no party.
-  const { data: partyInvoices = [] } = useQuery({
+  const partyInvoicesRead = useQuery({
     ...partyInvoicesQuery(invoice?.party_id ?? ""),
     enabled: !!invoice?.party_id,
   });
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const partyInvoices = partyInvoicesRead.data ?? [];
+  const paymentsRead = useQuery(paymentsQuery());
+  const customersRead = useQuery(partiesQuery("customers"));
+  const suppliersRead = useQuery(partiesQuery("suppliers"));
+  const payments = paymentsRead.data ?? [];
+  const customers = customersRead.data ?? [];
+  const suppliers = suppliersRead.data ?? [];
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
 
+  // Painted from the phone: ask the server for its copy in the background, so a change made
+  // somewhere else shows up without the person ever waiting for it.
+  useEffect(() => {
+    if (!invoice || !takeServedFromDevice(id)) return;
+    const timer = setTimeout(() => {
+      void liveInvoice(id)
+        .then((fresh) => { if (fresh) qc.setQueryData(["invoice", id], fresh); })
+        .catch(() => undefined);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [id, invoice?.id, qc]);
+
+  if (invoiceRead.isPending) {
+    return (
+      <div>
+        <PageHeader back title={t("فاتورة")} />
+        <div className="space-y-2" aria-busy="true">
+          <div className="h-20 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+        </div>
+      </div>
+    );
+  }
   if (!invoice) {
+    const e = invoiceRead.error;
+    if (e instanceof InvoiceOfflineError) {
+      return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
+    }
+    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} />;
     return (
       <div>
         <PageHeader back title={t("فاتورة")} />
@@ -119,7 +149,14 @@ function InvoiceDetail() {
   };
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
-  const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer");
+  const balanceReady =
+    paymentsRead.data !== undefined &&
+    customersRead.data !== undefined &&
+    suppliersRead.data !== undefined &&
+    (!invoice.party_id || partyInvoicesRead.data !== undefined);
+  const bal = balanceReady
+    ? invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer")
+    : undefined;
 
   const hasReturns = returns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
@@ -182,7 +219,7 @@ function InvoiceDetail() {
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
-        openWhatsapp(t("فاتورة {n}", { n: invoice.number ?? "" }), invoice.party_phone, settings.whatsapp_country_code);
+        openWhatsapp(t("فاتورة {n}", { n: invoice.number ?? "" }), invoice.party_phone, settings?.whatsapp_country_code);
       }
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -248,11 +285,12 @@ function InvoiceDetail() {
         ))}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الصافي")}</span>
-          <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings.currency}</span>
+          <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
         <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
       </div>
+      {bal ? (
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
         <Line label={t("الرصيد السابق:")} value={formatMoney(bal.previous)} />
@@ -261,9 +299,14 @@ function InvoiceDetail() {
         <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass="text-destructive" />
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
-          <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings.currency}</span>
+          <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings?.currency ?? ""}</span>
         </div>
       </div>
+      ) : (
+        <p className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
+          {t("حساب العميل بيتحسب أول ما بياناته توصل.")}
+        </p>
+      )}
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         {!hasReturns && (
@@ -286,7 +329,7 @@ function InvoiceDetail() {
           <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code); }}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); }}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>

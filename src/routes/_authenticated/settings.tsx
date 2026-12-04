@@ -4,6 +4,8 @@ import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
+import { queueSettings, settleSettings } from "@/lib/settings-sync";
+import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { getPaper, getPrintRoute, PAPERS, setPaper, setPrintRoute, type Paper, type PrintRoute } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
@@ -137,14 +139,16 @@ function SettingsPage() {
   const { sec } = Route.useSearch();
   const qc = useQueryClient();
   const signOut = useSignOut();
-  const [storeName, setStoreName] = useState(s.store_name);
+  // Every field read from the row has a fallback: a row written by an older version, or one the
+  // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
+  const [storeName, setStoreName] = useState(s.store_name ?? "");
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
   const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
-  const [currency, setCurrency] = useState(s.currency);
-  const [countryCode, setCountryCode] = useState(s.whatsapp_country_code);
+  const [currency, setCurrency] = useState(s.currency ?? "");
+  const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
   const [footer, setFooter] = useState(s.invoice_footer ?? "");
-  const [pricingMode, setPricingMode] = useState(s.pricing_mode);
+  const [pricingMode, setPricingMode] = useState(s.pricing_mode ?? "party");
   const [repName, setRepName] = useState(s.rep_name ?? "");
   const [repPhone, setRepPhone] = useState(s.rep_phone ?? "");
   const [logoPath, setLogoPath] = useState(s.logo_path ?? "");
@@ -174,12 +178,23 @@ function SettingsPage() {
 
   const changeLanguage = async (code: Lang) => {
     setLangBusy(true);
+    const patch = { language: code };
+    // The language is this phone's own setting: it changes now and is sent when it can be.
+    qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
+    await setLang(code);
+    // No connection: nothing to ask the server, and the patch is waiting to be sent already.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      queueSettings(user.id, patch);
+      setLangBusy(false);
+      return;
+    }
     try {
-      await saveSettings({ language: code });
-      qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
-      await setLang(code);
+      await saveSettings(patch);
+      settleSettings(user.id, patch);
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
+      if (isNetworkFailure(e)) queueSettings(user.id, patch);
+      else toast.error(t("تعذر حفظ الإعدادات"));
+    } finally {
       setLangBusy(false);
     }
   };
@@ -202,7 +217,7 @@ function SettingsPage() {
     setSaving(true);
     try {
       const pinHash = lockOn ? (changingPin ? await hashPin(newPin.trim(), user.id) : s.app_pin_hash) : null;
-      await saveSettings({
+      const patch: Partial<Omit<AppSettings, "user_id">> = {
         store_name: storeName.trim(),
         phone: phone.trim() || null,
         address: address.trim() || null,
@@ -217,12 +232,35 @@ function SettingsPage() {
         app_pin_hash: pinHash,
         lock_timeout_minutes: lockTimeout,
         pin_for_delete: lockOn ? pinForDelete : false,
-      });
+      };
+      // Saved here first: these are the phone's own preferences, and making the answer wait on a
+      // request is what turned saving into «تعذر حفظ الإعدادات» with no connection.
+      qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) => (old ? { ...old, ...patch } : old));
+      // Saving a phone setting does not need the server: with no connection it is kept here and sent
+      // when the connection returns, and the answer is "saved" because it is.
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueSettings(user.id, patch);
+        if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
+        setCurrentPin("");
+        setNewPin("");
+        setNewPin2("");
+        toast.success(t("اتحفظت على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+        return;
+      }
+      try {
+        await saveSettings(patch);
+        settleSettings(user.id, patch);
+      } catch (e) {
+        if (!isNetworkFailure(e)) throw e;
+        queueSettings(user.id, patch);
+        toast.success(t("اتحفظت على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+        return;
+      }
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
       setCurrentPin("");
       setNewPin("");
       setNewPin2("");
-      await qc.invalidateQueries({ queryKey: ["settings"] });
+      await qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
       toast.success(t("تم حفظ الإعدادات"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
