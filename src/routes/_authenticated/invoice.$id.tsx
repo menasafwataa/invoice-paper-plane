@@ -3,7 +3,9 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
-import { deleteInvoice, invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
 import { supabase } from "@/integrations/supabase/client";
@@ -74,6 +76,14 @@ function InvoiceDetail() {
     );
   }
   const items = invoice.invoice_items ?? [];
+  // The list kept on the device carries invoice headers only, so an invoice never opened on this
+  // phone has no lines offline. Printing or sharing it then would send a blank invoice.
+  const linesMissing = items.length === 0 && Number(invoice.total) > 0;
+  const needLines = () => {
+    if (!linesMissing) return false;
+    toast.error(t("الفاتورة دي محتاجة نت لتحميل أصنافها — افتحها وأنت متصل"));
+    return true;
+  };
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
   const bal = invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer");
@@ -85,7 +95,8 @@ function InvoiceDetail() {
   const doDelete = async () => {
     setBusy(true);
     try {
-      await deleteInvoice(invoice.id);
+      // With no connection the delete waits on the device; the stock goes back when it reaches the server.
+      const outcome = await writeOrQueue({ op: "invoice_delete", args: { id: invoice.id } });
       // The row is gone on the server: take it out of the lists already on the phone and refresh
       // the totals in the background. This used to wait for a full refetch of every invoice and
       // payment, which is what made deleting an invoice feel like a download.
@@ -93,11 +104,11 @@ function InvoiceDetail() {
       forgetInvoice(qc, invoice.id);
       void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
       refreshAfterInvoiceChange(qc);
-      toast.success(t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
+      toast.success(outcome === "queued" ? t("هتتحذف أول ما النت يرجع") : t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
       navigate({ to: "/invoices", replace: true });
     } catch (e) {
       const msg = (e as Error)?.message ?? "";
-      toast.error(msg.includes("has returns") ? t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً") : t("تعذر حذف الفاتورة"));
+      toast.error(msg.includes("has returns") ? t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حذف الفاتورة"));
     } finally {
       setBusy(false);
     }
@@ -106,6 +117,7 @@ function InvoiceDetail() {
   const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${invoice.party_id ? ` ${t("وسيتعدل رصيد {party} كأن الفاتورة لم تحدث", { party: purchaseSide ? t("المورد") : t("العميل") })}.` : ""} ${t("أي دفعة منفصلة سُجلت في التحصيلات لا تُحذف")} — ${t("احذفها من التحصيلات لو كانت بالخطأ")}. ${t("هل أنت متأكد؟")}`;
 
   const pdf = async () => {
+    if (needLines()) return;
     setBusy(true);
     try {
       const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
@@ -130,6 +142,7 @@ function InvoiceDetail() {
 
   /** Shares the invoice PDF straight to the customer's WhatsApp chat when a phone is known. */
   const pdfWhatsapp = async () => {
+    if (needLines()) return;
     setBusy(true);
     try {
       const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
@@ -158,6 +171,7 @@ function InvoiceDetail() {
 
   /** One tap: the receipt goes to paper through the same path every printed page uses. */
   const doPrint = async () => {
+    if (needLines()) return;
     setPrinting(true);
     try {
       await printDoc(invoiceHtml(invoice, items, settings, bal), { text: invoiceText(invoice, settings, bal) });
@@ -234,7 +248,7 @@ function InvoiceDetail() {
           <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code)}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings.whatsapp_country_code); }}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>

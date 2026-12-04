@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: Array<{ fn: string; id?: string | undefined }> = [];
-let behaviour: "ok" | "network" | "dup" | "refuse" = "ok";
+let behaviour: "ok" | "network" | "dup" | "refuse" | "gone" = "ok";
 const act = async (fn: string, a: { id?: string }, clientId?: string) => {
   calls.push({ fn, id: a?.id ?? clientId });
   if (behaviour === "network") throw new Error("Failed to fetch");
   if (behaviour === "dup") throw Object.assign(new Error("duplicate key value violates unique constraint payments_pkey"), { code: "23505" });
   if (behaviour === "refuse") throw Object.assign(new Error("new row violates row-level security"), { code: "42501" });
+  if (behaviour === "gone") throw new Error("invoice not found");
 };
 vi.mock("./data", () => ({
   savePayment: (a: { id?: string }) => act("payment", a),
@@ -18,6 +19,10 @@ vi.mock("./data", () => ({
   deleteRow: (_t: string, id: string) => act("payment_delete", { id }),
   NotAllowedError: class NotAllowedError extends Error {},
   upsertParty: (_k: unknown, _i: unknown, _p: unknown, c?: string) => act("party", {}, c),
+  addVisit: (_a: { customer_id: string | null }, c?: string) => act("visit", {}, c),
+  deleteInvoice: (id: string) => act("invoice_delete", { id }),
+  updateExpense: (id: string) => act("expense_update", { id }),
+  uploadReceipt: async () => "u1/receipt.jpg",
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) } } }));
 
@@ -83,5 +88,33 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
     expect(calls.filter((c) => c.fn === "payment_update" || c.fn === "payment_delete").slice(-2).map((c) => c.id)).toEqual(["p1", "p2"]);
+  });
+
+  it("keeps a visit recorded with no connection and sends it with the same id", async () => {
+    behaviour = "network";
+    expect(await writeOrQueue({ op: "visit", args: { customer_id: "c1", customer_name: "أحمد", note: null } })).toBe("queued");
+    const q = readWrites("u1");
+    expect(q).toHaveLength(1);
+    behaviour = "ok";
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    expect(calls[calls.length - 1]!.id).toBe(q[0]!.clientId);
+  });
+
+  it("a delete whose answer was lost is done, not retried forever", async () => {
+    behaviour = "network";
+    await writeOrQueue({ op: "invoice_delete", args: { id: "i1" } });
+    behaviour = "gone";
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+  });
+
+  it("a refused expense delete stays queued with its reason", async () => {
+    behaviour = "network";
+    await writeOrQueue({ op: "expense_delete", args: { id: "e1" } });
+    behaviour = "refuse";
+    const r = await flushWrites("u1", () => true);
+    expect(r.failed).toBe(1);
+    expect(readWrites("u1")[0]!.lastError).toContain("row-level security");
   });
 });

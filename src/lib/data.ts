@@ -1,7 +1,8 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
-import { isOfflineNow, readOfflineEntry, withOfflineFallback } from "./offline-cache";
+import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, withOfflineFallback, writeLinesMirror } from "./offline-cache";
+import { NEEDS_CONNECTION_PAGE, NeedsConnectionError } from "./offline-errors";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
@@ -301,9 +302,62 @@ async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
   queryOptions({
     queryKey: ["invoices_lines_since", fromIso ?? "all"],
-    queryFn: () => fetchInvoicesWithLines(fromIso),
+    queryFn: async (): Promise<Invoice[]> => {
+      const saved = async (): Promise<Invoice[] | undefined> => {
+        const mirror = await readLinesMirror();
+        if (!mirror) return undefined;
+        // The saved window has to start at or before the period asked for. A shorter window would
+        // show a smaller total with the same confidence as the real one, so it is refused instead.
+        if (!linesCoverPeriod(mirror.fromIso, fromIso)) return undefined;
+        markServedFromDevice("invoices_lines_since", mirror.savedAt);
+        return fromIso ? mirror.rows.filter((r) => r.created_at >= fromIso) : mirror.rows;
+      };
+      // With no connection, answer from the device at once: the request cannot finish, and the
+      // screen used to sit on its spinner waiting for it.
+      if (isOfflineNow()) {
+        const rows = await saved();
+        if (rows) return rows;
+        throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+      }
+      try {
+        return await fetchInvoicesWithLines(fromIso);
+      } catch (e) {
+        const rows = await saved();
+        if (rows) return rows;
+        throw e;
+      }
+    },
     staleTime: 30_000,
   });
+
+/**
+ * Whether the lines saved on the device can answer a period truthfully.
+ *
+ * The saved window starts at `mirrorFromIso` and runs to now. A period that starts before it is
+ * only partly saved, so it cannot be shown: a total that silently leaves out the first weeks is
+ * worse than a screen that says it needs the connection.
+ */
+export function linesCoverPeriod(mirrorFromIso: string | null, fromIso: string | null): boolean {
+  if (!mirrorFromIso) return true; // every line ever written was saved
+  if (!fromIso) return false; // "all" is never covered by a window
+  return fromIso >= mirrorFromIso;
+}
+
+/** How far back the lines kept on the device reach. The reports open with no connection inside it. */
+export const LINES_MIRROR_DAYS = 90;
+
+/**
+ * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
+ * and the uncosted screen open with no connection. A rep's own invoices are a small slice of this.
+ */
+export async function warmLinesMirror(userId: string, days = LINES_MIRROR_DAYS): Promise<void> {
+  if (!userId || isOfflineNow()) return;
+  const existing = await readLinesMirror(userId);
+  if (existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
+  const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const rows = await fetchInvoicesWithLines(from);
+  await writeLinesMirror(userId, rows, from);
+}
 
 /** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
 export const invoiceItemsQuery = () =>
@@ -731,8 +785,9 @@ export async function deleteQuotation(id: string) {
 export const visitsQuery = () =>
   queryOptions({ queryKey: ["visits"], queryFn: () => withOfflineFallback("visits", () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false), []) });
 
-export async function addVisit(v: { customer_id: string | null; customer_name: string; note: string | null }) {
-  const { error } = await fromAny("customer_visits").insert(v);
+export async function addVisit(v: { customer_id: string | null; customer_name: string; note: string | null }, clientId?: string) {
+  // The id comes from the device when the visit waited there, so a replay hits the same row.
+  const { error } = await fromAny("customer_visits").insert(clientId ? { id: clientId, ...v } : v);
   if (error) throw error;
 }
 

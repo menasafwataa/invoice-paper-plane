@@ -3,7 +3,10 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
-import { addVisit, partiesQuery, visitsQuery } from "@/lib/data";
+import { partiesQuery, visitsQuery } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import type { Visit } from "@/lib/types";
 import { usePendingInvoices } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
@@ -76,11 +79,19 @@ function Visits() {
   const mark = async (id: string, name: string) => {
     setBusy(id);
     try {
-      await addVisit({ customer_id: id, customer_name: name, note: null });
-      await qc.invalidateQueries({ queryKey: ["visits"] });
-      toast.success(t("سُجلت زيارة {name}", { name }));
-    } catch {
-      toast.error(t("تعذر تسجيل الزيارة — تأكد من الاتصال"));
+      // A rep records visits in the street, where the connection is the exception. The visit is
+      // kept on the device and sent the moment the network is back.
+      const outcome = await writeOrQueue({ op: "visit", args: { customer_id: id, customer_name: name, note: null } });
+      if (outcome === "queued") {
+        const row: Visit = { id: `local-${Date.now().toString(36)}`, customer_id: id, customer_name: name, note: null, visited_at: new Date().toISOString() };
+        qc.setQueryData<Visit[]>(["visits"], (old) => [row, ...(old ?? [])]);
+        toast.success(t("اتسجلت الزيارة على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+      } else {
+        await qc.invalidateQueries({ queryKey: ["visits"] });
+        toast.success(t("سُجلت زيارة {name}", { name }));
+      }
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر تسجيل الزيارة"));
     } finally {
       setBusy(null);
     }

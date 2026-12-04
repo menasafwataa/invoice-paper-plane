@@ -4,7 +4,9 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, deleteRow, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -21,7 +23,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
-import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
@@ -128,12 +129,17 @@ function PartiesPage() {
 
   const remove = async (p: Party) => {
     try {
-      await deleteRow(kind, p.id);
+      const outcome = await writeOrQueue({ op: "party_delete", args: { kind, id: p.id } });
+      if (outcome === "queued") {
+        qc.setQueryData<Party[]>([kind], (old) => (old ?? []).filter((x) => x.id !== p.id));
+        toast.success(t("هيتحذف أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: [kind] });
       refreshAfterMoneyChange(qc);
       toast.success(t("تم الحذف"));
     } catch (e) {
-      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب") : t("تعذر الحذف"));
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
     }
   };
 

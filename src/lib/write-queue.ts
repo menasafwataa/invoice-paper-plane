@@ -1,5 +1,13 @@
 import { supabase } from "@/integrations/supabase/client";
-import { NotAllowedError, addAdvance, deleteRow, saveExpense, savePayment, saveQuotation, updatePayment, upsertParty, upsertProduct } from "./data";
+import {
+  NotAllowedError, addAdvance, addVisit, deleteInvoice, deleteRow, saveExpense, savePayment, saveQuotation,
+  updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
+} from "./data";
+import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
+import { isNetworkFailure } from "./offline-errors";
+
+// Every screen that saves decides "the connection is down" the same way.
+export { isNetworkFailure };
 
 /**
  * Receipts, expenses, advances, quotations, products and parties saved with no connection wait
@@ -13,11 +21,17 @@ export type WriteOp =
   | { op: "payment"; args: Parameters<typeof savePayment>[0] }
   | { op: "payment_update"; args: { id: string; patch: Parameters<typeof updatePayment>[1] } }
   | { op: "payment_delete"; args: { id: string } }
-  | { op: "expense"; args: Parameters<typeof saveExpense>[0] }
+  | { op: "expense"; args: Parameters<typeof saveExpense>[0]; receiptKey?: string }
+  | { op: "expense_update"; args: { id: string; patch: Parameters<typeof updateExpense>[1] }; receiptKey?: string }
+  | { op: "expense_delete"; args: { id: string } }
   | { op: "advance"; args: Parameters<typeof addAdvance>[0] }
   | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
   | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1] } }
-  | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } };
+  | { op: "product_delete"; args: { id: string } }
+  | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } }
+  | { op: "party_delete"; args: { kind: Parameters<typeof upsertParty>[0]; id: string } }
+  | { op: "visit"; args: Parameters<typeof addVisit>[0] }
+  | { op: "invoice_delete"; args: { id: string } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -47,19 +61,12 @@ function writeAll(userId: string, q: QueuedWrite[]) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
 }
 
-/** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */
-export function isNetworkFailure(e: unknown): boolean {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
-  const err = e as { code?: string | null; message?: string } | null;
-  return !err?.code && /fetch|network|timeout|load failed|abort/i.test(String(err?.message ?? e));
-}
-
 /**
  * A queued voucher edit or delete names an existing row, so replaying it is safe: an edit sets the
  * same values again, and a delete of a row that is already gone counts as done (only on a replay,
  * so a refusal shown to someone online is still shown).
  */
-export async function runWrite(w: WriteOp, clientId: string, replay = false): Promise<void> {
+export async function runWrite(w: WriteOp, clientId: string, replay = false, userId?: string): Promise<void> {
   switch (w.op) {
     case "payment_update": return updatePayment(w.args.id, w.args.patch);
     case "payment_delete":
@@ -70,7 +77,52 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false): Pr
         throw e;
       }
     case "payment": return savePayment({ ...w.args, id: clientId });
-    case "expense": return saveExpense({ ...w.args, id: clientId });
+    case "expense": {
+      // The photo was taken with no connection: upload it now, then save the expense with its path.
+      let receiptPath = w.args.receipt_path ?? null;
+      if (w.receiptKey) {
+        const file = await getPendingReceipt(w.receiptKey);
+        if (file) {
+          if (!userId) throw new Error("not signed in");
+          receiptPath = await uploadReceipt(userId, file);
+          await dropPendingReceipt(w.receiptKey);
+        }
+      }
+      return saveExpense({ ...w.args, receipt_path: receiptPath, id: clientId });
+    }
+    case "expense_update": {
+      let patch = w.args.patch;
+      if (w.receiptKey) {
+        const file = await getPendingReceipt(w.receiptKey);
+        if (file) {
+          if (!userId) throw new Error("not signed in");
+          patch = { ...patch, receipt_path: await uploadReceipt(userId, file) };
+          await dropPendingReceipt(w.receiptKey);
+        }
+      }
+      return updateExpense(w.args.id, patch);
+    }
+    case "expense_delete":
+    case "product_delete":
+    case "party_delete": {
+      const table = w.op === "expense_delete" ? "expenses" : w.op === "product_delete" ? "products" : w.args.kind;
+      try {
+        return await deleteRow(table as "expenses" | "products" | "customers" | "suppliers", w.args.id);
+      } catch (e) {
+        // A replay of a delete that already went through finds nothing left to delete.
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    }
+    case "visit": return addVisit(w.args, clientId);
+    case "invoice_delete":
+      try {
+        return await deleteInvoice(w.args.id);
+      } catch (e) {
+        // The invoice was already removed by the first attempt whose answer was lost.
+        if (replay && /not found/i.test(String((e as Error)?.message ?? ""))) return;
+        throw e;
+      }
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
     case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
@@ -86,14 +138,14 @@ const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "
  */
 export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   const clientId = newId();
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
   try {
     if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-    await runWrite(w, clientId);
+    await runWrite(w, clientId, false, uid ?? undefined);
     return "saved";
   } catch (e) {
     if (!isNetworkFailure(e)) throw e;
-    const { data } = await supabase.auth.getSession();
-    const uid = data.session?.user.id;
     if (!uid) throw e;
     writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
     return "queued";
@@ -110,7 +162,7 @@ export async function flushWrites(userId: string, isOnline: () => boolean = () =
   for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     try {
-      await runWrite(entry, entry.clientId, true);
+      await runWrite(entry, entry.clientId, true, userId);
       q = q.filter((x) => x.qid !== entry.qid);
       writeAll(userId, q);
       sent++;
