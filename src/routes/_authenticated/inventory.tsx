@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -45,6 +47,7 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 
 function Inventory() {
   const { data: products } = useSuspenseQuery(productsQuery());
+  const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -110,10 +113,10 @@ function Inventory() {
       <PageHeader title={t("المخزون")} />
       <div className="grid grid-cols-3 gap-2">
         <Link to="/products" className="block">
-          <Stat label={t("عدد الأصناف")} value={String(products.length)} />
+          <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("قيمة المخزون")} value={formatMoney(value)} />
+          <Stat label={t("قيمة المخزون")} value={productsMissing ? "—" : formatMoney(value)} />
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
           <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
@@ -176,7 +179,7 @@ function Inventory() {
             </Link>
           );
         })}
-        {filtered.length === 0 && <EmptyState>{lowOnly ? t("مفيش أصناف وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>}
+        {filtered.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
   );

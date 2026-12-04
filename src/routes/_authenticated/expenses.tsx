@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { openExternal } from "@/lib/native-bridge";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -40,6 +42,8 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 
 function ExpensesPage() {
   const { data: expenses } = useSuspenseQuery(expensesQuery());
+  // A total of zero from a list that never downloaded is the lie this screen must not tell.
+  const expensesMissing = useNotLoaded("expenses");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");
@@ -182,7 +186,7 @@ function ExpensesPage() {
       <PageHeader back title={t("المصروفات")} />
       <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
-        <p className="font-display text-3xl font-extrabold">{formatMoney(total)}</p>
+        <p className="font-display text-3xl font-extrabold">{expensesMissing ? "—" : formatMoney(total)}</p>
       </div>
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} /></div>
@@ -222,7 +226,7 @@ function ExpensesPage() {
             <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}
-        {shown.length === 0 && <EmptyState>{t("لا توجد مصروفات")}</EmptyState>}
+        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <EmptyState>{t("لا توجد مصروفات")}</EmptyState>)}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

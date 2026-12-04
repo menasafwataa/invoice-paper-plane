@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -57,6 +59,7 @@ function Statement() {
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const invoicesMissing = useNotLoaded("invoices");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const { pay: openPay } = Route.useSearch();
@@ -341,7 +344,7 @@ function Statement() {
             <div key={i} className={cls}>{body}</div>
           );
         })}
-        {rows.length === 0 && <EmptyState>{t("لا توجد حركات")}</EmptyState>}
+        {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("لا توجد حركات")}</EmptyState>)}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">

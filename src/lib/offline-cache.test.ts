@@ -75,6 +75,25 @@ describe("a list the device has nothing for", () => {
     expect(isNotLoaded("payments")).toBe(true);
   });
 
+  it("is not written to the mirror as if it were the real list", async () => {
+    const qc = new QueryClient();
+    const out = await withOfflineFallback(
+      "products",
+      async () => {
+        throw new Error("no network");
+      },
+      [] as unknown[],
+    );
+    expect(out).toEqual([]);
+    qc.setQueryData(["products"], []);
+    const stop = persistOfflineCache(qc, USER);
+    await new Promise((r) => setTimeout(r, 900)); // the mirror save is debounced by 600ms
+    stop();
+    // Nothing saved, so the next start says the list is not downloaded instead of "no products".
+    expect(await readOfflineEntry<unknown[]>("products", USER)).toBeUndefined();
+    expect(isNotLoaded("products")).toBe(true);
+  });
+
   it("stops saying so once a saved copy answers", async () => {
     await withOfflineFallback(
       "expenses",

@@ -6,6 +6,8 @@ import { activityQuery, teamQuery } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -43,6 +45,8 @@ function entityIcon(entity: string) {
 function ActivityPage() {
   const { data: entries } = useSuspenseQuery(activityQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
+  // Without the team list every role reads as "rep", which would refuse the screen to its owner.
+  const teamMissing = useNotLoaded("team");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
 
   const me = team?.me ?? null;
@@ -54,6 +58,14 @@ function ActivityPage() {
   };
   const list = entries.filter((e) => filter === "all" || e.entity === filter);
 
+  if (teamMissing) {
+    return (
+      <div>
+        <PageHeader back title={t("سجل النشاط")} />
+        <NotLoadedState what={t("سجل النشاط")} queryKey={["team"]} />
+      </div>
+    );
+  }
   if (!isAdmin) {
     return (
       <div>

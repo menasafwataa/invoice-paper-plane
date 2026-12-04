@@ -18,6 +18,8 @@ import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { NumberField } from "@/components/app/NumberField";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
@@ -84,13 +86,19 @@ type Method = (typeof METHODS)[number]["key"];
 
 /** Old invoices of the same side (sale/purchase), newest first, for the import picker. */
 function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: string; invoices: Invoice[]; isPurchase: boolean; onPick: (inv: Invoice) => void }) {
+  const invoicesMissing = useNotLoaded("invoices");
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
   const q = search.trim().toLowerCase();
   const list = invoices
     .filter((i) => wanted.includes(i.invoice_type))
     .filter((i) => !q || `${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q))
     .slice(0, 30);
-  if (list.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير سابقة")}</p>;
+  if (list.length === 0)
+    return invoicesMissing ? (
+      <NotLoadedState what={t("الفواتير السابقة")} queryKey={["invoices"]} />
+    ) : (
+      <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير سابقة")}</p>
+    );
   return (
     <div className="mt-2 space-y-1.5">
       {list.map((inv) => (

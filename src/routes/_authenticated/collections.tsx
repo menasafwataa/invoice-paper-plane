@@ -152,7 +152,7 @@ function CollectionsLoaded() {
       <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold">
-          {formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
+          {notLoaded ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         <p className="mt-1 text-[11px] opacity-75">

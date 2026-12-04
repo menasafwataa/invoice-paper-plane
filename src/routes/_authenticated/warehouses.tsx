@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -41,6 +43,9 @@ function WarehousesPage() {
   const { data: warehouses } = useSuspenseQuery(warehousesQuery());
   const { data: stock } = useSuspenseQuery(stockQuery());
   const { data: transfers } = useSuspenseQuery(transfersQuery());
+  const warehousesMissing = useNotLoaded("warehouses");
+  const stockMissing = useNotLoaded("product_stock");
+  const transfersMissing = useNotLoaded("stock_transfers");
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -168,7 +173,7 @@ function WarehousesPage() {
                   {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
                 </p>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatMoney(totalQty) })}</span>
+                  <span className="text-xs text-muted-foreground">{stockMissing ? "—" : t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatMoney(totalQty) })}</span>
                   {isAdmin && w.kind === "vehicle" && (
                     <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
                   )}
@@ -185,12 +190,14 @@ function WarehousesPage() {
                   {lines.length > 8 && <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: lines.length - 8 })}</li>}
                 </ul>
               ) : (
-                <p className="mt-2 text-xs text-muted-foreground">{t("لا يوجد رصيد في هذا المخزن")}</p>
+                <p className="mt-2 text-xs font-semibold text-warning">
+                  {stockMissing ? t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.") : t("لا يوجد رصيد في هذا المخزن")}
+                </p>
               )}
             </div>
           );
         })}
-        {warehouses.length === 0 && <EmptyState>{t("لا توجد مخازن بعد")}</EmptyState>}
+        {warehouses.length === 0 && (warehousesMissing ? <NotLoadedState what={t("المخازن")} queryKey={["warehouses"]} /> : <EmptyState>{t("لا توجد مخازن بعد")}</EmptyState>)}
       </div>
 
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("آخر التحويلات")}</h2>
@@ -204,7 +211,7 @@ function WarehousesPage() {
             <p className="text-xs text-muted-foreground">{formatDateTime(tr.created_at)}</p>
           </div>
         ))}
-        {transfers.length === 0 && <EmptyState>{t("لا توجد تحويلات بعد")}</EmptyState>}
+        {transfers.length === 0 && (transfersMissing ? <NotLoadedState what={t("التحويلات")} queryKey={["stock_transfers"]} /> : <EmptyState>{t("لا توجد تحويلات بعد")}</EmptyState>)}
       </div>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

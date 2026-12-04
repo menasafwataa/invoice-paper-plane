@@ -539,7 +539,7 @@ export function inventoryPagesHtml(
 }
 
 /** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */
-export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number): string {
+export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number | null): string {
   const id = identityOf(settings);
   const cur = escapeHtml(settings?.currency);
   const isReceipt = payment.party_type === "customer";
@@ -547,17 +547,21 @@ export function voucherHtml(settings: AppSettings | null, payment: Payment, part
   // did, and where it left the account. A payment always moves the balance down by its own amount,
   // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
   const amount = Number(payment.amount) || 0;
-  const after = Number(balanceAfter) || 0;
-  const before = after + amount;
+  const after = balanceAfter === null ? null : Number(balanceAfter) || 0;
+  const before = after === null ? null : after + amount;
   const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
   const meta: Array<[string, string]> = [
     [t("التاريخ"), pstamp(payment.created_at)],
     [isReceipt ? t("استلمنا من") : t("دفعنا إلى"), escapeHtml(partyName)],
   ];
+  // With no invoice list on the device the account figures are unknown, and a paper that prints
+  // zeros for them is worse than one that leaves them out.
   const account =
-    moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
-    moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
-    moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
+    after === null || before === null
+      ? moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount)
+      : moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
+        moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
+        moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
   // How the money arrived, when the record knows: a cheque or a transfer also carries its number.
   const method = payment.method ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method))) : "";
   const reference = payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";

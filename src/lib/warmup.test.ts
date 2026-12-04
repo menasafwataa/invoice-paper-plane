@@ -3,7 +3,14 @@ import type { QueryClient } from "@tanstack/react-query";
 import { OFFLINE_KEYS } from "./offline-cache";
 import { WARM_STEPS, markWarmed, needsWarmUp, startWarmUp, warmStateSnapshot } from "./warmup";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+// The invoice-items step works on the device rather than through the query client, so it is
+// stubbed here: this test is about the walk, not about that download.
+vi.mock("./data", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./data")>();
+  return { ...actual, warmLinesMirror: vi.fn(async () => undefined) };
+});
 
 describe("filling the device", () => {
   beforeEach(() => localStorage.clear());
@@ -32,8 +39,10 @@ describe("filling the device", () => {
 
     await startWarmUp(qc, "u-1");
 
-    expect(seen).toHaveLength(WARM_STEPS.length);
-    expect(needsWarmUp("u-1")).toBe(false);
+    expect(seen).toHaveLength(WARM_STEPS.length - 1);
+    // One list was lost, so this is not a filled device: the next start must try again instead of
+    // remembering a run that left the app empty.
+    expect(needsWarmUp("u-1")).toBe(true);
     expect(warmStateSnapshot()).toMatchObject({
       running: false,
       done: WARM_STEPS.length,

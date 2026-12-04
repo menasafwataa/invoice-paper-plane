@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -34,7 +36,10 @@ function kindIcon(kind: string) {
 
 function NotificationsPage() {
   const { data: notifications } = useSuspenseQuery(notificationsQuery());
+  const notificationsMissing = useNotLoaded("notifications");
   const { data: team } = useSuspenseQuery(teamQuery());
+  // Without the team list every role reads as "rep", which would refuse the screen to its owner.
+  const teamMissing = useNotLoaded("team");
   const qc = useQueryClient();
 
   const me = team?.me ?? null;
@@ -51,6 +56,14 @@ function NotificationsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.user_id, isAdmin, notifications.length]);
 
+  if (teamMissing) {
+    return (
+      <div>
+        <PageHeader back title={t("التنبيهات")} />
+        <NotLoadedState what={t("التنبيهات")} queryKey={["team"]} />
+      </div>
+    );
+  }
   if (!isAdmin) {
     return (
       <div>
@@ -77,7 +90,7 @@ function NotificationsPage() {
             </div>
           );
         })}
-        {notifications.length === 0 && <EmptyState>{t("لا توجد تنبيهات بعد")}</EmptyState>}
+        {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>{t("لا توجد تنبيهات بعد")}</EmptyState>)}
       </div>
     </div>
   );

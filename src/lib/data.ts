@@ -182,6 +182,18 @@ export const productMovementsQuery = (productId: string) =>
   queryOptions({
     queryKey: ["product_movements", productId],
     queryFn: async (): Promise<Invoice[]> => {
+      // With no connection, the lines kept for the reports answer for this item too: the movement
+      // list is the item's history, and the screen must not sit on a spinner waiting for a request
+      // that cannot finish.
+      if (isOfflineNow()) {
+        const mirror = await readLinesMirror();
+        if (mirror) {
+          return mirror.rows
+            .filter((r) => (r.invoice_items ?? []).some((it) => it.product_id === productId))
+            .map((r) => ({ ...r, invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId) }));
+        }
+        throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+      }
       const pageSize = 1000;
       const out: Invoice[] = [];
       for (let from = 0; ; from += pageSize) {
@@ -361,10 +373,10 @@ export const LINES_MIRROR_DAYS = 90;
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
  * and the uncosted screen open with no connection. A rep's own invoices are a small slice of this.
  */
-export async function warmLinesMirror(userId: string, days = LINES_MIRROR_DAYS): Promise<void> {
+export async function warmLinesMirror(userId: string, days = LINES_MIRROR_DAYS, force = false): Promise<void> {
   if (!userId || isOfflineNow()) return;
   const existing = await readLinesMirror(userId);
-  if (existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
+  if (!force && existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
   for (const d of [days, 30, 7]) {
@@ -425,6 +437,13 @@ export const paymentsQuery = () =>
 export const expensesQuery = () =>
   queryOptions({ queryKey: ["expenses"], queryFn: () => withOfflineFallback("expenses", () => fetchAllRows<Expense>("expenses", "*", "created_at", false), [] as Expense[]) });
 
+/** An invoice with its lines from the 90-day copy kept for the reports, when it is in it. */
+async function invoiceFromLinesMirror(id: string): Promise<Invoice | undefined> {
+  const mirror = await readLinesMirror();
+  const row = mirror?.rows.find((r) => r.id === id);
+  return row && Array.isArray((row as { invoice_items?: unknown }).invoice_items) ? row : undefined;
+}
+
 export const invoiceQuery = (id: string) =>
   queryOptions({
     queryKey: ["invoice", id],
@@ -432,7 +451,10 @@ export const invoiceQuery = (id: string) =>
       // With no connection, answer from the saved copy instead of waiting on a request that cannot
       // finish: a request that hangs (a tunnel, a dead network) leaves the invoice screen spinning.
       if (isOfflineNow()) {
-        const saved = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
+        const saved =
+          (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
+          (await invoiceFromLinesMirror(id)) ??
+          (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
         if (saved) return saved;
       }
       try {
@@ -442,7 +464,10 @@ export const invoiceQuery = (id: string) =>
       } catch (e) {
         if (isOfflineNow()) {
           // The copy saved when the invoice was opened carries its lines; the list is headers only.
-          const cached = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
+          const cached =
+            (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
+            (await invoiceFromLinesMirror(id)) ??
+            (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
           if (cached) return cached;
         }
         throw e;
@@ -735,6 +760,11 @@ export const productTransfersQuery = (productId: string) =>
   queryOptions({
     queryKey: ["stock_transfers", "product", productId],
     queryFn: async (): Promise<StockTransfer[]> => {
+      // The device's copy of the transfers answers when there is no connection.
+      if (isOfflineNow()) {
+        const saved = (await readOfflineEntry<StockTransfer[]>("stock_transfers")) ?? [];
+        return saved.filter((t) => t.product_id === productId);
+      }
       const { data, error } = await fromAny("stock_transfers").select("*").eq("product_id", productId).order("created_at", { ascending: false }).limit(500);
       if (error) throw error;
       return (data ?? []) as StockTransfer[];
