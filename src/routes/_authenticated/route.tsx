@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
+import { SyncChip } from "@/components/app/SyncChip";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
@@ -223,6 +224,7 @@ function AppLayout() {
     <div className="mx-auto min-h-screen max-w-lg px-4">
       <main className={showTabs ? "pb-24" : "pb-6"}>
         <StaleDataBanner />
+        <SyncChip />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}

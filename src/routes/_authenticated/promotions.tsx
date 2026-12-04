@@ -9,6 +9,8 @@ import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
@@ -33,6 +35,7 @@ type Kind = "percent" | "amount" | "bonus";
 function Promotions() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: promos } = useSuspenseQuery(promotionsQuery());
+  const notLoaded = useNotLoaded("promotions");
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
@@ -93,7 +96,11 @@ function Promotions() {
         </div>
       )}
       {promos.length === 0 ? (
-        <EmptyState>{isAdmin ? t("لا توجد عروض. أضف أول عرض كميات من النموذج أعلاه.") : t("لا توجد عروض. المدير لم يضف عروضا بعد.")}</EmptyState>
+        notLoaded ? (
+          <NotLoadedState what={t("عروض الكميات")} queryKey={["promotions"]} />
+        ) : (
+          <EmptyState>{isAdmin ? t("لا توجد عروض. أضف أول عرض كميات من النموذج أعلاه.") : t("لا توجد عروض. المدير لم يضف عروضا بعد.")}</EmptyState>
+        )
       ) : (
         <div className="mt-3 space-y-2">
           {promos.map((p) => (
