@@ -6,7 +6,9 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty } from "@/lib/types";
-import { addWarehouse, productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
+import { productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
+import { useWarehousesWithPending } from "@/lib/pending";
+import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -40,7 +42,8 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
 });
 
 function WarehousesPage() {
-  const { data: warehouses } = useSuspenseQuery(warehousesQuery());
+  // A warehouse made with no signal is in the list, and in every picker, at once.
+  const warehouses = useWarehousesWithPending();
   const { data: stock } = useSuspenseQuery(stockQuery());
   const { data: transfers } = useSuspenseQuery(transfersQuery());
   const warehousesMissing = useNotLoaded("warehouses");
@@ -100,11 +103,11 @@ function WarehousesPage() {
     if (!whName.trim()) return void toast.error(t("اكتب اسم المخزن"));
     setBusy(true);
     try {
-      await addWarehouse(whName.trim(), whMember || null);
-      await qc.invalidateQueries({ queryKey: ["warehouses"] });
+      const outcome = await writeOrQueue({ op: "warehouse", args: { name: whName.trim(), memberId: whMember || null } });
+      void qc.invalidateQueries({ queryKey: ["warehouses"] }).catch(() => undefined);
       setAddOpen(false);
       setWhName("");
-      toast.success(t("تم إنشاء المخزن"));
+      toast.success(outcome === "queued" ? t("اتحفظ المخزن على الجهاز — هيتضاف أول ما النت يرجع") : t("تم إنشاء المخزن"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
     } finally {

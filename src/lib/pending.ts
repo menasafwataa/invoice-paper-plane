@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { expensesQuery, invoicesQuery, partyBalancesQuery, paymentsQuery, productsQuery } from "./data";
+import { expensesQuery, invoicesQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
-import type { Expense, Invoice, Payment, Product } from "./types";
+import type { Expense, Invoice, Payment, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & { pending: true; localId: string; lastError?: string | undefined };
@@ -134,6 +134,38 @@ export function usePendingPayments(): Payment[] {
 export function usePendingExpenses(): Expense[] {
   const writes = useQueuedWrites();
   return useMemo(() => pendingAsExpenses(writes), [writes]);
+}
+
+/** Warehouses made on the device: they belong in the list and in every picker at once. */
+export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
+  return writes
+    .filter((w) => w.op === "warehouse")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "warehouse" }>).args;
+      return { id: w.clientId, name: args.name, kind: "vehicle" as const, member_id: args.memberId, created_at: new Date(w.createdAt).toISOString() };
+    });
+}
+
+export function usePendingWarehouses(): Warehouse[] {
+  const writes = useQueuedWrites();
+  return useMemo(() => pendingAsWarehouses(writes), [writes]);
+}
+
+/** Every warehouse, including the ones still on the device. */
+export function useWarehousesWithPending(): Warehouse[] {
+  const { data } = useSuspenseQuery(warehousesQuery());
+  const pending = usePendingWarehouses();
+  return useMemo(() => (pending.length ? [...data, ...pending] : data), [data, pending]);
+}
+
+/** Counted quantities from approved stocktakes that have not reached the server yet. */
+export function usePendingStockCounts(): Map<string, number> {
+  const writes = useQueuedWrites();
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
+    return map;
+  }, [writes]);
 }
 
 /** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */

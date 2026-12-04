@@ -40,6 +40,18 @@ export function isNetworkFailure(e: unknown): boolean {
 
 /** The words for an action that needs the connection. Arabic is the key, like every other string. */
 export const NEEDS_CONNECTION = "العملية دي محتاجة نت — جرّب لما الشبكة ترجع";
+/** The words for a record that did not reach the server, in the app's own language. */
+export const SEND_FAILED = "فشل الإرسال — بيحاول تاني لوحده";
+
+/**
+ * What a person may read about a failed save: Arabic if the app wrote it, and never a raw
+ * exception. "TypeError: Failed to fetch" is a developer string, not a message to a rep.
+ */
+export function userFacingError(e: unknown): string {
+  const msg = String((e as Error)?.message ?? e ?? "");
+  return /[\u0600-\u06FF]/.test(msg) ? msg.slice(0, 200) : SEND_FAILED;
+}
+
 /** The words for a screen whose figures are not on the device. */
 export const NEEDS_CONNECTION_PAGE = "الصفحة دي محتاجة نت";
 

@@ -1,4 +1,8 @@
 import type { InvoiceItem } from "./types";
+import { isNetworkFailure, userFacingError } from "./offline-errors";
+
+/** A lost connection is the normal case offline, not a failure worth putting on the card. */
+const note = (e: unknown): string | undefined => (isNetworkFailure(e) ? undefined : userFacingError(e));
 import type { NewInvoice } from "./data";
 
 /**
@@ -138,7 +142,8 @@ export async function flushQueue(
         updated++;
       } catch (e) {
         failed++;
-        queue = queue.map((q) => (q.localId === entry.localId ? { ...q, attempts: q.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : q));
+        const why = note(e);
+        queue = queue.map((q) => (q.localId === entry.localId ? ({ ...q, attempts: q.attempts + 1, lastError: why } as QueuedInvoice) : q));
         write(userId, queue);
         if (!isOnline()) break;
       }
