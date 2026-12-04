@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileInput, Plus, ScanLine, TrendingDown, Trash2, Wallet } from "lucide-react";
+import { Calculator as CalculatorIcon, Copy, FileDown, FileInput, FilePlus2, Plus, Printer, ScanLine, Search, StickyNote, TrendingDown, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
@@ -13,7 +13,7 @@ import { rememberInvoice } from "@/lib/invoice-cache";
 import { customerCreditStatus, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
-import { balanceSide } from "@/lib/share";
+import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
@@ -22,6 +22,8 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
+import { printDoc } from "@/lib/print-doc";
+import { Calculator } from "@/components/app/Calculator";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,20 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { useInvoicesWithPending, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+
+/** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
+function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col items-center gap-0.5 rounded-lg py-1 text-muted-foreground active:bg-muted"
+    >
+      {children}
+      <span className="text-[9px] font-semibold leading-3">{label}</span>
+    </button>
+  );
+}
 
 type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
 const KINDS: Kind[] = ["sale", "purchase", "sale_return", "purchase_return", "quote"];
@@ -458,6 +474,142 @@ function NewInvoice() {
     return true;
   };
 
+  // ---- The tool row under the totals ------------------------------------------------
+  // Seven small tools, in his order, each doing its own job. Nothing here blocks a sale: a tool that
+  // cannot do its thing says so and leaves the invoice exactly as it was.
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  const nextNew = useRef(false);
+
+  /** «فاتورة أخرى»: this one is saved, so the screen empties itself for the next customer. */
+  const resetForNext = () => {
+    setItems([]);
+    setPartyId(null);
+    setPartyName("");
+    setPaid(0);
+    setDiscount(0);
+    setDiscountPct(false);
+    setExtras([]);
+    setNotes("");
+    setProductSearch("");
+    setPick(null);
+    setPickQty("");
+    setPickPrice("");
+    saveKey.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  };
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupSearched, setLookupSearched] = useState(false);
+
+  /** What is on the form right now, shaped like a saved invoice, so print and PDF can read it. */
+  const draftInvoice = (): Invoice =>
+    ({
+      id: editing?.id ?? "draft",
+      number: editing?.number ?? null,
+      invoice_type: kind,
+      party_id: partyId,
+      party_name: noParty ? null : partyName.trim() || null,
+      party_phone: null,
+      subtotal,
+      discount: discountValue,
+      extra_charges: extraLines.length ? extraLines : null,
+      extra_total: extraTotal,
+      total,
+      paid_amount: 0,
+      notes: notes.trim() || null,
+      stock_applied: false,
+      created_at: editing?.created_at ?? new Date().toISOString(),
+    }) as Invoice;
+
+  const doPrint = async () => {
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    try {
+      const inv = draftInvoice();
+      await printDoc(invoiceHtml(inv, items, settings, undefined, "a4"), { text: invoiceText(inv, settings) });
+    } catch {
+      toast.error(t("تعذر فتح الطباعة"));
+    }
+  };
+
+  const doPdf = async () => {
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    try {
+      const inv = draftInvoice();
+      const { file } = await sharePdf(
+        invoiceHtml(inv, items, settings, undefined, "a4"),
+        t("فاتورة-{v0}.pdf", { v0: inv.number ?? t("جديدة") }),
+        "a4",
+      );
+      if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+    } catch {
+      toast.error(t("تعذر إنشاء ملف الفاتورة"));
+    }
+  };
+
+  /**
+   * The same goods on a fresh invoice: the lines stay, the customer, the paid amount and the note are
+   * the old invoice's business. A saved invoice is copied through its own id, so nothing is invented.
+   */
+  const copyLines = () => {
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    if (editing) {
+      navigate({ to: "/new-invoice", search: { type: kind, copy: editing.id } });
+      return;
+    }
+    setItems((list) => list.map((it) => ({ ...it })));
+    setPartyId(null);
+    setPartyName("");
+    setPaid(0);
+    setDiscount(0);
+    setDiscountPct(false);
+    setExtras([]);
+    setNotes("");
+    saveKey.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    toast.success(t("تم نسخ البنود في فاتورة جديدة"));
+  };
+
+  /** Save this one, then stand in front of a clean form for the next customer. */
+  const anotherInvoice = () => {
+    if (items.length === 0) {
+      navigate({ to: "/new-invoice", search: { type: kind }, replace: true });
+      return;
+    }
+    nextNew.current = true;
+    void save();
+  };
+
+  /**
+   * Every time he bought what he typed, from supplier invoices only: the sale invoice in front of him
+   * is where the question is asked, and the answer is what the item cost him, from whom, and when.
+   * Newest first, and the date reads the way it does on the paper: dd-mm-yyyy.
+   */
+  const purchaseRows = useMemo(() => {
+    const q = lookupQuery.trim().toLowerCase();
+    if (!q) return [] as Array<{ party: string; when: string; date: string; price: number }>;
+    const rows: Array<{ party: string; when: string; date: string; price: number }> = [];
+    const pad = (n: number) => String(n).padStart(2, "0");
+    for (const inv of lineInvoices) {
+      if (inv.invoice_type !== "purchase") continue;
+      const day = new Date(inv.created_at);
+      const date = `${pad(day.getDate())}-${pad(day.getMonth() + 1)}-${day.getFullYear()}`;
+      for (const it of inv.invoice_items ?? []) {
+        if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
+        rows.push({ party: inv.party_name ?? "", when: inv.created_at, date, price: Number(it.price) || 0 });
+      }
+    }
+    return rows.sort((a, b) => (a.when < b.when ? 1 : -1));
+  }, [lookupQuery, lineInvoices]);
+
   const save = async () => {
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
@@ -577,6 +729,11 @@ function NewInvoice() {
           const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
           toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
+          if (nextNew.current) {
+            nextNew.current = false;
+            resetForNext();
+            return;
+          }
           navigate({ to: "/invoices" });
           return;
         }
@@ -618,6 +775,14 @@ function NewInvoice() {
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
+      if (nextNew.current) {
+        // «فاتورة أخرى»: this one is saved, so the next customer gets a clean form.
+        nextNew.current = false;
+        resetForNext();
+        navigate({ to: "/new-invoice", search: { type: kind }, replace: true });
+        void qc.invalidateQueries();
+        return;
+      }
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
@@ -945,10 +1110,118 @@ function NewInvoice() {
               </div>
             )}
           </div>
+
+          {/* His seven tools, right to left in the order he gave them, each with its own word. */}
+          <div className="mt-2 grid grid-cols-7 gap-1">
+            <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
+              <CalculatorIcon className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("طباعة")} onClick={() => void doPrint()}>
+              <Printer className="size-5" />
+            </ToolButton>
+            <ToolButton label="PDF" onClick={() => void doPdf()}>
+              <FileDown className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("ملحوظة")} onClick={() => setNoteOpen(true)}>
+              <StickyNote className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
+              <Search className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("نسخ البنود")} onClick={copyLines}>
+              <Copy className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("فاتورة أخرى")} onClick={anotherInvoice}>
+              <FilePlus2 className="size-5" />
+            </ToolButton>
+          </div>
         </div>
       </div>
 
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />
+
+      {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
+      <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-2xl p-4">
+          <DialogTitle className="text-start text-base font-bold">{t("ملحوظة أسفل الفاتورة")}</DialogTitle>
+          <Textarea
+            autoFocus
+            className="min-h-24"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t("تطبع تحت الفاتورة")}
+          />
+          <Button className="gbtn h-11 w-full" onClick={() => setNoteOpen(false)}>
+            {t("تم")}
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+            {/* What the item cost him, from whom, and when: a sale is priced from the supplier invoices. */}
+      <Dialog
+        open={lookupOpen}
+        onOpenChange={(v) => {
+          setLookupOpen(v);
+          if (!v) {
+            setLookupQuery("");
+            setLookupSearched(false);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-xl border-2 border-[#5b8c2a] p-4">
+          <DialogTitle className="text-center text-sm font-bold text-blue-700">
+            {t("الاستعلام عن سعر شراء صنف (من فواتير الموردين)")}
+          </DialogTitle>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setLookupSearched(true);
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-xs font-bold">{t("اسم الصنف")}</span>
+              <Input
+                className="h-11 flex-1"
+                value={lookupQuery}
+                onChange={(e) => {
+                  setLookupQuery(e.target.value);
+                  setLookupSearched(false);
+                }}
+                placeholder={t("اسم الصنف")}
+              />
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <Button type="submit" className="gbtn h-11 w-32">
+                {t("بحث")}
+              </Button>
+              <Button type="button" variant="outline" className="h-11 w-32" onClick={() => setLookupOpen(false)}>
+                {t("إلغاء")}
+              </Button>
+            </div>
+          </form>
+          {lookupSearched && (
+            <div className="max-h-[45vh] overflow-y-auto">
+              {purchaseRows.length === 0 ? (
+                <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                  {t("مفيش مشتريات مسجلة للصنف ده")}
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {purchaseRows.map((r, i) => (
+                    <li key={i} className="flex items-center justify-between gap-2 px-1 py-2 text-sm">
+                      <span className="truncate font-semibold">{r.party || t("بدون مورد")}</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">({r.date})</span>
+                      <span className="shrink-0 font-bold tabular-nums">({formatMoney(r.price)})</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
         <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-[#5b8c2a]">
@@ -1033,7 +1306,7 @@ function NewInvoice() {
             {!noParty && selected && <Row label={t("الحساب الحالي")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(balanceAfter)} /></Row>}
             <div>
               <p className="lbl">{t("ملاحظات")}</p>
-              <Textarea className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظات إضافية...")} />
+              <Textarea ref={notesRef} className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظات إضافية...")} />
             </div>
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
               <Button className="gbtn h-11" onClick={save} disabled={saving}>{saving ? t("جارٍ الحفظ...") : t("حفظ")}</Button>
