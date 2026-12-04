@@ -789,18 +789,20 @@ function NewInvoice() {
       </form>
 
       {/*
-        The columns are fixed, not guessed by the browser: on a phone the name column used to eat
-        whatever it liked and the quantity and price boxes ended up two digits wide, so a price of
-        100.00 showed as "00". These widths leave room for 99999 in the quantity and 999999.99 in
-        the price at 13px, and the name column takes the rest.
+        The columns are fixed in pixels, not guessed by the browser and not percentages: on a phone
+        the name column used to eat whatever it liked and the number columns ended up two digits
+        wide, so a price of 100.00 showed as "00". Six digits are the floor he asked for, so every
+        number column is wide enough for 999999 with two decimals and a thousands separator at 11px,
+        with no wrapping: the number cells never break a figure onto a second line. The name column
+        takes whatever is left.
       */}
       <table className="items screen w-full">
         <colgroup>
-          <col style={{ width: "7%" }} />
+          <col style={{ width: 22 }} />
           <col />
-          <col style={{ width: "18%" }} />
-          <col style={{ width: "27%" }} />
-          <col style={{ width: "18%" }} />
+          <col style={{ width: 52 }} />
+          <col style={{ width: 76 }} />
+          <col style={{ width: 80 }} />
         </colgroup>
         <thead>
           <tr className="text-[11px] text-muted-foreground">
@@ -856,21 +858,43 @@ function NewInvoice() {
                 </td>
                 <td className="px-0.5 py-1 align-middle">
                   <NumberField
-                    className="!h-8 !px-0.5 text-center !text-[12px] tabular-nums"
+                    className="!h-8 !px-0.5 text-center !text-[11px] tabular-nums"
                     value={Number(it.qty) || 0}
                     onValue={(v) => setQty(idx, v)}
                     aria-label={t("الكمية")}
                   />
                 </td>
-                <td className="px-0.5 py-1 align-middle">
+                <td className={`relative px-0.5 py-1 align-middle ${costWarn ? "bg-warning/50" : ""}`}>
+                  {/* Selling under the purchase price is a normal case for him: an item can be slow
+                      and he clears it at a loss on purpose. So this is a mark, not a gate: it says
+                      the price is under what the item cost, it never blocks adding the line or
+                      saving, and it clears itself the moment the price goes above the cost. The
+                      warning that pops up is short; this is the part that stays. */}
+                  {costWarn && (
+                    <span
+                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning text-[10px] font-bold leading-none text-warning-foreground shadow"
+                      aria-hidden
+                    >
+                      !
+                    </span>
+                  )}
                   <NumberField
-                    className="!h-8 !px-0.5 text-center !text-[12px] tabular-nums"
+                    className={`!h-8 !px-0.5 text-center !text-[11px] tabular-nums ${costWarn ? "!border-warning !bg-warning/30" : ""}`}
                     value={Number(it.price) || 0}
-                    onValue={(v) => setPrice(idx, v)}
+                    onValue={(v) => {
+                      setPrice(idx, v);
+                      const warn = priceVsCost(v, lineCost(it, costByProduct), Number(it.discount) || 0);
+                      if (warn) {
+                        toast.warning(
+                          t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),
+                          { id: "price-below-cost", duration: 2000 },
+                        );
+                      }
+                    }}
                     aria-label={t("السعر")}
                   />
                 </td>
-                <td className="px-0.5 py-1 text-[11px] font-semibold leading-tight break-words align-middle">{formatMoney(it.total)}</td>
+                <td className="whitespace-nowrap px-0.5 py-1 text-[11px] font-semibold leading-tight tabular-nums align-middle">{formatMoney(it.total)}</td>
               </tr>
             );
           })}
@@ -887,13 +911,13 @@ function NewInvoice() {
           <table className="items mb-2 w-full">
             <tbody>
               <tr className="tot">
-                <td>{formatMoney(total)}</td>
-                <td style={{ width: 70 }}>{formatMoney(qtyTotal)}</td>
+                <td className="whitespace-nowrap tabular-nums">{formatMoney(total)}</td>
+                <td style={{ width: 70 }} className="whitespace-nowrap tabular-nums">{formatMoney(qtyTotal)}</td>
                 <td style={{ width: "40%" }}>{t("الاجمالي")}</td>
               </tr>
             </tbody>
           </table>
-          <div className="flex items-center gap-2">
+          <div className="flex items-end gap-2">
             {canPay ? (
               <Button className="gbtn h-12 flex-1 gap-1 text-base" onClick={() => setPayOpen(true)} disabled={saving}>
                 <Wallet className="size-5" /> {t("دفع")}
@@ -903,13 +927,22 @@ function NewInvoice() {
                 {saving ? t("جارٍ الحفظ...") : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
               </Button>
             )}
-            <Button size="icon" variant="outline" className="size-12 rounded-xl" aria-label={t("مسح باركود")} onClick={() => setScanning(true)}>
-              <ScanLine className="size-6" />
-            </Button>
-            {!editing && !source && (
-              <Button size="icon" variant="outline" className="size-12 rounded-xl" aria-label={t("استيراد أصناف من فاتورة قديمة")} onClick={() => setImportOpen(true)}>
-                <FileInput className="size-6" />
+            {/* Each icon carries its word: a row of bare glyphs says nothing, and two of them read as
+                one shape. Same width, same gap, and the label under the button, so the row is read
+                rather than guessed. */}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <Button size="icon" variant="outline" className="size-11 rounded-xl" aria-label={t("مسح باركود")} onClick={() => setScanning(true)}>
+                <ScanLine className="size-5" />
               </Button>
+              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">{t("باركود")}</span>
+            </div>
+            {!editing && !source && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button size="icon" variant="outline" className="size-11 rounded-xl" aria-label={t("استيراد أصناف من فاتورة قديمة")} onClick={() => setImportOpen(true)}>
+                  <FileInput className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">{t("استيراد")}</span>
+              </div>
             )}
           </div>
         </div>

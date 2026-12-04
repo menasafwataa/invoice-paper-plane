@@ -23,23 +23,22 @@ describe("the ad banner follows the screen", () => {
     installApp();
   });
 
-  it("is there on the list screens only", async () => {
+  it("is there on every screen, and leaves only for the lock screen", async () => {
     const ads = await freshAds();
     ads.setBannerScreen("/");
     expect(calls).toEqual(["AdMob.showBanner"]);
-    // The other lists keep it up: it is already showing, so nothing is sent again.
-    for (const p of ["/invoices", "/products", "/parties", "/reports", "/inventory", "/expenses", "/statement/customer/abc"]) {
+    // Every other screen keeps it up: it is already showing, so nothing is sent again.
+    for (const p of [
+      "/invoices", "/products", "/parties", "/reports", "/inventory", "/expenses",
+      "/statement/customer/abc", "/new-invoice", "/invoice/123", "/settings", "/backup",
+      "/visits", "/custody", "/collections", "/profits", "/uncosted", "/quotations", "/pricing",
+    ]) {
       ads.setBannerScreen(p);
     }
     expect(calls).toEqual(["AdMob.showBanner"]);
-    // A form, a single invoice, settings and the login screen take the whole height back.
-    for (const p of ["/new-invoice", "/invoice/123", "/settings", "/auth"]) {
-      calls.length = 0;
-      ads.setBannerScreen(p);
-      expect(calls).toEqual(["AdMob.hideBanner"]);
-      ads.setBannerScreen("/products");
-      calls.length = 0;
-    }
+    // The lock screen has nothing to sell against.
+    ads.setBannerScreen("");
+    expect(calls).toEqual(["AdMob.showBanner", "AdMob.hideBanner"]);
   });
 
   it("goes away for a dialog or the keyboard, and comes back after", async () => {
