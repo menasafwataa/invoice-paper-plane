@@ -36,6 +36,8 @@ echo "== building the web app =="
 # When this copy was made: the update check compares it with the publish time of the newest
 # GitHub Release, so publishing the Release is the whole release act.
 export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
+echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
 APK_BUILD=1 "$BUN" run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
@@ -68,6 +70,10 @@ cp -r android-apk/res/. android/app/src/main/res/
 # This is a TEST key, committed on purpose: it only signs debug builds. A Play release must use a
 # separate upload key that never lives in this repository.
 echo "== one signing key for every build =="
+# The certificate every APK must carry. Android refuses an install over an app signed with a
+# different key ("حزمة التثبيت تتعارض مع حزمة حالية"), so this value is the contract: if a build
+# does not carry it, the build fails here instead of handing out an APK that cannot be installed.
+EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
 KEYSTORE="android-apk/debug.keystore.b64"
 test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
 mkdir -p "$HOME/.android"
@@ -80,6 +86,12 @@ if ! "$JAVA_HOME/bin/keytool" -list -keystore "$HOME/.android/debug.keystore" -s
   exit 1
 fi
 "$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
+KEYSTORE_SHA=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ' \r')
+if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
+  echo "::error::the committed signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
+  exit 1
+fi
+echo "keystore certificate matches the pin: $KEYSTORE_SHA"
 
 echo "== building the APK =="
 cd android
@@ -106,3 +118,13 @@ fi
 # keytool reads the certificate straight out of the APK and always ships with the JDK.
 "$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>/dev/null | grep -E "Owner:|SHA256:" || true
 set -e
+
+# The hard check. Printing the certificate lets a person compare two logs; this makes a build with
+# the wrong key impossible to download in the first place. An unreadable certificate counts as a
+# mismatch: silence is not a pass.
+APK_SHA=$("$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ' \r')
+if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
+  echo "::error::this APK is signed with the wrong certificate (found '${APK_SHA:-nothing}') — it would refuse to install over the copy already on the phone, so it is not published"
+  exit 1
+fi
+echo "APK certificate matches the pin: $APK_SHA"

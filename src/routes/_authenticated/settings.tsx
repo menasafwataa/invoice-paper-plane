@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { Building2, Bell, Headset, Info, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -21,6 +21,7 @@ import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney } from "@/lib/format";
+import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -167,6 +168,9 @@ function SettingsPage() {
   const [printer, setPrinterState] = useState<SavedPrinter | null>(() => savedPrinter());
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const build = buildInfo();
+  const commit = build.commit;
+  const builtAt = buildTimeLabel(build);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
@@ -508,6 +512,19 @@ function SettingsPage() {
           <Button variant="outline" className="w-full text-destructive" onClick={() => setConfirmAccount(true)}>
             <Trash2 /> {t("حذف حسابي نهائياً")}
           </Button>
+        </Section>
+
+        <Section icon={<Info className="size-5 text-muted-foreground" />} title={t("عن البرنامج")} hint={t("لو التطبيق رفض يتثبت أو فيه حاجة غريبة، السطرين دول بيقولوا للدعم أنهي نسخة عندك")}>
+          <div className="space-y-1.5 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
+              <span dir="ltr" className="font-mono text-xs">{commit || t("غير معروف")}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">{t("وقت البناء")}</span>
+              <span className="text-xs">{builtAt || t("غير معروف")}</span>
+            </div>
+          </div>
         </Section>
 
 
