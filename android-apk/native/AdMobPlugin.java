@@ -47,7 +47,7 @@ public class AdMobPlugin extends Plugin {
     /** At most one full-screen ad this often, however many break points the app reports. */
     private static final long MIN_GAP_MS = 3 * 60 * 1000L;
     /** The app-open ad shows at most once in this window, across launches. */
-    private static final long APP_OPEN_GAP_MS = 4 * 60 * 60 * 1000L;
+    private static final long APP_OPEN_GAP_MS = 2 * 60 * 60 * 1000L;
     private static final String PREFS = "admob";
     private static final String KEY_APP_OPEN_AT = "appOpenShownAt";
     /** Long enough for the first screen to paint, so the app is never held back by an ad. */
@@ -78,7 +78,7 @@ public class AdMobPlugin extends Plugin {
     }
 
     /**
-     * The app-open ad, at most once every four hours across launches. It waits for the first screen to
+     * The app-open ad, at most once every two hours across launches. It waits for the first screen to
      * paint and then asks for an ad; with no unit id, no ad loaded, no connection or a refused fill it
      * simply never appears. Nothing here runs before the app is usable, and nothing here waits.
      */
@@ -141,7 +141,7 @@ public class AdMobPlugin extends Plugin {
         }
     }
 
-    /** Only an ad that actually appeared counts against the four hours. */
+    /** Only an ad that actually appeared counts against the two hours. */
     private void markAppOpenShown() {
         try {
             prefs().edit().putLong(KEY_APP_OPEN_AT, System.currentTimeMillis()).apply();

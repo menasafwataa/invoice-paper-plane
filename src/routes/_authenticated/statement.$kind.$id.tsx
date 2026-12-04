@@ -1,5 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { interstitialAtBreak } from "@/lib/ads";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -238,6 +239,7 @@ function Statement() {
         setNote("");
         setReference("");
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        interstitialAtBreak();
         return;
       }
       setPayOpen(false);
@@ -245,6 +247,7 @@ function Statement() {
       setNote("");
       setReference("");
       toast.success(t("تم حفظ السند"));
+      interstitialAtBreak();
     } catch {
       toast.error(t("تعذر حفظ السند"));
     } finally {

@@ -23,14 +23,14 @@ describe("the ad banner follows the screen", () => {
     installApp();
   });
 
-  it("is there on the four list screens only", async () => {
+  it("is there on the list screens only", async () => {
     const ads = await freshAds();
     ads.setBannerScreen("/");
     expect(calls).toEqual(["AdMob.showBanner"]);
-    // The other three lists keep it up: it is already showing, so nothing is sent again.
-    ads.setBannerScreen("/invoices");
-    ads.setBannerScreen("/products");
-    ads.setBannerScreen("/parties");
+    // The other lists keep it up: it is already showing, so nothing is sent again.
+    for (const p of ["/invoices", "/products", "/parties", "/reports", "/inventory", "/expenses", "/statement/customer/abc"]) {
+      ads.setBannerScreen(p);
+    }
     expect(calls).toEqual(["AdMob.showBanner"]);
     // A form, a single invoice, settings and the login screen take the whole height back.
     for (const p of ["/new-invoice", "/invoice/123", "/settings", "/auth"]) {

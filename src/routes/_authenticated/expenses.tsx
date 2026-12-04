@@ -1,5 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { interstitialAtBreak } from "@/lib/ads";
 import { openExternal } from "@/lib/native-bridge";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -156,12 +157,14 @@ function ExpensesPage() {
         const wasEditing = !!editing;
         cancelEdit();
         toast.success(wasEditing ? t("التعديل اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        interstitialAtBreak();
         return;
       }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       const wasEditing = !!editing;
       cancelEdit();
       toast.success(wasEditing ? t("تم تعديل المصروف") : t("تم تسجيل المصروف"));
+      interstitialAtBreak();
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
     } finally {
