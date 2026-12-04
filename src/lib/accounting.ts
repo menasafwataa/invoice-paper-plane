@@ -346,6 +346,27 @@ export function priceVsCost(price: number, unitCost: number, lineDiscountPct = 0
   return { kind: net < cost ? "below" : "at", net, cost: round2(cost), diff: round2(cost - net) };
 }
 
+/** One sale line that went out at or below what the item cost. */
+export interface BelowCostLine {
+  name: string;
+  /** What was taken per unit, after the line discount. */
+  price: number;
+  /** What that unit cost. */
+  cost: number;
+  /** How much under cost, per unit. Zero when it went at exactly cost. */
+  diff: number;
+}
+
+/** The sale lines of an invoice sold at or below cost, for the alert the manager and owner get. */
+export function belowCostLines(items: InvoiceItem[], costById: Map<string, number>): BelowCostLine[] {
+  const out: BelowCostLine[] = [];
+  for (const it of items) {
+    const warn = priceVsCost(Number(it.price) || 0, lineCost(it, costById), Number(it.discount) || 0);
+    if (warn) out.push({ name: it.product_name, price: warn.net, cost: warn.cost, diff: warn.diff });
+  }
+  return out;
+}
+
 /**
  * True when a line has a cost worth using: a stored snapshot, or a product cost that is not zero.
  * A zero cost is what an item that was never priced for purchase looks like, so it counts as none.

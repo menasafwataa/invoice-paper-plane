@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
+import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
@@ -479,5 +479,18 @@ describe("small stock movement fixes", () => {
   it("says nothing about an item nobody priced for purchase", () => {
     expect(priceVsCost(0, 0)).toBeNull();
     expect(priceVsCost(50, 0)).toBeNull();
+  });
+
+  it("picks out only the sale lines that went at or below cost, for the manager alert", () => {
+    const cost = new Map([["p1", 10], ["p2", 20]]);
+    const items = [
+      { product_id: "p1", product_name: "شاي", price: 8, qty: 2, total: 16, discount: 0, unit_factor: 1 },
+      { product_id: "p2", product_name: "سكر", price: 30, qty: 1, total: 30, discount: 0, unit_factor: 1 },
+      { product_id: "p1", product_name: "شاي", price: 10, qty: 1, total: 10, discount: 0, unit_factor: 1 },
+    ] as unknown as InvoiceItem[];
+    expect(belowCostLines(items, cost)).toEqual([
+      { name: "شاي", price: 8, cost: 10, diff: 2 },
+      { name: "شاي", price: 10, cost: 10, diff: 0 },
+    ]);
   });
 });
