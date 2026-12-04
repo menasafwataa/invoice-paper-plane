@@ -5,6 +5,9 @@ import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
 import { addVisit, partiesQuery, visitsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
+import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
+import { dayStart } from "@/lib/accounting";
+import { formatDateTime } from "@/lib/format";
 import { isSameLocalDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -26,7 +29,6 @@ export const Route = createFileRoute("/_authenticated/visits")({
   component: Visits,
 });
 
-const sameDay = (iso: string, now = new Date()) => new Date(iso).toDateString() === now.toDateString();
 
 function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -36,12 +38,17 @@ function Visits() {
   const [busy, setBusy] = useState<string | null>(null);
   // Which list he is looking at: who is left, or who was actually visited today.
   const [view, setView] = useState<"remaining" | "visited">("remaining");
-
-  const today = visits.filter((v) => sameDay(v.visited_at));
+  // Today until he picks another day, week, month or two dates. The list is already on the device, so this works offline.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("day"));
+  const win = periodWindow(period);
+  const includesToday = !win || (win.from <= todayKey() && todayKey() <= win.to);
+  const isToday = period.kind === "day" && period.day === todayKey();
+  const inWindow = (iso: string) => !win || (new Date(iso).getTime() >= dayStart(win.from).getTime() && new Date(iso).getTime() <= dayStart(win.to).getTime() + 86_400_000 - 1);
+  const today = visits.filter((v) => inWindow(v.visited_at));
   // A sale invoice saved with no connection is a visit already: it counts before it is sent.
   const pending = usePendingInvoices();
   const pendingIds = pending
-    .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && isSameLocalDay(p.created_at))
+    .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && includesToday && isSameLocalDay(p.created_at))
     .map((p) => p.party_id as string);
   // The count is what the database holds. An invoice still waiting to be sent is a visit in waiting:
   // it is named under the list instead of being added to a number that would then fall back again.
@@ -59,6 +66,12 @@ function Visits() {
     .filter((v) => matches(v.customer_name));
   const visitedTotal = done.length + orphanVisits.length;
   const visitedAtOf = (id: string) => today.filter((v) => v.customer_id === id).map((v) => v.visited_at).sort().pop();
+  const visitCountOf = (id: string) => today.filter((v) => v.customer_id === id).length;
+  // One day: the time. A longer period: the date and time of the last visit, and how many times.
+  const whenText = (iso: string, id?: string) =>
+    isToday
+      ? new Date(iso).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
+      : `${formatDateTime(iso)}${id && visitCountOf(id) > 1 ? ` (${visitCountOf(id)} ${t("زيارات")})` : ""}`;
 
   const mark = async (id: string, name: string) => {
     setBusy(id);
@@ -75,7 +88,10 @@ function Visits() {
 
   return (
     <div>
-      <PageHeader back title={t("زيارات اليوم")} />
+      <PageHeader back title={isToday ? t("زيارات اليوم") : t("الزيارات")} />
+      <PeriodPicker value={period} onChange={setPeriod} />
+      {!isToday && <p className="mt-2 text-center text-xs text-muted-foreground">{periodLabel(period)}</p>}
+      <div className="mt-2" />
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -108,7 +124,7 @@ function Visits() {
       </div>
       {view === "remaining" ? (
         <>
-      <h2 className="mt-4 mb-2 text-sm font-bold">{t("لم تتم زيارتهم بعد")}</h2>
+      <h2 className="mt-4 mb-2 text-sm font-bold">{isToday ? t("لم تتم زيارتهم بعد") : t("لم تتم زيارتهم في الفترة")}</h2>
       <div className="space-y-2">
         {remaining.map((c) => (
           <div key={c.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -116,18 +132,20 @@ function Visits() {
               <p className="truncate text-sm font-bold">{c.name}</p>
               {c.phone && <p className="text-xs text-muted-foreground" dir="ltr">{c.phone}</p>}
             </div>
-            <Button size="sm" variant="info" disabled={busy === c.id} onClick={() => mark(c.id, c.name)}>
-              <MapPinCheck className="size-4" /> {t("تمت الزيارة")}
-            </Button>
+            {includesToday && (
+              <Button size="sm" variant="info" disabled={busy === c.id} onClick={() => mark(c.id, c.name)}>
+                <MapPinCheck className="size-4" /> {t("تمت الزيارة")}
+              </Button>
+            )}
           </div>
         ))}
-        {remaining.length === 0 && <EmptyState>{t("كل العملاء اتزاروا النهارده — ممتاز!")}</EmptyState>}
+        {remaining.length === 0 && <EmptyState>{isToday ? t("كل العملاء اتزاروا النهارده — ممتاز!") : t("كل العملاء اتزاروا في الفترة دي")}</EmptyState>}
       </div>
         </>
       ) : (
         <>
           <div className="mt-4 mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-bold">{t("تمت زيارتهم اليوم")}</h2>
+            <h2 className="text-sm font-bold">{isToday ? t("تمت زيارتهم اليوم") : t("تمت زيارتهم في الفترة")}</h2>
             <Button size="chip" variant="chip" onClick={() => setView("remaining")}>
               <ChevronLeft className="size-3.5 ltr:rotate-180" /> {t("الباقي")}
             </Button>
@@ -140,7 +158,7 @@ function Visits() {
                   <p className="truncate text-sm font-bold">{c.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {c.phone ? <span dir="ltr">{c.phone}</span> : t("بدون رقم")}
-                    {visitedAtOf(c.id) ? ` • ${new Date(visitedAtOf(c.id) as string).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                    {visitedAtOf(c.id) ? ` • ${whenText(visitedAtOf(c.id) as string, c.id)}` : ""}
                   </p>
                 </div>
               </div>
@@ -150,11 +168,11 @@ function Visits() {
                 <Check className="size-4 shrink-0 text-success" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{v.customer_name}</p>
-                  <p className="text-xs text-muted-foreground">{new Date(v.visited_at).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}</p>
+                  <p className="text-xs text-muted-foreground">{whenText(v.visited_at)}</p>
                 </div>
               </div>
             ))}
-            {visitedTotal === 0 && <EmptyState>{t("لسه ما اتزارش حد النهارده")}</EmptyState>}
+            {visitedTotal === 0 && <EmptyState>{isToday ? t("لسه ما اتزارش حد النهارده") : t("ما اتزارش حد في الفترة دي")}</EmptyState>}
           </div>
         </>
       )}
