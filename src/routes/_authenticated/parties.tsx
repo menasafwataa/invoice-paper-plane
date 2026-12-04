@@ -1,4 +1,5 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -113,12 +114,14 @@ function PartiesPage() {
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        interstitialAtBreak();
         return;
       }
       await qc.invalidateQueries({ queryKey: [kind] });
       refreshAfterMoneyChange(qc);
       setOpen(false);
       toast.success(t("تم الحفظ"));
+      interstitialAtBreak();
     } catch (e) {
       toast.error(
         e instanceof DuplicateNameError

@@ -30,11 +30,14 @@ function call(method: string): void {
 }
 
 /**
- * The four list screens the banner belongs to, and only them: the rep is reading a list and the strip
- * at the bottom is out of the way. A form, an invoice being written, the login screen and the settings
- * keep the full height of the phone.
+ * The screens the banner belongs to: lists the rep is reading, where the strip at the bottom is out of
+ * the way. A form, an invoice being written, the login screen, the settings and the lock screen keep
+ * the full height of the phone.
  */
-const BANNER_SCREENS = ["/", "/invoices", "/products", "/parties"];
+const BANNER_SCREENS = ["/", "/invoices", "/products", "/parties", "/reports", "/inventory", "/expenses"];
+
+/** Screens that carry an id in the path: one customer's or supplier's statement. */
+const BANNER_PREFIXES = ["/statement/"];
 
 /** The screen showing now, and whether something on it has taken the bottom of the screen. */
 let screen = "";
@@ -42,8 +45,12 @@ let blocked = false;
 
 let shown = false;
 
+function onBannerScreen(pathname: string): boolean {
+  return BANNER_SCREENS.includes(pathname) || BANNER_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
 function sync(): void {
-  const want = BANNER_SCREENS.includes(screen) && !blocked;
+  const want = onBannerScreen(screen) && !blocked;
   if (want === shown) return;
   shown = want;
   call(want ? "showBanner" : "hideBanner");
