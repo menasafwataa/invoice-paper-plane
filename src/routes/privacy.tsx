@@ -1,13 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { MessageCircle, ShieldCheck } from "lucide-react";
+import { openWhatsapp } from "@/lib/share";
+import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
+/**
+ * The privacy policy Google Play asks for: a public page, no login, on the app's own domain.
+ *
+ * It has to describe what this app really stores, not a generic policy: the account and its
+ * company, the business data typed into it, receipt photos and the shop logo, the copy kept on
+ * the phone so the app works with no connection, and the ads planned for the Android build.
+ */
 export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
       { title: "سياسة الخصوصية — المندوب" },
-      { name: "description", content: "كيف يتعامل تطبيق المندوب مع بياناتك." },
+      { name: "description", content: "ما يجمعه تطبيق المندوب من بيانات، وكيف يستخدمها ويحميها، وكيف تحذفها." },
       { property: "og:title", content: "سياسة الخصوصية — المندوب" },
-      { property: "og:description", content: "كيف يتعامل تطبيق المندوب مع بياناتك." },
+      { property: "og:description", content: "ما يجمعه تطبيق المندوب من بيانات، وكيف يستخدمها ويحميها، وكيف تحذفها." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -15,32 +25,151 @@ export const Route = createFileRoute("/privacy")({
   component: Privacy,
 });
 
-// TODO(owner): replace the contact e-mail and review the text with a lawyer before publishing on Google Play.
-const CONTACT = "REPLACE-WITH-SUPPORT-EMAIL";
+/** Technical support WhatsApp (the app owner's number), the same one the support screen uses. */
+const SUPPORT_WHATSAPP = "+201227525066";
+const UPDATED = "ديسمبر 2026";
+
+type Block = { h: string; items: string[] };
+
+const SECTIONS: Block[] = [
+  {
+    h: "البيانات التي نجمعها",
+    items: [
+      "بيانات الحساب: البريد الإلكتروني، وكلمة المرور (تُحفظ مشفّرة ولا يمكن لأحد قراءتها)، واسم الشركة، واسمك، ودورك في الفريق (صاحب الحساب أو مدير أو مندوب). إذا انضممت إلى شركة، يظهر اسم الشركة ودورك لأعضاء الفريق.",
+      "بيانات عملك التي تُدخلها بنفسك: العملاء والموردون (الاسم، الهاتف، العنوان، الرصيد الافتتاحي، حد الائتمان)، والأصناف والأسعار والكميات والمخازن، والفواتير وبنودها، وسندات القبض والدفع، والمصروفات، والزيارات، وعروض الأسعار، والعروض والخصومات، والأهداف والتنبيهات، وإعدادات المتجر (اسم المتجر، الهاتف، العنوان، الشعار، العملة، رمز القفل).",
+      "الصور التي تختارها أنت: صور إيصالات المصروفات وشعار المتجر. لا يصل التطبيق إلى معرض صورك ولا إلى الكاميرا إلا عندما تختار تصوير إيصال أو مسح باركود.",
+      "نسخة على جهازك: لحفظ قوائمك (الفواتير والعملاء والأصناف وغيرها) ليعمل التطبيق بدون إنترنت. تبقى على جهازك وتُحذف عند تسجيل الخروج أو مسح بيانات التطبيق.",
+      "بيانات تقنية محدودة: وقت آخر تعديل، ورسالة الخطأ واسم الشاشة عند حدوث خطأ، لتصحيح المشكلة. لا تتضمن بيانات عملائك.",
+    ],
+  },
+  {
+    h: "ما لا نجمعه",
+    items: [
+      "لا نطلب موقعك الجغرافي، ولا جهات الاتصال، ولا الرسائل، ولا صوراً من معرضك غير التي تختارها بنفسك، ولا أي بيانات صحية أو مالية عنك خارج ما تُدخله في التطبيق.",
+    ],
+  },
+  {
+    h: "أذونات الجهاز",
+    items: [
+      "الكاميرا: لمسح باركود الأصناف وتصوير إيصال المصروف.",
+      "البلوتوث: للطباعة على طابعة الفواتير الحرارية.",
+      "كل إذن يعمل فقط عند استخدامك له، ويمكنك رفضه ومتابعة بقية التطبيق.",
+    ],
+  },
+  {
+    h: "كيف نستخدم البيانات",
+    items: [
+      "لتشغيل التطبيق وحساباته فقط: إصدار الفواتير، وأرصدة العملاء والموردين، والمخزون، والتقارير، والطباعة، والنسخ الاحتياطي الذي تطلبه.",
+      "لا نبيع بياناتك، ولا نستخدمها في تسويق لغيرك، ولا نرسلها إلى جهة أخرى إلا كما هو موضح في هذه الصفحة.",
+    ],
+  },
+  {
+    h: "من يمكنه رؤية بياناتك",
+    items: [
+      "أنت، وأعضاء شركتك حسب دور كل واحد منهم (المندوب يرى فواتيره هو فقط).",
+      "مزودو الخدمة الذين يعمل عليهم التطبيق: قاعدة البيانات والتخزين وتسجيل الدخول، واستضافة الموقع. يقدمون الخدمة التقنية فقط ولا يستخدمون بياناتك لأنفسهم.",
+      "صور الإيصالات تُحفظ في مساحة خاصة، ويُفتح لها رابط مؤقت عند العرض فقط.",
+      "شعار متجرك يُحفظ في مساحة عامة ليظهر على الفواتير والملفات التي تشاركها.",
+      "قد نُفصح عن البيانات إذا طُلب ذلك رسمياً بموجب القانون.",
+    ],
+  },
+  {
+    h: "الإعلانات",
+    items: [
+      "قد تعرض نسخة الأندرويد إعلانات من Google AdMob. تستخدم Google معرّف الإعلانات في جهازك لعرض إعلانات مناسبة، ويمكنك إيقافه أو تصفير المعرّف من إعدادات هاتفك.",
+      "لا تظهر الإعلانات أثناء إنشاء الفاتورة أو طباعتها، ولا نرسل إلى Google أي بيانات عن عملائك أو فواتيرك.",
+    ],
+  },
+  {
+    h: "الأمان",
+    items: [
+      "كل الاتصال بين التطبيق والخادم مشفّر (HTTPS).",
+      "كلمات المرور مشفّرة ولا يمكن لأحد قراءتها، ولا نحن.",
+      "كل شركة معزولة عن غيرها بقواعد صلاحيات صارمة في قاعدة البيانات، فلا يستطيع حساب قراءة بيانات شركة أخرى.",
+      "رمز القفل داخل التطبيق يُحفظ مشفّراً على جهازك وحده.",
+    ],
+  },
+  {
+    h: "مدة الاحتفاظ",
+    items: [
+      "تبقى بياناتك محفوظة طوال وجود حسابك، لأن التطبيق يحتاجها لعرض فواتيرك وتقاريرك.",
+      "النسخ الاحتياطية: نحتفظ بآخر عدد محدود منها ونحذف الأقدم تلقائياً.",
+    ],
+  },
+  {
+    h: "حذف بياناتك",
+    items: [
+      "من داخل التطبيق: الإعدادات ← الخصوصية وبياناتك ← «حذف بياناتي» يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً.",
+      "«حذف حسابي نهائياً» يمسح حسابك وبياناتك كلها.",
+      "ويمكنك مراسلتنا على واتساب بالرقم أدناه لطلب الحذف، وننفذه خلال 30 يوماً.",
+    ],
+  },
+  {
+    h: "الأطفال",
+    items: ["التطبيق أداة عمل موجهة للبالغين، ولا يُقصد استخدامه من هم تحت 18 عاماً، ولا نجمع بيانات أطفال عن قصد."],
+  },
+  {
+    h: "تغييرات على هذه السياسة",
+    items: [
+      "إذا تغيّرت السياسة نُحدّث تاريخ آخر تحديث أعلى الصفحة، ونُبلغك بالتغيير المهم داخل التطبيق.",
+    ],
+  },
+];
 
 function Privacy() {
-  const sections: Array<[string, string]> = [
-    ["البيانات التي نحفظها", "بيانات حسابك (البريد الإلكتروني)، وبيانات شركتك وعملائك وموردينك وأصنافك وفواتيرك وسنداتك ومصروفاتك التي تُدخلها بنفسك. لا نطلب موقعك ولا جهات اتصالك ولا ملفاتك."],
-    ["كيف نستخدمها", "لتشغيل التطبيق فقط: عرض فواتيرك وحساباتك وتقاريرك. لا نبيع بياناتك ولا نشاركها مع أحد لأغراض تسويقية."],
-    ["مَن يرى بياناتك", "أنت فقط. كل حساب معزول عن غيره في قاعدة البيانات، ولا يستطيع مستخدم آخر قراءة أو تعديل بياناتك."],
-    ["الإعلانات", "قد يعرض التطبيق إعلانات من Google AdMob في نسخة الأندرويد. تستخدم Google معرّف الإعلانات في جهازك لعرض إعلانات مناسبة، ويمكنك تعطيله من إعدادات هاتفك. لا تظهر الإعلانات أثناء إنشاء الفاتورة أو طباعتها."],
-    ["التخزين على جهازك", "لتعمل الفواتير بدون إنترنت نحفظ نسخة من بياناتك على جهازك. تُحذف عند تسجيل الخروج ومسح بيانات التطبيق."],
-    ["حذف بياناتك", "من الإعدادات > حذف بياناتي تُمسح كل فواتيرك وعملائك وأصنافك فوراً. لحذف الحساب نفسه راسلنا على البريد أدناه وسنحذفه خلال 30 يوماً."],
-    ["التواصل", CONTACT],
-  ];
   return (
     <div className="mx-auto max-w-lg px-4 py-6">
-      <h1 className="font-display text-2xl font-extrabold">{t("سياسة الخصوصية")}</h1>
-      <p className="mt-1 text-xs text-muted-foreground">{t("آخر تحديث: ديسمبر 2026")}</p>
-      <div className="mt-5 space-y-4">
-        {sections.map(([h, b]) => (
-          <section key={h} className="rounded-xl border border-border bg-card p-4 shadow-card">
-            <h2 className="font-bold">{t(h)}</h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground" dir={h === "التواصل" ? "ltr" : undefined}>{h === "التواصل" ? b : t(b)}</p>
+      <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+        <div className="flex items-center gap-2 text-primary">
+          <ShieldCheck className="size-5" />
+          <h1 className="font-display text-xl font-extrabold">{t("سياسة الخصوصية — تطبيق المندوب")}</h1>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{t("آخر تحديث: {d}", { d: t(UPDATED) })}</p>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          {t("المندوب برنامج لإدارة مبيعات المندوبين: فواتير، وعملاء وموردون، ومخزون، ومصروفات، وتقارير. توضح هذه الصفحة ما نجمعه من بيانات، وكيف نستخدمه ونحميه، وكيف تحذفه. باستخدامك التطبيق فإنك توافق على ما هو مكتوب هنا.")}
+        </p>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {SECTIONS.map((s) => (
+          <section key={s.h} className="rounded-xl border border-border bg-card p-4 shadow-card">
+            <h2 className="font-bold text-foreground">{t(s.h)}</h2>
+            {s.items.length === 1 ? (
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(s.items[0]!)}</p>
+            ) : (
+              <ul className="mt-1.5 space-y-1.5">
+                {s.items.map((line) => (
+                  <li key={line} className="flex gap-2 text-sm leading-relaxed text-muted-foreground">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary/60" />
+                    <span>{t(line)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         ))}
+
+        <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <h2 className="font-bold text-foreground">{t("التواصل")}</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+            {t("لأي سؤال عن الخصوصية أو لطلب حذف بياناتك، راسلنا على واتساب:")}
+          </p>
+          <p className="mt-1 text-sm font-bold" dir="ltr">
+            {SUPPORT_WHATSAPP}
+          </p>
+          <Button
+            variant="whatsapp"
+            className="mt-3 w-full"
+            onClick={() => openWhatsapp(t("مرحباً، عندي سؤال عن سياسة الخصوصية في تطبيق المندوب"), SUPPORT_WHATSAPP)}
+          >
+            <MessageCircle /> {t("تواصل واتساب")}
+          </Button>
+        </section>
       </div>
-      <Link to="/" className="mt-6 block text-center text-sm font-semibold text-primary">{t("الرئيسية")}</Link>
+
+      <Link to="/" className="mt-6 block text-center text-sm font-semibold text-primary">
+        {t("فتح التطبيق")}
+      </Link>
     </div>
   );
 }
