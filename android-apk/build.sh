@@ -89,6 +89,36 @@ echo "== native print and share =="
 JAVA_DIR=android/app/src/main/java/com/almandoub/app
 cp android-apk/native/*.java "$JAVA_DIR/"
 
+echo "== ads =="
+# Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to
+# carry the app id, so it is read from that file rather than typed a second time: two copies of an id
+# is how a build ends up serving the wrong account.
+ADS_APP_ID=$(sed -n 's/.*static final String APP_ID = "\([^"]*\)".*/\1/p' android-apk/native/AdMobIds.java | head -1)
+test -n "$ADS_APP_ID" || { echo "android-apk/native/AdMobIds.java has no APP_ID"; exit 1; }
+python3 - "$ADS_APP_ID" <<'ADS'
+import sys
+
+app_id = sys.argv[1]
+gradle = "android/app/build.gradle"
+s = open(gradle, encoding="utf-8").read()
+if "play-services-ads" not in s:
+    s = s.replace(
+        "dependencies {",
+        "dependencies {\n    implementation 'com.google.android.gms:play-services-ads:24.6.0'",
+        1,
+    )
+    open(gradle, "w", encoding="utf-8").write(s)
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+if "com.google.android.gms.ads.APPLICATION_ID" not in x:
+    meta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="%s"/>\n' % app_id
+    x = x.replace("</application>", meta + "    </application>", 1)
+    open(manifest, "w", encoding="utf-8").write(x)
+print("ads: sdk in build.gradle, app id in the manifest: %s" % app_id)
+ADS
+grep -q "play-services-ads" android/app/build.gradle || { echo "the ads sdk was not added to build.gradle"; exit 1; }
+grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "the ads app id was not added to the manifest"; exit 1; }
+
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 

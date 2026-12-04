@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Plugins written for this app are registered before the bridge starts.
         registerPlugin(NativePrintPlugin.class);
+        registerPlugin(AdMobPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

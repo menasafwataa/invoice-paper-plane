@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck, HandCoins } from "lucide-react";
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
@@ -12,6 +12,7 @@ import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { t } from "@/lib/i18n";
+import { showBanner } from "@/lib/ads";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -62,6 +63,12 @@ const ACTIONS = [
 ] as const;
 
 function Home() {
+  // The banner sits under the web view and belongs to this screen alone: it appears when the main
+  // screen does and goes away the moment the rep opens anything else.
+  useEffect(() => {
+    showBanner(true);
+    return () => showBanner(false);
+  }, []);
   const { data: summary } = useSuspenseQuery(homeSummaryQuery());
   const { data: recent } = useSuspenseQuery(recentInvoicesQuery());
   const pending = usePendingInvoices();
