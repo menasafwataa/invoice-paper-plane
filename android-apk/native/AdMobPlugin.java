@@ -121,6 +121,8 @@ public class AdMobPlugin extends Plugin {
     }
 
     private void loadInterstitial() {
+        // No unit id means no full-screen ad at all: the app carries on with its banner and nothing else.
+        if (AdMobIds.INTERSTITIAL_UNIT.isEmpty()) return;
         if (loadingInterstitial || interstitial != null) return;
         try {
             loadingInterstitial = true;

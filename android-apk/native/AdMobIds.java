@@ -18,13 +18,17 @@ package com.almandoub.app;
  * it does today, with no ad view and no SDK call.
  */
 final class AdMobIds {
-    /** Google's test app id. Replace with Mena's before release. */
-    static final String APP_ID = "ca-app-pub-3940256099942544~3347511713";
+    /** Mena's AdMob app id (AdMob ← Apps ← المندوب ← App settings). */
+    static final String APP_ID = "ca-app-pub-4799854513747385~8014838222";
 
-    /** Google's test banner unit. Replace with Mena's before release. */
-    static final String BANNER_UNIT = "ca-app-pub-3940256099942544/6300978111";
+    /** Mena's banner unit (AdMob ← Apps ← المندوب ← Ad units). */
+    static final String BANNER_UNIT = "ca-app-pub-4799854513747385/2648007650";
 
-    /** Google's test interstitial unit. Replace with Mena's before release. */
+    /**
+     * Still Google's test interstitial unit: the real one is being created. A test unit serves test
+     * ads and pays nothing, which is right for a build under test; an empty string switches the
+     * full-screen ad off completely, and the app is unaffected either way.
+     */
     static final String INTERSTITIAL_UNIT = "ca-app-pub-3940256099942544/1033173712";
 
     private AdMobIds() {}
