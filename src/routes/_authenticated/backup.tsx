@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CloudDownload, CloudUpload, Loader2, RefreshCw } from "lucide-react";
-import { listBackups, previewRestore, restoreBackup, uploadBackup } from "@/lib/backup.functions";
+import { listBackups, previewRestore, restoreBackup, uploadBackup } from "@/lib/backup";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -33,10 +32,10 @@ const DAY = 24 * 60 * 60 * 1000;
 function BackupPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
-  const upload = useServerFn(uploadBackup);
-  const list = useServerFn(listBackups);
-  const restore = useServerFn(restoreBackup);
-  const preview = useServerFn(previewRestore);
+  const upload = uploadBackup;
+  const list = listBackups;
+  const restore = restoreBackup;
+  const preview = previewRestore;
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
   const autoKey = `auto-backup:${user.id}`;
