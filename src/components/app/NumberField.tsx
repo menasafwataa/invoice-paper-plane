@@ -1,5 +1,11 @@
 import { useState, type InputHTMLAttributes } from "react";
 import { parseNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+/** The same box as every other field in the app. Without it a number box draws as a bare browser
+ * input: no border, no padding, full width, sitting on top of its own label. */
+const FIELD_CLASS =
+  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & {
   value: number;
@@ -18,7 +24,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  * So the typed text lives here, untouched, until he leaves the field; the number goes up on every
  * keystroke so the totals keep up, and on blur the box shows the number again.
  */
-export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, ...rest }: Props) {
+export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, className, ...rest }: Props) {
   const [text, setText] = useState<string | null>(null);
   const shown = text ?? (emptyWhenZero && !value ? "" : String(value));
 
@@ -27,6 +33,7 @@ export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, ...r
       {...rest}
       type="text"
       inputMode="decimal"
+      className={cn(FIELD_CLASS, className)}
       value={shown}
       onChange={(e) => {
         // Arabic-Indic digits, "12,50" and "١٢٫٥" are all accepted; the text stays as typed.

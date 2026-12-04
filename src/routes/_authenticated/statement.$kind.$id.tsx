@@ -367,7 +367,10 @@ function Statement() {
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
-            <NumberField autoFocus placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              {t("المبلغ")}
+              <NumberField autoFocus placeholder="0" value={amount} onValue={setAmount} />
+            </label>
             <Select value={method} onValueChange={setMethod}>
               <SelectTrigger aria-label={t("طريقة الدفع")}>
                 <SelectValue placeholder={t("طريقة الدفع")} />

@@ -226,7 +226,10 @@ function Custody() {
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={member} onChange={(e) => setMember(e.target.value)}>
               {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
             </select>
-            <NumberField placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              {t("المبلغ")}
+              <NumberField placeholder="0" value={amount} onValue={setAmount} />
+            </label>
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
