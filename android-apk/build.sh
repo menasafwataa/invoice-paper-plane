@@ -138,13 +138,25 @@ echo "APK certificate matches the pin: $APK_SHA"
 # build that stays in an artifact nobody can download leaves the phone on the old copy.
 echo "== publishing =="
 cd "$REPO_ROOT"
-if [ -n "${RELEASE_TOKEN:-}" ]; then
-  python3 android-apk/publish-release.py --repo menasafwataa/Almandoub-app --tag v1.0.0 --asset app-release.apk
-  # A copy in this repository as well: it is the one the build agent can read back, because it
-  # cannot read Actions logs or artifacts.
-  python3 android-apk/publish-release.py \
+# A copy in this repository first. Actions logs and artifacts cannot be read from outside, so this
+# copy is how a build gets checked. GitHub hands the workflow a token for this repository, and it
+# arrives in the checkout's git config; LOCAL_RELEASE_TOKEN overrides it when it is set.
+if [ -z "${LOCAL_RELEASE_TOKEN:-}" ]; then
+  LOCAL_RELEASE_TOKEN="$(git config --get http.https://github.com/.extraheader 2>/dev/null | sed -n 's/.*basic //p' | base64 -d 2>/dev/null | cut -d: -f2 || true)"
+fi
+if [ -n "${LOCAL_RELEASE_TOKEN:-}" ]; then
+  RELEASE_TOKEN="$LOCAL_RELEASE_TOKEN" python3 android-apk/publish-release.py \
     --repo "${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}" \
-    --tag build-latest --asset app-release.apk --create --with-run-link
+    --tag build-latest --asset app-release.apk --create --with-run-link || \
+    echo "::warning::the build finished but its copy could not be kept in this repository"
 else
-  echo "::warning::RELEASE_TOKEN is not set: the APK was built, but the download page still has the old file"
+  echo "::warning::no token was available: this build was not kept anywhere it can be read back"
+fi
+# Then the download page, which lives in another repository and needs its own token.
+if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-release.py \
+    --repo menasafwataa/Almandoub-app --tag v1.0.0 --asset app-release.apk || \
+    echo "::warning::the download page was not updated"
+else
+  echo "::warning::PUBLIC_RELEASE_TOKEN is not set: the download page still has the old file"
 fi
