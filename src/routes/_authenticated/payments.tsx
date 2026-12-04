@@ -1,8 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, HandCoins } from "lucide-react";
-import { partiesQuery, paymentsQuery } from "@/lib/data";
+import { toast } from "sonner";
+import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
+import { invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { dayStart, statementRows } from "@/lib/accounting";
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { writeOrQueue } from "@/lib/write-queue";
+import { printDoc, printDocPages } from "@/lib/print-doc";
+import { openWhatsapp, reportHtml, voucherHtml, logoSrc } from "@/lib/share";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
+import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -41,13 +50,21 @@ export const Route = createFileRoute("/_authenticated/payments")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers"))]),
+    Promise.all([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
   component: PaymentsPage,
 });
 
 function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  // This month until he picks another day, week, month or two dates. Everything is on the device, so it works offline.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const [editing, setEditing] = useState<Payment | null>(null);
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [side, setSide] = useState<Side>(sideParam ?? "all");
   const [sort, setSort] = useState<PaySort>("newest");
   const [search, setSearch] = useState("");
@@ -57,8 +74,13 @@ function PaymentsPage() {
   }, [sideParam]);
 
   const s = search.trim().toLowerCase();
+  const win = periodWindow(period);
   const list = useMemo(() => {
+    const from = win ? dayStart(win.from).getTime() : -Infinity;
+    const to = win ? dayStart(win.to).getTime() + 86_400_000 - 1 : Infinity;
     const rows = payments.filter((p) => {
+      const at = new Date(p.created_at).getTime();
+      if (at < from || at > to) return false;
       if (side !== "all" && p.party_type !== (side === "in" ? "customer" : "supplier")) return false;
       if (!s) return true;
       return [p.party_name, p.method, p.reference, p.notes, String(p.amount), formatMoney(Number(p.amount)), formatDateTime(p.created_at)]
@@ -72,10 +94,58 @@ function PaymentsPage() {
     else if (sort === "amountAsc") sorted.sort((a, b) => Number(a.amount) - Number(b.amount));
     else sorted.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
     return sorted;
-  }, [payments, side, s, sort]);
+  }, [payments, side, s, sort, win?.from, win?.to]);
 
   const inTotal = round2(list.filter((p) => p.party_type === "customer").reduce((sum, p) => sum + Number(p.amount), 0));
   const outTotal = round2(list.filter((p) => p.party_type === "supplier").reduce((sum, p) => sum + Number(p.amount), 0));
+
+  const typeLabel = (p: Payment) => (p.party_type === "customer" ? t("سند قبض") : t("سند صرف"));
+
+  // The balance the paper shows is the account's balance after this voucher, so it needs the invoices.
+  const printVoucher = async (p: Payment) => {
+    try {
+      const parties = p.party_type === "customer" ? customers : suppliers;
+      const party = parties.find((x) => x.id === p.party_id);
+      let balanceAfter = 0;
+      if (party) {
+        const invoices = await qc.fetchQuery(invoicesQuery());
+        balanceAfter = statementRows(party.id, party.opening_balance, invoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
+      }
+      await printDoc(voucherHtml(settings, p, p.party_name || party?.name || "", balanceAfter));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للطباعة"));
+    }
+  };
+
+  const removePayment = async (p: Payment) => {
+    try {
+      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
+    }
+  };
+
+  const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
+  const listPages = () => {
+    const per = 40;
+    const rows = list.map((p) => [listLine(p), `${p.party_type === "customer" ? "+" : "-"}${formatMoney(Number(p.amount))}`] as [string, string]);
+    const totals: Array<[string, string]> = [[t("قبض من العملاء"), formatMoney(inTotal)], [t("صرف للموردين"), formatMoney(outTotal)]];
+    const chunks = Math.max(1, Math.ceil(rows.length / per));
+    return Array.from({ length: chunks }, (_, i) => {
+      const part = rows.slice(i * per, (i + 1) * per);
+      return reportHtml(settings.store_name || t("مبيعاتي"), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, settings.currency, logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
+    });
+  };
+  const listText = () =>
+    `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
+    list.map((p) => `${listLine(p)}: ${formatMoney(Number(p.amount))}`).join("\n") +
+    `\n------------------------\n${t("قبض من العملاء")}: ${formatMoney(inTotal)}\n${t("صرف للموردين")}: ${formatMoney(outTotal)}`;
 
   const row = (p: Payment) => {
     const body = (
@@ -94,12 +164,24 @@ function PaymentsPage() {
         <span className={`font-bold ${p.party_type === "customer" ? "text-success" : "text-info"}`}>{formatMoney(Number(p.amount))}</span>
       </>
     );
-    const cls = "flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card";
-    if (!p.party_id) return <div key={p.id} className={cls}>{body}</div>;
+    const actions = (
+      <div className="-mt-1 flex items-center justify-end gap-3 px-3.5 pb-2.5">
+        <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(p)}><Printer className="size-4" /></button>
+        <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
+        <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
+      </div>
+    );
+    const wrap = "rounded-xl border border-border bg-card shadow-card";
+    const inner = "flex items-center gap-3 p-3.5";
     return (
-      <Link key={p.id} to="/statement/$kind/$id" params={{ kind: p.party_type === "customer" ? "customers" : "suppliers", id: p.party_id }} className={cls}>
-        {body}
-      </Link>
+      <div key={p.id} className={wrap}>
+        {p.party_id ? (
+          <Link to="/statement/$kind/$id" params={{ kind: p.party_type === "customer" ? "customers" : "suppliers", id: p.party_id }} className={inner}>{body}</Link>
+        ) : (
+          <div className={inner}>{body}</div>
+        )}
+        {actions}
+      </div>
     );
   };
 
@@ -113,6 +195,7 @@ function PaymentsPage() {
           </Button>
         ))}
       </div>
+      <div className="mt-2"><PeriodPicker value={period} onChange={setPeriod} /></div>
       <div className="mt-2">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو المبلغ أو الطريقة...")} />
       </div>
@@ -139,14 +222,27 @@ function PaymentsPage() {
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: formatMoney(list.length) })}</p>
+      <div className="mt-2 flex gap-2">
+        <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => void printDocPages(listPages())}><Printer className="size-4" /> {t("طباعة")}</Button>
+        <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => openWhatsapp(listText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
+      </div>
       <div className="mt-2 space-y-2">
         {list.map(row)}
         {list.length === 0 && <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <HandCoins className="size-4" /> {t("اضغط على أي سند تفتح كشف حساب صاحبه.")}
+        <HandCoins className="size-4" /> {t("اضغط على اسم صاحب السند تفتح كشف حسابه.")}
         <ChevronLeft className="size-3.5" />
       </div>
+      <VoucherEditDialog payment={editing} onClose={() => setEditing(null)} />
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف السند")}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: formatMoney(Number(toDelete.amount)) }) : ""}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && removePayment(toDelete)}
+      />
     </div>
   );
 }

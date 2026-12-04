@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck } from "lucide-react";
+import { AlertTriangle, BarChart3, Bell, CloudUpload, History, MoveHorizontal, Package, Redo2, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap, Gift, FileBadge, MapPinCheck, HandCoins } from "lucide-react";
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, round2 } from "@/lib/format";
@@ -49,6 +49,7 @@ const ACTIONS = [
   { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
   { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
   { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
+  { title: "السندات", sub: "قبض وصرف", to: "/payments", icon: HandCoins, tile: "bg-tile-8" },
   { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
   { title: "المخازن", sub: "الرئيسي والسيارات", to: "/warehouses", icon: WarehouseIcon, tile: "bg-tile-2" },
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
