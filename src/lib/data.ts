@@ -4,6 +4,8 @@ import { warmLogo } from "./share";
 import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, saveLinesFromQuery, withOfflineFallback, writeLinesMirror } from "./offline-cache";
 import { InvoiceOfflineError, NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
 import { belowCostLines } from "./accounting";
+import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
+import { currentUserId } from "./session";
 import { formatMoney } from "./format";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
@@ -444,43 +446,119 @@ async function invoiceFromLinesMirror(id: string): Promise<Invoice | undefined> 
   return row && Array.isArray((row as { invoice_items?: unknown }).invoice_items) ? row : undefined;
 }
 
+/** Ids answered from the device, so the screen can refresh them from the server without a loop. */
+const servedFromDevice = new Set<string>();
+
+/** True once for an invoice that was painted from what the phone holds. */
+export function takeServedFromDevice(id: string): boolean {
+  return servedFromDevice.delete(id);
+}
+
+/**
+ * The live copy of one invoice, or undefined when the wait ran out. Kept apart from the query so a
+ * screen that already painted from the device can refresh itself in the background.
+ */
+export async function liveInvoice(id: string): Promise<Invoice | null | undefined> {
+  const live = await withDeadline(
+    (async () => supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle())(),
+  );
+  if (live === null) return undefined;
+  const { data, error } = live;
+  if (error) throw error;
+  return (data ?? null) as Invoice | null;
+}
+
+/** Line totals for an invoice that was typed on the phone, worked out the same way the server does. */
+function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
+  return items.map((it) => ({
+    ...it,
+    total: Number(it.total) || Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) / 100,
+  }));
+}
+
+/** An invoice saved on the phone that has not reached the server yet: no number, but its lines are here. */
+function invoiceFromQueued(q: QueuedInvoice): Invoice {
+  return {
+    id: q.localId,
+    number: null,
+    invoice_type: q.invoice.invoice_type,
+    party_id: q.invoice.party_id,
+    party_name: q.invoice.party_name,
+    party_phone: null,
+    subtotal: q.invoice.subtotal,
+    discount: q.invoice.discount,
+    extra_charges: q.invoice.extra_charges ?? [],
+    extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    total: q.invoice.total,
+    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
+    notes: q.invoice.notes,
+    stock_applied: false,
+    ref_invoice_id: q.invoice.ref_invoice_id ?? null,
+    warehouse_id: q.invoice.warehouse_id ?? null,
+    created_at: new Date(q.createdAt).toISOString(),
+    invoice_items: itemsWithTotals(q.items),
+  } as Invoice;
+}
+
+/**
+ * The invoice as this phone knows it: an invoice it made and has not sent yet, an edit it has not
+ * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
+ */
+async function deviceInvoice(id: string): Promise<Invoice | undefined> {
+  const saved = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
+  const uid = await currentUserId();
+  if (!uid) return saved;
+  const queue = readQueue(uid);
+  // Made here and not sent: this is the invoice the person is looking at, so it opens from here.
+  const created = queue.find((q) => q.localId === id && q.kind !== "update" && !q.invoiceSent);
+  if (created) return invoiceFromQueued(created);
+  if (!saved) return undefined;
+  // Changed here and not sent: what was typed is what the person expects to see.
+  const edit = queuedUpdateFor(queue, id);
+  if (!edit) return saved;
+  return {
+    ...saved,
+    invoice_type: edit.invoice.invoice_type,
+    party_id: edit.invoice.party_id,
+    party_name: edit.invoice.party_name,
+    subtotal: edit.invoice.subtotal,
+    discount: edit.invoice.discount,
+    extra_charges: edit.invoice.extra_charges ?? [],
+    extra_total: (edit.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    total: edit.invoice.total,
+    paid_amount: edit.invoice.paid_amount,
+    notes: edit.invoice.notes,
+    ref_invoice_id: edit.invoice.ref_invoice_id ?? null,
+    warehouse_id: edit.invoice.warehouse_id ?? null,
+    invoice_items: itemsWithTotals(edit.items),
+  } as Invoice;
+}
+
 export const invoiceQuery = (id: string) =>
   queryOptions({
     queryKey: ["invoice", id],
     queryFn: async () => {
-      // With no connection, answer from the saved copy instead of waiting on a request that cannot
-      // finish: a request that hangs (a tunnel, a dead network) leaves the invoice screen spinning.
-      // Only a copy with its lines counts: a header on its own prints a bill with no items on it.
-      const onDevice = async (): Promise<Invoice | undefined> =>
-        (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
+      // The device answers first, always. A saved copy is what the person opened to see: putting a
+      // network attempt in front of it makes even an invoice made a minute ago wait out the
+      // timeout before it draws. Only an invoice the phone does not hold waits on the network.
+      const onDevice = (): Promise<Invoice | undefined> => deviceInvoice(id);
       // Which of the two truths to tell: the saved window does not reach this invoice, or nothing
       // at all was downloaded on this phone.
       const notHere = async (): Promise<InvoiceOfflineError> => new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
-      if (isOfflineNow()) {
-        const saved = await onDevice();
-        if (saved) return saved;
-        throw await notHere();
+      const saved = await onDevice();
+      if (saved) {
+        servedFromDevice.add(id);
+        return saved;
       }
+      if (isOfflineNow()) throw await notHere();
       try {
         // A connection that reports itself up but carries nothing leaves this hanging until the
         // phone gives up, and the screen sits on its spinner the whole time.
-        const live = await withDeadline(
-          (async () => supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle())(),
-        );
-        if (live === null) {
-          const saved = await onDevice();
-          if (saved) return saved;
-          throw await notHere();
-        }
-        const { data, error } = live;
-        if (error) throw error;
-        return (data ?? null) as Invoice | null;
+        const live = await liveInvoice(id);
+        if (live === undefined) throw await notHere();
+        return live;
       } catch (e) {
-        if (isOfflineNow()) {
-          const cached = await onDevice();
-          if (cached) return cached;
-          throw await notHere();
-        }
+        if (isOfflineNow()) throw await notHere();
         throw e;
       }
     },
@@ -505,10 +583,13 @@ export const settingsQuery = () =>
   });
 
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
-  const { data: u } = await supabase.auth.getUser();
-  if (!u.user) throw new Error("not signed in");
+  // The stored session answers with no connection; asking the server for the user is a round trip
+  // that made saving a local preference impossible offline.
+  const { data: s } = await supabase.auth.getSession();
+  const user = s.session?.user ?? (await supabase.auth.getUser()).data.user;
+  if (!user) throw new Error("not signed in");
   // fromAny: logo_path is newer than the generated Database types.
-  const { error } = await fromAny("app_settings").update(patch).eq("user_id", u.user.id);
+  const { error } = await fromAny("app_settings").update(patch).eq("user_id", user.id);
   if (error) throw error;
 }
 

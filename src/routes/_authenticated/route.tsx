@@ -6,6 +6,7 @@ import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
+import { WarmProgress } from "@/components/app/WarmProgress";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
@@ -18,6 +19,8 @@ import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
+import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
+import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 
@@ -179,6 +182,21 @@ function AppLayout() {
     };
   }, [qc, user.id]);
 
+  // Settings saved with no connection are sent the moment there is one, and their values stay on
+  // screen until then instead of being replaced by the server's older copy.
+  useEffect(() => {
+    const pending = readPendingSettings(user.id);
+    if (pending) qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) => (old ? { ...old, ...pending } : old));
+    const run = () => {
+      void flushSettings(user.id).then((done) => {
+        if (done) void qc.invalidateQueries({ queryKey: ["settings"] });
+      });
+    };
+    run();
+    window.addEventListener("online", run);
+    return () => window.removeEventListener("online", run);
+  }, [qc, user.id]);
+
   // The account's saved language wins over the device's last choice.
   useEffect(() => {
     if (settings?.language && isLang(settings.language) && settings.language !== getLang()) void setLang(settings.language);
@@ -225,6 +243,7 @@ function AppLayout() {
       <main className={showTabs ? "pb-24" : "pb-6"}>
         <StaleDataBanner />
         <SyncChip />
+        <WarmProgress />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
