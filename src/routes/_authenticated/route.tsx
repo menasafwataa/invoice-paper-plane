@@ -7,6 +7,7 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
+import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
@@ -260,6 +261,7 @@ function AppLayout() {
         <StaleDataBanner />
         <SyncChip />
         <WarmProgress />
+      <UpdatePrompt />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
