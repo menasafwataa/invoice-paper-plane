@@ -107,18 +107,27 @@ echo "== one signing key for every build =="
 EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
 KEYSTORE="android-apk/debug.keystore.b64"
 test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
+# The key is decoded inside the project and named to Gradle outright. Run #17 showed why it cannot
+# be left to Gradle's implicit debug keystore: the Capacitor template ships no signingConfigs block,
+# so Gradle signed with a key it generated on the runner and the APK carried 20:37:BE… instead of
+# the pin. The guard caught it; this makes the key explicit instead of assumed.
+PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
+base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
+chmod 600 "$PINNED_KEYSTORE"
+export PINNED_KEYSTORE
 mkdir -p "$HOME/.android"
-base64 -d "$KEYSTORE" > "$HOME/.android/debug.keystore"
+cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
 chmod 600 "$HOME/.android/debug.keystore"
+echo "user.home as Gradle sees it: $("$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/.*user.home = //p' | head -1)"
 # Fail here, with a plain message, if the committed key cannot be read: the alternative is a
 # Gradle error far away from its cause.
-if ! "$JAVA_HOME/bin/keytool" -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+if ! "$JAVA_HOME/bin/keytool" -list -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
   echo "the committed signing key cannot be read (alias androiddebugkey, storepass android)"
   exit 1
 fi
-"$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
+"$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
 # A pipeline that finds nothing must not end the run silently: the output is read first, then judged.
-KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>&1 || true)
+KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>&1 || true)
 KEYSTORE_SHA=$(printf '%s\n' "$KEYSTORE_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
 if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
   echo "::error::the committed signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
@@ -127,9 +136,37 @@ if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
 fi
 echo "keystore certificate matches the pin: $KEYSTORE_SHA"
 
+# Name the key inside the generated project too. A second android { } block is enough: the debug
+# build type picks up signingConfigs.debug by default, so nothing else in the template changes.
+test -f android/app/build.gradle || { echo "android/app/build.gradle is missing after cap add"; exit 1; }
+if ! grep -q 'PINNED_KEYSTORE' android/app/build.gradle; then
+  cat >> android/app/build.gradle <<'GRADLE'
+
+// Added by android-apk/build.sh: sign with the key committed in this repository, never with a key
+// generated on the build machine.
+android {
+    signingConfigs {
+        debug {
+            storeFile file(System.getenv("PINNED_KEYSTORE"))
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+}
+GRADLE
+fi
+grep -q 'PINNED_KEYSTORE' android/app/build.gradle || { echo "the signing block could not be written into android/app/build.gradle"; exit 1; }
+echo "the debug build is set to sign with $PINNED_KEYSTORE"
+
 echo "== building the APK =="
 cd android
 chmod +x gradlew
+# Diagnostics only, and never allowed to fail the run: this prints the store, alias and certificate
+# Gradle will sign with, so the log answers "which key?" on its own. The hard check is on the APK.
+set +e
+./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: debug" | head -14
+set -e
 ./gradlew assembleDebug --no-daemon
 
 ls -l app/build/outputs/apk/debug/
