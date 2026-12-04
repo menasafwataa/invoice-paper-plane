@@ -1,0 +1,11 @@
+{
+  "name": "almandoub-apk",
+  "private": true,
+  "description": "Only what the APK build needs. The app's own dependencies are not installed: the APK loads the published site.",
+  "devDependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/cli": "7.6.11",
+    "@capacitor/core": "7.6.11",
+    "typescript": "5.9.3"
+  }
+}
