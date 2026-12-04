@@ -478,24 +478,6 @@ function NewInvoice() {
   // Seven small tools, in his order, each doing its own job. Nothing here blocks a sale: a tool that
   // cannot do its thing says so and leaves the invoice exactly as it was.
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
-  const nextNew = useRef(false);
-
-  /** «فاتورة أخرى»: this one is saved, so the screen empties itself for the next customer. */
-  const resetForNext = () => {
-    setItems([]);
-    setPartyId(null);
-    setPartyName("");
-    setPaid(0);
-    setDiscount(0);
-    setDiscountPct(false);
-    setExtras([]);
-    setNotes("");
-    setProductSearch("");
-    setPick(null);
-    setPickQty("");
-    setPickPrice("");
-    saveKey.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  };
   const [calcOpen, setCalcOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -576,16 +558,6 @@ function NewInvoice() {
     setNotes("");
     saveKey.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     toast.success(t("تم نسخ البنود في فاتورة جديدة"));
-  };
-
-  /** Save this one, then stand in front of a clean form for the next customer. */
-  const anotherInvoice = () => {
-    if (items.length === 0) {
-      navigate({ to: "/new-invoice", search: { type: kind }, replace: true });
-      return;
-    }
-    nextNew.current = true;
-    void save();
   };
 
   /**
@@ -729,11 +701,6 @@ function NewInvoice() {
           const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
           toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
-          if (nextNew.current) {
-            nextNew.current = false;
-            resetForNext();
-            return;
-          }
           navigate({ to: "/invoices" });
           return;
         }
@@ -775,14 +742,6 @@ function NewInvoice() {
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
-      if (nextNew.current) {
-        // «فاتورة أخرى»: this one is saved, so the next customer gets a clean form.
-        nextNew.current = false;
-        resetForNext();
-        navigate({ to: "/new-invoice", search: { type: kind }, replace: true });
-        void qc.invalidateQueries();
-        return;
-      }
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
@@ -1112,7 +1071,7 @@ function NewInvoice() {
           </div>
 
           {/* His seven tools, right to left in the order he gave them, each with its own word. */}
-          <div className="mt-2 grid grid-cols-7 gap-1">
+          <div className="mt-2 grid grid-cols-6 gap-1">
             <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
               <CalculatorIcon className="size-5" />
             </ToolButton>
@@ -1128,11 +1087,9 @@ function NewInvoice() {
             <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
               <Search className="size-5" />
             </ToolButton>
-            <ToolButton label={t("نسخ البنود")} onClick={copyLines}>
+            {/* One action, not two: these lines, carried into another new invoice. */}
+            <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
               <Copy className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("فاتورة أخرى")} onClick={anotherInvoice}>
-              <FilePlus2 className="size-5" />
             </ToolButton>
           </div>
         </div>

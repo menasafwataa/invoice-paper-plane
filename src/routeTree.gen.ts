@@ -23,6 +23,7 @@ import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedImportLegacyRouteImport } from './routes/_authenticated/import-legacy'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
+import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
@@ -110,6 +111,11 @@ const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
 const AuthenticatedInvoicesRoute = AuthenticatedInvoicesRouteImport.update({
   id: '/invoices',
   path: '/invoices',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedItemSearchRoute = AuthenticatedItemSearchRouteImport.update({
+  id: '/item-search',
+  path: '/item-search',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedNewInvoiceRoute = AuthenticatedNewInvoiceRouteImport.update({
@@ -215,6 +221,7 @@ export interface FileRoutesByFullPath {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
+  '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/parties': typeof AuthenticatedPartiesRoute
@@ -246,6 +253,7 @@ export interface FileRoutesByTo {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
+  '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/parties': typeof AuthenticatedPartiesRoute
@@ -280,6 +288,7 @@ export interface FileRoutesById {
   '/_authenticated/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
+  '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
@@ -315,6 +324,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/inventory'
     | '/invoices'
+    | '/item-search'
     | '/new-invoice'
     | '/notifications'
     | '/parties'
@@ -346,6 +356,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/inventory'
     | '/invoices'
+    | '/item-search'
     | '/new-invoice'
     | '/notifications'
     | '/parties'
@@ -379,6 +390,7 @@ export interface FileRouteTypes {
     | '/_authenticated/import-legacy'
     | '/_authenticated/inventory'
     | '/_authenticated/invoices'
+    | '/_authenticated/item-search'
     | '/_authenticated/new-invoice'
     | '/_authenticated/notifications'
     | '/_authenticated/parties'
@@ -504,6 +516,13 @@ declare module '@tanstack/react-router' {
       path: '/invoices'
       fullPath: '/invoices'
       preLoaderRoute: typeof AuthenticatedInvoicesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/item-search': {
+      id: '/_authenticated/item-search'
+      path: '/item-search'
+      fullPath: '/item-search'
+      preLoaderRoute: typeof AuthenticatedItemSearchRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/new-invoice': {
@@ -638,6 +657,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedImportLegacyRoute: typeof AuthenticatedImportLegacyRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
+  AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
@@ -668,6 +688,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedImportLegacyRoute: AuthenticatedImportLegacyRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
+  AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,

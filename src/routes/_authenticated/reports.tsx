@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, ChevronLeft, FileDown, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
@@ -43,6 +43,8 @@ export const Route = createFileRoute("/_authenticated/reports")({
 
 function Reports() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  // Sales and purchases are two reports, not one mixed sheet: he asked for them apart.
+  const [reportKind, setReportKind] = useState<"sales" | "purchases">("sales");
   const win = periodWindow(period);
   // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
   const range: ReportRange = win ? "custom" : "all";
@@ -53,7 +55,18 @@ function Reports() {
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  const allInvoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  const isPurchaseReport = reportKind === "purchases";
+  // Each report sees only its own side of the ledger, so no figure on it is mixed with the other.
+  const invoices = useMemo(
+    () =>
+      allInvoices.filter((i) =>
+        isPurchaseReport
+          ? i.invoice_type === "purchase" || i.invoice_type === "purchase_return"
+          : i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" || i.invoice_type === "sale_return",
+      ),
+    [allInvoices, isPurchaseReport],
+  );
   const { data: expenses } = useSuspenseQuery(expensesQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -67,8 +80,12 @@ function Reports() {
       .filter((i) => i.created_by === uid && new Date(i.created_at).getTime() >= monthStart)
       .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
   const [note, setNote] = useState("");
-  const r = buildReport(invoices, expenses, products, range, new Date(), payments, win);
+  // Expenses are the shop's costs, not part of what he bought from suppliers: the purchases report
+  // counts only the invoices themselves.
+  const r = buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, new Date(), payments, win);
   const netSales = r.sales - r.returns;
+  const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase").length;
+  const purchaseReturns = invoices.filter((i) => i.invoice_type === "purchase_return").reduce((sum, i) => sum + Number(i.total), 0);
 
   // Most profitable product and invoice in the chosen period, same profit math as the profits screen:
   // net line revenue minus cost (bonus units count at cost), returns subtract, invoice discount and extras included.
@@ -101,14 +118,23 @@ function Reports() {
     return { item, invoice };
   }, [invoices, products, range]);
 
+  // The printed sheet says what the screen says: one side of the ledger, never both.
+  const docRows: Array<[string, string]> = isPurchaseReport
+    ? [
+        [t("المشتريات (بعد مرتجع الشراء)"), `${formatMoney(r.purchases)} ${settings.currency}`],
+        [t("مرتجع الشراء"), `${formatMoney(purchaseReturns)} ${settings.currency}`],
+        [t("عدد فواتير الشراء"), String(purchaseCount)],
+        [t("مدفوعات للموردين"), `${formatMoney(r.supplierPaid)} ${settings.currency}`],
+      ]
+    : [];
   const reportDoc = () =>
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
-      metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
+      (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
         [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t("عدد الفواتير"), String(r.count)],
-      ]).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
+      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -123,6 +149,14 @@ function Reports() {
 
   const text = () => {
     const period = periodLabel;
+    if (isPurchaseReport) {
+      return (
+        t("تقرير مشتريات {period} — {store_name}\n------------------------\n", { period, store_name: settings.store_name }) +
+        t("المشتريات: {v0}\nمرتجع الشراء: {v1}\nصافي المشتريات: {v2}\n", { v0: formatMoney(r.purchases + purchaseReturns), v1: formatMoney(purchaseReturns), v2: formatMoney(r.purchases) }) +
+        t("عدد فواتير الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: formatMoney(r.supplierPaid) }) +
+        (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
+      );
+    }
     return (
       t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
       t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: formatMoney(r.grossSales), v1: formatMoney(r.lineDiscounts), v2: formatMoney(r.promoDiscounts), v3: formatMoney(r.discounts), v4: formatMoney(r.extras) }) +
@@ -142,6 +176,7 @@ function Reports() {
     search: { types, ...(win ? { from: win.from, to: win.to } : {}) },
   });
   const sales = inv("cash_sale,credit_sale");
+  const purchases = inv("purchase,purchase_return");
   const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink }> = [
     { label: t("المبيعات (صافي بعد الخصم)"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
@@ -162,11 +197,22 @@ function Reports() {
   return (
     <div>
       <PageHeader title={t("التقارير")} />
-      <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />
+      <div className="mb-2 flex gap-1.5">
+        <Button size="chip" variant={reportKind === "sales" ? "chipActive" : "chip"} className="flex-1" onClick={() => setReportKind("sales")}>
+          {t("تقرير مبيعات")}
+        </Button>
+        <Button size="chip" variant={reportKind === "purchases" ? "chipActive" : "chip"} className="flex-1" onClick={() => setReportKind("purchases")}>
+          {t("تقرير مشتريات")}
+        </Button>
+      </div>
+      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />}
       <PeriodPicker value={period} onChange={setPeriod} />
-      <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
-        {t("تقرير الأرباح لكل صنف ولكل عميل")}
-      </Link>
+      {!isPurchaseReport && (
+        <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
+          {t("تقرير الأرباح لكل صنف ولكل عميل")}
+        </Link>
+      )}
+      {!isPurchaseReport && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
         <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
           <Trophy className="size-5 text-success" />
@@ -195,12 +241,28 @@ function Reports() {
           </div>
         )}
       </div>
-      <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />
+      )}
+      {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />}
+      {isPurchaseReport ? (
+        <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+          <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
+          <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(r.purchases)} <span className="text-base">{settings.currency}</span></p>
+          <p className="mt-1 text-xs opacity-80">{purchaseCount} {t("فاتورة شراء")} — {t("اضغط تشوفهم")}</p>
+        </Link>
+      ) : (
       <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي المبيعات (بعد الخصم والمرتجعات)")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{settings.currency}</span></p>
         <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
       </Link>
+      )}
+      {isPurchaseReport ? (
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} />
+          <MetricCard label={t("عدد فواتير الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} />
+          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={inv("purchase")} />
+        </div>
+      ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         {metrics.map((m) => (
           <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} />
@@ -214,6 +276,7 @@ function Reports() {
           <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
         </Link>
       </div>
+      )}
       {r.uncostedLines > 0 && (
         <Link
           to="/uncosted"
