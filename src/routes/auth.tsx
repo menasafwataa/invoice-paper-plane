@@ -11,6 +11,16 @@ import { t } from "@/lib/i18n";
 
 type Mode = "signin" | "signup" | "forgot";
 
+/**
+ * Links in confirmation and reset emails must open the website. Inside the Android app the page
+ * origin is https://localhost, which a phone browser cannot open, so use the published address.
+ */
+const PUBLISHED_SITE = "https://invoice-paper-plane.lovable.app";
+function siteOrigin(): string {
+  const { hostname, origin } = window.location;
+  return hostname === "localhost" || hostname === "127.0.0.1" ? PUBLISHED_SITE : origin;
+}
+
 export const Route = createFileRoute("/auth")({
   ssr: false,
   validateSearch: (s: Record<string, unknown>): { redirect?: string | undefined } => ({
@@ -65,14 +75,14 @@ function AuthPage() {
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: siteOrigin() },
         });
         if (error) throw error;
         if (data.session) navigate({ to: "/", replace: true });
         else setSentTo(email);
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: `${siteOrigin()}/reset-password`,
         });
         if (error) throw error;
         setSentTo(email);
