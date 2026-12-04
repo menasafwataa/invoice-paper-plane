@@ -3,9 +3,13 @@ package com.almandoub.app;
 /**
  * The one place the ad IDs live. Change them here and nowhere else.
  *
- * The three values below are Google's official TEST ids: they serve test ads to any device and pay
- * nothing, which is exactly what a build under test should show. To go live, replace each one with
- * the matching value from Mena's AdMob account:
+ * The three values below are Mena's real ids from his AdMob account. To go back to test ads (Google's
+ * test ids serve a test ad to any device and pay nothing), swap them for:
+ *   APP_ID            ca-app-pub-3940256099942544~3347511713
+ *   BANNER_UNIT       ca-app-pub-3940256099942544/6300978111
+ *   INTERSTITIAL_UNIT ca-app-pub-3940256099942544/1033173712
+ *
+ * Where each real value comes from:
  *
  *   APP_ID            AdMob → Apps → المندوب → App settings → App ID
  *                     ("ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY", note the tilde)
@@ -24,12 +28,8 @@ final class AdMobIds {
     /** Mena's banner unit (AdMob ← Apps ← المندوب ← Ad units). */
     static final String BANNER_UNIT = "ca-app-pub-4799854513747385/2648007650";
 
-    /**
-     * Still Google's test interstitial unit: the real one is being created. A test unit serves test
-     * ads and pays nothing, which is right for a build under test; an empty string switches the
-     * full-screen ad off completely, and the app is unaffected either way.
-     */
-    static final String INTERSTITIAL_UNIT = "ca-app-pub-3940256099942544/1033173712";
+    /** Mena's interstitial unit (AdMob ← Apps ← المندوب ← Ad units). */
+    static final String INTERSTITIAL_UNIT = "ca-app-pub-4799854513747385/7476441314";
 
     private AdMobIds() {}
 }
