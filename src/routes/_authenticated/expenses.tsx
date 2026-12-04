@@ -13,6 +13,7 @@ import { useExpensesWithPending } from "@/lib/pending";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
+import { Label } from "@/components/ui/label";
 import type { Expense } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -195,11 +196,20 @@ function ExpensesPage() {
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
       </div>
-      <div className="mt-3 space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
-        <Input placeholder={t("وصف المصروف")} value={desc} onChange={(e) => setDesc(e.target.value)} />
-        <div className="grid grid-cols-2 gap-2">
-          <NumberField placeholder={t("المبلغ")} value={amount} onValue={setAmount} />
-          <Input placeholder={t("التصنيف (عام، مواصلات...)")} value={category} onChange={(e) => setCategory(e.target.value)} />
+      <div className="mt-3 space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+        {/* One row per field, each label next to its own box: side-by-side boxes left him typing the
+            category into what he read as the amount row, and the form then refused a filled form. */}
+        <div className="space-y-1.5">
+          <Label htmlFor="exp-desc">{t("الوصف")}</Label>
+          <Input id="exp-desc" placeholder={t("مثال: مغسلة")} value={desc} onChange={(e) => setDesc(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="exp-amount">{t("المبلغ")}</Label>
+          <NumberField id="exp-amount" placeholder="0" emptyWhenZero={false} value={amount} onValue={setAmount} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="exp-cat">{t("التصنيف")}</Label>
+          <Input id="exp-cat" placeholder={t("عام، مواصلات، بضاعة...")} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />
         <Button type="button" variant="outline" className="w-full" onClick={() => fileRef.current?.click()}>
