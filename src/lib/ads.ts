@@ -29,24 +29,20 @@ function call(method: string): void {
   }
 }
 
-/**
- * The screens the banner belongs to: lists the rep is reading, where the strip at the bottom is out of
- * the way. A form, an invoice being written, the login screen, the settings and the lock screen keep
- * the full height of the phone.
- */
-const BANNER_SCREENS = ["/", "/invoices", "/products", "/parties", "/reports", "/inventory", "/expenses"];
-
-/** Screens that carry an id in the path: one customer's or supplier's statement. */
-const BANNER_PREFIXES = ["/statement/"];
-
 /** The screen showing now, and whether something on it has taken the bottom of the screen. */
 let screen = "";
 let blocked = false;
 
 let shown = false;
 
+/**
+ * Every screen carries the strip: a list he is reading, an invoice he is writing, the reports, the
+ * settings, a statement. He asked for the same bottom edge everywhere, so what decides is no longer
+ * which screen it is, but what is open on it. The empty path is the lock screen, which has nothing
+ * to sell against.
+ */
 function onBannerScreen(pathname: string): boolean {
-  return BANNER_SCREENS.includes(pathname) || BANNER_PREFIXES.some((p) => pathname.startsWith(p));
+  return pathname !== "";
 }
 
 function sync(): void {
@@ -54,6 +50,9 @@ function sync(): void {
   if (want === shown) return;
   shown = want;
   call(want ? "showBanner" : "hideBanner");
+  // The strip sits outside the page: this class is what keeps the last row of buttons a finger's
+  // width away from it, so a tap meant for "دفع" cannot land on the ad.
+  document.body.classList.toggle("banner-on", want);
 }
 
 /** Told by the app layout on every move, so the strip never survives onto a screen it does not belong to. */

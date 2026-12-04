@@ -117,8 +117,8 @@ function AppLayout() {
   }, []);
 
   // Where the ad banner belongs, and when it has to go. The strip is a native view under the page,
-  // so the app tells it on every move: the four list screens show it, the login and every form keep
-  // the full height, and the lock screen shows nothing at all.
+  // so the app tells it on every move: every screen carries it, the lock screen shows nothing at all,
+  // and the keyboard or a dialog takes it away until they close.
   useEffect(() => {
     setBannerScreen(unlocked === false ? "" : pathname);
   }, [pathname, unlocked]);

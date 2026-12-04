@@ -1,5 +1,5 @@
 import { useState, type InputHTMLAttributes } from "react";
-import { parseNumber } from "@/lib/format";
+import { parseNumber, round2 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** The same box as every other field in the app. Without it a number box draws as a bare browser
@@ -26,7 +26,10 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  */
 export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, className, ...rest }: Props) {
   const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (emptyWhenZero && !value ? "" : String(value));
+  // The box shows money and quantities the way the paper does: two decimals. A stored unit price can
+  // carry more (164 over 6 kilos is 27.3333), and the raw number ran out of the cell and read as a
+  // different figure. The number itself is untouched: only what he sees is rounded.
+  const shown = text ?? (emptyWhenZero && !value ? "" : String(round2(Number(value) || 0)));
 
   return (
     <input

@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Download, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { openExternal } from "@/lib/native-bridge";
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from "@/lib/update-check";
 import { t } from "@/lib/i18n";
 
 /**
- * "There is a newer copy" — said once, after the app is up, and never again for the same release.
+ * "There is a newer copy" — a modal that waits for him, and only for him.
  *
- * It asks after the first paint on purpose: the check must never stand between the rep and his
- * invoices, and with no connection there is nothing to say at all.
+ * This screen used to be a dialog that closed itself: it lost focus, or he touched the page behind it,
+ * and it was gone before his finger reached the button. Nothing here closes on its own. No timer, no
+ * outside tap, no Escape, no redraw: it stays in front of the app until he taps "نزّل التحديث" or
+ * "لاحقاً", and those are the only two ways out.
+ *
+ * "لاحقاً" is remembered for this session only (sessionStorage): the next launch asks again, because a
+ * phone that is a version behind should keep hearing it until it updates.
+ *
+ * The check itself runs after the first paint: it must never stand between the rep and his invoices,
+ * and with no connection there is simply nothing to say.
  */
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -23,7 +30,7 @@ export function UpdatePrompt() {
           if (alive && found) setUpdate(found);
         })
         .catch(() => undefined);
-    }, 4000);
+    }, 3000);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -37,22 +44,58 @@ export function UpdatePrompt() {
     setUpdate(null);
   };
 
+  const install = () => {
+    openExternal(update.url);
+    dismissUpdate(update.build);
+    setUpdate(null);
+  };
+
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) later(); }}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader className="text-start sm:text-start">
-          <DialogTitle>{t("فيه تحديث جديد")}</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          {update.name
-            ? t("نزلت نسخة أحدث من البرنامج ({name}). نزّلها وثبّتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.", { name: update.name })
-            : t("نزلت نسخة أحدث من البرنامج. نزّلها وثبّتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.")}
-        </p>
-        <div className="mt-2 flex flex-col gap-2">
-          <Button size="xl" className="w-full" onClick={() => { openExternal(update.url); later(); }}>
-            <Download /> {t("نزّل التحديث")}
-          </Button>
-          <Button variant="outline" className="w-full" onClick={later}>{t("لاحقاً")}</Button>
+    <Dialog open>
+      <DialogContent
+        dir="rtl"
+        // The two buttons are the only way out. A tap on the page behind, a lost focus or the back
+        // key must not take this away from him.
+        onInteractOutside={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="w-[calc(100%-2rem)] max-w-[23.5rem] gap-4 rounded-2xl border-0 p-5 shadow-xl [&>button]:hidden"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <DialogTitle className="pt-1 text-start text-lg font-extrabold leading-7">
+            {t("فيه تحديث جديد")}
+          </DialogTitle>
+          <button
+            type="button"
+            onClick={later}
+            aria-label={t("لاحقاً")}
+            className="-me-2 -mt-2 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-muted"
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+
+        <DialogDescription className="text-start text-[15px] leading-7 text-muted-foreground text-pretty">
+          {t("نزلت نسخة أحدث من البرنامج (المندوب 1.0). نزّلها وثبتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.")}
+        </DialogDescription>
+
+        <div className="flex flex-col gap-2 pt-1">
+          <button
+            type="button"
+            onClick={install}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
+          >
+            <Download className="size-5" />
+            {t("نزّل التحديث")}
+          </button>
+          <button
+            type="button"
+            onClick={later}
+            className="h-12 w-full rounded-xl border border-border bg-background text-base font-semibold text-foreground active:bg-muted"
+          >
+            {t("لاحقاً")}
+          </button>
         </div>
       </DialogContent>
     </Dialog>

@@ -242,6 +242,16 @@
   padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
 }
 
+/*
+  The ad strip is a native view under the page, so the page ends where the ad begins. This keeps the
+  last row of buttons (دفع, the icon buttons, the tab bar) a finger's width away from that edge: a
+  tap meant for a button must never land on the ad, and an accidental click is what gets an AdMob
+  account suspended.
+*/
+body.banner-on .safe-bottom {
+  padding-bottom: calc(max(env(safe-area-inset-bottom), 0.5rem) + 10px);
+}
+
 @media print {
   .no-print {
     display: none !important;
