@@ -20,6 +20,7 @@ import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
@@ -618,6 +619,8 @@ function NewInvoice() {
       // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
+      // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
+      interstitialAtBreak();
       void qc.invalidateQueries();
     } catch (e) {
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
