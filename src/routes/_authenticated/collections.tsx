@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
@@ -37,7 +37,9 @@ export const Route = createFileRoute("/_authenticated/collections")({
       qc.ensureQueryData(partiesQuery("suppliers")),
       qc.ensureQueryData(invoicesQuery()),
       qc.ensureQueryData(paymentsQuery()),
-      qc.ensureQueryData(settingsQuery()),
+      // Settings carry the currency: they cannot be invented, so a device without them shows the
+      // not-loaded state instead of the generic error page.
+      qc.ensureQueryData(settingsQuery()).catch(() => null),
     ]),
   component: Collections,
 });
@@ -50,7 +52,7 @@ const BUCKETS: Array<[BucketKey, string, string]> = [
   ["over90", "+90", "text-destructive"],
 ];
 
-function Collections() {
+function CollectionsLoaded() {
   const [kind, setKind] = useState<PartyKind>("customers");
   const [search, setSearch] = useState("");
   const [bucket, setBucket] = useState<BucketKey | null>(null);
@@ -233,4 +235,17 @@ function Collections() {
       </div>
     </div>
   );
+}
+
+function Collections() {
+  const { data: settings } = useQuery(settingsQuery());
+  if (!settings) {
+    return (
+      <div>
+        <PageHeader title={t("التحصيلات")} />
+        <NotLoadedState what={t("التحصيلات")} queryKey={["settings"]} />
+      </div>
+    );
+  }
+  return <CollectionsLoaded />;
 }
