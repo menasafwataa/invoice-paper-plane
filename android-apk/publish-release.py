@@ -21,7 +21,6 @@ a ::error:: line, so a run that cannot publish says so instead of looking green.
 """
 
 import argparse
-import base64
 import json
 import os
 import sys
@@ -48,6 +47,29 @@ def call(method, url, token, body=None):
         req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=180) as res:
+            payload = res.read()
+            return res.status, (json.loads(payload) if payload else None)
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": e.read().decode(errors="replace")[:400]}
+
+
+def upload_asset(url, token, path):
+    """Put the file itself on the release.
+
+    The upload endpoint stores whatever body it is given. Sending base64 inside a JSON envelope (the
+    first version of this script did) stores that text as the asset, and the file people download is
+    a few megabytes of base64 that Android refuses to install. So: the raw bytes, and the size is
+    checked afterwards, because a wrong size is the only sign of that mistake.
+    """
+    with open(path, "rb") as f:
+        body = f.read()
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("Content-Type", "application/octet-stream")
+    req.add_header("Content-Length", str(len(body)))
+    try:
+        with urllib.request.urlopen(req, timeout=300) as res:
             payload = res.read()
             return res.status, (json.loads(payload) if payload else None)
     except urllib.error.HTTPError as e:
@@ -115,12 +137,15 @@ def main():
     upload = (release.get("upload_url") or "").split("{")[0]
     if not upload:
         fail("the release has no upload_url")
-    with open(APK, "rb") as f:
-        encoded = base64.b64encode(f.read()).decode()
-    status, asset = call("POST", f"{upload}?name={args.asset}", token, {"name": args.asset, "data": encoded})
+    status, asset = upload_asset(f"{upload}?name={args.asset}", token, APK)
     if status not in (200, 201):
         fail(f"cannot upload {args.asset} ({status}): {asset.get('error', '')}")
-    print(f"uploaded {args.asset}: {asset.get('browser_download_url', '')}")
+    if (asset or {}).get("size") != size:
+        fail(
+            f"the uploaded {args.asset} is {asset.get('size')} bytes but the file on disk is {size}: "
+            "the release is holding something other than the APK"
+        )
+    print(f"uploaded {args.asset} ({asset.get('size')} bytes): {asset.get('browser_download_url', '')}")
 
     notes = "آخر نسخة من برنامج المندوب، مبنية من الكود على طول.\n\n" f"build: {built}\n" f"commit: {commit}\n"
     if args.with_run_link:
