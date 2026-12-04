@@ -150,15 +150,16 @@ function AppLayout() {
         setBannerBlocked(typing() || dialogOpen());
       }, 60);
     };
-    document.addEventListener("focusin", sync);
-    document.addEventListener("focusout", sync);
+    // Capture, so a component that stops the event on its way up cannot hide the keyboard rule.
+    document.addEventListener("focusin", sync, true);
+    document.addEventListener("focusout", sync, true);
     const observer = new MutationObserver(sync);
     observer.observe(document.body, { childList: true, subtree: true });
     sync();
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
-      document.removeEventListener("focusin", sync);
-      document.removeEventListener("focusout", sync);
+      document.removeEventListener("focusin", sync, true);
+      document.removeEventListener("focusout", sync, true);
       observer.disconnect();
       setBannerBlocked(false);
       setBannerScreen("");
