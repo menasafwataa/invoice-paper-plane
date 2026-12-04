@@ -1,3 +1,4 @@
+import { openExternal } from "@/lib/native-bridge";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -98,7 +99,7 @@ function ExpensesPage() {
 
   const openReceipt = async (path: string) => {
     const url = await receiptUrl(path);
-    if (url) window.open(url, "_blank");
+    if (url) openExternal(url);
     else toast.error(t("تعذر فتح صورة الإيصال"));
   };
 
