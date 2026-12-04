@@ -33,6 +33,9 @@ BUN="$PWD/android-apk/node_modules/.bin/bun"
 # vite.config.ts) so the APK carries it and opens with no network.
 echo "== building the web app =="
 "$BUN" install
+# When this copy was made: the update check compares it with the publish time of the newest
+# GitHub Release, so publishing the Release is the whole release act.
+export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 APK_BUILD=1 "$BUN" run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www

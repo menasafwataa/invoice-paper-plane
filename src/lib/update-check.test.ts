@@ -1,0 +1,68 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkForUpdate, dismissUpdate } from "./update-check";
+
+const RELEASE = {
+  tag_name: "v2.0.0",
+  name: "المندوب 2",
+  html_url: "https://github.com/menasafwataa/Almandoub-app/releases/tag/v2.0.0",
+  published_at: "2026-12-01T10:00:00Z",
+  draft: false,
+  prerelease: false,
+  assets: [{ name: "app-debug.apk", browser_download_url: "https://github.com/dl/app-debug.apk" }],
+};
+
+const answer = (body: unknown, ok = true) =>
+  vi.fn().mockResolvedValue({ ok, json: async () => body } as unknown as Response);
+
+describe("update check", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubEnv("VITE_BUILD_TIME", "2026-01-01T00:00:00Z");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("says nothing when the release is older than this copy", async () => {
+    vi.stubGlobal("fetch", answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z" }));
+    expect(await checkForUpdate()).toBeNull();
+  });
+
+  it("announces a release published after this copy was built", async () => {
+    vi.stubGlobal("fetch", answer(RELEASE));
+    const found = await checkForUpdate();
+    expect(found?.tag).toBe("v2.0.0");
+    expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
+  });
+
+  it("stays quiet with no connection, and never asks", async () => {
+    const spy = answer(RELEASE);
+    vi.stubGlobal("fetch", spy);
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(await checkForUpdate()).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("does not ask again for the same release once dismissed", async () => {
+    vi.stubGlobal("fetch", answer(RELEASE));
+    expect((await checkForUpdate())?.tag).toBe("v2.0.0");
+    dismissUpdate("v2.0.0");
+    expect(await checkForUpdate()).toBeNull();
+  });
+
+  it("keeps asking after a failed check instead of remembering the silence", async () => {
+    vi.stubGlobal("fetch", answer({}, false));
+    expect(await checkForUpdate()).toBeNull();
+    expect(localStorage.getItem("update-check:v1")).toBeNull();
+  });
+
+  it("says nothing at all for a build that does not know when it was made", async () => {
+    vi.stubEnv("VITE_BUILD_TIME", "");
+    const spy = answer(RELEASE);
+    vi.stubGlobal("fetch", spy);
+    expect(await checkForUpdate()).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
