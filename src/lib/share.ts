@@ -481,7 +481,7 @@ export function statementPagesHtml(
   if (pages === 1) return [statementHtml(title, partyName, rows, finalBalance, currency, sideLabel, settings)];
   const id = identityOf(settings);
   const cur = escapeHtml(currency);
-  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
   const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
@@ -537,7 +537,7 @@ export function inventoryPagesHtml(
   if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + r.qty * r.cost, 0);
-  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG") : String(n));
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
   const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {

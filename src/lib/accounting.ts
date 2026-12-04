@@ -508,10 +508,14 @@ export function transferMovements(productId: string, transfers: Array<{ id: stri
 }
 
 /** Last price each product was sold at to a given party (newest sale wins). */
-export function lastPartyPrices(partyId: string, invoices: Invoice[]): Map<string, number> {
+export function lastPartyPrices(
+  partyId: string,
+  invoices: Invoice[],
+  types: InvoiceType[] = ["cash_sale", "credit_sale"],
+): Map<string, number> {
   const map = new Map<string, number>();
   const sorted = [...invoices]
-    .filter((i) => i.party_id === partyId && (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale"))
+    .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
   return map;

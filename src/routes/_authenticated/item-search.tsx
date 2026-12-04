@@ -129,7 +129,7 @@ function ItemSearch() {
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{r.name}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
-                  {r.invoice.party_name || t("نقدي")} • {new Date(r.invoice.created_at).toLocaleDateString("ar-EG")}
+                  {r.invoice.party_name || t("نقدي")} • {new Date(r.invoice.created_at).toLocaleDateString("ar-EG-u-nu-latn")}
                 </span>
               </span>
               <span className="whitespace-nowrap text-center">{formatMoney(r.qty)}</span>

@@ -345,7 +345,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex items-center justify-between py-1.5">
               <span className="truncate">{p.name}</span>
               <span className="text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${new Date(lastSale.get(p.id) as number).toLocaleDateString()}` : t("لم تُبع أبداً")} — {formatMoney(p.qty)} {p.unit} ({formatMoney(Number(p.qty) * Number(p.cost_price))} {currency})
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${new Date(lastSale.get(p.id) as number).toLocaleDateString("ar-EG-u-nu-latn")}` : t("لم تُبع أبداً")} — {formatMoney(p.qty)} {p.unit} ({formatMoney(Number(p.qty) * Number(p.cost_price))} {currency})
               </span>
             </li>
           ))}

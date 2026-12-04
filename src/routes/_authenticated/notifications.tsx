@@ -1,10 +1,10 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { BadgePercent, Bell, CreditCard, FileWarning, TrendingDown } from "lucide-react";
+import { BadgePercent, Bell, ChevronLeft, CreditCard, FileWarning, TrendingDown } from "lucide-react";
 import { markNotificationsRead, notificationsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -25,6 +25,9 @@ export const Route = createFileRoute("/_authenticated/notifications")({
     Promise.all([qc.ensureQueryData(notificationsQuery()).catch(() => []), qc.ensureQueryData(teamQuery()).catch(() => null)]),
   component: NotificationsPage,
 });
+
+/** Alerts whose entity_id is the invoice they are about. */
+const invoiceAlerts = ["large_invoice", "high_discount", "credit_limit", "below_cost"];
 
 function kindIcon(kind: string) {
   if (kind === "high_discount") return <BadgePercent className="size-5 text-warning" />;
@@ -79,15 +82,26 @@ function NotificationsPage() {
       <div className="space-y-2">
         {notifications.map((n) => {
           const isUnread = !n.read_by?.includes(me?.user_id ?? "");
-          return (
-            <div key={n.id} className={`flex items-center gap-3 rounded-xl border p-3.5 shadow-card ${isUnread ? "border-primary/40 bg-primary-soft" : "border-border bg-card"}`}>
+          // Every alert we write is about one invoice, and the row carries its id: tapping it opens
+          // that invoice. An alert with nothing to open must not look tappable.
+          const invoiceId = invoiceAlerts.includes(n.kind) ? (n as { entity_id?: string | null }).entity_id : null;
+          const body = (
+            <>
               {kindIcon(n.kind)}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">{n.message}</p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
               </div>
               {isUnread && <span className="size-2.5 shrink-0 rounded-full bg-primary" aria-label={t("جديد")} />}
-            </div>
+            </>
+          );
+          const cls = `flex items-center gap-3 rounded-xl border p-3.5 shadow-card ${isUnread ? "border-primary/40 bg-primary-soft" : "border-border bg-card"}`;
+          if (!invoiceId) return <div key={n.id} className={cls}>{body}</div>;
+          return (
+            <Link key={n.id} to="/invoice/$id" params={{ id: invoiceId }} className={cls}>
+              {body}
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Link>
           );
         })}
         {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>{t("لا توجد تنبيهات بعد")}</EmptyState>)}

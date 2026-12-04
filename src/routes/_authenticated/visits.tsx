@@ -97,7 +97,7 @@ function Visits() {
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
   const whenText = (iso: string, id?: string) =>
     isToday
-      ? new Date(iso).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
+      ? new Date(iso).toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })
       : `${formatDateTime(iso)}${id && visitCountOf(id) > 1 ? ` (${visitCountOf(id)} ${t("زيارات")})` : ""}`;
 
   const mark = async (id: string, name: string) => {
