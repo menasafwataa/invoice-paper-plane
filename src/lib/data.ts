@@ -29,7 +29,7 @@ async function fetchAllRows<T>(table: TableName, select: string, order: string, 
 }
 
 export const productsQuery = () =>
-  queryOptions({ queryKey: ["products"], queryFn: () => withOfflineFallback("products", () => fetchAllRows<Product>("products", "*", "name", true)) });
+  queryOptions({ queryKey: ["products"], queryFn: () => withOfflineFallback("products", () => fetchAllRows<Product>("products", "*", "name", true), [] as Product[]) });
 
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
@@ -42,7 +42,7 @@ export const partiesQuery = (kind: PartyKind) =>
       const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members").select("role").eq("user_id", u.user?.id ?? "").maybeSingle();
       if (me?.role !== "rep") return rows;
       return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
-    }),
+    }, [] as Party[]),
   });
 
 /**
@@ -53,7 +53,7 @@ export const partiesQuery = (kind: PartyKind) =>
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
-    queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false)),
+    queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false), [] as Invoice[]),
   });
 
 /**
@@ -420,10 +420,10 @@ export const purchasePriceItemsQuery = (name: string) =>
   });
 
 export const paymentsQuery = () =>
-  queryOptions({ queryKey: ["payments"], queryFn: () => withOfflineFallback("payments", () => fetchAllRows<Payment>("payments", "*", "created_at", false)) });
+  queryOptions({ queryKey: ["payments"], queryFn: () => withOfflineFallback("payments", () => fetchAllRows<Payment>("payments", "*", "created_at", false), [] as Payment[]) });
 
 export const expensesQuery = () =>
-  queryOptions({ queryKey: ["expenses"], queryFn: () => withOfflineFallback("expenses", () => fetchAllRows<Expense>("expenses", "*", "created_at", false)) });
+  queryOptions({ queryKey: ["expenses"], queryFn: () => withOfflineFallback("expenses", () => fetchAllRows<Expense>("expenses", "*", "created_at", false), [] as Expense[]) });
 
 export const invoiceQuery = (id: string) =>
   queryOptions({
