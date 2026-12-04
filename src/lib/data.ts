@@ -2,7 +2,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
 import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, saveLinesFromQuery, withOfflineFallback, writeLinesMirror } from "./offline-cache";
-import { NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
+import { InvoiceOfflineError, NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
 import { belowCostLines } from "./accounting";
 import { formatMoney } from "./format";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
@@ -450,25 +450,36 @@ export const invoiceQuery = (id: string) =>
     queryFn: async () => {
       // With no connection, answer from the saved copy instead of waiting on a request that cannot
       // finish: a request that hangs (a tunnel, a dead network) leaves the invoice screen spinning.
+      // Only a copy with its lines counts: a header on its own prints a bill with no items on it.
+      const onDevice = async (): Promise<Invoice | undefined> =>
+        (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
+      // Which of the two truths to tell: the saved window does not reach this invoice, or nothing
+      // at all was downloaded on this phone.
+      const notHere = async (): Promise<InvoiceOfflineError> => new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
       if (isOfflineNow()) {
-        const saved =
-          (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
-          (await invoiceFromLinesMirror(id)) ??
-          (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
+        const saved = await onDevice();
         if (saved) return saved;
+        throw await notHere();
       }
       try {
-        const { data, error } = await supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle();
+        // A connection that reports itself up but carries nothing leaves this hanging until the
+        // phone gives up, and the screen sits on its spinner the whole time.
+        const live = await withDeadline(
+          (async () => supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle())(),
+        );
+        if (live === null) {
+          const saved = await onDevice();
+          if (saved) return saved;
+          throw await notHere();
+        }
+        const { data, error } = live;
         if (error) throw error;
         return (data ?? null) as Invoice | null;
       } catch (e) {
         if (isOfflineNow()) {
-          // The copy saved when the invoice was opened carries its lines; the list is headers only.
-          const cached =
-            (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
-            (await invoiceFromLinesMirror(id)) ??
-            (await readOfflineEntry<Invoice[]>("invoices"))?.find((i) => i.id === id);
+          const cached = await onDevice();
           if (cached) return cached;
+          throw await notHere();
         }
         throw e;
       }
