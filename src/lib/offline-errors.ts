@@ -30,3 +30,27 @@ export function isNetworkFailure(e: unknown): boolean {
 export const NEEDS_CONNECTION = "العملية دي محتاجة نت — جرّب لما الشبكة ترجع";
 /** The words for a screen whose figures are not on the device. */
 export const NEEDS_CONNECTION_PAGE = "الصفحة دي محتاجة نت";
+
+/**
+ * How long the app waits for the network before it answers from what the device has.
+ *
+ * A phone can say it is online while nothing goes through (Wi-Fi with no internet, a dead route).
+ * Those requests do not fail, they hang, and a screen waiting on one is stuck on a spinner for as
+ * long as the phone stays that way. Six seconds is longer than a slow but real connection needs.
+ */
+export const NETWORK_WAIT_MS = 4000;
+
+/** Runs `p`, or gives up after `ms` and answers null. A losing request is left to finish alone. */
+export async function withDeadline<T>(p: Promise<T>, ms = NETWORK_WAIT_MS): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

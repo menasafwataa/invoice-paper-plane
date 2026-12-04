@@ -6,8 +6,10 @@ import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { RouteError } from "@/components/app/RouteError";
+import { PendingScreen } from "@/components/app/PendingScreen";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { withDeadline } from "@/lib/offline-errors";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -20,22 +22,38 @@ import { useSignOut } from "@/hooks/use-sign-out";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location, context }) => {
-    const { data, error } = await supabase.auth.getUser();
-    let user = !error ? data.user : null;
-    if (!user && isOfflineNow()) {
-      // No connection: the stored session opens the app with its offline cache.
-      const { data: s } = await supabase.auth.getSession();
-      user = s.session?.user ?? null;
+    // The stored session is what opens the app. It is read from the device, so it answers with no
+    // connection; asking the server first is what left a cold start on a blank page, because that
+    // request cannot finish offline and does not fail politely either.
+    const session = await withDeadline(
+      supabase.auth
+        .getSession()
+        .then(({ data }) => data.session)
+        .catch(() => null),
+      3000,
+    ).catch(() => null);
+    let user = session?.user ?? null;
+    if (!user) {
+      // No stored session (a fresh install, or a browser that dropped it): ask the server, which
+      // is the only thing that can still say who this is. It gets a deadline like everything else.
+      user = await withDeadline(
+        supabase.auth
+          .getUser()
+          .then(({ data, error }) => (error ? null : data.user))
+          .catch(() => null),
+      ).catch(() => null);
     }
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
-    await hydrateOfflineCache(context.queryClient, user.id);
+    // The cache is an optimisation: it must never be the reason a screen cannot open.
+    await withDeadline(hydrateOfflineCache(context.queryClient, user.id), 3000).catch(() => undefined);
     return { user };
   },
   component: AppLayout,
   // A screen that cannot be filled in says so instead of spinning forever.
   errorComponent: RouteError,
+  pendingComponent: PendingScreen,
 });
 
 const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
@@ -69,8 +87,16 @@ function AppLayout() {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
       void warmLinesMirror(user.id).catch(() => undefined);
-    }, 8000);
-    return () => clearTimeout(timer);
+    }, 3000);
+    // Coming back online is the best moment to fill it, before the next trip out of coverage.
+    const onOnline = () => {
+      void warmLinesMirror(user.id).catch(() => undefined);
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+    };
   }, [user.id]);
 
   useEffect(() => {

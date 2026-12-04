@@ -1,8 +1,8 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
-import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, withOfflineFallback, writeLinesMirror } from "./offline-cache";
-import { NEEDS_CONNECTION_PAGE, NeedsConnectionError } from "./offline-errors";
+import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, saveLinesFromQuery, withOfflineFallback, writeLinesMirror } from "./offline-cache";
+import { NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
@@ -320,7 +320,16 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       }
       try {
-        return await fetchInvoicesWithLines(fromIso);
+        const rows = await withDeadline(fetchInvoicesWithLines(fromIso));
+        if (rows) {
+          // Keep what came back, so the next time the network is gone this period is here.
+          void saveLinesFromQuery(rows, fromIso).catch(() => undefined);
+          return rows;
+        }
+        // The request is still hanging: the phone says it is online but nothing is going through.
+        const fallback = await saved();
+        if (fallback) return fallback;
+        throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       } catch (e) {
         const rows = await saved();
         if (rows) return rows;
@@ -354,9 +363,18 @@ export async function warmLinesMirror(userId: string, days = LINES_MIRROR_DAYS):
   if (!userId || isOfflineNow()) return;
   const existing = await readLinesMirror(userId);
   if (existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
-  const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-  const rows = await fetchInvoicesWithLines(from);
-  await writeLinesMirror(userId, rows, from);
+  // A long window on a big account can be a slow query; a shorter one still covers the month the
+  // reports open on, so a failure narrows the window instead of leaving nothing saved.
+  for (const d of [days, 30, 7]) {
+    try {
+      const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+      const rows = await fetchInvoicesWithLines(from);
+      await saveLinesFromQuery(rows, from, userId);
+      return;
+    } catch {
+      /* try a shorter window */
+    }
+  }
 }
 
 /** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
