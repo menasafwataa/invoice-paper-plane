@@ -5,20 +5,20 @@
  * download page is one release whose APK is replaced on every build, and replacing an asset does not
  * move the release's publish date, so the release notes carry the build stamp itself
  * ("build: 2026-12-04T14:11:28Z", written by android-apk/publish-release.py). That line is what this
- * copy compares against; a hand-made release without one falls back to its publish date.
+ * copy compares against, and a release that declares no build says nothing at all: its publish date
+ * is the day the release was first made, which is not a build time.
  *
  * Publishing is the whole act: no version number to bump, no list to maintain.
  *
- * Nothing here ever blocks the app, and nothing here speaks when there is no connection: an update
- * check that fails is not news, and a rep in the street must never see an error about it.
+ * It asks on every launch, because a rep who is a version behind should be told every time until he
+ * updates. "Later" silences it for that session only (sessionStorage dies with the app), so the next
+ * launch asks again. The check runs after the first paint and never blocks the screen, and nothing
+ * here speaks when there is no connection: an update check that fails is not news.
  */
 
 const REPO = "menasafwataa/Almandoub-app";
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
-const CACHE_KEY = "update-check:v2";
-const DISMISS_KEY = "update-dismissed:v2";
-/** Six hours: often enough to reach a phone the same day, rare enough for a shared IP's limit. */
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const DISMISS_KEY = "update-dismissed:session";
 /** The runner's clock and GitHub's are not the same clock. A few minutes either way is not a release. */
 const GRACE_MS = 10 * 60 * 1000;
 const FETCH_WAIT_MS = 8000;
@@ -35,37 +35,16 @@ export interface UpdateInfo {
   build: string;
 }
 
-interface Cached {
-  checkedAt: number;
-  latest: { tag: string; name: string; url: string; build: string } | null;
-}
-
 /** When this copy of the app was built, or NaN for a build that did not say. */
 export function buildTime(): number {
   const stamp = import.meta.env["VITE_BUILD_TIME"] as string | undefined;
   return stamp ? Date.parse(stamp) : NaN;
 }
 
-function readCache(): Cached | null {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Cached) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(c: Cached): void {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(c));
-  } catch {
-    /* a phone that cannot remember the answer just asks again next time */
-  }
-}
-
+/** The build this session was told to skip, or null. Session storage: it ends with the app. */
 function dismissedBuild(): string | null {
   try {
-    return localStorage.getItem(DISMISS_KEY);
+    return sessionStorage.getItem(DISMISS_KEY);
   } catch {
     return null;
   }
@@ -73,9 +52,9 @@ function dismissedBuild(): string | null {
 
 export function dismissUpdate(build: string): void {
   try {
-    localStorage.setItem(DISMISS_KEY, build);
+    sessionStorage.setItem(DISMISS_KEY, build);
   } catch {
-    /* nothing to do: it may ask again next launch */
+    /* nothing to do: it may ask again before the app closes */
   }
 }
 
@@ -91,7 +70,7 @@ export function declaredBuild(notes: string | undefined | null): number {
 }
 
 /** The release as GitHub describes it, or null when it cannot be read. Never throws. */
-async function fetchLatest(): Promise<Cached["latest"]> {
+async function fetchLatest(): Promise<UpdateInfo | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FETCH_WAIT_MS);
   try {
@@ -140,13 +119,9 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   // A copy that cannot say when it was built cannot be told it is old.
   if (Number.isNaN(built)) return null;
 
-  const cached = readCache();
-  let latest = cached && Date.now() - cached.checkedAt < CHECK_EVERY_MS ? cached.latest : undefined;
-  if (latest === undefined) {
-    latest = await fetchLatest();
-    // Only a real answer is remembered: a failed check must not silence the next one for six hours.
-    if (latest) writeCache({ checkedAt: Date.now(), latest });
-  }
+  // Asked every launch, never remembered between them: a phone that is a version behind is told so
+  // each time it opens until it updates.
+  const latest = await fetchLatest();
   if (!latest) return null;
 
   const published = Date.parse(latest.build);

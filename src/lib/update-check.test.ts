@@ -17,6 +17,7 @@ const answer = (body: unknown, ok = true) =>
 describe("update check", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.stubEnv("VITE_BUILD_TIME", "2026-01-01T00:00:00Z");
   });
   afterEach(() => {
@@ -45,7 +46,7 @@ describe("update check", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("does not ask again for the same build once dismissed", async () => {
+  it("silences this session once dismissed", async () => {
     vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
@@ -56,8 +57,6 @@ describe("update check", () => {
   it("asks again for a newer build even though the tag never changes", async () => {
     vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
     dismissUpdate((await checkForUpdate())!.build);
-    // Six hours of memory is the design: the next check is the one after it expires.
-    localStorage.removeItem("update-check:v2");
     vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-05T09:00:00Z\ncommit: bbbbbbb" }));
     expect((await checkForUpdate())?.build).toBe("2026-12-05T09:00:00.000Z");
   });
@@ -67,10 +66,14 @@ describe("update check", () => {
     expect(await checkForUpdate()).toBeNull();
   });
 
-  it("keeps asking after a failed check instead of remembering the silence", async () => {
-    vi.stubGlobal("fetch", answer({}, false));
-    expect(await checkForUpdate()).toBeNull();
+  it("asks again on the next launch, so a phone that is behind is told every time", async () => {
+    const spy = answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" });
+    vi.stubGlobal("fetch", spy);
+    expect((await checkForUpdate())?.tag).toBe("v2.0.0");
+    // Nothing is remembered between launches: the next one asks the page again.
     expect(localStorage.getItem("update-check:v2")).toBeNull();
+    expect((await checkForUpdate())?.tag).toBe("v2.0.0");
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it("reads the build stamp the release notes declare", () => {
