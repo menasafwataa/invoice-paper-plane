@@ -17,6 +17,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
+import { interstitialAtBreak } from "@/lib/ads";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +76,8 @@ function ProductsPage() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [scanning, setScanning] = useState(false);
+  // The scanner opened from the item form fills the barcode field; the one on the list searches.
+  const [formScanning, setFormScanning] = useState(false);
   const [toDelete, setToDelete] = useState<Product | null>(null);
 
   const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products) }); setOpen(true); };
@@ -121,6 +124,7 @@ function ProductsPage() {
         if (uid && replaceQueuedProduct(uid, editing.id, payload)) {
           setOpen(false);
           toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+          interstitialAtBreak();
           return;
         }
       }
@@ -128,6 +132,7 @@ function ProductsPage() {
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        interstitialAtBreak();
         return;
       }
       await qc.invalidateQueries({ queryKey: ["products"] });
@@ -144,6 +149,7 @@ function ProductsPage() {
       }
       setOpen(false);
       toast.success(t("تم حفظ الصنف"));
+      interstitialAtBreak();
     } catch (e) {
       toast.error(
         e instanceof DuplicateNameError
@@ -274,7 +280,27 @@ function ProductsPage() {
             {FIELDS.map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">{t(label)}</Label>
-                <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                {key === "code" ? (
+                  <div className="flex gap-2">
+                    <Input
+                      className="flex-1"
+                      inputMode="text"
+                      value={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={t("مسح الباركود بالكاميرا")}
+                      onClick={() => setFormScanning(true)}
+                    >
+                      <ScanLine className="size-5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                )}
               </div>
             ))}
           </div>
@@ -287,6 +313,22 @@ function ProductsPage() {
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف الصنف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.name ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+      {formScanning && (
+        <BarcodeScanner
+          onScan={(code) => {
+            const read = code.trim();
+            setFormScanning(false);
+            setForm((f) => ({ ...f, code: read }));
+            // Not a refusal: the same barcode on two items is a mistake worth saying out loud, and
+            // the person may be editing the very item that already has it.
+            const other = products.find(
+              (p) => (p.code ?? "").trim().toLowerCase() === read.toLowerCase() && p.id !== editing?.id,
+            );
+            if (read && other) toast(t("الباركود ده مستخدم في صنف تاني: {v0}", { v0: other.name }));
+          }}
+          onClose={() => setFormScanning(false)}
+        />
+      )}
     </div>
   );
 }
