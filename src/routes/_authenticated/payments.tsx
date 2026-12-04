@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -16,7 +18,7 @@ import { formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
-import type { Payment } from "@/lib/types";
+import type { Invoice, Payment } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
 
@@ -57,6 +59,7 @@ export const Route = createFileRoute("/_authenticated/payments")({
 function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const paymentsMissing = useNotLoaded("payments");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -106,10 +109,12 @@ function PaymentsPage() {
     try {
       const parties = p.party_type === "customer" ? customers : suppliers;
       const party = parties.find((x) => x.id === p.party_id);
-      let balanceAfter = 0;
-      if (party) {
-        const invoices = await qc.fetchQuery(invoicesQuery());
-        balanceAfter = statementRows(party.id, party.opening_balance, invoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
+      // Read the invoice list the device already holds instead of asking for it: printing a
+      // voucher is the one thing that must work with no connection at all.
+      const cachedInvoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey);
+      let balanceAfter: number | null = null;
+      if (party && cachedInvoices) {
+        balanceAfter = statementRows(party.id, party.opening_balance, cachedInvoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
       }
       await printDoc(voucherHtml(settings, p, p.party_name || party?.name || "", balanceAfter));
     } catch {
@@ -214,11 +219,11 @@ function PaymentsPage() {
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("قبض من العملاء")}</p>
-          <p className="mt-1 text-base font-bold text-success">{formatMoney(inTotal)}</p>
+          <p className="mt-1 text-base font-bold text-success">{paymentsMissing ? "—" : formatMoney(inTotal)}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("صرف للموردين")}</p>
-          <p className="mt-1 text-base font-bold text-info">{formatMoney(outTotal)}</p>
+          <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : formatMoney(outTotal)}</p>
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: formatMoney(list.length) })}</p>
@@ -228,7 +233,7 @@ function PaymentsPage() {
       </div>
       <div className="mt-2 space-y-2">
         {list.map(row)}
-        {list.length === 0 && <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>}
+        {list.length === 0 && (paymentsMissing ? <NotLoadedState what={t("السندات")} queryKey={["payments"]} /> : <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>)}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
         <HandCoins className="size-4" /> {t("اضغط على اسم صاحب السند تفتح كشف حسابه.")}

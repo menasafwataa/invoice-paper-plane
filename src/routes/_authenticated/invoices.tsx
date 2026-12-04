@@ -245,7 +245,7 @@ function InvoicesPage() {
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
       {!notLoaded && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: formatMoney(shownTotal) })}
+          {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: notLoaded ? "—" : formatMoney(shownTotal) })}
         </p>
       )}
       {showFilters && (

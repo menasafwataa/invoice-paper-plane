@@ -9,11 +9,20 @@ import {
   partyBalancesQuery,
   paymentsQuery,
   productsQuery,
+  recentInvoicesQuery,
   promotionsQuery,
   quotationsQuery,
+  stockQuery,
+  targetsQuery,
+  teamQuery,
+  transfersQuery,
+  advancesQuery,
+  homeSummaryQuery,
+  notificationsQuery,
   settingsQuery,
   visitsQuery,
   warehousesQuery,
+  warmLinesMirror,
 } from "./data";
 import type { OfflineKey } from "./offline-cache";
 import { t } from "./i18n";
@@ -33,7 +42,7 @@ export interface WarmStep {
   key: OfflineKey;
   /** Arabic key, translated where it is shown. */
   label: string;
-  ensure: (qc: QueryClient) => Promise<unknown>;
+  ensure: (qc: QueryClient, userId: string) => Promise<unknown>;
 }
 
 export const WARM_STEPS: WarmStep[] = [
@@ -73,6 +82,17 @@ export const WARM_STEPS: WarmStep[] = [
     ensure: (qc) => qc.ensureQueryData(promotionsQuery()),
   },
   { key: "warehouses", label: "المخازن", ensure: (qc) => qc.ensureQueryData(warehousesQuery()) },
+  { key: "product_stock", label: "أرصدة المخازن", ensure: (qc) => qc.ensureQueryData(stockQuery()) },
+  { key: "stock_transfers", label: "تحويلات المخازن", ensure: (qc) => qc.ensureQueryData(transfersQuery()) },
+  { key: "team", label: "الفريق", ensure: (qc) => qc.ensureQueryData(teamQuery()) },
+  { key: "targets", label: "التارجت", ensure: (qc) => qc.ensureQueryData(targetsQuery()) },
+  { key: "advances", label: "العهدة", ensure: (qc) => qc.ensureQueryData(advancesQuery()) },
+  { key: "notifications", label: "التنبيهات", ensure: (qc) => qc.ensureQueryData(notificationsQuery()) },
+  { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
+  { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
+  // The last 90 days of invoices with their items, so an invoice opens offline without having been
+  // opened online first. The whole history (tens of thousands of lines) is too heavy for a phone.
+  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", ensure: (_qc, userId) => warmLinesMirror(userId, undefined, true) },
   { key: "invoices", label: "كل الفواتير", ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
@@ -150,14 +170,16 @@ export async function startWarmUp(qc: QueryClient, userId: string): Promise<void
     const step = WARM_STEPS[i]!;
     setState({ ...state, label: step.label });
     try {
-      await step.ensure(qc);
+      await step.ensure(qc, userId);
     } catch {
       failed += 1;
     }
     setState({ ...state, done: i + 1 });
   }
-  markWarmed(userId);
+  // A run that lost a list is not a finished run. Remembering it as one is how a phone ends up
+  // with an empty app and a fresh "last updated" line: the next start would never try again.
+  if (failed === 0) markWarmed(userId);
   setState({ ...state, running: false, label: "", failed, finishedAt: Date.now() });
   if (failed === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
-  else toast.success(t("نزّل معظم البيانات — الباقي هيكمل لما الشبكة تبقى أحسن."));
+  else toast(t("نزّل معظم البيانات — الباقي هيكمل لما الشبكة تبقى أحسن."));
 }

@@ -396,6 +396,9 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
         const base = String(k[0]);
         if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
         if (q.state.status !== "success" || q.state.data === undefined) continue;
+        // A list that came back empty because the device had nothing for it is not a real list:
+        // saving it would make the next start read "there is nothing" with no warning at all.
+        if (isNotLoaded(base)) continue;
         const name =
           k.length === 1
             ? base

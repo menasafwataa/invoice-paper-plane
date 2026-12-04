@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -42,6 +44,10 @@ function localDay(iso: string): string {
 
 function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
+  // A list the device has nothing for must not read as "nothing recorded".
+  const advancesMissing = useNotLoaded("advances");
+  const paymentsMissing = useNotLoaded("payments");
+  const expensesMissing = useNotLoaded("expenses");
   const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: expenses } = useSuspenseQuery(expensesQuery());
@@ -157,7 +163,7 @@ function Custody() {
             </div>
           );
         })}
-        {whoList.length === 0 && <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>}
+        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
       </div>
 
       <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -182,7 +188,7 @@ function Custody() {
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("إجمالي كاش اليوم: {v} {cur}", { v: formatMoney(whoList.reduce((sum, m) => sum + cashOf(m.user_id, closeDate).inHand, 0)), cur: settings.currency })}
+          {t("إجمالي كاش اليوم: {v} {cur}", { v: advancesMissing || paymentsMissing || expensesMissing ? "—" : formatMoney(whoList.reduce((sum, m) => sum + cashOf(m.user_id, closeDate).inHand, 0)), cur: settings.currency })}
         </p>
       </div>
 
@@ -194,7 +200,7 @@ function Custody() {
             <p className={`text-lg font-bold ${bal >= 0 ? "text-primary" : "text-destructive"}`}>{formatMoney(bal)} {settings.currency}</p>
           </div>
         ))}
-        {balances.size === 0 && <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>}
+        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
       </div>
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("الحركات")}</h2>
       <div className="space-y-2">

@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -35,8 +37,10 @@ function ProductMovement() {
   const { id } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: products } = useSuspenseQuery(productsQuery());
+  const productsMissing = useNotLoaded("products");
+  const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
-  const { data: itemInvoices } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
+  const { data: itemInvoices, isError: movesFailed } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
   const { data: warehouses } = useQuery(warehousesQuery());
@@ -48,7 +52,8 @@ function ProductMovement() {
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
 
   if (selected) {
-    const loadingMoves = itemInvoices === undefined;
+    // A request that failed leaves the list undefined forever; that is not a loading state.
+    const loadingMoves = itemInvoices === undefined && !movesFailed;
     const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
     const { moves: invMoves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
@@ -127,7 +132,11 @@ function ProductMovement() {
             </Link>
           ))}
           {loadingMoves && <EmptyState>{t("جارٍ تحميل الحركات...")}</EmptyState>}
-          {!loadingMoves && moves.length === 0 && <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>}
+          {!loadingMoves && moves.length === 0 && (movesFailed || transfersMissing ? (
+            <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
+          ) : (
+            <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>
+          ))}
         </div>
       </div>
     );
@@ -149,7 +158,7 @@ function ProductMovement() {
             <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
         ))}
-        {list.length === 0 && <EmptyState>{t("لا توجد أصناف")}</EmptyState>}
+        {list.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
       </div>
     </div>
   );

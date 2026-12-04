@@ -1,3 +1,5 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/_authenticated/pricing")({
 
 function Pricing() {
   const { data: products } = useSuspenseQuery(productsQuery());
+  const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -96,7 +99,7 @@ function Pricing() {
             </div>
           );
         })}
-        {products.length === 0 && <EmptyState>{t("لا توجد أصناف")}</EmptyState>}
+        {products.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
       </div>
       <div className="fixed inset-x-0 bottom-16 z-20 px-4">
         <div className="mx-auto max-w-lg">
