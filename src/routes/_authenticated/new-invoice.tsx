@@ -489,7 +489,8 @@ function NewInvoice() {
     ({
       id: editing?.id ?? "draft",
       number: editing?.number ?? null,
-      invoice_type: kind,
+      // A draft has to print with the name it will be saved under: «فاتورة بيع» not an empty label.
+      invoice_type: kind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : kind,
       party_id: partyId,
       party_name: noParty ? null : partyName.trim() || null,
       party_phone: null,
@@ -498,7 +499,7 @@ function NewInvoice() {
       extra_charges: extraLines.length ? extraLines : null,
       extra_total: extraTotal,
       total,
-      paid_amount: 0,
+      paid_amount: isReturnType ? 0 : paidNow,
       notes: notes.trim() || null,
       stock_applied: false,
       created_at: editing?.created_at ?? new Date().toISOString(),
