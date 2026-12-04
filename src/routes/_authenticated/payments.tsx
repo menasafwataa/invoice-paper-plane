@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
 import { invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { usePaymentsWithPending } from "@/lib/pending";
 import { dayStart, statementRows } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -58,7 +59,8 @@ export const Route = createFileRoute("/_authenticated/payments")({
 
 function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const payments = usePaymentsWithPending();
   const paymentsMissing = useNotLoaded("payments");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));

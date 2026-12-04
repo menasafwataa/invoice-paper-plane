@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { usePartyBalanceMap } from "@/lib/pending";
+import { usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -72,7 +72,8 @@ function PartiesPage() {
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const payments = usePaymentsWithPending();
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";

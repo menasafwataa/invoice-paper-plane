@@ -17,7 +17,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { useInvoicesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -59,7 +59,8 @@ function CollectionsLoaded() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const payments = usePaymentsWithPending();
   // Balances not on the device must not read as "nothing owed — great!".
   const notLoaded = useNotLoaded("party_balances");
   const { data: settings } = useSuspenseQuery(settingsQuery());
