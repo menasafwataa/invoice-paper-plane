@@ -1,17 +1,16 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 /**
- * The Android app is the published site in a native shell: the same build the browser gets, so a
- * fix published on Lovable reaches the phone without shipping a new APK.
+ * The Android app carries its own copy of the web app (built by android-apk/build.sh into www), so
+ * it opens with no network. Data still syncs through Supabase when there is a connection.
  *
  * appId is the package name the user approved; it cannot change after the first upload to Play.
  */
 const config: CapacitorConfig = {
   appId: "com.almandoub.app",
   appName: "المندوب",
-  // The app loads the published site, so there is no local copy of the pages to keep in step.
+  webDir: "www",
   server: {
-    url: "https://invoice-paper-plane.lovable.app",
     androidScheme: "https",
     cleartext: false,
   },
