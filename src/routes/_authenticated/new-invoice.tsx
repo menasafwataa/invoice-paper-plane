@@ -656,6 +656,13 @@ function NewInvoice() {
         .nv table.items td{border:2px solid #5b8c2a;padding:4px;text-align:center;background:#fff;vertical-align:middle}
         .nv table.items td.nm{text-align:start}
         .nv table.items td input{height:34px;width:100%;min-width:0;text-align:center;border-width:1px}
+        /* The table on the screen, not on the paper. Fixed columns, so the quantity and price boxes
+           are the same width every time and wide enough for 99999 and 999999.99; the item name takes
+           what is left. The printed invoice keeps its own rules above. */
+        .nv table.items.screen{table-layout:fixed}
+        .nv table.items.screen th{padding:4px 2px;font-size:11px}
+        .nv table.items.screen td{padding:2px;font-size:12px;vertical-align:middle}
+        .nv table.items.screen td input{height:30px;padding:0 2px;font-size:12px}
         .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
@@ -781,14 +788,27 @@ function NewInvoice() {
       </div>
       </form>
 
-      <table className="items">
+      {/*
+        The columns are fixed, not guessed by the browser: on a phone the name column used to eat
+        whatever it liked and the quantity and price boxes ended up two digits wide, so a price of
+        100.00 showed as "00". These widths leave room for 99999 in the quantity and 999999.99 in
+        the price at 13px, and the name column takes the rest.
+      */}
+      <table className="items screen w-full">
+        <colgroup>
+          <col style={{ width: "7%" }} />
+          <col />
+          <col style={{ width: "18%" }} />
+          <col style={{ width: "27%" }} />
+          <col style={{ width: "18%" }} />
+        </colgroup>
         <thead>
-          <tr>
-            <th style={{ width: 30 }}>#</th>
-            <th>{t("الصنف")}</th>
-            <th style={{ width: 62 }}>{t("الكمية")}</th>
-            <th style={{ width: 72 }}>{t("السعر")}</th>
-            <th style={{ width: 70 }}>{t("الاجمالي")}</th>
+          <tr className="text-[11px] text-muted-foreground">
+            <th className="pb-1">#</th>
+            <th className="pb-1">{t("الصنف")}</th>
+            <th className="pb-1">{t("الكمية")}</th>
+            <th className="pb-1">{t("السعر")}</th>
+            <th className="pb-1">{t("الاجمالي")}</th>
           </tr>
         </thead>
         <tbody>
@@ -798,21 +818,21 @@ function NewInvoice() {
             // Selling at or below what the item cost: shown on the line while he types. Never blocks.
             const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
             return (
-              <tr key={`${it.product_id}-${idx}`}>
-                <td>
+              <tr key={`${it.product_id}-${idx}`} className="border-t border-border/60 align-middle">
+                <td className="py-1 align-middle">
                   <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
                     <Trash2 className="mx-auto size-4" />
                   </button>
                   <span className="text-[10px] text-muted-foreground">{idx + 1}</span>
                 </td>
-                <td className="nm">
+                <td className="nm px-1 py-1 align-middle">
                   <p className="flex items-center gap-1 text-sm font-bold">
                     {costWarn && <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />}
                     {it.product_name}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
                     <span className="text-[10px] text-muted-foreground">{t("خصم٪")}</span>
-                    <NumberField className="!h-7 !w-14 text-center text-xs" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
+                    <NumberField className="!h-7 !w-12 shrink-0 text-center !text-[11px]" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
                     <span className="text-[10px] text-muted-foreground">({it.unit})</span>
                   </div>
                   {it.promo_name && (
@@ -834,13 +854,23 @@ function NewInvoice() {
                     </div>
                   )}
                 </td>
-                <td>
-                  <NumberField value={Number(it.qty) || 0} onValue={(v) => setQty(idx, v)} aria-label={t("الكمية")} />
+                <td className="px-0.5 py-1 align-middle">
+                  <NumberField
+                    className="!h-8 !px-0.5 text-center !text-[12px] tabular-nums"
+                    value={Number(it.qty) || 0}
+                    onValue={(v) => setQty(idx, v)}
+                    aria-label={t("الكمية")}
+                  />
                 </td>
-                <td>
-                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} aria-label={t("السعر")} />
+                <td className="px-0.5 py-1 align-middle">
+                  <NumberField
+                    className="!h-8 !px-0.5 text-center !text-[12px] tabular-nums"
+                    value={Number(it.price) || 0}
+                    onValue={(v) => setPrice(idx, v)}
+                    aria-label={t("السعر")}
+                  />
                 </td>
-                <td className="font-semibold">{formatMoney(it.total)}</td>
+                <td className="px-0.5 py-1 text-[11px] font-semibold leading-tight break-words align-middle">{formatMoney(it.total)}</td>
               </tr>
             );
           })}
@@ -854,7 +884,7 @@ function NewInvoice() {
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
         <div className="mx-auto max-w-lg">
-          <table className="items mb-2">
+          <table className="items mb-2 w-full">
             <tbody>
               <tr className="tot">
                 <td>{formatMoney(total)}</td>
