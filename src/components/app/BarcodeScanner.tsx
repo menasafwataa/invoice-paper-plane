@@ -1,8 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { ScanLine, X } from "lucide-react";
+import { Keyboard, ScanLine, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+
+/**
+ * What the camera said, in words that tell the person what to do next.
+ *
+ * A refused permission, a phone without a camera and a camera another app is holding all used to read
+ * the same, which leaves someone tapping a button that cannot work. Each one now names itself, and
+ * every one of them ends the same way: the field can still be typed into.
+ */
+function cameraFailure(e: unknown): string {
+  const name = String((e as { name?: string } | null)?.name ?? "");
+  if (name === "NotAllowedError" || name === "SecurityError")
+    return t("الكاميرا مرفوضة. اسمح للتطبيق باستخدام الكاميرا من إعدادات الموبايل، أو اكتب الباركود بنفسك.");
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError")
+    return t("مفيش كاميرا متاحة على الجهاز ده — اكتب الباركود بنفسك.");
+  if (name === "NotReadableError" || name === "TrackStartError")
+    return t("الكاميرا مشغولة بتطبيق تاني — اقفله وحاول تاني، أو اكتب الباركود بنفسك.");
+  return t("تعذر فتح الكاميرا — تقدر تكتب الباركود بنفسك.");
+}
 
 /** Full-screen camera barcode scanner. Calls onScan once with the first code read. */
 export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
@@ -30,8 +48,8 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => 
           },
         );
         if (cancelled) controls.stop();
-      } catch {
-        setError(t("تعذر فتح الكاميرا. اسمح للمتصفح باستخدام الكاميرا ثم حاول مرة أخرى."));
+      } catch (e) {
+        setError(cameraFailure(e));
       }
     })();
     return () => {
@@ -41,7 +59,7 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => 
   }, [onScan]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-foreground">
+    <div className="fixed inset-0 z-[60] flex flex-col bg-foreground">
       <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
       <div className="pointer-events-none absolute inset-0 grid place-items-center">
         <div className="h-40 w-72 rounded-2xl border-4 border-primary-foreground/80" />
@@ -54,7 +72,13 @@ export function BarcodeScanner({ onScan, onClose }: { onScan: (code: string) => 
           <div className="space-y-3 rounded-xl bg-card p-4 text-card-foreground">
             <ScanLine className="mx-auto size-8 text-muted-foreground" />
             <p className="text-sm">{error}</p>
-            <Button variant="outline" onClick={onClose}>{t("إغلاق")}</Button>
+            <div className="flex justify-center gap-2">
+              <Button onClick={onClose}>
+                <Keyboard className="size-4" />
+                {t("اكتبه بنفسي")}
+              </Button>
+              <Button variant="outline" onClick={onClose}>{t("إغلاق")}</Button>
+            </div>
           </div>
         ) : (
           <p className="inline-block rounded-full bg-foreground/60 px-4 py-2 text-sm text-primary-foreground">{t("وجّه الكاميرا نحو باركود الصنف")}</p>

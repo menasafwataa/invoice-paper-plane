@@ -30,11 +30,39 @@ function call(method: string): void {
 }
 
 /**
- * The banner belongs to the main screen only: it is shown when that screen mounts and hidden when it
- * is left, so no other screen pays for it in height.
+ * The four list screens the banner belongs to, and only them: the rep is reading a list and the strip
+ * at the bottom is out of the way. A form, an invoice being written, the login screen and the settings
+ * keep the full height of the phone.
  */
-export function showBanner(visible: boolean): void {
-  call(visible ? "showBanner" : "hideBanner");
+const BANNER_SCREENS = ["/", "/invoices", "/products", "/parties"];
+
+/** The screen showing now, and whether something on it has taken the bottom of the screen. */
+let screen = "";
+let blocked = false;
+
+let shown = false;
+
+function sync(): void {
+  const want = BANNER_SCREENS.includes(screen) && !blocked;
+  if (want === shown) return;
+  shown = want;
+  call(want ? "showBanner" : "hideBanner");
+}
+
+/** Told by the app layout on every move, so the strip never survives onto a screen it does not belong to. */
+export function setBannerScreen(pathname: string): void {
+  screen = pathname;
+  sync();
+}
+
+/**
+ * A dialog over the list, or the keyboard for a field, owns the bottom of the screen. The banner is a
+ * native strip under the page and cannot slide away from a keyboard, so it leaves until it closes.
+ */
+export function setBannerBlocked(value: boolean): void {
+  if (blocked === value) return;
+  blocked = value;
+  sync();
 }
 
 /**

@@ -26,6 +26,7 @@ import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
+import { setBannerBlocked, setBannerScreen } from "@/lib/ads";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -112,6 +113,56 @@ function AppLayout() {
     return () => {
       stopped = true;
       window.removeEventListener("online", check);
+    };
+  }, []);
+
+  // Where the ad banner belongs, and when it has to go. The strip is a native view under the page,
+  // so the app tells it on every move: the four list screens show it, the login and every form keep
+  // the full height, and the lock screen shows nothing at all.
+  useEffect(() => {
+    setBannerScreen(unlocked === false ? "" : pathname);
+  }, [pathname, unlocked]);
+
+  useEffect(() => {
+    // A dialog over the list, or the keyboard for a field, takes the bottom of the screen. The banner
+    // cannot slide away from a keyboard, so it leaves until the dialog closes and the field is done.
+    const TEXT_FIELDS = new Set([
+      "text", "search", "number", "tel", "email", "password", "url", "date",
+      "datetime-local", "month", "time", "week",
+    ]);
+    const typing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || !el.tagName) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "textarea" || tag === "select") return true;
+      return tag === "input" && TEXT_FIELDS.has(((el as HTMLInputElement).type || "text").toLowerCase());
+    };
+    const dialogOpen = () =>
+      document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') !== null;
+    // A timer, not a frame: the frame callback stops coming while the app is in the background or the
+    // screen is off, and a pending frame would then freeze the banner on whatever it was showing.
+    let timer: number | undefined;
+    const sync = () => {
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        setBannerBlocked(typing() || dialogOpen());
+      }, 60);
+    };
+    // Capture, so a component that stops the event on its way up cannot hide the keyboard rule.
+    document.addEventListener("focusin", sync, true);
+    document.addEventListener("focusout", sync, true);
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    sync();
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("focusin", sync, true);
+      document.removeEventListener("focusout", sync, true);
+      observer.disconnect();
+      setBannerBlocked(false);
+      setBannerScreen("");
     };
   }, []);
 

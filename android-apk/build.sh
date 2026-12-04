@@ -119,6 +119,26 @@ ADS
 grep -q "play-services-ads" android/app/build.gradle || { echo "the ads sdk was not added to build.gradle"; exit 1; }
 grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "the ads app id was not added to the manifest"; exit 1; }
 
+echo "== camera for barcode scanning =="
+# The scanner is the WebView's own camera (getUserMedia). Android only lets the page open it, and only
+# ever shows the permission dialog, when the permission is declared here first; without this line the
+# camera button does nothing on a real phone and says the camera is refused.
+python3 - <<'CAM'
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+if "android.permission.CAMERA" not in x:
+    x = x.replace(
+        "<application",
+        '    <uses-permission android:name="android.permission.CAMERA" />\n'
+        '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n\n'
+        "    <application",
+        1,
+    )
+    open(manifest, "w", encoding="utf-8").write(x)
+print("camera permission declared")
+CAM
+grep -q "android.permission.CAMERA" android/app/src/main/AndroidManifest.xml || { echo "the camera permission was not added to the manifest"; exit 1; }
+
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 
