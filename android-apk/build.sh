@@ -70,7 +70,13 @@ test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
 mkdir -p "$HOME/.android"
 base64 -d "$KEYSTORE" > "$HOME/.android/debug.keystore"
 chmod 600 "$HOME/.android/debug.keystore"
-keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
+# Fail here, with a plain message, if the committed key cannot be read: the alternative is a
+# Gradle error far away from its cause.
+if ! "$JAVA_HOME/bin/keytool" -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+  echo "the committed signing key cannot be read (alias androiddebugkey, storepass android)"
+  exit 1
+fi
+"$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
 
 echo "== building the APK =="
 cd android
@@ -81,11 +87,19 @@ ls -l app/build/outputs/apk/debug/
 
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
+# Printing the certificate is a convenience, not part of the build: nothing in this block may fail
+# the run. set -e is off until it is done, because a missing apksigner or a grep that found nothing
+# ended the whole step after a perfectly good APK had already been built.
+set +e
 APK=app/build/outputs/apk/debug/app-debug.apk
-APKSIGNER=$(ls "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-if [ -n "$APKSIGNER" ]; then
-  echo "== APK signing certificate =="
-  "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+echo "== APK signing certificate =="
+APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+  "$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -E "certificate (DN|SHA-256)" || true
 else
-  echo "apksigner not found; the APK certificate was not printed"
+  echo "apksigner not found under $SDK; falling back to keytool"
 fi
+# keytool reads the certificate straight out of the APK and always ships with the JDK.
+"$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>/dev/null | grep -E "Owner:|SHA256:" || true
+set -e
