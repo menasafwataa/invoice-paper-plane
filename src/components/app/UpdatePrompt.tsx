@@ -33,7 +33,7 @@ export function UpdatePrompt() {
   if (!update) return null;
 
   const later = () => {
-    dismissUpdate(update.tag);
+    dismissUpdate(update.build);
     setUpdate(null);
   };
 

@@ -26,12 +26,12 @@ describe("update check", () => {
   });
 
   it("says nothing when the release is older than this copy", async () => {
-    vi.stubGlobal("fetch", answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z" }));
+    vi.stubGlobal("fetch", answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z", body: "build: 2025-12-01T09:00:00Z" }));
     expect(await checkForUpdate()).toBeNull();
   });
 
-  it("announces a release published after this copy was built", async () => {
-    vi.stubGlobal("fetch", answer(RELEASE));
+  it("announces a release whose notes declare a build after this copy was built", async () => {
+    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
     expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
@@ -45,10 +45,25 @@ describe("update check", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("does not ask again for the same release once dismissed", async () => {
-    vi.stubGlobal("fetch", answer(RELEASE));
-    expect((await checkForUpdate())?.tag).toBe("v2.0.0");
-    dismissUpdate("v2.0.0");
+  it("does not ask again for the same build once dismissed", async () => {
+    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
+    const found = await checkForUpdate();
+    expect(found?.tag).toBe("v2.0.0");
+    dismissUpdate(found!.build);
+    expect(await checkForUpdate()).toBeNull();
+  });
+
+  it("asks again for a newer build even though the tag never changes", async () => {
+    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
+    dismissUpdate((await checkForUpdate())!.build);
+    // Six hours of memory is the design: the next check is the one after it expires.
+    localStorage.removeItem("update-check:v2");
+    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-05T09:00:00Z\ncommit: bbbbbbb" }));
+    expect((await checkForUpdate())?.build).toBe("2026-12-05T09:00:00.000Z");
+  });
+
+  it("says nothing for a release that does not declare a build, whatever its publish date", async () => {
+    vi.stubGlobal("fetch", answer({ ...RELEASE, published_at: "2026-12-04T16:30:00Z", body: "" }));
     expect(await checkForUpdate()).toBeNull();
   });
 

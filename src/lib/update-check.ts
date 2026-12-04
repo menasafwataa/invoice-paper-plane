@@ -16,7 +16,7 @@
 const REPO = "menasafwataa/Almandoub-app";
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const CACHE_KEY = "update-check:v2";
-const DISMISS_KEY = "update-dismissed:v1";
+const DISMISS_KEY = "update-dismissed:v2";
 /** Six hours: often enough to reach a phone the same day, rare enough for a shared IP's limit. */
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 /** The runner's clock and GitHub's are not the same clock. A few minutes either way is not a release. */
@@ -27,12 +27,17 @@ export interface UpdateInfo {
   tag: string;
   name: string;
   url: string;
-  publishedAt: string;
+  /**
+   * The build the release declares, as an ISO instant. It is what "newer" is measured by, and what a
+   * dismissal is remembered against: a release tag never changes (the download page is one release
+   * forever), so remembering a dismissal by tag would silence every update after the first "later".
+   */
+  build: string;
 }
 
 interface Cached {
   checkedAt: number;
-  latest: { tag: string; name: string; url: string; publishedAt: string } | null;
+  latest: { tag: string; name: string; url: string; build: string } | null;
 }
 
 /** When this copy of the app was built, or NaN for a build that did not say. */
@@ -58,7 +63,7 @@ function writeCache(c: Cached): void {
   }
 }
 
-function dismissedTag(): string | null {
+function dismissedBuild(): string | null {
   try {
     return localStorage.getItem(DISMISS_KEY);
   } catch {
@@ -66,9 +71,9 @@ function dismissedTag(): string | null {
   }
 }
 
-export function dismissUpdate(tag: string): void {
+export function dismissUpdate(build: string): void {
   try {
-    localStorage.setItem(DISMISS_KEY, tag);
+    localStorage.setItem(DISMISS_KEY, build);
   } catch {
     /* nothing to do: it may ask again next launch */
   }
@@ -107,13 +112,16 @@ async function fetchLatest(): Promise<Cached["latest"]> {
     const url = apk?.browser_download_url ?? body.html_url;
     if (!url) return null;
     const declared = declaredBuild(body.body);
-    const publishedAt = Number.isNaN(declared) ? body.published_at : new Date(declared).toISOString();
-    if (!publishedAt) return null;
+    // A release that does not say which build it is says nothing. Its publish date is not a build
+    // time: it is the day the release was first made and it does not move when the APK is replaced,
+    // so reading it here is at best useless and at worst a "there is an update" for a phone that is
+    // already on the newest copy.
+    if (Number.isNaN(declared)) return null;
     return {
       tag: body.tag_name ?? "",
       name: body.name || body.tag_name || "",
       url,
-      publishedAt,
+      build: new Date(declared).toISOString(),
     };
   } catch {
     return null;
@@ -141,8 +149,8 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   }
   if (!latest) return null;
 
-  const published = Date.parse(latest.publishedAt);
+  const published = Date.parse(latest.build);
   if (Number.isNaN(published) || published <= built + GRACE_MS) return null;
-  if (dismissedTag() === latest.tag) return null;
+  if (dismissedBuild() === latest.build) return null;
   return latest;
 }
