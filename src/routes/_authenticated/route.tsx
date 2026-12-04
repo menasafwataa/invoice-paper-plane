@@ -217,7 +217,7 @@ function AppLayout() {
       </main>
       {showTabs && <BottomNav />}
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
-      {pending > 0 && online && (
+      {(pending > 0 || pendingMoves > 0) && online && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
           <span className="rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card">
             {pending > 0 ? t("{n} فاتورة بانتظار الإرسال", { n: pending }) : ""}
