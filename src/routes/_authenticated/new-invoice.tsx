@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
+import { FileInput, Plus, ScanLine, TrendingDown, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
@@ -794,7 +794,8 @@ function NewInvoice() {
                   <span className="text-[10px] text-muted-foreground">{idx + 1}</span>
                 </td>
                 <td className="nm">
-                  <p className="text-sm font-bold">
+                  <p className="flex items-center gap-1 text-sm font-bold">
+                    {costWarn && <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />}
                     {it.product_name}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
