@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
 import { DuplicateNameError, NotAllowedError, fillMissingLineCosts, productsQuery, teamQuery, upsertProduct } from "@/lib/data";
-import { writeOrQueue } from "@/lib/write-queue";
+import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
+import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
@@ -20,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { useProductsWithPending } from "@/lib/pending";
+import { isPendingProduct, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/products")({
@@ -97,19 +98,30 @@ function ProductsPage() {
       return;
     }
     setSaving(true);
+    const payload = {
+      name: form.name.trim(),
+      code: form.code.trim() || null,
+      unit: form.unit.trim() || "قطعة",
+      cost_price: parseNumber(form.cost_price),
+      sale_price: parseNumber(form.sale_price),
+      qty: parseNumber(form.qty),
+      min_qty: parseNumber(form.min_qty),
+      unit2_name: form.unit2_name.trim() || null,
+      unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
+      unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
+    };
     try {
-      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload: {
-        name: form.name.trim(),
-        code: form.code.trim() || null,
-        unit: form.unit.trim() || "قطعة",
-        cost_price: parseNumber(form.cost_price),
-        sale_price: parseNumber(form.sale_price),
-        qty: parseNumber(form.qty),
-        min_qty: parseNumber(form.min_qty),
-        unit2_name: form.unit2_name.trim() || null,
-        unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
-        unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
-      } } });
+      // An item still waiting on the device is corrected where it waits: the queue keeps its id,
+      // so a second edit never becomes a change to a row the server has not got yet.
+      if (editing && isPendingProduct(editing)) {
+        const uid = await currentUserId();
+        if (uid && replaceQueuedProduct(uid, editing.id, payload)) {
+          setOpen(false);
+          toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+          return;
+        }
+      }
+      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload } });
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
@@ -135,7 +147,9 @@ function ProductsPage() {
           ? t("الاسم موجود بالفعل — اختار اسم تاني")
           : e instanceof NotAllowedError
             ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
-            : t("تعذر الحفظ"),
+            : isNetworkFailure(e)
+              ? t(NEEDS_CONNECTION)
+              : t("تعذر الحفظ"),
       );
     } finally {
       setSaving(false);
@@ -144,6 +158,13 @@ function ProductsPage() {
 
   const remove = async (p: Product) => {
     try {
+      // An item that never reached the server is deleted by dropping its queued write.
+      if (isPendingProduct(p)) {
+        const uid = await currentUserId();
+        if (uid) dropQueuedProduct(uid, p.id);
+        toast.success(t("تم حذف الصنف"));
+        return;
+      }
       // Deleting an item typed by mistake happens in the street too: it waits on the device.
       const outcome = await writeOrQueue({ op: "product_delete", args: { id: p.id } });
       if (outcome === "queued") {
@@ -209,7 +230,12 @@ function ProductsPage() {
           return (
             <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{p.name}</p>
+                <p className="truncate font-bold">
+                  {p.name}{" "}
+                  {isPendingProduct(p) && (
+                    <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
+                  )}
+                </p>
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
@@ -217,9 +243,11 @@ function ProductsPage() {
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
                 </p>
               </div>
-              <Button asChild variant="ghost" size="icon" aria-label={t("حركة الصنف")}>
-                <Link to="/product-movement" search={{ id: p.id }}><MoveHorizontal className="text-primary" /></Link>
-              </Button>
+              {!isPendingProduct(p) && (
+                <Button asChild variant="ghost" size="icon" aria-label={t("حركة الصنف")}>
+                  <Link to="/product-movement" search={{ id: p.id }}><MoveHorizontal className="text-primary" /></Link>
+                </Button>
+              )}
               {isAdmin && (
                 <>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>

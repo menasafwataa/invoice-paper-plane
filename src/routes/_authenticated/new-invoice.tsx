@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner";
 import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { currentUserId } from "@/lib/session";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -445,8 +446,7 @@ function NewInvoice() {
     const err = e as { code?: string; message?: string } | null;
     const network = (typeof navigator !== "undefined" && !navigator.onLine) || (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
     if (!network) return false;
-    const { data: u } = await supabase.auth.getSession();
-    const uid = u.session?.user.id;
+    const uid = await currentUserId();
     if (!uid) return false;
     enqueueInvoice(uid, a.payload, a.items, Date.now(), a.extra, saveKey.current);
     navigate({ to: "/invoices" });
@@ -551,8 +551,7 @@ function NewInvoice() {
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
         // screens show the edited figures now, so the receipt he prints matches what he saved.
-        const { data: u } = await supabase.auth.getSession();
-        const uid = u.session?.user.id;
+        const uid = await currentUserId();
         if (uid) {
           enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now());
           const merged = {
@@ -568,8 +567,7 @@ function NewInvoice() {
         }
       }
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
-        const { data: u } = await supabase.auth.getSession();
-        const uid = u.session?.user.id;
+        const uid = await currentUserId();
         if (uid) {
           const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);

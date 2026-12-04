@@ -25,8 +25,13 @@ vi.mock("./data", () => ({
   uploadReceipt: async () => "u1/receipt.jpg",
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) } } }));
+// The device remembers who was signed in last; that is what an offline save falls back to.
+vi.mock("./offline-cache", async () => {
+  const actual = await vi.importActual<typeof import("./offline-cache")>("./offline-cache");
+  return { ...actual, lastUserId: async () => "u1" };
+});
 
-import { flushWrites, readWrites, writeOrQueue } from "./write-queue";
+import { dropQueuedProduct, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
 
@@ -107,6 +112,46 @@ describe("write queue", () => {
     behaviour = "gone";
     const r = await flushWrites("u1", () => true);
     expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+  });
+
+  it("queues an item typed offline even when the auth call itself fails", async () => {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const real = supabase.auth.getSession;
+    (supabase.auth as unknown as { getSession: () => Promise<never> }).getSession = async () => {
+      throw new Error("Failed to fetch");
+    };
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    const payload = { name: "شاي", code: null, unit: "قطعة", cost_price: 10, sale_price: 15, qty: 3, min_qty: 0, unit2_name: null, unit2_factor: null, unit2_price: null };
+    expect(await writeOrQueue({ op: "product", args: { id: null, payload } })).toBe("queued");
+    (supabase.auth as unknown as { getSession: typeof real }).getSession = real;
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    const q = readWrites("u1");
+    expect(q).toHaveLength(1);
+    expect(q[0]!.op).toBe("product");
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    // Replayed under the id it was queued with, so the row the list showed is the row that lands.
+    expect(calls[calls.length - 1]!.id).toBe(q[0]!.clientId);
+  });
+
+  it("corrects a queued item in place instead of queueing a change to a row the server has not got", async () => {
+    behaviour = "network";
+    const first = { name: "شاي", code: null, unit: "قطعة", cost_price: 10, sale_price: 15, qty: 3, min_qty: 0, unit2_name: null, unit2_factor: null, unit2_price: null };
+    await writeOrQueue({ op: "product", args: { id: null, payload: first } });
+    const id = readWrites("u1")[0]!.clientId;
+    expect(replaceQueuedProduct("u1", id, { ...first, name: "شاي فتلة", sale_price: 18 })).toBe(true);
+    const q = readWrites("u1");
+    expect(q).toHaveLength(1);
+    expect((q[0] as { args: { payload: { name: string } } }).args.payload.name).toBe("شاي فتلة");
+    expect(q[0]!.clientId).toBe(id);
+  });
+
+  it("deletes an item that never went by dropping its queued write", async () => {
+    behaviour = "network";
+    await writeOrQueue({ op: "product", args: { id: null, payload: { name: "شاي" } as never } });
+    const id = readWrites("u1")[0]!.clientId;
+    expect(dropQueuedProduct("u1", id)).toBe(true);
+    expect(readWrites("u1")).toHaveLength(0);
   });
 
   it("a refused expense delete stays queued with its reason", async () => {
