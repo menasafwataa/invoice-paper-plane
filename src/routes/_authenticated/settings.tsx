@@ -4,6 +4,7 @@ import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Building2, Bell, Headset, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { getPaper, getPrintRoute, PAPERS, setPaper, setPrintRoute, type Paper, type PrintRoute } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
 import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
@@ -110,8 +111,8 @@ function NotifySection() {
       await setNotifyThresholds(company.id, Math.max(over, 0), Math.min(Math.max(pct, 0), 100));
       await qc.invalidateQueries({ queryKey: ["team"] });
       toast.success(t("تم حفظ التنبيهات"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
     } finally {
       setBusy(false);
     }
@@ -177,8 +178,8 @@ function SettingsPage() {
       await saveSettings({ language: code });
       qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
       await setLang(code);
-    } catch {
-      toast.error(t("تعذر حفظ الإعدادات"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
       setLangBusy(false);
     }
   };
@@ -223,8 +224,8 @@ function SettingsPage() {
       setNewPin2("");
       await qc.invalidateQueries({ queryKey: ["settings"] });
       toast.success(t("تم حفظ الإعدادات"));
-    } catch {
-      toast.error(t("تعذر حفظ الإعدادات"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
     } finally {
       setSaving(false);
     }
@@ -310,8 +311,8 @@ function SettingsPage() {
               try {
                 setLogoPath(await uploadLogo(user.id, f));
                 toast.success(t("تم رفع الشعار — احفظ الإعدادات"));
-              } catch {
-                toast.error(t("تعذر رفع الشعار — تأكد أن التخزين مفعّل"));
+              } catch (e) {
+                toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر رفع الشعار — تأكد أن التخزين مفعّل"));
               } finally {
                 setLogoBusy(false);
               }

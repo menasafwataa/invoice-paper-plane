@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Calculator } from "lucide-react";
 import { invoicesQuery, partiesQuery, productsQuery, settingsQuery, updateSalePrices } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { lastPartyPrices } from "@/lib/accounting";
 import { formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -49,7 +50,7 @@ function Pricing() {
     const failed = await updateSalePrices(prices);
     await qc.invalidateQueries({ queryKey: ["products"] });
     setSaving(false);
-    if (failed) toast.error(t("تعذر حفظ بعض الأسعار"));
+    if (failed) toast.error(!navigator.onLine ? t(NEEDS_CONNECTION) : t("تعذر حفظ بعض الأسعار"));
     else {
       setEdits({});
       toast.success(t("تم حفظ أسعار البيع"));

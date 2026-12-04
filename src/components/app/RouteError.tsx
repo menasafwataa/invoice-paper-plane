@@ -1,0 +1,42 @@
+import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { NEEDS_CONNECTION_PAGE, isNetworkFailure } from "@/lib/offline-errors";
+import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+
+/**
+ * What a screen shows when it cannot be filled in.
+ *
+ * Before this, a screen whose figures were not on the device sat on its spinner forever with no
+ * way out, which looks exactly like an app that is still working. Two different things are said:
+ * a screen that needs the connection says so, and anything else says a page failed and offers a
+ * retry.
+ */
+export function RouteError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  const offline = isNetworkFailure(error);
+  return (
+    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
+      <div className="max-w-sm">
+        <p className="text-lg font-bold text-foreground">{offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {offline
+            ? t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")
+            : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button
+            onClick={() => {
+              void router.invalidate();
+              reset();
+            }}
+          >
+            {t("إعادة المحاولة")}
+          </Button>
+          <Button variant="outline" onClick={() => void router.navigate({ to: "/" })}>
+            {t("الرئيسية")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

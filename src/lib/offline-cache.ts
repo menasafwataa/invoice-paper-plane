@@ -79,13 +79,13 @@ function localStore(): Storage | null {
   }
 }
 
-async function readRaw(userId: string): Promise<string | null> {
+async function readRawKey(key: string): Promise<string | null> {
   const db = await openDb();
   if (db) {
     const text = await new Promise<string | null>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readonly");
-        const req = tx.objectStore(DB_STORE).get(userKey(userId));
+        const req = tx.objectStore(DB_STORE).get(key);
         req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
         req.onerror = () => resolve(null);
       } catch {
@@ -94,16 +94,16 @@ async function readRaw(userId: string): Promise<string | null> {
     });
     if (text !== null) return text;
   }
-  return localStore()?.getItem(userKey(userId)) ?? null;
+  return localStore()?.getItem(key) ?? null;
 }
 
-async function writeRaw(userId: string, text: string): Promise<void> {
+async function writeRawKey(key: string, text: string): Promise<void> {
   const db = await openDb();
   if (db) {
     const ok = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readwrite");
-        tx.objectStore(DB_STORE).put(text, userKey(userId));
+        tx.objectStore(DB_STORE).put(text, key);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
@@ -120,7 +120,7 @@ async function writeRaw(userId: string, text: string): Promise<void> {
     try {
       const ls = localStore();
       if (ls) {
-        ls.setItem(userKey(userId), text);
+        ls.setItem(key, text);
         stored = true;
       }
     } catch {
@@ -135,7 +135,7 @@ async function writeRaw(userId: string, text: string): Promise<void> {
     await new Promise<void>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readwrite");
-        tx.objectStore(DB_STORE).delete(userKey(userId));
+        tx.objectStore(DB_STORE).delete(key);
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       } catch {
@@ -145,11 +145,14 @@ async function writeRaw(userId: string, text: string): Promise<void> {
     return;
   }
   try {
-    localStore()?.setItem(userKey(userId), text);
+    localStore()?.setItem(key, text);
   } catch {
     /* storage full or blocked: the mirror just stays stale */
   }
 }
+
+const readRaw = (userId: string) => readRawKey(userKey(userId));
+const writeRaw = (userId: string, text: string) => writeRawKey(userKey(userId), text);
 
 async function lastUser(): Promise<string | null> {
   const db = await openDb();
@@ -255,6 +258,42 @@ export async function readOfflineEntry<T = unknown>(key: string, userId: string 
   return (await read(uid))[key]?.data as T | undefined;
 }
 
+/* ---- invoice lines kept for the reports and profits screens ---- */
+
+const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
+
+/**
+ * The lines of the last N days, so the reports, the profits and the uncosted-items screens open
+ * with no connection instead of waiting on a request that cannot finish. Kept apart from the list
+ * snapshot: it is big and only changes when it is refreshed, while the snapshot is rewritten on
+ * every change to any list.
+ */
+export interface LinesMirror {
+  rows: Invoice[];
+  /** The start of the window that was saved (ISO), or null when every line ever written was. */
+  fromIso: string | null;
+  savedAt: number;
+}
+
+export async function readLinesMirror(userId?: string | null): Promise<LinesMirror | undefined> {
+  const uid = userId ?? (await lastUser());
+  if (!uid) return undefined;
+  const text = await readRawKey(LINES_KEY(uid));
+  if (!text) return undefined;
+  try {
+    const v = JSON.parse(text) as LinesMirror;
+    return Array.isArray(v?.rows) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function writeLinesMirror(userId: string, rows: Invoice[], fromIso: string | null): Promise<void> {
+  if (!userId) return;
+  const snap: LinesMirror = { rows, fromIso, savedAt: Date.now() };
+  await writeRawKey(LINES_KEY(userId), JSON.stringify(snap));
+}
+
 /** Invoice list without its lines (the lines are cached per invoice when opened). */
 function slimInvoices(rows: Invoice[]): Invoice[] {
   return rows.map((inv) => ({ ...inv, invoice_items: undefined }) as unknown as Invoice);
@@ -336,6 +375,10 @@ export function subscribeServedCopies(listener: () => void): () => void {
 /** The copies on screen now, oldest first. */
 export function servedCopiesSnapshot(): ServedCopy[] {
   return [...servedCopies.entries()].map(([key, savedAt]) => ({ key, savedAt })).sort((a, b) => a.savedAt - b.savedAt);
+}
+
+export function markServedFromDevice(key: string, savedAt: number): void {
+  markServed(key, savedAt);
 }
 
 function markServed(key: string, savedAt: number): void {

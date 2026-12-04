@@ -5,8 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
+import { RouteError } from "@/components/app/RouteError";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice } from "@/lib/data";
+import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -33,6 +34,8 @@ export const Route = createFileRoute("/_authenticated")({
     return { user };
   },
   component: AppLayout,
+  // A screen that cannot be filled in says so instead of spinning forever.
+  errorComponent: RouteError,
 });
 
 const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
@@ -59,6 +62,16 @@ function AppLayout() {
 
   // Keep the offline mirror of the app's lists up to date.
   useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
+
+  // Keep the last 90 days of invoice lines on the device, so the reports, the profits and the
+  // uncosted screen open with no connection. Once a day, a few seconds after the app is usable.
+  useEffect(() => {
+    if (!navigator.onLine) return undefined;
+    const timer = setTimeout(() => {
+      void warmLinesMirror(user.id).catch(() => undefined);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [user.id]);
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.

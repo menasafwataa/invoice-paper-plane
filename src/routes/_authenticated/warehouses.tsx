@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty } from "@/lib/types";
 import { addWarehouse, productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -100,7 +101,7 @@ function WarehousesPage() {
       setWhName("");
       toast.success(t("تم إنشاء المخزن"));
     } catch (e) {
-      toast.error((e as Error)?.message || t("تعذر الحفظ"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
     } finally {
       setBusy(false);
     }
@@ -118,7 +119,8 @@ function WarehousesPage() {
       toast.success(t("تم التحويل"));
     } catch (e) {
       const msg = (e as Error)?.message || "";
-      if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
+      if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
+      else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
       else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
       else toast.error(t("تعذر التحويل"));
     } finally {
@@ -131,8 +133,8 @@ function WarehousesPage() {
       await removeWarehouse(id);
       await qc.invalidateQueries({ queryKey: ["warehouses"] });
       toast.success(t("تم حذف المخزن"));
-    } catch {
-      toast.error(t("تعذر حذف المخزن — احذف المخازن غير الفارغة أولاً"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حذف المخزن — احذف المخازن غير الفارغة أولاً"));
     }
   };
 

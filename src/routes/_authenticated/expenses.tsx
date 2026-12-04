@@ -3,7 +3,9 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Camera, FileDown, Paperclip, Pencil, Plus, Printer, Sheet, Trash2 } from "lucide-react";
-import { deleteRow, expensesQuery, settingsQuery, receiptUrl, saveExpense, updateExpense, uploadReceipt } from "@/lib/data";
+import { expensesQuery, settingsQuery, receiptUrl, uploadReceipt } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { newReceiptKey, putPendingReceipt } from "@/lib/receipt-store";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -109,37 +111,52 @@ function ExpensesPage() {
     setSaving(true);
     try {
       let receiptPath: string | null = null;
+      let receiptKey: string | undefined;
       if (receipt) {
         const { data: u } = await supabase.auth.getUser();
         if (!u.user) throw new Error("not signed in");
         try {
           receiptPath = await uploadReceipt(u.user.id, receipt);
-        } catch {
-          toast.error(t("تعذر رفع صورة الإيصال — تأكد أن التخزين مفعّل ثم حاول مرة أخرى"));
-          return;
+        } catch (e) {
+          // No connection: the photo waits on the device with the expense and is uploaded with it.
+          // It used to block the expense itself, so a receipt taken in the street lost both.
+          if (!isNetworkFailure(e)) {
+            toast.error(t("تعذر رفع صورة الإيصال — تأكد أن التخزين مفعّل ثم حاول مرة أخرى"));
+            return;
+          }
+          receiptKey = newReceiptKey();
+          if (!(await putPendingReceipt(receiptKey, receipt))) {
+            toast.error(t("تعذر حفظ صورة الإيصال على الجهاز — جرّب من غير الصورة"));
+            return;
+          }
         }
       }
-      if (editing) {
-        await updateExpense(editing.id, {
-          description: desc.trim(),
-          category: category.trim() || "عام",
-          amount: v,
-          ...(receiptPath ? { receipt_path: receiptPath } : {}),
-        });
-      } else {
-        const outcome = await writeOrQueue({ op: "expense", args: { description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath } });
-        if (outcome === "queued") {
-          cancelEdit();
-          toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
-          return;
+      const patch = {
+        description: desc.trim(),
+        category: category.trim() || "عام",
+        amount: v,
+        ...(receiptPath ? { receipt_path: receiptPath } : {}),
+      };
+      const outcome = editing
+        ? await writeOrQueue({ op: "expense_update", args: { id: editing.id, patch }, ...(receiptKey ? { receiptKey } : {}) })
+        : await writeOrQueue({ op: "expense", args: { description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath }, ...(receiptKey ? { receiptKey } : {}) });
+      if (outcome === "queued") {
+        // On the screen now: a queued expense used to vanish until the connection returned.
+        if (!editing) {
+          const row: Expense = { id: `local-${Date.now().toString(36)}`, ...patch, receipt_path: receiptPath, created_at: new Date().toISOString() };
+          qc.setQueryData<Expense[]>(["expenses"], (old) => [row, ...(old ?? [])]);
         }
+        const wasEditing = !!editing;
+        cancelEdit();
+        toast.success(wasEditing ? t("التعديل اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        return;
       }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
       const wasEditing = !!editing;
       cancelEdit();
       toast.success(wasEditing ? t("تم تعديل المصروف") : t("تم تسجيل المصروف"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
     } finally {
       setSaving(false);
     }
@@ -147,7 +164,12 @@ function ExpensesPage() {
 
   const remove = async (e: Expense) => {
     try {
-      await deleteRow("expenses", e.id);
+      const outcome = await writeOrQueue({ op: "expense_delete", args: { id: e.id } });
+      if (outcome === "queued") {
+        qc.setQueryData<Expense[]>(["expenses"], (old) => (old ?? []).filter((x) => x.id !== e.id));
+        toast.success(t("هيتحذف أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
     } catch {
       toast.error(t("تعذر الحذف"));

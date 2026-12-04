@@ -46,7 +46,7 @@ function NotificationsPage() {
     if (unread(me.user_id) === 0) return;
     markNotificationsRead(notifications, me.user_id)
       .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
-      .catch(() => toast.error(t("تعذر تحديث حالة القراءة")));
+      .catch(() => { if (navigator.onLine) toast.error(t("تعذر تحديث حالة القراءة")); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.user_id, isAdmin, notifications.length]);
 

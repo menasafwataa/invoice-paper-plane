@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Gift, Trash2 } from "lucide-react";
 import { deletePromotion, productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -60,8 +61,8 @@ function Promotions() {
       setSearch(""); setProductId(null); setMinQty(0); setValue(0); setFrom(""); setTo("");
       await refresh();
       toast.success(t("تم حفظ العرض"));
-    } catch {
-      toast.error(t("تعذر حفظ العرض"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ العرض"));
     } finally {
       setSaving(false);
     }
@@ -106,8 +107,8 @@ function Promotions() {
               </div>
               {isAdmin && (
                 <>
-                  <Button size="chip" variant={p.active ? "chipActive" : "chip"} onClick={async () => { try { await savePromotion({ ...p, active: !p.active }); await refresh(); } catch { toast.error(t("تعذر التحديث")); } }}>{p.active ? t("إيقاف") : t("تشغيل")}</Button>
-                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { await deletePromotion(p.id); await refresh(); } catch { toast.error(t("تعذر الحذف")); } }}><Trash2 className="size-4" /></button>
+                  <Button size="chip" variant={p.active ? "chipActive" : "chip"} onClick={async () => { try { await savePromotion({ ...p, active: !p.active }); await refresh(); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر التحديث")); } }}>{p.active ? t("إيقاف") : t("تشغيل")}</Button>
+                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { await deletePromotion(p.id); await refresh(); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف")); } }}><Trash2 className="size-4" /></button>
                 </>
               )}
             </div>

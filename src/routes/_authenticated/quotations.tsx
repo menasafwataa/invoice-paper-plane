@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -57,8 +58,8 @@ function Quotations() {
       await deleteQuotation(q.id);
       await qc.invalidateQueries({ queryKey: ["quotations"] });
       toast.success(t("تم الحذف"));
-    } catch {
-      toast.error(t("تعذر الحذف"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
     }
   };
 

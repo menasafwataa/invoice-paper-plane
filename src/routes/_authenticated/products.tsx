@@ -3,7 +3,9 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, deleteRow, fillMissingLineCosts, productsQuery, teamQuery, upsertProduct } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, fillMissingLineCosts, productsQuery, teamQuery, upsertProduct } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
@@ -20,7 +22,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
-import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -143,11 +144,17 @@ function ProductsPage() {
 
   const remove = async (p: Product) => {
     try {
-      await deleteRow("products", p.id);
+      // Deleting an item typed by mistake happens in the street too: it waits on the device.
+      const outcome = await writeOrQueue({ op: "product_delete", args: { id: p.id } });
+      if (outcome === "queued") {
+        qc.setQueryData<Product[]>(["products"], (old) => (old ?? []).filter((x) => x.id !== p.id));
+        toast.success(t("هيتحذف أول ما النت يرجع"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: ["products"] });
       toast.success(t("تم حذف الصنف"));
     } catch (e) {
-      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الأصناف — كلّم صاحب الحساب") : t("تعذر الحذف"));
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الأصناف — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
     }
   };
 
