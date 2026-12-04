@@ -7,7 +7,7 @@ import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThreshol
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { getPaper, getPrintRoute, PAPERS, setPaper, setPrintRoute, type Paper, type PrintRoute } from "@/lib/print-settings";
+import { getLogoSize, getPaper, getPrintRoute, getTextSize, PAPERS, setLogoSize, setPaper, setPrintRoute, setTextSize, SIZES, type Paper, type PrintRoute, type SizeStep } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
 import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -165,6 +165,9 @@ function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [langBusy, setLangBusy] = useState(false);
   const [paper, setPaperState] = useState<Paper>(getPaper());
+  // The invoice's own text and logo size: the sheet is read from arm's length in a shop.
+  const [textSize, setTextSizeState] = useState<SizeStep>(getTextSize());
+  const [logoSize, setLogoSizeState] = useState<SizeStep>(getLogoSize());
   const [printer, setPrinterState] = useState<SavedPrinter | null>(() => savedPrinter());
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -394,6 +397,26 @@ function SettingsPage() {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">{t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}</p>
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-bold">{t("حجم خط الفاتورة")}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {SIZES.map((z) => (
+                <Button key={z.key} variant={textSize === z.key ? "default" : "outline"} className="h-9 text-xs" onClick={() => { setTextSize(z.key); setTextSizeState(z.key); }}>
+                  {t(z.label)}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-bold">{t("حجم الشعار")}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {SIZES.map((z) => (
+                <Button key={z.key} variant={logoSize === z.key ? "default" : "outline"} className="h-9 text-xs" onClick={() => { setLogoSize(z.key); setLogoSizeState(z.key); }}>
+                  {t(z.label)}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div className="mt-3 rounded-lg border border-border p-2">
             <p className="text-xs font-bold">{t("طابعة البلوتوث")}</p>
             <p className="mt-1 text-xs text-muted-foreground">
