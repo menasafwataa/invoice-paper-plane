@@ -98,3 +98,61 @@ export function setPrintRoute(route: PrintRoute) {
     /* private mode */
   }
 }
+
+/** How big the invoice's own text and logo print. Kept on the device, like the paper. */
+export type SizeStep = "normal" | "large" | "larger";
+
+const TEXT_KEY = "invoice-text-size";
+const LOGO_KEY = "invoice-logo-size";
+
+export const SIZES: Array<{ key: SizeStep; label: string }> = [
+  { key: "normal", label: "عادي" },
+  { key: "large", label: "كبير" },
+  { key: "larger", label: "أكبر" },
+];
+
+const SCALE: Record<SizeStep, number> = { normal: 1, large: 1.18, larger: 1.35 };
+const LOGO_SCALE: Record<SizeStep, number> = { normal: 1, large: 1.5, larger: 2 };
+
+function readStep(key: string, fallback: SizeStep): SizeStep {
+  try {
+    const v = localStorage.getItem(key);
+    if (v === "normal" || v === "large" || v === "larger") return v;
+  } catch {
+    /* server render or private mode */
+  }
+  return fallback;
+}
+
+/** Big by default: the sheet is read at arm's length in a shop, not on a desk. */
+export function getTextSize(): SizeStep {
+  return readStep(TEXT_KEY, "large");
+}
+
+export function setTextSize(v: SizeStep) {
+  try {
+    localStorage.setItem(TEXT_KEY, v);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function getLogoSize(): SizeStep {
+  return readStep(LOGO_KEY, "large");
+}
+
+export function setLogoSize(v: SizeStep) {
+  try {
+    localStorage.setItem(LOGO_KEY, v);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function textScale(): number {
+  return SCALE[getTextSize()];
+}
+
+export function logoScale(): number {
+  return LOGO_SCALE[getLogoSize()];
+}

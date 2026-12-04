@@ -172,7 +172,7 @@ function BackupPage() {
         title={t("استرجاع نسخة")}
         description={
           <div className="space-y-2 text-start">
-            <p>{t("سيتم استبدال البيانات الحالية ببيانات نسخة {date}.", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}</p>
+            <p>{t("هيضيف من نسخة {date} اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء.", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}</p>
             {counts && (
               <table className="w-full text-xs">
                 <thead><tr className="text-muted-foreground"><th className="text-start font-normal"></th><th className="font-normal">{t("الآن")}</th><th className="font-normal">{t("في النسخة")}</th></tr></thead>

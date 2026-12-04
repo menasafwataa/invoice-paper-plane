@@ -10,6 +10,7 @@ let paperOverride: Paper | null = null;
 const getPaper = (): Paper => paperOverride ?? storedPaper();
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { logoScale, textScale } from "@/lib/print-settings";
 import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
 
 /** Public URL of the company logo (the branding bucket is public). */
@@ -159,6 +160,21 @@ const PRINT_CSS = `
   .foot{margin-top:20px;text-align:center;color:#6b7777;font-size:12px}
 `;
 
+/** His chosen text and logo size, applied after the base sheet styles so they win. */
+function sizeCss(): string {
+  const t = textScale();
+  const l = logoScale();
+  return `<style>
+  .inv2{font-size:${Math.round(13 * t)}px}
+  .inv2 table{font-size:${Math.round(13 * t)}px}
+  .inv2 .note{font-size:${Math.round(11 * t)}px}
+  .inv2 .ft{font-size:${Math.round(12 * t)}px}
+  .inv2 .hd img{max-height:${Math.round(44 * l)}px;max-width:${Math.round(140 * l)}px}
+  .rc{font-size:${Math.round(12 * t)}px}
+  .rc .id .logo{max-height:${Math.round(44 * l)}px;max-width:${Math.round(40 * l)}mm}
+</style>`;
+}
+
 const A4_INVOICE_CSS = `<style>
   .inv2{font-size:13px;color:#000}
   .inv2 table{margin:0;font-size:13px}
@@ -215,7 +231,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
     bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
   ].join("");
-  return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
+  return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
@@ -393,7 +409,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
   const notes = invoice.notes ? `<div class="notes">${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : "";
 
-  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+  return `${RECEIPT_TABLE_CSS}${sizeCss()}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${store}</div>${contact ? `<div class="sub">${contact}</div>` : ""}</div>${logo}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     ${kv(t("الرقم"), escapeHtml(invoice.number))}
