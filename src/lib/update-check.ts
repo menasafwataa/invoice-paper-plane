@@ -1,10 +1,13 @@
 /**
  * "Is there a newer copy of the app?" — asked of the public releases page, never of a server of ours.
  *
- * The build stamps its own time into the bundle (VITE_BUILD_TIME, set by android-apk/build.sh). A
- * release on GitHub carries the time it was published. If a release was published after this copy
- * was built, there is something newer to install, and publishing the Release is the whole act: no
- * version number to bump, no list to maintain.
+ * The build stamps its own time into the bundle (VITE_BUILD_TIME, set by android-apk/build.sh). The
+ * download page is one release whose APK is replaced on every build, and replacing an asset does not
+ * move the release's publish date, so the release notes carry the build stamp itself
+ * ("build: 2026-12-04T14:11:28Z", written by android-apk/publish-release.py). That line is what this
+ * copy compares against; a hand-made release without one falls back to its publish date.
+ *
+ * Publishing is the whole act: no version number to bump, no list to maintain.
  *
  * Nothing here ever blocks the app, and nothing here speaks when there is no connection: an update
  * check that fails is not news, and a rep in the street must never see an error about it.
@@ -12,7 +15,7 @@
 
 const REPO = "menasafwataa/Almandoub-app";
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
-const CACHE_KEY = "update-check:v1";
+const CACHE_KEY = "update-check:v2";
 const DISMISS_KEY = "update-dismissed:v1";
 /** Six hours: often enough to reach a phone the same day, rare enough for a shared IP's limit. */
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -71,6 +74,17 @@ export function dismissUpdate(tag: string): void {
   }
 }
 
+/**
+ * The build stamp a release declares in its notes, as ms since the epoch, or NaN when it declares
+ * none. A release published by hand carries only a publish date, which is a worse answer but still
+ * an answer.
+ */
+export function declaredBuild(notes: string | undefined | null): number {
+  const match = /^\s*build:\s*(\S+)\s*$/im.exec(notes ?? "");
+  const stamp = match?.[1];
+  return stamp ? Date.parse(stamp) : NaN;
+}
+
 /** The release as GitHub describes it, or null when it cannot be read. Never throws. */
 async function fetchLatest(): Promise<Cached["latest"]> {
   const stop = new AbortController();
@@ -85,17 +99,21 @@ async function fetchLatest(): Promise<Cached["latest"]> {
       published_at?: string;
       draft?: boolean;
       prerelease?: boolean;
+      body?: string;
       assets?: Array<{ name?: string; browser_download_url?: string }>;
     };
     if (!body || body.draft || body.prerelease) return null;
     const apk = (body.assets ?? []).find((a) => (a.name ?? "").toLowerCase().endsWith(".apk"));
     const url = apk?.browser_download_url ?? body.html_url;
-    if (!url || !body.published_at) return null;
+    if (!url) return null;
+    const declared = declaredBuild(body.body);
+    const publishedAt = Number.isNaN(declared) ? body.published_at : new Date(declared).toISOString();
+    if (!publishedAt) return null;
     return {
       tag: body.tag_name ?? "",
       name: body.name || body.tag_name || "",
       url,
-      publishedAt: body.published_at,
+      publishedAt,
     };
   } catch {
     return null;

@@ -3,6 +3,9 @@
 # here needs no re-pasting on the phone.
 set -euo pipefail
 
+# Everything below is written from the repository root; the build itself moves into android/.
+REPO_ROOT="$PWD"
+
 # Capacitor 7 compiles with Java 21 (android/app/capacitor.build.gradle). The runner ships several
 # JDKs and defaults to 17, so look for 21 first, and fetch one if the image does not have it.
 JDK21=""
@@ -33,10 +36,12 @@ BUN="$PWD/android-apk/node_modules/.bin/bun"
 # vite.config.ts) so the APK carries it and opens with no network.
 echo "== building the web app =="
 "$BUN" install
-# When this copy was made: the update check compares it with the publish time of the newest
-# GitHub Release, so publishing the Release is the whole release act.
+# When this copy was made, and from which commit. Both are compiled into the bundle, so the app can
+# say which build it is (الإعدادات ← الدعم ← عن البرنامج) and can compare itself with the build the
+# download page offers. The same two values go to build-stamp.txt for the publishing step.
 export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
+printf 'time=%s\ncommit=%s\n' "$VITE_BUILD_TIME" "$VITE_COMMIT" > build-stamp.txt
 echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
 APK_BUILD=1 "$BUN" run build
 test -f .output/public/_shell.html
@@ -128,3 +133,18 @@ if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
   exit 1
 fi
 echo "APK certificate matches the pin: $APK_SHA"
+
+# Publishing. The workflow calls this script and nothing else, so the APK goes up from here: a
+# build that stays in an artifact nobody can download leaves the phone on the old copy.
+echo "== publishing =="
+cd "$REPO_ROOT"
+if [ -n "${RELEASE_TOKEN:-}" ]; then
+  python3 android-apk/publish-release.py --repo menasafwataa/Almandoub-app --tag v1.0.0 --asset app-release.apk
+  # A copy in this repository as well: it is the one the build agent can read back, because it
+  # cannot read Actions logs or artifacts.
+  python3 android-apk/publish-release.py \
+    --repo "${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}" \
+    --tag build-latest --asset app-release.apk --create --with-run-link
+else
+  echo "::warning::RELEASE_TOKEN is not set: the APK was built, but the download page still has the old file"
+fi
