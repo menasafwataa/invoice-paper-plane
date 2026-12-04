@@ -1,11 +1,11 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
-import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { InvoiceOfflineError, isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,6 +15,7 @@ import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf }
 import { printDoc } from "@/lib/print-doc";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 
@@ -45,7 +46,34 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
     ]);
   },
   component: InvoiceDetail,
+  // An invoice whose lines are not on the device says exactly that, instead of a generic page
+  // about the connection: the way out is to open this invoice once with the network on.
+  errorComponent: InvoiceError,
 });
+
+function InvoiceError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} />;
+  const older = error.message === "older";
+  return (
+    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
+      <div className="max-w-sm">
+        <p className="text-lg font-bold text-foreground">
+          {older ? t("الفاتورة دي أقدم من ٩٠ يوم — بنودها محتاجة نت") : t("الفاتورة دي مش متحمّلة على الموبايل")}
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {older
+            ? t("البنود المحفوظة على الجهاز بترجع آخر ٩٠ يوم. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.")
+            : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button onClick={() => { void router.invalidate(); reset(); }}>{t("إعادة المحاولة")}</Button>
+          <Button variant="outline" onClick={() => void router.navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function InvoiceDetail() {
   const { id } = Route.useParams();

@@ -16,6 +16,18 @@ export class NeedsConnectionError extends Error {
   }
 }
 
+/**
+ * An invoice whose lines are not on the device: the header alone would print a bill with no items,
+ * which reads as a real invoice with nothing on it. Its own message, because the way out is
+ * different from a screen that just needs the connection.
+ */
+export class InvoiceOfflineError extends Error {
+  constructor(message = "invoice items not on device") {
+    super(message);
+    this.name = "InvoiceOfflineError";
+  }
+}
+
 export const isOnline = (): boolean => (typeof navigator === "undefined" ? true : navigator.onLine);
 
 /** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */
