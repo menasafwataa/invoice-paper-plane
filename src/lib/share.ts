@@ -9,6 +9,8 @@ import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToM
 let paperOverride: Paper | null = null;
 const getPaper = (): Paper => paperOverride ?? storedPaper();
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
 
 /** Public URL of the company logo (the branding bucket is public). */
 export function logoPublicUrl(path: string | null | undefined): string | null {
@@ -86,12 +88,12 @@ export function whatsappUrl(text: string, phone?: string | null, countryCode = "
 export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened"> {
   const { result } = await sharePdf(inner, fileName);
   if (result === "shared") return "shared";
-  window.open(whatsappUrl(text, phone, countryCode), "_blank", "noopener");
+  openExternal(whatsappUrl(text, phone, countryCode));
   return "chat-opened";
 }
 
 export function openWhatsapp(text: string, phone?: string | null, countryCode?: string) {
-  window.open(whatsappUrl(text, phone, countryCode), "_blank", "noopener");
+  openExternal(whatsappUrl(text, phone, countryCode));
 }
 
 export async function shareText(text: string): Promise<"shared" | "copied"> {
@@ -782,6 +784,18 @@ export function printHtml(inner: string) {
     const style = doc.createElement("style");
     style.textContent = pageStyleFor(doc, getPaper());
     doc.head.appendChild(style);
+    if (isNativeApp()) {
+      // An Android WebView ignores window.print(); the app's own print window takes the document.
+      const paper = getPaper();
+      const el = doc.querySelector(".doc") as HTMLElement | null;
+      const heightMm = el ? Math.ceil(pxToMm(el.getBoundingClientRect().height) + 2) : 297;
+      const widthMm = paper === "a4" ? 210 : paper === "thermal58" ? 58 : 80;
+      void nativeCall("printHtml", { html: `<!doctype html>${doc.documentElement.outerHTML}`, name: t("طباعة"), widthMm, heightMm }).catch(() => {
+        toast.error(t("تعذر فتح الطباعة. جرّب «مشاركة PDF» وافتحه من التطبيق اللي عندك."));
+      });
+      setTimeout(() => iframe.remove(), 1000);
+      return;
+    }
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
     setTimeout(() => iframe.remove(), 60_000);
@@ -958,6 +972,16 @@ export function downloadFile(file: File) {
  * "needs-tap": the browser wants a fresh tap (building the file took too long) — call again from a click.
  */
 export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
+  if (isNativeApp()) {
+    // The WebView has no file share and ignores downloads, so the app's own share sheet carries it.
+    try {
+      await nativeCall("sharePdf", { base64: await blobToBase64(file), name: file.name, mime: file.type || "application/pdf", title: file.name });
+      return "shared";
+    } catch {
+      toast.error(t("تعذر فتح المشاركة. حاول تاني."));
+      return "cancelled";
+    }
+  }
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: file.name });

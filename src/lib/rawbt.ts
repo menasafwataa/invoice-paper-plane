@@ -1,3 +1,6 @@
+import { toast } from "sonner";
+import { t } from "@/lib/i18n";
+import { isNativeApp, nativeCall } from "@/lib/native-bridge";
 /**
  * Handing the receipt to RawBT, for the printers a browser cannot reach.
  *
@@ -75,5 +78,13 @@ export function rawbtImageLink(dataUrl: string): RawbtLink {
 
 /** Opens RawBT with the job loaded. A normal navigation, because that is what an intent link is. */
 export function openRawbt(url: string): void {
+  if (isNativeApp()) {
+    // The WebView cannot follow an intent: link, so the app opens it the way Chrome would.
+    void nativeCall("openUrl", { url }).catch((e: unknown) => {
+      const noApp = String((e as { code?: string; message?: string } | null)?.code ?? e).includes("NO_APP");
+      toast.error(noApp ? t("RawBT مش متسطّب على الموبايل. نزّله من Google Play الأول.") : t("تعذر فتح RawBT. حاول تاني."));
+    });
+    return;
+  }
   window.location.href = url;
 }

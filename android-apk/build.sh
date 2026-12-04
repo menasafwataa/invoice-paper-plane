@@ -49,6 +49,10 @@ echo "== wrapping it =="
 npx --no-install cap add android
 npx --no-install cap sync android
 
+echo "== native print and share =="
+JAVA_DIR=android/app/src/main/java/com/almandoub/app
+cp android-apk/native/*.java "$JAVA_DIR/"
+
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 
