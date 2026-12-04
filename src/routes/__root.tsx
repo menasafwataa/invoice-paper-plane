@@ -15,6 +15,7 @@ import { initTheme } from "@/lib/theme";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { installNativeFetch } from "@/lib/native-fetch";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -142,6 +143,8 @@ function RootComponent() {
   useEffect(() => {
     initTheme();
     registerServiceWorker();
+    // Inside the app, a request the WebView cannot make is repeated by the phone itself.
+    installNativeFetch();
   }, []);
 
   useEffect(() => {
