@@ -16,6 +16,7 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
+import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 
@@ -101,6 +102,15 @@ function AppLayout() {
       window.removeEventListener("online", onOnline);
     };
   }, [user.id]);
+
+  // First login on this phone: fetch every list once, so a trip out of coverage is not the moment
+  // he finds out the app only held the screens he happened to open. Once per account, then only
+  // when he asks for it from the home card.
+  useEffect(() => {
+    if (!navigator.onLine || !needsWarmUp(user.id)) return undefined;
+    const timer = setTimeout(() => void startWarmUp(qc, user.id), 2500);
+    return () => clearTimeout(timer);
+  }, [qc, user.id]);
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.

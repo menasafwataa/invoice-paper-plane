@@ -1,6 +1,16 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { hydrateOfflineCache, offlineStorageKey, persistOfflineCache, readOfflineEntry, serializeSnapshot } from "./offline-cache";
+import {
+  hydrateOfflineCache,
+  isNotLoaded,
+  lastLiveAtSnapshot,
+  offlineLastUserStorageKey,
+  offlineStorageKey,
+  persistOfflineCache,
+  readOfflineEntry,
+  serializeSnapshot,
+  withOfflineFallback,
+} from "./offline-cache";
 
 const USER = "u-1";
 
@@ -38,5 +48,72 @@ describe("offline mirror freshness", () => {
     stop();
     expect(await readOfflineEntry<unknown[]>("payments", USER)).toEqual([{ id: "p1" }]);
     expect(await readOfflineEntry<unknown[]>("products", USER)).toEqual([{ id: "prod" }]);
+  });
+});
+
+describe("a list the device has nothing for", () => {
+  const USER = "u-2";
+  const setOnline = (v: boolean) =>
+    Object.defineProperty(navigator, "onLine", { value: v, configurable: true });
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(offlineLastUserStorageKey(), USER);
+    setOnline(false);
+  });
+  afterEach(() => setOnline(true));
+
+  it("comes back empty and says it was never loaded", async () => {
+    const out = await withOfflineFallback(
+      "payments",
+      async () => {
+        throw new Error("no network");
+      },
+      [] as unknown[],
+    );
+    expect(out).toEqual([]);
+    expect(isNotLoaded("payments")).toBe(true);
+  });
+
+  it("stops saying so once a saved copy answers", async () => {
+    await withOfflineFallback(
+      "expenses",
+      async () => {
+        throw new Error("no network");
+      },
+      [] as unknown[],
+    );
+    expect(isNotLoaded("expenses")).toBe(true);
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({ expenses: { data: [{ id: "e1" }], savedAt: Date.now() } }),
+    );
+
+    const out = await withOfflineFallback(
+      "expenses",
+      async () => {
+        throw new Error("no network");
+      },
+      [] as unknown[],
+    );
+    expect(out).toEqual([{ id: "e1" }]);
+    expect(isNotLoaded("expenses")).toBe(false);
+  });
+
+  it("stops saying so when the server answers, and records the time", async () => {
+    await withOfflineFallback(
+      "visits",
+      async () => {
+        throw new Error("no network");
+      },
+      [] as unknown[],
+    );
+    expect(isNotLoaded("visits")).toBe(true);
+
+    setOnline(true);
+    const out = await withOfflineFallback("visits", async () => [{ id: "v1" }], [] as unknown[]);
+    expect(out).toEqual([{ id: "v1" }]);
+    expect(isNotLoaded("visits")).toBe(false);
+    expect(lastLiveAtSnapshot()).toBeGreaterThan(0);
   });
 });

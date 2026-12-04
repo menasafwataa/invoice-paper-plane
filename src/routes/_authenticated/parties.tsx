@@ -15,6 +15,8 @@ import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } fro
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,8 @@ const SORTS: Array<[PartySort, string]> = [
 function PartiesPage() {
   const { kind } = Route.useSearch();
   const isSupplier = kind === "suppliers";
+  // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
+  const notLoaded = useNotLoaded(kind);
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   const balMap = usePartyBalanceMap();
@@ -268,7 +272,11 @@ function PartiesPage() {
             </div>
           );
         })}
-        {list.length === 0 && <EmptyState>{t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}</EmptyState>}
+        {list.length === 0 && (notLoaded ? (
+          <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
+        ) : (
+          <EmptyState>{t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}</EmptyState>
+        ))}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>

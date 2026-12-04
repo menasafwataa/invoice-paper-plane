@@ -1,0 +1,163 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import {
+  expensesQuery,
+  invoicesFirstPageQuery,
+  invoicesQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  paymentsQuery,
+  productsQuery,
+  promotionsQuery,
+  quotationsQuery,
+  settingsQuery,
+  visitsQuery,
+  warehousesQuery,
+} from "./data";
+import type { OfflineKey } from "./offline-cache";
+import { t } from "./i18n";
+
+/**
+ * Filling the device on purpose, instead of hoping he opens every screen once while online.
+ *
+ * The app is built to work with no connection, but the store only holds what has already been
+ * fetched. A rep who installs the app and drives off gets empty screens, and the screens used to
+ * say «لا توجد فواتير» for it. This runs once after the first login, and again whenever he asks,
+ * so every list is on the phone before he needs it without a signal.
+ *
+ * The full invoice history is last: the newest page, the parties, the items and the receipts are
+ * what a day's work needs, and the heavy list only makes search over old invoices work offline.
+ */
+export interface WarmStep {
+  key: OfflineKey;
+  /** Arabic key, translated where it is shown. */
+  label: string;
+  ensure: (qc: QueryClient) => Promise<unknown>;
+}
+
+export const WARM_STEPS: WarmStep[] = [
+  { key: "settings", label: "الإعدادات", ensure: (qc) => qc.ensureQueryData(settingsQuery()) },
+  { key: "products", label: "الأصناف", ensure: (qc) => qc.ensureQueryData(productsQuery()) },
+  {
+    key: "customers",
+    label: "العملاء",
+    ensure: (qc) => qc.ensureQueryData(partiesQuery("customers")),
+  },
+  {
+    key: "suppliers",
+    label: "الموردين",
+    ensure: (qc) => qc.ensureQueryData(partiesQuery("suppliers")),
+  },
+  {
+    key: "party_balances",
+    label: "الأرصدة",
+    ensure: (qc) => qc.ensureQueryData(partyBalancesQuery()),
+  },
+  {
+    key: "invoices_page",
+    label: "آخر الفواتير",
+    ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
+  },
+  { key: "payments", label: "السندات", ensure: (qc) => qc.ensureQueryData(paymentsQuery()) },
+  { key: "expenses", label: "المصروفات", ensure: (qc) => qc.ensureQueryData(expensesQuery()) },
+  {
+    key: "quotations",
+    label: "عروض الأسعار",
+    ensure: (qc) => qc.ensureQueryData(quotationsQuery()),
+  },
+  { key: "visits", label: "الزيارات", ensure: (qc) => qc.ensureQueryData(visitsQuery()) },
+  {
+    key: "promotions",
+    label: "عروض الكميات",
+    ensure: (qc) => qc.ensureQueryData(promotionsQuery()),
+  },
+  { key: "warehouses", label: "المخازن", ensure: (qc) => qc.ensureQueryData(warehousesQuery()) },
+  { key: "invoices", label: "كل الفواتير", ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+];
+
+const WARMED_KEY = "mandoob-warm:v1";
+
+export interface WarmState {
+  running: boolean;
+  done: number;
+  total: number;
+  /** Arabic key of the step running now. */
+  label: string;
+  failed: number;
+  finishedAt: number;
+}
+
+const IDLE: WarmState = {
+  running: false,
+  done: 0,
+  total: WARM_STEPS.length,
+  label: "",
+  failed: 0,
+  finishedAt: 0,
+};
+
+let state: WarmState = IDLE;
+const listeners = new Set<() => void>();
+
+function setState(next: WarmState): void {
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+export function warmStateSnapshot(): WarmState {
+  return state;
+}
+
+export function subscribeWarmState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useWarmState(): WarmState {
+  return useSyncExternalStore(subscribeWarmState, warmStateSnapshot, warmStateSnapshot);
+}
+
+/** True until this device has filled itself once for this account. */
+export function needsWarmUp(userId: string): boolean {
+  try {
+    return !localStorage.getItem(`${WARMED_KEY}:${userId}`);
+  } catch {
+    return false;
+  }
+}
+
+export function markWarmed(userId: string): void {
+  try {
+    localStorage.setItem(`${WARMED_KEY}:${userId}`, new Date().toISOString());
+  } catch {
+    // Not being able to remember it only means it runs again next start.
+  }
+}
+
+/**
+ * Fetches every list once, one at a time so the phone is not asked for ten requests at once.
+ * A step that fails does not stop the rest: half the data on the device is worth more than none.
+ */
+export async function startWarmUp(qc: QueryClient, userId: string): Promise<void> {
+  if (state.running) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  setState({ ...IDLE, running: true });
+  let failed = 0;
+  for (let i = 0; i < WARM_STEPS.length; i += 1) {
+    const step = WARM_STEPS[i]!;
+    setState({ ...state, label: step.label });
+    try {
+      await step.ensure(qc);
+    } catch {
+      failed += 1;
+    }
+    setState({ ...state, done: i + 1 });
+  }
+  markWarmed(userId);
+  setState({ ...state, running: false, label: "", failed, finishedAt: Date.now() });
+  if (failed === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  else toast.success(t("نزّل معظم البيانات — الباقي هيكمل لما الشبكة تبقى أحسن."));
+}

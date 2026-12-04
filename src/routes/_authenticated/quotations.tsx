@@ -10,6 +10,8 @@ import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Quotation } from "@/lib/types";
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/_authenticated/quotations")({
 
 function Quotations() {
   const { data: quotations } = useSuspenseQuery(quotationsQuery());
+  const notLoaded = useNotLoaded("quotations");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -99,7 +102,11 @@ function Quotations() {
             </div>
           </div>
         ))}
-        {list.length === 0 && <EmptyState>{t("لا توجد عروض أسعار — أنشئ أول عرض")}</EmptyState>}
+        {list.length === 0 && (notLoaded ? (
+          <NotLoadedState what={t("عروض الأسعار")} queryKey={["quotations"]} />
+        ) : (
+          <EmptyState>{t("لا توجد عروض أسعار — أنشئ أول عرض")}</EmptyState>
+        ))}
       </div>
       <ConfirmDialog
         open={!!toDelete}
