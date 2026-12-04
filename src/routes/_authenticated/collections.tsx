@@ -12,6 +12,8 @@ import { downloadCsv } from "@/lib/csv";
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
@@ -56,6 +58,8 @@ function Collections() {
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const invoices = useInvoicesWithPending();
   const { data: payments } = useSuspenseQuery(paymentsQuery());
+  // Balances not on the device must not read as "nothing owed — great!".
+  const notLoaded = useNotLoaded("party_balances");
   const { data: settings } = useSuspenseQuery(settingsQuery());
 
   const isCustomer = kind === "customers";
@@ -220,9 +224,12 @@ function Collections() {
             </Link>
           </div>
         ))}
-        {list.length === 0 && (
-          <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
-        )}
+        {list.length === 0 &&
+          (notLoaded ? (
+            <NotLoadedState what={t("التحصيلات")} queryKey={["party_balances"]} />
+          ) : (
+            <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
+          ))}
       </div>
     </div>
   );

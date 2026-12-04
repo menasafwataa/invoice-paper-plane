@@ -13,6 +13,8 @@ import { dayStart } from "@/lib/accounting";
 import { formatDateTime } from "@/lib/format";
 import { isSameLocalDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
@@ -43,6 +45,8 @@ export const Route = createFileRoute("/_authenticated/visits")({
 function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: visits } = useSuspenseQuery(visitsQuery());
+  // Nothing saved and no answer from the server is not "nobody was visited".
+  const notLoaded = useNotLoaded("visits");
   const { data: recentInvoices } = useSuspenseQuery(invoicesFirstPageQuery(300));
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -170,7 +174,12 @@ function Visits() {
             )}
           </div>
         ))}
-        {remaining.length === 0 && <EmptyState>{isToday ? t("كل العملاء اتزاروا النهارده — ممتاز!") : t("كل العملاء اتزاروا في الفترة دي")}</EmptyState>}
+        {remaining.length === 0 &&
+          (notLoaded ? (
+            <NotLoadedState what={t("الزيارات")} queryKey={["visits"]} />
+          ) : (
+            <EmptyState>{isToday ? t("كل العملاء اتزاروا النهارده — ممتاز!") : t("كل العملاء اتزاروا في الفترة دي")}</EmptyState>
+          ))}
       </div>
         </>
       ) : (
@@ -203,7 +212,12 @@ function Visits() {
                 </div>
               </div>
             ))}
-            {visitedTotal === 0 && <EmptyState>{isToday ? t("لسه ما اتزارش حد النهارده") : t("ما اتزارش حد في الفترة دي")}</EmptyState>}
+            {visitedTotal === 0 &&
+              (notLoaded ? (
+                <NotLoadedState what={t("الزيارات")} queryKey={["visits"]} />
+              ) : (
+                <EmptyState>{isToday ? t("لسه ما اتزارش حد النهارده") : t("ما اتزارش حد في الفترة دي")}</EmptyState>
+              ))}
           </div>
         </>
       )}
