@@ -6,6 +6,32 @@ set -euo pipefail
 # Everything below is written from the repository root; the build itself moves into android/.
 REPO_ROOT="$PWD"
 
+# A failed build has to explain itself somewhere it can be read back: Actions logs are not readable
+# from outside the run, so the tail of this one is pushed to the build-log branch when it fails.
+exec > >(tee -a /tmp/build.log) 2>&1
+save_log() {
+  status=$?
+  [ "$status" -eq 0 ] && return 0
+  mkdir -p "$REPO_ROOT/build-log"
+  {
+    echo "result: failed ($status)"
+    echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo
+    tail -c 120000 /tmp/build.log 2>/dev/null || echo "no log was written"
+  } > "$REPO_ROOT/build-log/last-build.txt" 2>/dev/null || true
+  (
+    cd "$REPO_ROOT" || exit 0
+    git checkout -B build-log-tmp >/dev/null 2>&1 || exit 0
+    git rm -r --cached . -q >/dev/null 2>&1
+    git add -f build-log/last-build.txt >/dev/null 2>&1 || exit 0
+    git -c user.name=build-bot -c user.email=build-bot@users.noreply.github.com \
+      commit -q -m "سجل بناء فاشل" --no-verify >/dev/null 2>&1 || exit 0
+    timeout 60 git push -f origin HEAD:build-log >/dev/null 2>&1 || true
+  ) || true
+  return 0
+}
+trap save_log EXIT
+
 # Capacitor 7 compiles with Java 21 (android/app/capacitor.build.gradle). The runner ships several
 # JDKs and defaults to 17, so look for 21 first, and fetch one if the image does not have it.
 JDK21=""
@@ -91,9 +117,12 @@ if ! "$JAVA_HOME/bin/keytool" -list -keystore "$HOME/.android/debug.keystore" -s
   exit 1
 fi
 "$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
-KEYSTORE_SHA=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ' \r')
+# A pipeline that finds nothing must not end the run silently: the output is read first, then judged.
+KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey 2>&1 || true)
+KEYSTORE_SHA=$(printf '%s\n' "$KEYSTORE_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
 if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
   echo "::error::the committed signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
+  printf '%s\n' "$KEYSTORE_INFO" | head -20
   exit 1
 fi
 echo "keystore certificate matches the pin: $KEYSTORE_SHA"
@@ -127,7 +156,8 @@ set -e
 # The hard check. Printing the certificate lets a person compare two logs; this makes a build with
 # the wrong key impossible to download in the first place. An unreadable certificate counts as a
 # mismatch: silence is not a pass.
-APK_SHA=$("$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>/dev/null | grep -m1 "SHA256:" | sed 's/.*SHA256: *//' | tr -d ' \r')
+APK_INFO=$("$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>&1 || true)
+APK_SHA=$(printf '%s\n' "$APK_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
 if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
   echo "::error::this APK is signed with the wrong certificate (found '${APK_SHA:-nothing}') — it would refuse to install over the copy already on the phone, so it is not published"
   exit 1
