@@ -2,14 +2,14 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { FileDown, MessageCircle, Printer, Trash2 } from "lucide-react";
-import { invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
+import { invoiceQuery, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, lineCost, priceVsCost } from "@/lib/accounting";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -40,6 +40,7 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),
       qc.ensureQueryData(invoiceReturnsQuery(params.id)),
+      qc.ensureQueryData(productsQuery()).catch(() => []),
       invoice?.party_id ? qc.ensureQueryData(partyInvoicesQuery(invoice.party_id)) : null,
     ]);
   },
@@ -49,6 +50,8 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
 function InvoiceDetail() {
   const { id } = Route.useParams();
   const { data: invoice } = useSuspenseQuery(invoiceQuery(id));
+  // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
+  const { data: products = [] } = useQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: returns } = useSuspenseQuery(invoiceReturnsQuery(id));
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
@@ -76,6 +79,8 @@ function InvoiceDetail() {
     );
   }
   const items = invoice.invoice_items ?? [];
+  const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]));
+  const saleSide = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale";
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
   // phone has no lines offline. Printing or sharing it then would send a blank invoice.
   const linesMissing = items.length === 0 && Number(invoice.total) > 0;
@@ -193,7 +198,12 @@ function InvoiceDetail() {
         {items.map((it) => (
           <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold">{it.product_name}</p>
+              <p className="flex items-center gap-1 truncate text-sm font-bold">
+                {saleSide && priceVsCost(Number(it.price) || 0, lineCost(it, costById), Number(it.discount) || 0) && (
+                  <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
+                )}
+                {it.product_name}
+              </p>
               <p className="text-xs text-muted-foreground">{formatMoney(it.qty)} {it.unit} × {formatMoney(it.price)}{Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}</p>
               {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? ` (${t("وفّر")} ${formatMoney(it.promo_discount ?? 0)})` : ""}</p>}
             </div>

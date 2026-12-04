@@ -4,7 +4,8 @@ import {
   updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
-import { isNetworkFailure } from "./offline-errors";
+import { currentUserId } from "./session";
+import { isNetworkFailure, withDeadline } from "./offline-errors";
 
 // Every screen that saves decides "the connection is down" the same way.
 export { isNetworkFailure };
@@ -138,11 +139,18 @@ const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "
  */
 export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   const clientId = newId();
-  const { data } = await supabase.auth.getSession();
-  const uid = data.session?.user.id;
+  // Reading who is signed in must never be the reason a save fails: it answers from the device.
+  const uid = await currentUserId();
   try {
     if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-    await runWrite(w, clientId, false, uid ?? undefined);
+    // A phone can say it is online while nothing goes through. The save does not wait on a request
+    // that will not answer: after a few seconds it waits on the device instead, under the same id,
+    // so an answer that arrives late cannot make a second row.
+    const answer = await withDeadline(
+      runWrite(w, clientId, false, uid ?? undefined).then(() => "done" as const),
+      WRITE_WAIT_MS,
+    );
+    if (answer === null) throw new Error("timeout: the save did not reach the server");
     return "saved";
   } catch (e) {
     if (!isNetworkFailure(e)) throw e;
@@ -151,6 +159,41 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     return "queued";
   }
 }
+
+/** True for a queued item write: the id is the row's id, or for a new item the id it will be created with. */
+function isThatProduct(w: QueuedWrite, id: string): w is Extract<QueuedWrite, { op: "product" }> {
+  return w.op === "product" && (w.args.id === id || (w.args.id === null && w.clientId === id));
+}
+
+/**
+ * Corrects a queued item before it is sent, keeping the id it was queued under, so a second edit
+ * of an item that never reached the server does not queue a change to a row that does not exist.
+ * Returns false when there was nothing queued for that item.
+ */
+export function replaceQueuedProduct(userId: string, id: string, payload: Parameters<typeof upsertProduct>[1]): boolean {
+  const q = readWrites(userId);
+  let hit = false;
+  const next = q.map((w) => {
+    if (!isThatProduct(w, id)) return w;
+    hit = true;
+    const { lastError: _cleared, ...rest } = w;
+    return { ...rest, args: { ...w.args, payload }, attempts: 0 };
+  });
+  if (hit) writeAll(userId, next);
+  return hit;
+}
+
+/** Drops a queued item that was never sent (deleted before it went). Returns false when none was queued. */
+export function dropQueuedProduct(userId: string, id: string): boolean {
+  const q = readWrites(userId);
+  const next = q.filter((w) => !isThatProduct(w, id));
+  if (next.length === q.length) return false;
+  writeAll(userId, next);
+  return true;
+}
+
+/** How long a save waits for the server before it waits on the device instead. */
+export const WRITE_WAIT_MS = 8000;
 
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 

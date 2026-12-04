@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStock, pendingAsInvoices } from "./pending";
+import { applyPendingStock, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
+import type { QueuedWrite } from "./write-queue";
 import type { Product } from "./types";
 
 const q = (type: string, total: number, paid: number, qty: number): QueuedInvoice =>
@@ -37,5 +38,31 @@ describe("pending invoices overlay", () => {
     const products = [{ id: "p1", qty: 10 }, { id: "p2", qty: 5 }] as unknown as Product[];
     expect(applyPendingStock(products, pendingAsInvoices([q("cash_sale", 100, 100, 3)])).map((p) => p.qty)).toEqual([7, 5]);
     expect(applyPendingStock(products, pendingAsInvoices([q("purchase", 100, 100, 3)])).map((p) => p.qty)).toEqual([13, 5]);
+  });
+
+  it("shows a queued new item in the list under the id it will be created with", () => {
+    const writes = [
+      { op: "product", qid: "W1", clientId: "local-1", createdAt: 1700000000000, attempts: 0, args: { id: null, payload: { name: "شاي", sale_price: 15 } } },
+    ] as unknown as QueuedWrite[];
+    const [p] = pendingAsProducts(writes);
+    expect(p?.id).toBe("local-1");
+    expect(p?.pending).toBe(true);
+    expect(p?.name).toBe("شاي");
+  });
+
+  it("lays a queued edit over the server row and keeps one row per item", () => {
+    const server = [{ id: "p1", name: "شاي", sale_price: 15, qty: 0, min_qty: 0, cost_price: 0 }] as unknown as Product[];
+    const writes = [
+      { op: "product", qid: "W1", clientId: "c1", createdAt: 1, attempts: 0, args: { id: "p1", payload: { name: "شاي", sale_price: 18 } } },
+    ] as unknown as QueuedWrite[];
+    const out = mergePendingProducts(server, pendingAsProducts(writes));
+    expect(out).toHaveLength(1);
+    expect(out[0]!.sale_price).toBe(18);
+    expect(isPendingProduct(out[0]!)).toBe(true);
+  });
+
+  it("leaves the list untouched when nothing is queued", () => {
+    const server = [{ id: "p1", name: "شاي" }] as unknown as Product[];
+    expect(mergePendingProducts(server, [])).toBe(server);
   });
 });

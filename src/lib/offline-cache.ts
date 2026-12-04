@@ -254,6 +254,15 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
 }
 
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
+/** The user the device last saved data for. Answers with no connection, unlike the auth API. */
+export async function lastUserId(): Promise<string | null> {
+  try {
+    return await lastUser();
+  } catch {
+    return null;
+  }
+}
+
 export async function readOfflineEntry<T = unknown>(key: string, userId: string | null = null): Promise<T | undefined> {
   const uid = userId ?? (await lastUser());
   return (await read(uid))[key]?.data as T | undefined;

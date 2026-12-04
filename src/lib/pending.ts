@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { invoicesQuery, partyBalancesQuery, productsQuery } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
+import { readWrites, type QueuedWrite } from "./write-queue";
+import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
 import type { Invoice, Product } from "./types";
 
@@ -57,8 +58,9 @@ export function usePendingInvoices(): PendingInvoice[] {
   const [queue, setQueue] = useState<QueuedInvoice[]>([]);
   useEffect(() => {
     let alive = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (alive) setUid(data.session?.user.id ?? null);
+    // The device knows who is signed in; the auth API does not answer with no connection.
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
     });
     return () => {
       alive = false;
@@ -104,15 +106,72 @@ export function usePartyBalanceMap(): Map<string, number> {
 }
 
 /** Products with queued invoices' stock effect applied. */
+/** An item typed or corrected on the device that has not reached the server yet. */
+export type PendingProduct = Product & { pending: true; lastError?: string | undefined };
+
+/** True for a row the list is showing from the device, not from the server. */
+export function isPendingProduct(p: Product): p is PendingProduct {
+  return (p as PendingProduct).pending === true;
+}
+
+/** The queued item writes, as rows the list can show: a new item appears, an edit replaces its row. */
+export function pendingAsProducts(writes: QueuedWrite[]): PendingProduct[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "product" }> => w.op === "product")
+    .map((w) => ({
+      ...(w.args.payload as Omit<Product, "id" | "created_at">),
+      // A new item already has its id: the one the queue will send, so a retry lands on the same row.
+      id: w.args.id ?? w.clientId,
+      created_at: new Date(w.createdAt).toISOString(),
+      pending: true as const,
+      lastError: w.lastError,
+    }));
+}
+
+/** Server items, the queued item writes laid over them, and the stock of queued invoices. */
+export function mergePendingProducts(products: Product[], pending: PendingProduct[]): Product[] {
+  if (pending.length === 0) return products;
+  const queued = new Map(pending.map((p) => [p.id, p]));
+  const out = products.map((p) => {
+    const edit = queued.get(p.id);
+    return edit ? { ...p, ...edit } : p;
+  });
+  const known = new Set(products.map((p) => p.id));
+  return [...pending.filter((p) => !known.has(p.id)), ...out];
+}
+
+/** The queued item writes of the signed-in user; updates when the queue changes. */
+export function usePendingProducts(): PendingProduct[] {
+  const [uid, setUid] = useState<string | null>(null);
+  const [writes, setWrites] = useState<QueuedWrite[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () => setWrites(readWrites(uid));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return useMemo(() => pendingAsProducts(writes), [writes]);
+}
+
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const pending = usePendingInvoices();
-  return useMemo(() => applyPendingStock(data, pending), [data, pending]);
+  const pendingProducts = usePendingProducts();
+  return useMemo(() => mergePendingProducts(applyPendingStock(data, pending), pendingProducts), [data, pending, pendingProducts]);
 }
 
 /** Remove a queued invoice the user no longer wants to send. */
 export async function discardPending(localId: string) {
-  const { data } = await supabase.auth.getSession();
-  const uid = data.session?.user.id;
+  const uid = await currentUserId();
   if (uid) removeQueued(uid, localId);
 }

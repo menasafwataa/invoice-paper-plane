@@ -3,7 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
-import { partiesQuery, visitsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, partiesQuery, visitsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import type { Visit } from "@/lib/types";
@@ -28,7 +28,14 @@ export const Route = createFileRoute("/_authenticated/visits")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(visitsQuery())]),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([
+      qc.ensureQueryData(partiesQuery("customers")),
+      qc.ensureQueryData(visitsQuery()),
+      // The invoices of the last days, so a sale counts as a visit even when its visit row never
+      // got written. Answers from the device when there is no connection.
+      qc.ensureQueryData(invoicesFirstPageQuery(300)).catch(() => []),
+    ]),
   component: Visits,
 });
 
@@ -36,6 +43,7 @@ export const Route = createFileRoute("/_authenticated/visits")({
 function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: visits } = useSuspenseQuery(visitsQuery());
+  const { data: recentInvoices } = useSuspenseQuery(invoicesFirstPageQuery(300));
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,7 +63,16 @@ function Visits() {
     .map((p) => p.party_id as string);
   // The count is what the database holds. An invoice still waiting to be sent is a visit in waiting:
   // it is named under the list instead of being added to a number that would then fall back again.
-  const visitedIds = new Set(today.map((v) => v.customer_id).filter(Boolean) as string[]);
+  // A sale to a customer is a visit. The invoice itself says so, so the count does not depend on
+  // the visit row having been written: an invoice sent from the queue, or one whose visit write was
+  // lost when the app closed, still shows the customer as visited.
+  const invoiceVisits = recentInvoices.filter(
+    (i) => (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale") && i.party_id && inWindow(i.created_at),
+  );
+  const visitedIds = new Set([
+    ...today.map((v) => v.customer_id).filter(Boolean),
+    ...invoiceVisits.map((i) => i.party_id as string),
+  ] as string[]);
   const pendingOnly = pendingIds.filter((id) => !visitedIds.has(id));
   const s = search.trim().toLowerCase();
   const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
@@ -68,7 +85,10 @@ function Visits() {
     .filter((v) => !doneNames.has(v.customer_name))
     .filter((v) => matches(v.customer_name));
   const visitedTotal = done.length + orphanVisits.length;
-  const visitedAtOf = (id: string) => today.filter((v) => v.customer_id === id).map((v) => v.visited_at).sort().pop();
+  const visitedAtOf = (id: string) =>
+    [...today.filter((v) => v.customer_id === id).map((v) => v.visited_at), ...invoiceVisits.filter((i) => i.party_id === id).map((i) => i.created_at)]
+      .sort()
+      .pop();
   const visitCountOf = (id: string) => today.filter((v) => v.customer_id === id).length;
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
   const whenText = (iso: string, id?: string) =>

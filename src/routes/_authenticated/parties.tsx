@@ -120,7 +120,9 @@ function PartiesPage() {
           ? t("الاسم موجود بالفعل — اختار اسم تاني")
           : e instanceof NotAllowedError
             ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب")
-            : t("تعذر الحفظ"),
+            : isNetworkFailure(e)
+              ? t(NEEDS_CONNECTION)
+              : t("تعذر الحفظ"),
       );
     } finally {
       setSaving(false);

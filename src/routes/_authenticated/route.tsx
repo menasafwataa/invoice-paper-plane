@@ -66,6 +66,9 @@ function AppLayout() {
   const signOut = useSignOut();
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
+  // "١ فاتورة" for one of them reads like a sale the man never made.
+  const [pendingMoves, setPendingMoves] = useState(0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -101,8 +104,12 @@ function AppLayout() {
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
-    const waiting = () => readQueue(user.id).filter((q) => q.kind !== "update").length + readWrites(user.id).length;
-    const count = () => setPending(waiting());
+    const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const waitingMoves = () => readWrites(user.id).length;
+    const count = () => {
+      setPending(waitingInvoices());
+      setPendingMoves(waitingMoves());
+    };
     let flushing = false;
     const flush = async () => {
       if (flushing || !navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
@@ -210,17 +217,21 @@ function AppLayout() {
       </main>
       {showTabs && <BottomNav />}
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
-      {pending > 0 && online && (
+      {(pending > 0 || pendingMoves > 0) && online && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
           <span className="rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card">
-            {t("{n} فاتورة بانتظار الإرسال", { n: pending })}
+            {pending > 0 ? t("{n} فاتورة بانتظار الإرسال", { n: pending }) : ""}
+            {pending > 0 && pendingMoves > 0 ? " • " : ""}
+            {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال", { n: pendingMoves }) : ""}
           </span>
         </div>
       )}
       {!online && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
           <span className="rounded-full bg-warning px-4 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card">
-            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}{pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
+            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
+            {pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
+            {pendingMoves > 0 ? ` • ${t("{n} حركة بانتظار الإرسال", { n: pendingMoves })}` : ""}
           </span>
         </div>
       )}

@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
 import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, saveLinesFromQuery, withOfflineFallback, writeLinesMirror } from "./offline-cache";
 import { NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
+import { belowCostLines } from "./accounting";
+import { formatMoney } from "./format";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
@@ -556,7 +558,39 @@ export async function saveInvoiceOnce(
   const rpc = callRpc;
   const { data, error } = await rpc("save_invoice_once", { p_client_id: clientId, p_invoice: invoice as never, p_items: invoiceLines(items), p_payment: (payment ?? null) as never });
   if (error) throw explain(error);
-  return data as unknown as Invoice;
+  const saved = data as unknown as Invoice;
+  // The manager and the owner hear about an item that went out at or below its cost. The invoice is
+  // already saved: this never blocks it, and a failure here is silent.
+  void alertBelowCost(saved, items).catch(() => undefined);
+  return saved;
+}
+
+/**
+ * Tells the manager and owner that an item was sold at or below what it cost. One alert per
+ * invoice, even when a lost answer makes the save replay. The alert names the item, both prices,
+ * the difference, the invoice, the customer and the rep.
+ */
+export async function alertBelowCost(invoice: Invoice, items: InvoiceItem[]): Promise<void> {
+  if (invoice.invoice_type !== "cash_sale" && invoice.invoice_type !== "credit_sale") return;
+  const ids = [...new Set(items.map((i) => i.product_id).filter((x): x is string => !!x))];
+  if (ids.length === 0) return;
+  const { data: prods } = await fromAny("products").select("id,cost_price").in("id", ids);
+  const costById = new Map(((prods ?? []) as Array<{ id: string; cost_price: number }>).map((p) => [p.id, Number(p.cost_price) || 0]));
+  const lines = belowCostLines(items, costById);
+  if (lines.length === 0) return;
+  const { data: already } = await fromAny("notifications").select("id").eq("kind", "below_cost").eq("entity_id", invoice.id).limit(1);
+  if (already && (already as unknown[]).length > 0) return;
+  let rep: string | null = null;
+  if (invoice.created_by) {
+    const { data: who } = await fromAny("memberships").select("display_name").eq("user_id", invoice.created_by).limit(1);
+    rep = ((who ?? []) as Array<{ display_name: string | null }>)[0]?.display_name ?? null;
+  }
+  const message =
+    lines.map((l) => `بيع بأقل من التكلفة: ${l.name} — البيع ${formatMoney(l.price)} والشراء ${formatMoney(l.cost)} (فرق ${formatMoney(l.diff)})`).join(" • ") +
+    (invoice.number ? ` • فاتورة ${invoice.number}` : "") +
+    (invoice.party_name ? ` • العميل: ${invoice.party_name}` : "") +
+    (rep ? ` • المندوب: ${rep}` : "");
+  await fromAny("notifications").insert({ kind: "below_cost", message, entity_id: invoice.id, actor: invoice.created_by ?? null });
 }
 
 /** Fills sale lines saved with no cost from the item's last purchase invoice. Returns how many. */

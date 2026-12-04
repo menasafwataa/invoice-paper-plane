@@ -2,8 +2,9 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { FileInput, Plus, ScanLine, Trash2, Wallet } from "lucide-react";
+import { FileInput, Plus, ScanLine, TrendingDown, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { currentUserId } from "@/lib/session";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -11,7 +12,7 @@ import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { customerCreditStatus, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
-import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, partyBalanceMap } from "@/lib/accounting";
+import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
 import { balanceSide } from "@/lib/share";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
@@ -429,13 +430,8 @@ function NewInvoice() {
   };
   const setPrice = (idx: number, price: number) =>
     setItems((cur) => cur.map((it, i) => (i === idx ? { ...it, price: Math.max(price, 0), total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0) } : it)));
-  const checkPrice = (idx: number) => {
-    const it = items[idx];
-    if (isPurchase || !it?.product_id || it.price <= 0) return;
-    const prod = products.find((p) => p.id === it.product_id);
-    if (prod && it.price <= Number(prod.cost_price))
-      toast.warning(t("سعر البيع {v0} أقل من أو يساوي سعر الشراء ({v1}). ستبيع بخسارة.", { v0: formatMoney(it.price), v1: formatMoney(prod.cost_price) }));
-  };
+  // What each item costs per base unit, so a line sold by the carton is measured against the carton.
+  const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
 
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
@@ -445,8 +441,7 @@ function NewInvoice() {
     const err = e as { code?: string; message?: string } | null;
     const network = (typeof navigator !== "undefined" && !navigator.onLine) || (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
     if (!network) return false;
-    const { data: u } = await supabase.auth.getSession();
-    const uid = u.session?.user.id;
+    const uid = await currentUserId();
     if (!uid) return false;
     enqueueInvoice(uid, a.payload, a.items, Date.now(), a.extra, saveKey.current);
     navigate({ to: "/invoices" });
@@ -551,8 +546,7 @@ function NewInvoice() {
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
         // screens show the edited figures now, so the receipt he prints matches what he saved.
-        const { data: u } = await supabase.auth.getSession();
-        const uid = u.session?.user.id;
+        const uid = await currentUserId();
         if (uid) {
           enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now());
           const merged = {
@@ -568,8 +562,7 @@ function NewInvoice() {
         }
       }
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
-        const { data: u } = await supabase.auth.getSession();
-        const uid = u.session?.user.id;
+        const uid = await currentUserId();
         if (uid) {
           const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
@@ -790,6 +783,8 @@ function NewInvoice() {
           {items.map((it, idx) => {
             const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
             const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
+            // Selling at or below what the item cost: shown on the line while he types. Never blocks.
+            const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
             return (
               <tr key={`${it.product_id}-${idx}`}>
                 <td>
@@ -799,7 +794,8 @@ function NewInvoice() {
                   <span className="text-[10px] text-muted-foreground">{idx + 1}</span>
                 </td>
                 <td className="nm">
-                  <p className="text-sm font-bold">
+                  <p className="flex items-center gap-1 text-sm font-bold">
+                    {costWarn && <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />}
                     {it.product_name}
                   </p>
                   <div className="mt-1 flex items-center gap-1">
@@ -814,6 +810,11 @@ function NewInvoice() {
                     </p>
                   )}
                   {nxt && <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">{t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}</p>}
+                  {costWarn && (
+                    <p className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive" style={{ whiteSpace: "normal", lineHeight: 1.6 }} role="status">
+                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")} {formatMoney(costWarn.cost)}
+                    </p>
+                  )}
                   {prod && hasUnit2(prod) && (
                     <div className="mt-1 flex gap-1">
                       <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"} onClick={() => setUnit(idx, false)}>{prod.unit}</Button>
@@ -825,7 +826,7 @@ function NewInvoice() {
                   <NumberField value={Number(it.qty) || 0} onValue={(v) => setQty(idx, v)} aria-label={t("الكمية")} />
                 </td>
                 <td>
-                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} onBlur={() => checkPrice(idx)} aria-label={t("السعر")} />
+                  <NumberField value={Number(it.price) || 0} onValue={(v) => setPrice(idx, v)} aria-label={t("السعر")} />
                 </td>
                 <td className="font-semibold">{formatMoney(it.total)}</td>
               </tr>

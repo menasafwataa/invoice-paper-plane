@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { BadgePercent, Bell, CreditCard, FileWarning } from "lucide-react";
+import { BadgePercent, Bell, CreditCard, FileWarning, TrendingDown } from "lucide-react";
 import { markNotificationsRead, notificationsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -28,6 +28,7 @@ function kindIcon(kind: string) {
   if (kind === "high_discount") return <BadgePercent className="size-5 text-warning" />;
   if (kind === "credit_limit") return <CreditCard className="size-5 text-destructive" />;
   if (kind === "large_invoice") return <FileWarning className="size-5 text-info" />;
+  if (kind === "below_cost") return <TrendingDown className="size-5 text-destructive" />;
   return <Bell className="size-5 text-primary" />;
 }
 

@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -122,8 +123,8 @@ function Custody() {
       setAmount(0);
       setNote("");
       toast.success(t("تم الحفظ"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
     } finally {
       setSaving(false);
     }
