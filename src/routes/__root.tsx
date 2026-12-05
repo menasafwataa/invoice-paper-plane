@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
+import { pingInstall } from "@/lib/install-ping";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
@@ -137,6 +138,7 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  useEffect(() => { void pingInstall(); }, []);
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 

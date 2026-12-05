@@ -1072,6 +1072,27 @@ export async function deleteQuotation(id: string) {
   if (error) throw error;
 }
 
+/** The owner's silent install counter: one row per phone, no shop data in it. */
+export interface InstallRow {
+  id: string;
+  device_id: string;
+  platform: string | null;
+  app_version: string | null;
+  created_at: string;
+  last_seen_at: string;
+}
+
+export const installStatsQuery = () =>
+  queryOptions({
+    queryKey: ["install_stats"],
+    queryFn: async (): Promise<InstallRow[]> => {
+      const { data, error } = await fromAny("install_pings").select("*").order("last_seen_at", { ascending: false }).limit(2000);
+      if (error) throw error;
+      return (data ?? []) as unknown as InstallRow[];
+    },
+    retry: false,
+  });
+
 /** Customer orders: what was asked for and when it is due. Never an invoice until he converts it. */
 export const ordersQuery = () =>
   queryOptions({
