@@ -7,7 +7,7 @@ import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { formatMoney, invoiceNo } from "./format";
-import type { ActivityEntry, Advance, AppNotification, AppSettings, Cheque, ExtraCharge, Expense, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
+import type { ActivityEntry, Advance, AppNotification, AppSettings, Cheque, ExtraCharge, Expense, PriceList, PriceListPrice, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
@@ -581,6 +581,88 @@ export async function deleteCheque(c: Cheque) {
     if (error) throw error;
   }
   const { error } = await fromAny("cheques").delete().eq("id", c.id);
+  if (error) throw error;
+}
+
+/**
+ * قوايم الأسعار. سعر القايمة هو الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنبه كمرجع.
+ * القايمة الافتراضية («تجزئة») بتتخلق مع الشركة، وأسعارها بتبدأ من سعر بيع الصنف نفسه.
+ */
+export const priceListsQuery = () =>
+  queryOptions({
+    queryKey: ["price_lists"],
+    queryFn: () =>
+      withOfflineFallback(
+        "price_lists",
+        async (): Promise<PriceList[]> => {
+          // fromAny: newer than the generated Database types.
+          const { data, error } = await fromAny("price_lists").select("*").order("is_default", { ascending: false }).order("name", { ascending: true });
+          if (error) throw error;
+          return (data ?? []) as PriceList[];
+        },
+        [] as PriceList[],
+      ),
+  });
+
+export const priceListPricesQuery = () =>
+  queryOptions({
+    queryKey: ["price_list_prices"],
+    queryFn: () =>
+      withOfflineFallback(
+        "price_list_prices",
+        async (): Promise<PriceListPrice[]> => {
+          const { data, error } = await fromAny("price_list_prices").select("*").limit(20000);
+          if (error) throw error;
+          return (data ?? []) as PriceListPrice[];
+        },
+        [] as PriceListPrice[],
+      ),
+  });
+
+export async function savePriceList(name: string, id?: string) {
+  const clean = name.trim();
+  if (!clean) throw new Error("الاسم فاضي");
+  const { data, error } = id
+    ? await fromAny("price_lists").update({ name: clean }).eq("id", id).select("id")
+    : await fromAny("price_lists").insert({ name: clean }).select("id");
+  if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+export async function deletePriceList(id: string) {
+  const { error } = await fromAny("price_lists").delete().eq("id", id);
+  if (error) throw error;
+}
+
+/** قايمة واحدة افتراضية للشركة: تعليم واحدة بيشيل العلامة من الباقي. */
+export async function setDefaultPriceList(id: string) {
+  const { error: clear } = await fromAny("price_lists").update({ is_default: false }).eq("is_default", true);
+  if (clear) throw clear;
+  const { error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id);
+  if (error) throw error;
+}
+
+/** سعر صنف في قايمة: يتحفظ أو يتعدل، وسعر صفر معناه «مش في القايمة». */
+export async function setListPrice(listId: string, productId: string, price: number) {
+  const value = Math.max(0, Math.round(price * 100) / 100);
+  if (value === 0) {
+    const { error } = await fromAny("price_list_prices").delete().eq("list_id", listId).eq("product_id", productId);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await fromAny("price_list_prices").upsert({ list_id: listId, product_id: productId, price: value }, { onConflict: "list_id,product_id" });
+  if (error) throw error;
+}
+
+/** القايمة الافتراضية، أو إنشاء واحدة لو الشركة لسه من غيرها. */
+export async function ensureDefaultPriceList(): Promise<string | null> {
+  const { data, error } = await supabase.rpc("ensure_default_price_list" as never);
+  if (error) throw error;
+  return (data as string | null) ?? null;
+}
+
+export async function setCustomerPriceList(customerId: string, listId: string | null) {
+  const { error } = await fromAny("customers").update({ price_list_id: listId }).eq("id", customerId);
   if (error) throw error;
 }
 

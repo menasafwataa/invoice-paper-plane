@@ -5,7 +5,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, priceListsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balanceFromMap } from "@/lib/accounting";
@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
 import { t } from "@/lib/i18n";
@@ -49,11 +50,12 @@ export const Route = createFileRoute("/_authenticated/parties")({
       qc.ensureQueryData(invoicesQuery()),
       qc.ensureQueryData(paymentsQuery()),
       qc.ensureQueryData(teamQuery()).catch(() => null),
+      qc.ensureQueryData(priceListsQuery()).catch(() => []),
     ]),
   component: PartiesPage,
 });
 
-const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0 };
+const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
 
 type PartySort = "name" | "recent" | "owedDesc" | "owedAsc";
 const SORTS: Array<[PartySort, string]> = [
@@ -85,13 +87,15 @@ function PartiesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
+  // قوايم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
+  const { data: priceLists = [] } = useQuery(priceListsQuery());
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
 
   const openNew = () => { setEditing(null); setForm(EMPTY); setOpen(true); };
   const openEdit = (p: Party) => {
     setEditing(p);
-    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: Number(p.opening_balance), credit_limit: Number(p.credit_limit ?? 0) });
+    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: Number(p.opening_balance), credit_limit: Number(p.credit_limit ?? 0), price_list_id: p.price_list_id ?? "" });
     setOpen(true);
   };
 
@@ -108,7 +112,7 @@ function PartiesPage() {
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         ...(isAdmin ? { opening_balance: form.opening } : {}),
-        ...(isAdmin && !isSupplier ? { credit_limit: Math.max(form.credit_limit, 0) } : {}),
+        ...(isAdmin && !isSupplier ? { credit_limit: Math.max(form.credit_limit, 0), price_list_id: form.price_list_id || null } : {}),
       } as never;
       const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload } });
       if (outcome === "queued") {
@@ -327,6 +331,20 @@ function PartiesPage() {
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{t("رصيد افتتاحي")}</span>
                 <NumberField className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm" placeholder="0" value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />
+              </label>
+            )}
+            {!isSupplier && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{t("قايمة الأسعار")}</span>
+                <Select value={form.price_list_id || "default"} onValueChange={(v) => setForm({ ...form, price_list_id: v === "default" ? "" : v })}>
+                  <SelectTrigger aria-label={t("قايمة الأسعار")}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">{t("القايمة الافتراضية")}</SelectItem>
+                    {priceLists.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             )}
             {isAdmin && !isSupplier && (

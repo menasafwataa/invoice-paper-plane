@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Calculator as CalculatorIcon, Copy, FileDown, FileInput, FilePlus2, Plus, Printer, ScanLine, Search, StickyNote, TrendingDown, Trash2, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
+import { priceListPricesQuery, priceListsQuery } from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -393,7 +394,21 @@ function NewInvoice() {
     toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
   };
 
-  const priceFor = (p: Product) => returnPrices.get(p.id) ?? partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
+  // قايمة أسعار العميل: هي الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنب السطر كمرجع.
+  const listMode = settings.pricing_mode === "list" && !isPurchase;
+  const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
+  const { data: listPrices = [] } = useQuery({ ...priceListPricesQuery(), enabled: listMode });
+  const listPriceMap = useMemo(() => {
+    if (!listMode) return new Map<string, number>();
+    const chosen = (selected as { price_list_id?: string | null } | null)?.price_list_id ?? priceLists.find((l) => l.is_default)?.id ?? null;
+    const map = new Map<string, number>();
+    if (!chosen) return map;
+    for (const row of listPrices) if (row.list_id === chosen) map.set(row.product_id, Number(row.price));
+    return map;
+  }, [listMode, selected, priceLists, listPrices]);
+
+  // سعر القايمة الأول (لو الوضع «قايمة أسعار»)، وبعده آخر سعر للعميل، وبعده سعر الصنف.
+  const priceFor = (p: Product) => returnPrices.get(p.id) ?? listPriceMap.get(p.id) ?? partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
 
   const addProduct = useCallback(
     (p: Product) => {
@@ -1126,6 +1141,20 @@ function NewInvoice() {
                     </span>
                     <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
                   </div>
+                  {(() => {
+                    // آخر سعر باع بيه للعميل ده فعلًا: مرجع بضغطة، مش بديل للسعر.
+                    const last = it.product_id ? partyPrices.get(it.product_id) : undefined;
+                    if (!listMode || last === undefined || Math.abs(last - (Number(it.price) || 0)) < 0.005) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setPrice(idx, last)}
+                        className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
+                      >
+                        {t("آخر سعر للعميل")}: {formatMoney(last)} — {t("دوس تحطه")}
+                      </button>
+                    );
+                  })()}
                   {it.promo_name && (
                     <p className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success" role="status">
                       🎁 {t("عرض مطبق:")} {it.promo_name}

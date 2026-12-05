@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, Bell, Sparkles, Headset, Info, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { Building2, Bell, Sparkles, Tag, Headset, Info, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -388,10 +388,19 @@ function SettingsPage() {
         </Section>
 
         <Section icon={<Percent className="size-5 text-info" />} title={t("نوع التسعير الافتراضي")} hint={t("يحدد أي سعر يُقترح عند البيع")}>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant={pricingMode === "global" ? "default" : "outline"} className="h-auto min-h-10 whitespace-normal" onClick={() => setPricingMode("global")}>{t("آخر سعر بيع عام")}</Button>
-            <Button variant={pricingMode === "party" ? "info" : "outline"} className="h-auto min-h-10 whitespace-normal" onClick={() => setPricingMode("party")}>{t("آخر سعر لنفس التاجر")}</Button>
+          <div className="grid grid-cols-3 gap-2">
+            <Button variant={pricingMode === "global" ? "default" : "outline"} className="h-auto min-h-10 whitespace-normal px-1 text-xs" onClick={() => setPricingMode("global")}>{t("آخر سعر بيع عام")}</Button>
+            <Button variant={pricingMode === "party" ? "info" : "outline"} className="h-auto min-h-10 whitespace-normal px-1 text-xs" onClick={() => setPricingMode("party")}>{t("آخر سعر لنفس التاجر")}</Button>
+            <Button variant={pricingMode === "list" ? "info" : "outline"} className="h-auto min-h-10 whitespace-normal px-1 text-xs" onClick={() => setPricingMode("list")}>{t("قايمة أسعار")}</Button>
           </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {pricingMode === "list"
+              ? t("السطر بياخد سعر قايمة العميل، وجنبه آخر سعر باع بيه للعميل ده تدوس عليه لو عايزه.")
+              : t("السطر بياخد آخر سعر باع بيه للعميل، أو آخر سعر بيع عام لو مفيش تاريخ مع العميل.")}
+          </p>
+          <Link to="/price-lists" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary">
+            <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
+          </Link>
         </Section>
 
         <TeamSection />

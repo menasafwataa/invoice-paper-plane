@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AlertTriangle, BarChart3, CalendarClock, Bell, ClipboardList, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, PackageSearch, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarClock, Tags, Bell, ClipboardList, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, PackageSearch, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
 import { chequesQuery, homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
@@ -62,6 +62,7 @@ const ACTIONS = [
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
   { title: "عروض الكميات", sub: "خصم أو بونص تلقائي", to: "/promotions", icon: Gift, tile: "bg-tile-1" },
   { title: "ضبط سعر البيع", sub: "عام أو حسب التاجر", to: "/pricing", icon: Tag, tile: "bg-tile-4" },
+  { title: "قوايم الأسعار", sub: "سعر كل صنف لكل نوع عميل", to: "/price-lists", icon: Tags, tile: "bg-tile-5" },
   { title: "النسخ الاحتياطي", sub: "على حسابك", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
 ] as const;
 

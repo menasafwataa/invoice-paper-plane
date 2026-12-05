@@ -1,0 +1,272 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  deletePriceList,
+  priceListPricesQuery,
+  priceListsQuery,
+  productsQuery,
+  savePriceList,
+  setDefaultPriceList,
+  setListPrice,
+} from "@/lib/data";
+import { formatMoney } from "@/lib/format";
+import type { PriceList } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/price-lists")({
+  head: () => ({
+    meta: [
+      { title: "قوايم الأسعار — المندوب" },
+      { name: "description", content: "قوايم أسعار البيع لكل نوع عميل، وسعر كل صنف في كل قايمة." },
+      { property: "og:title", content: "قوايم الأسعار — المندوب" },
+      { property: "og:description", content: "سعر كل صنف في كل قايمة أسعار." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    Promise.all([
+      qc.ensureQueryData(priceListsQuery()).catch(() => []),
+      qc.ensureQueryData(priceListPricesQuery()).catch(() => []),
+      qc.ensureQueryData(productsQuery()),
+    ]),
+  component: PriceListsPage,
+});
+
+function PriceListsPage() {
+  const qc = useQueryClient();
+  const { data: lists } = useSuspenseQuery(priceListsQuery());
+  const { data: prices } = useSuspenseQuery(priceListPricesQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const [openList, setOpenList] = useState<PriceList | null>(null);
+  const [editing, setEditing] = useState<PriceList | null>(null);
+  const [name, setName] = useState("");
+  const [nameOpen, setNameOpen] = useState(false);
+  const [toDelete, setToDelete] = useState<PriceList | null>(null);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const countOf = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of prices) map.set(p.list_id, (map.get(p.list_id) ?? 0) + 1);
+    return map;
+  }, [prices]);
+
+  const priceOf = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of prices) map.set(`${p.list_id}:${p.product_id}`, Number(p.price));
+    return map;
+  }, [prices]);
+
+  const refresh = async () => {
+    await Promise.all([qc.invalidateQueries({ queryKey: ["price_lists"] }), qc.invalidateQueries({ queryKey: ["price_list_prices"] })]);
+  };
+
+  const startNew = () => {
+    setEditing(null);
+    setName("");
+    setNameOpen(true);
+  };
+
+  const saveName = async () => {
+    if (!name.trim()) {
+      toast.error(t("اكتب اسم القايمة"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await savePriceList(name, editing?.id);
+      await refresh();
+      setNameOpen(false);
+      toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ القايمة"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const makeDefault = async (list: PriceList) => {
+    setBusy(true);
+    try {
+      await setDefaultPriceList(list.id);
+      await refresh();
+      toast.success(t("«{n}» بقت القايمة الافتراضية", { n: list.name }));
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أظبط الافتراضية"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (list: PriceList) => {
+    setBusy(true);
+    try {
+      await deletePriceList(list.id);
+      await refresh();
+      toast.success(t("اتحذفت القايمة"));
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحذف القايمة"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setPrice = async (listId: string, productId: string, value: string) => {
+    const price = Number(value.replace(/,/g, ""));
+    if (!Number.isFinite(price) || price < 0) return;
+    try {
+      await setListPrice(listId, productId, price);
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ السعر"));
+    }
+  };
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)) : products;
+    return list.slice(0, 200);
+  }, [products, search]);
+
+  return (
+    <div>
+      <PageHeader
+        title={t("قوايم الأسعار")}
+        back
+        actions={
+          <Button size="sm" onClick={startNew}>
+            <Plus className="size-4" /> {t("قايمة جديدة")}
+          </Button>
+        }
+      />
+
+      <p className="mb-3 rounded-xl bg-secondary p-3 text-xs leading-relaxed text-muted-foreground">
+        {t("كل عميل بيتحدد له قايمة من شاشة العملاء. سعر القايمة هو اللي بيظهر في الفاتورة، وجنبه آخر سعر باع بيه للعميل ده تقدر تدوس عليه.")}
+      </p>
+
+      {lists.length === 0 && <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>}
+
+      <div className="space-y-2">
+        {lists.map((list) => (
+          <div key={list.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
+            <div className="flex items-start justify-between gap-2">
+              <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { setOpenList(list); setSearch(""); }}>
+                <p className="flex items-center gap-1.5 text-sm font-bold">
+                  {list.name}
+                  {list.is_default && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{t("الافتراضية")}</span>}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}</p>
+              </button>
+              <div className="flex shrink-0 gap-1">
+                {!list.is_default && (
+                  <Button size="icon" variant="ghost" aria-label={t("خليها الافتراضية")} disabled={busy} onClick={() => void makeDefault(list)}>
+                    <Check className="size-4" />
+                  </Button>
+                )}
+                <Button size="icon" variant="ghost" aria-label={t("تعديل الاسم")} onClick={() => { setEditing(list); setName(list.name); setNameOpen(true); }}>
+                  <Pencil className="size-4" />
+                </Button>
+                {!list.is_default && (
+                  <Button size="icon" variant="ghost" className="text-destructive" aria-label={t("حذف")} onClick={() => setToDelete(list)}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-border bg-card p-3 text-xs text-muted-foreground shadow-card">
+        <p className="flex items-center gap-1.5 font-bold text-foreground">
+          <Tag className="size-4" /> {t("إزاي تظبط أسعار القايمة")}
+        </p>
+        <p className="mt-1">{t("دوس على القايمة، واكتب سعر كل صنف. الصنف اللي تسيبه فاضي بياخد سعر بيعه العادي.")}</p>
+      </div>
+
+      {/* Prices of one list */}
+      <Dialog open={!!openList} onOpenChange={(o) => !o && setOpenList(null)}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("أسعار: {n}", { n: openList?.name ?? "" })}</DialogTitle>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("دور على صنف")} className="ps-8" />
+          </div>
+          <div className="space-y-2">
+            {shown.map((p) => {
+              const current = openList ? priceOf.get(`${openList.id}:${p.id}`) : undefined;
+              return (
+                <div key={p.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold">{p.name}</p>
+                    <p className="text-[11px] text-muted-foreground">{t("سعر البيع")}: {formatMoney(Number(p.sale_price) || 0)}</p>
+                  </div>
+                  <Input
+                    key={`${p.id}-${current ?? "none"}`}
+                    defaultValue={current === undefined ? "" : String(current)}
+                    onBlur={(e) => {
+                      if (!openList) return;
+                      const next = e.target.value.trim();
+                      if (next === "" && current === undefined) return;
+                      void setPrice(openList.id, p.id, next === "" ? "0" : next);
+                    }}
+                    inputMode="decimal"
+                    dir="ltr"
+                    className="h-9 w-24"
+                    placeholder={String(Number(p.sale_price) || 0)}
+                  />
+                </div>
+              );
+            })}
+            {shown.length === 0 && <EmptyState>{t("مفيش صنف بالاسم ده.")}</EmptyState>}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Name dialog */}
+      <Dialog open={nameOpen} onOpenChange={setNameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing ? t("اسم القايمة") : t("قايمة جديدة")}</DialogTitle>
+          </DialogHeader>
+          <div>
+            <Label htmlFor="list-name" className="text-xs font-bold">{t("الاسم")}</Label>
+            <Input id="list-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("مثال: جملة، نصف جملة، تجزئة")} />
+          </div>
+          <Button disabled={busy} onClick={() => void saveName()}>{t("حفظ")}</Button>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف القايمة")}
+        description={t("هتتحذف القايمة وأسعارها، والعملاء اللي عليها هيرجعوا للقايمة الافتراضية.")}
+        confirmLabel={t("حذف")}
+        onConfirm={() => {
+          const list = toDelete;
+          setToDelete(null);
+          if (list) void remove(list);
+        }}
+      />
+
+      <p className="mt-4 text-center text-xs text-muted-foreground">
+        <Link to="/parties" search={{ kind: "customers" }} className="text-primary">
+          {t("حدد قايمة كل عميل من شاشة العملاء")}
+        </Link>
+      </p>
+    </div>
+  );
+}
