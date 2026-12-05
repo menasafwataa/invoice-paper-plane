@@ -78,7 +78,6 @@ import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
-import { adsTrialOn, setAdsTrial } from "@/lib/ads";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -334,8 +333,6 @@ function SettingsPage() {
   const signOut = useSignOut();
   // Every field read from the row has a fallback: a row written by an older version, or one the
   // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
-  // إعلانات للتجربة: على جهاز مفعّل الإعلانات مقفولة، والزرار ده بيوريها عشان يتأكد إنها شغالة.
-  const [adsTrial, setAdsTrialState] = useState(() => adsTrialOn());
   const { data: adsTeam } = useQuery(teamQuery());
   const isOwner = adsTeam?.me?.role === "owner";
   const [storeName, setStoreName] = useState(s.store_name ?? "");
@@ -608,27 +605,6 @@ function SettingsPage() {
             hint={t("إيه المتاح في المجاني وإيه اللي بيتفتح بالدفع")}
           >
             <SubscriptionCard />
-            {isOwner && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border p-3">
-              <div className="min-w-0">
-                <p className="text-sm font-bold">{t("إظهار الإعلانات للتجربة")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("تشغيلها بيوري الإعلانات على جهاز مفعّل، عشان تتأكد بعينك إنها شغالة")}
-                </p>
-              </div>
-              <Button
-                variant={adsTrial ? "default" : "outline"}
-                onClick={() => {
-                  const next = !adsTrial;
-                  setAdsTrial(next);
-                  setAdsTrialState(next);
-                  toast.success(next ? t("الإعلانات شغالة دلوقتي") : t("الإعلانات مقفولة"));
-                }}
-              >
-                {adsTrial ? t("شغالة") : t("مقفولة")}
-              </Button>
-            </div>
-            )}
           </Section>
         )}
 

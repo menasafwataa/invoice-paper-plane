@@ -14,15 +14,15 @@ type CapacitorBridge = {
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
 };
 
-const TRIAL_KEY = "ads-trial";
+/**
+ * إعلانات للتجربة: مفتاح وقت البناء وبس (VITE_ADS_TRIAL=1). مفيش زرار للمستخدم يطفي بيه الإعلانات،
+ * ولا حاجة محفوظة على الجهاز تقدر تفتحها. النسخة اللي بتتوزّع بتتبني من غير المفتاح ده، فبتشوف الإعلانات
+ * الحقيقية دايمًا؛ ومطور بيبني نسخة تجربة لما يحتاج يتأكد إن الشريط بيظهر.
+ */
+const TRIAL = import.meta.env["VITE_ADS_TRIAL"] === "1";
 
-/** إظهار الإعلانات للتجربة: صاحب جهاز مفعّل يشوف الإعلانات زي أي جهاز تاني عشان يتأكد إنها شغالة. */
 export function adsTrialOn(): boolean {
-  try {
-    return localStorage.getItem(TRIAL_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return TRIAL;
 }
 
 /** تشغيل/قفل «إعلانات للتجربة». بيأثر في اللحظة، من غير ما يحتاج إعادة تشغيل. */
@@ -35,17 +35,6 @@ export function applyAdsPolicy(): void {
   } catch {
     /* مش مشكلة: الإعلان مش سبب لفشل شاشة */
   }
-}
-
-export function setAdsTrial(on: boolean): void {
-  try {
-    localStorage.setItem(TRIAL_KEY, on ? "1" : "0");
-  } catch {
-    /* مساحة مش متاحة: الإعداد بيرجع لحالته القديمة، ومفيش حاجة بتتعطل */
-  }
-  shown = false;
-  applyAdsPolicy();
-  sync();
 }
 
 /** الجسر لوحده، من غير أي شرط ترخيص: محتاجين نوصل للـnative عشان نقوله الإعلانات مقفولة كمان. */
