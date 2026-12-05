@@ -43,6 +43,7 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedUncostedRouteImport } from './routes/_authenticated/uncosted'
 import { Route as AuthenticatedVisitsRouteImport } from './routes/_authenticated/visits'
 import { Route as AuthenticatedWarehousesRouteImport } from './routes/_authenticated/warehouses'
+import { Route as OrderTokenRouteImport } from './routes/order.$token'
 import { Route as AuthenticatedInvoiceIdRouteImport } from './routes/_authenticated/invoice.$id'
 import { Route as AuthenticatedStatementKindIdRouteImport } from './routes/_authenticated/statement.$kind.$id'
 
@@ -220,6 +221,11 @@ const AuthenticatedWarehousesRoute = AuthenticatedWarehousesRouteImport.update({
   path: '/warehouses',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const OrderTokenRoute = OrderTokenRouteImport.update({
+  id: '/order/$token',
+  path: '/order/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedInvoiceIdRoute = AuthenticatedInvoiceIdRouteImport.update({
   id: '/invoice/$id',
   path: '/invoice/$id',
@@ -266,6 +272,7 @@ export interface FileRoutesByFullPath {
   '/uncosted': typeof AuthenticatedUncostedRoute
   '/visits': typeof AuthenticatedVisitsRoute
   '/warehouses': typeof AuthenticatedWarehousesRoute
+  '/order/$token': typeof OrderTokenRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
   '/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
 }
@@ -302,6 +309,7 @@ export interface FileRoutesByTo {
   '/uncosted': typeof AuthenticatedUncostedRoute
   '/visits': typeof AuthenticatedVisitsRoute
   '/warehouses': typeof AuthenticatedWarehousesRoute
+  '/order/$token': typeof OrderTokenRoute
   '/': typeof AuthenticatedIndexRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
   '/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
@@ -341,6 +349,7 @@ export interface FileRoutesById {
   '/_authenticated/uncosted': typeof AuthenticatedUncostedRoute
   '/_authenticated/visits': typeof AuthenticatedVisitsRoute
   '/_authenticated/warehouses': typeof AuthenticatedWarehousesRoute
+  '/order/$token': typeof OrderTokenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/invoice/$id': typeof AuthenticatedInvoiceIdRoute
   '/_authenticated/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
@@ -381,6 +390,7 @@ export interface FileRouteTypes {
     | '/uncosted'
     | '/visits'
     | '/warehouses'
+    | '/order/$token'
     | '/invoice/$id'
     | '/statement/$kind/$id'
   fileRoutesByTo: FileRoutesByTo
@@ -417,6 +427,7 @@ export interface FileRouteTypes {
     | '/uncosted'
     | '/visits'
     | '/warehouses'
+    | '/order/$token'
     | '/'
     | '/invoice/$id'
     | '/statement/$kind/$id'
@@ -455,6 +466,7 @@ export interface FileRouteTypes {
     | '/_authenticated/uncosted'
     | '/_authenticated/visits'
     | '/_authenticated/warehouses'
+    | '/order/$token'
     | '/_authenticated/'
     | '/_authenticated/invoice/$id'
     | '/_authenticated/statement/$kind/$id'
@@ -465,6 +477,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  OrderTokenRoute: typeof OrderTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -707,6 +720,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWarehousesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/order/$token': {
+      id: '/order/$token'
+      path: '/order/$token'
+      fullPath: '/order/$token'
+      preLoaderRoute: typeof OrderTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/invoice/$id': {
       id: '/_authenticated/invoice/$id'
       path: '/invoice/$id'
@@ -802,6 +822,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  OrderTokenRoute: OrderTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

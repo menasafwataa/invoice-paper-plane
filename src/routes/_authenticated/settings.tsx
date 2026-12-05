@@ -26,6 +26,7 @@ import {
   Save,
   Sun,
   UserCog,
+  Link2,
 } from "lucide-react";
 import {
   deleteMyAccount,
@@ -62,6 +63,8 @@ import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
+import { featureUnlocked } from "@/lib/license";
+import { publicOrderLink } from "@/lib/public-order";
 
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
@@ -255,6 +258,52 @@ function NotifySection() {
         </Link>
       ) : null}
     </section>
+  );
+}
+
+
+/** لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب. */
+function OrderLinkSection() {
+  const { data } = useQuery(teamQuery());
+  const token = data?.company?.public_order_token ?? null;
+  const link = publicOrderLink(token);
+  const [copied, setCopied] = useState(false);
+  if (!link || !featureUnlocked("publicOrderLink")) return null;
+
+  const message = `${t("اطلب من")} ${data?.company?.name ?? ""}: ${link}`;
+
+  return (
+    <Section
+      icon={<Link2 className="size-5 text-primary" />}
+      title={t("لينك الطلب للعميل")}
+      hint={t("العميل يفتحه من أي موبايل، يختار الأصناف ويبعت طلبه — من غير حساب ومن غير ما ينزّل البرنامج")}
+    >
+      <p className="select-all break-all rounded-lg border border-border bg-muted/40 p-2 text-xs" dir="ltr">
+        {link}
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button
+          variant="outline"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(link);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            } catch {
+              toast.error(t("مقدرتش أنسخ — اضغط على اللينك وانسخه بإيدك"));
+            }
+          }}
+        >
+          {copied ? t("اتنسخ") : t("انسخ اللينك")}
+        </Button>
+        <Button variant="outline" onClick={() => openWhatsapp("", message)}>
+          {t("ابعته واتساب")}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("الطلب بيوصلك في شاشة الطلبيات، ومش بيأثر على المخزون ولا على رصيد العميل لحد ما تحوّله فاتورة.")}
+      </p>
+    </Section>
   );
 }
 
@@ -699,6 +748,8 @@ function SettingsPage() {
                 <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
+
+            <OrderLinkSection />
 
             <TeamSection />
 

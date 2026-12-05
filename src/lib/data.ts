@@ -1882,6 +1882,8 @@ export interface CompanyInfo {
   notify_discount_pct?: number | null;
   /** Owner only: the install counter row is readable and its screen is reachable. */
   show_install_stats?: boolean;
+  /** The public order link token: the customer opens it without an account. */
+  public_order_token?: string | null;
 }
 
 // company_members / companies are not in the generated Database types yet, so cast.
@@ -1928,6 +1930,7 @@ export const teamQuery = () =>
               notify_invoice_over?: number | null;
               notify_discount_pct?: number | null;
               show_install_stats?: boolean | null;
+              public_order_token?: string | null;
             } | null;
             if (row)
               company = {
@@ -1938,6 +1941,7 @@ export const teamQuery = () =>
                 notify_invoice_over: row.notify_invoice_over ?? null,
                 notify_discount_pct: row.notify_discount_pct ?? null,
                 show_install_stats: row.show_install_stats === true || me.role === "owner" || me.role === "manager",
+                public_order_token: row.public_order_token ?? null,
               };
           }
           return { me, members, company };
