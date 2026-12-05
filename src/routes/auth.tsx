@@ -10,6 +10,7 @@ import logo from "@/assets/logo.png";
 import { t } from "@/lib/i18n";
 import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
 import { storedSession } from "@/lib/auth-session";
+import { claimActiveSession, readKicked, setKicked } from "@/lib/active-session";
 
 type Mode = "signin" | "signup" | "forgot";
 
@@ -96,6 +97,13 @@ function AuthPage() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [online, setOnline] = useState(isOnline());
+  // الجهاز ده كان مسجّل دخول وجهاز تاني سجّل بعده: بنقول السبب على شاشة الدخول نفسها.
+  const [kicked, setWasKicked] = useState(() => readKicked());
+
+  useEffect(() => {
+    if (!kicked) return;
+    setKicked(false);
+  }, [kicked]);
 
   useEffect(() => {
     const up = () => setOnline(true);
@@ -116,6 +124,10 @@ function AuthPage() {
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        // الجهاز ده بقى صاحب الجلسة: أي جهاز تاني كان داخل بيتطرد لما يقرأ الصف.
+        await claimActiveSession();
+        setKicked(false);
+        setWasKicked(false);
         navigate({ to: safePath(search.redirect), replace: true });
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
@@ -124,7 +136,10 @@ function AuthPage() {
           options: { emailRedirectTo: siteOrigin() },
         });
         if (error) throw error;
-        if (data.session) navigate({ to: "/", replace: true });
+        if (data.session) {
+          await claimActiveSession();
+          navigate({ to: "/", replace: true });
+        }
         else setSentTo(email);
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -192,6 +207,11 @@ function AuthPage() {
           <Button type="submit" size="xl" className="w-full" disabled={busy}>
             {busy ? "..." : mode === "signin" ? t("دخول") : mode === "signup" ? t("إنشاء الحساب") : t("إرسال رابط الاستعادة")}
           </Button>
+          {kicked && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-start text-xs leading-5 text-amber-900">
+              تم تسجيل الدخول من جهاز آخر، فالجلسة على الجهاز ده اتقفلت. سجّل الدخول تاني لو عايز تكمّل من هنا.
+            </p>
+          )}
           {detail && (
             <p dir="ltr" className="break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-5 text-muted-foreground">
               {detail}
