@@ -130,6 +130,9 @@ function NotifySection() {
         <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct"><NumberField id="ntf-pct" value={pct} onValue={setPct} emptyWhenZero={false} /></Field>
       </div>
       <Button variant="outline" className="w-full" onClick={save} disabled={busy}>{busy ? "..." : t("حفظ التنبيهات")}</Button>
+        {(company as unknown as { show_install_stats?: boolean } | null)?.show_install_stats ? (
+          <Link to="/install-stats" className="block text-sm font-semibold text-primary">{t("إحصائيات التثبيت")}</Link>
+        ) : null}
     </section>
   );
 }
