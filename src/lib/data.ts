@@ -7,7 +7,7 @@ import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { formatMoney, invoiceNo } from "./format";
-import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
+import type { ActivityEntry, Advance, AppNotification, AppSettings, Cheque, ExtraCharge, Expense, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
@@ -511,6 +511,78 @@ export const purchasePriceItemsQuery = (name: string) =>
 
 export const paymentsQuery = () =>
   queryOptions({ queryKey: ["payments"], queryFn: () => withOfflineFallback("payments", () => fetchAllRows<Payment>("payments", "*", "created_at", false), [] as Payment[]) });
+
+/**
+ * Cheques (شيكات). A cheque is money later, so it is its own table: the customer's balance only
+ * moves when it is marked محصل, and that is done by recording an ordinary payment with method
+ * «شيك» — the same rows every balance and collection screen already reads.
+ */
+export const chequesQuery = () =>
+  queryOptions({
+    queryKey: ["cheques"],
+    queryFn: () =>
+      withOfflineFallback(
+        "cheques",
+        async (): Promise<Cheque[]> => {
+          // fromAny: the table is newer than the generated Database types.
+          const { data, error } = await fromAny("cheques").select("*").order("due_date", { ascending: true }).limit(2000);
+          if (error) throw error;
+          return (data ?? []) as Cheque[];
+        },
+        [] as Cheque[],
+      ),
+  });
+
+/** The fields a person fills in; status and the payment link are set by collecting or returning. */
+export type ChequeDraft = Pick<Cheque, "customer_id" | "customer_name" | "amount" | "cheque_number" | "bank" | "due_date" | "notes">;
+
+export async function saveCheque(c: ChequeDraft) {
+  const { data, error } = await fromAny("cheques").insert(c).select("id");
+  if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+export async function updateCheque(id: string, patch: Partial<Cheque>) {
+  const { data, error } = await fromAny("cheques").update(patch).eq("id", id).select("id");
+  if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+/** Cleared at the bank: the money is real now, so it becomes a payment on the customer's account. */
+export async function collectCheque(c: Cheque) {
+  const { data, error } = await fromAny("payments")
+    .insert({
+      party_type: "customer",
+      party_id: c.customer_id,
+      party_name: c.customer_name,
+      amount: c.amount,
+      method: "شيك",
+      reference: c.cheque_number,
+      notes: c.notes,
+    })
+    .select("id");
+  if (error) throw error;
+  const paymentId = (data as Array<{ id?: string }> | null)?.[0]?.id ?? null;
+  await updateCheque(c.id, { status: "collected", collected_at: new Date().toISOString(), returned_at: null, payment_id: paymentId });
+}
+
+/** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
+export async function returnCheque(c: Cheque) {
+  if (c.payment_id) {
+    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+    if (error) throw error;
+  }
+  await updateCheque(c.id, { status: "returned", returned_at: new Date().toISOString(), collected_at: null, payment_id: null });
+}
+
+export async function deleteCheque(c: Cheque) {
+  if (c.payment_id) {
+    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+    if (error) throw error;
+  }
+  const { error } = await fromAny("cheques").delete().eq("id", c.id);
+  if (error) throw error;
+}
 
 export const expensesQuery = () =>
   queryOptions({ queryKey: ["expenses"], queryFn: () => withOfflineFallback("expenses", () => fetchAllRows<Expense>("expenses", "*", "created_at", false), [] as Expense[]) });

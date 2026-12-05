@@ -17,6 +17,7 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAccountsRouteImport } from './routes/_authenticated/accounts'
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedBackupRouteImport } from './routes/_authenticated/backup'
+import { Route as AuthenticatedChequesRouteImport } from './routes/_authenticated/cheques'
 import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenticated/collections'
 import { Route as AuthenticatedCustodyRouteImport } from './routes/_authenticated/custody'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
@@ -81,6 +82,11 @@ const AuthenticatedActivityRoute = AuthenticatedActivityRouteImport.update({
 const AuthenticatedBackupRoute = AuthenticatedBackupRouteImport.update({
   id: '/backup',
   path: '/backup',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedChequesRoute = AuthenticatedChequesRouteImport.update({
+  id: '/cheques',
+  path: '/cheques',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedCollectionsRoute =
@@ -228,6 +234,7 @@ export interface FileRoutesByFullPath {
   '/accounts': typeof AuthenticatedAccountsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
+  '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
@@ -262,6 +269,7 @@ export interface FileRoutesByTo {
   '/accounts': typeof AuthenticatedAccountsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
+  '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
@@ -299,6 +307,7 @@ export interface FileRoutesById {
   '/_authenticated/accounts': typeof AuthenticatedAccountsRoute
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/backup': typeof AuthenticatedBackupRoute
+  '/_authenticated/cheques': typeof AuthenticatedChequesRoute
   '/_authenticated/collections': typeof AuthenticatedCollectionsRoute
   '/_authenticated/custody': typeof AuthenticatedCustodyRoute
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
@@ -337,6 +346,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/activity'
     | '/backup'
+    | '/cheques'
     | '/collections'
     | '/custody'
     | '/expenses'
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/activity'
     | '/backup'
+    | '/cheques'
     | '/collections'
     | '/custody'
     | '/expenses'
@@ -407,6 +418,7 @@ export interface FileRouteTypes {
     | '/_authenticated/accounts'
     | '/_authenticated/activity'
     | '/_authenticated/backup'
+    | '/_authenticated/cheques'
     | '/_authenticated/collections'
     | '/_authenticated/custody'
     | '/_authenticated/expenses'
@@ -499,6 +511,13 @@ declare module '@tanstack/react-router' {
       path: '/backup'
       fullPath: '/backup'
       preLoaderRoute: typeof AuthenticatedBackupRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cheques': {
+      id: '/_authenticated/cheques'
+      path: '/cheques'
+      fullPath: '/cheques'
+      preLoaderRoute: typeof AuthenticatedChequesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/collections': {
@@ -690,6 +709,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountsRoute: typeof AuthenticatedAccountsRoute
   AuthenticatedActivityRoute: typeof AuthenticatedActivityRoute
   AuthenticatedBackupRoute: typeof AuthenticatedBackupRoute
+  AuthenticatedChequesRoute: typeof AuthenticatedChequesRoute
   AuthenticatedCollectionsRoute: typeof AuthenticatedCollectionsRoute
   AuthenticatedCustodyRoute: typeof AuthenticatedCustodyRoute
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
@@ -723,6 +743,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountsRoute: AuthenticatedAccountsRoute,
   AuthenticatedActivityRoute: AuthenticatedActivityRoute,
   AuthenticatedBackupRoute: AuthenticatedBackupRoute,
+  AuthenticatedChequesRoute: AuthenticatedChequesRoute,
   AuthenticatedCollectionsRoute: AuthenticatedCollectionsRoute,
   AuthenticatedCustodyRoute: AuthenticatedCustodyRoute,
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,

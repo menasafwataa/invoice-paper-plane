@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AlertTriangle, BarChart3, Bell, ClipboardList, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, PackageSearch, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
-import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { AlertTriangle, BarChart3, CalendarClock, Bell, ClipboardList, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, PackageSearch, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
+import { chequesQuery, homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
@@ -36,6 +36,7 @@ export const Route = createFileRoute("/_authenticated/")({
       qc.ensureQueryData(teamQuery()).catch(() => null),
       qc.ensureQueryData(warehousesQuery()).catch(() => []),
       qc.ensureQueryData(notificationsQuery()).catch(() => []),
+      qc.ensureQueryData(chequesQuery()).catch(() => []),
     ]),
   component: Home,
 });
@@ -55,6 +56,7 @@ const ACTIONS = [
   { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
   { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
   { title: "السندات", sub: "قبض وصرف", to: "/payments", icon: HandCoins, tile: "bg-tile-8" },
+  { title: "الشيكات", sub: "متأخر ومستحق", to: "/cheques", icon: CalendarClock, tile: "bg-tile-3" },
   { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
   { title: "المخازن", sub: "الرئيسي والسيارات", to: "/warehouses", icon: WarehouseIcon, tile: "bg-tile-2" },
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
@@ -75,6 +77,7 @@ function Home() {
   const { data: notifications } = useSuspenseQuery(notificationsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: cheques } = useSuspenseQuery(chequesQuery());
   // Per-party balances come from the database (party_balances), not from a download of every
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
   const balMap = usePartyBalanceMap();
@@ -86,6 +89,18 @@ function Home() {
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
   const unreadCount = isAdmin ? notifications.filter((n) => !n.read_by?.includes(me?.user_id ?? "")).length : 0;
+  // Cheques that need him today: overdue ones and the ones due within a week. A cheque that is not
+  // followed up is money lost quietly, so it gets a line on the home screen, not only its own page.
+  const chequeWatch = useMemo(() => {
+    const today = dayKey(new Date());
+    const soon = new Date();
+    soon.setDate(soon.getDate() + 7);
+    const soonKey = dayKey(soon);
+    const pending = cheques.filter((c) => c.status === "pending");
+    const overdue = pending.filter((c) => c.due_date < today);
+    const dueSoon = pending.filter((c) => c.due_date >= today && c.due_date <= soonKey);
+    return { overdue, dueSoon };
+  }, [cheques]);
   const actions = isAdmin
     ? [...ACTIONS, { title: "سجل النشاط", sub: "من عمل إيه", to: "/activity", icon: History, tile: "bg-tile-7" } as const]
     : ACTIONS;
@@ -200,6 +215,17 @@ function Home() {
       {lowStock > 0 && (
         <Link to="/inventory" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
           <AlertTriangle className="size-4 shrink-0" /> {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
+        </Link>
+      )}
+
+      {chequeWatch.overdue.length > 0 && (
+        <Link to="/cheques" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
+          <CalendarClock className="size-4 shrink-0" /> {t("تنبيه: {n} شيك متأخر — عرض الشيكات", { n: chequeWatch.overdue.length })}
+        </Link>
+      )}
+      {chequeWatch.overdue.length === 0 && chequeWatch.dueSoon.length > 0 && (
+        <Link to="/cheques" className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning">
+          <CalendarClock className="size-4 shrink-0" /> {t("{n} شيك مستحق خلال أسبوع", { n: chequeWatch.dueSoon.length })}
         </Link>
       )}
 
