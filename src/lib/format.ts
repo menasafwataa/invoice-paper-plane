@@ -99,3 +99,17 @@ export function parseNumber(text: string): number {
   const n = Number(v) || 0;
   return neg ? -n : n;
 }
+
+/**
+ * The invoice number the way it is read out loud: the digits alone. The database writes a type
+ * prefix on every number (CS-10615, CR-10616, PU-00042), and the owner wants the number itself.
+ * Nothing else reads this prefix - the type comes from invoice_type - so the digits are the number,
+ * and existing invoices keep theirs.
+ */
+export function invoiceNo(number: string | number | null | undefined): string {
+  if (number === null || number === undefined) return "";
+  const text = String(number).trim();
+  if (!text) return "";
+  const tail = text.split("-").pop() ?? text;
+  return tail.trim() || text;
+}

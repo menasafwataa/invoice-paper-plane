@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { formatDateTime, formatMoney } from "./format";
+import { formatDateTime, formatMoney, invoiceNo } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -128,7 +128,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
   return (
     `${settings?.store_name || t("مبيعاتي")}\n` +
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
-    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoice.number || ""}\n` +
+    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
     `${t("التاريخ:")} ${formatDateTime(invoice.created_at)}\n` +
     `------------------------\n` +
@@ -236,7 +236,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      <div>${t("الرقم:")} ${escapeHtml(invoice.number)}</div>
+      <div>${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
     </div>
@@ -412,7 +412,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return `${RECEIPT_TABLE_CSS}${sizeCss()}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${store}</div>${contact ? `<div class="sub">${contact}</div>` : ""}</div>${logo}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
-    ${kv(t("الرقم"), escapeHtml(invoice.number))}
+    ${kv(t("الرقم"), escapeHtml(invoiceNo(invoice.number)))}
     ${kv(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
     ${kv(purchaseSide ? t("المورد") : t("عميل"), partyName)}
     <table>

@@ -10,11 +10,11 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesQuery, returnInvoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, notifyLargeInvoiceOnce, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
 import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -72,13 +72,12 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
   loaderDeps: ({ search }) => ({ edit: search.edit, copy: search.copy, return_of: search.return_of }),
   loader: ({ context: { queryClient: qc }, deps }) =>
     Promise.all([
-      // Editing reads that ONE invoice with its lines, which also survives with no connection (the
-      // copy saved when it was opened). Duplicating or returning needs the whole history's lines.
-      deps.edit
-        ? qc.ensureQueryData(invoiceQuery(deps.edit)).catch(() => null)
-        : deps.copy || deps.return_of
-          ? qc.ensureQueryData(invoicesFullQuery()).catch(() => null)
-          : Promise.resolve(null),
+      // Editing, duplicating or returning reads that ONE invoice with its lines, which also survives
+      // with no connection (the copy saved when it was opened). Asking for the whole history's lines
+      // here is what left the copy screen spinning forever on his data.
+      deps.edit || deps.copy || deps.return_of
+        ? qc.ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!)).catch(() => null)
+        : Promise.resolve(null),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(promotionsQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
@@ -90,7 +89,7 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
       qc.ensureQueryData(warehousesQuery()).catch(() => []),
       qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
-  component: NewInvoice,
+  component: NewInvoiceGate,
 });
 
 const METHODS = [
@@ -106,10 +105,14 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
   const invoicesMissing = useNotLoaded("invoices");
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
   const q = search.trim().toLowerCase();
-  const list = invoices
+  // Headers only, newest first, a page at a time: his file is ten thousand invoices and the screen
+  // must open at once. The lines of the one he picks are read after he taps it, never before.
+  const [pages, setPages] = useState(1);
+  const matches = invoices
     .filter((i) => wanted.includes(i.invoice_type))
-    .filter((i) => !q || `${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q))
-    .slice(0, 30);
+    .filter((i) => !q || `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q));
+  const pageSize = 20;
+  const list = matches.slice(0, pageSize * pages);
   if (list.length === 0)
     return invoicesMissing ? (
       <NotLoadedState what={t("الفواتير السابقة")} queryKey={["invoices"]} />
@@ -121,14 +124,46 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
       {list.map((inv) => (
         <button key={inv.id} type="button" onClick={() => onPick(inv)} className="flex w-full items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-start">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{inv.number} — {inv.party_name || t("نقدي")}</p>
+            <p className="truncate text-sm font-semibold">{invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}</p>
             <p className="text-xs text-muted-foreground">{inv.invoice_items ? `${inv.invoice_items.length} ${t("صنف")} • ` : ""}{formatMoney(inv.total)}</p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />
         </button>
       ))}
+      {matches.length > list.length ? (
+        <button type="button" onClick={() => setPages((n) => n + 1)} className="w-full rounded-lg border border-dashed border-border py-2 text-sm font-semibold text-primary">
+          {t("عرض المزيد")} ({matches.length - list.length})
+        </button>
+      ) : null}
     </div>
   );
+}
+
+/**
+ * A copy or a return is one invoice, and the form is built from it the moment it is in hand: the
+ * fields take their first value once and keep it. Waiting here for that one invoice means the screen
+ * either draws filled or says it could not load it - never an empty draft wearing the old invoice's
+ * number.
+ */
+function NewInvoiceGate() {
+  const { copy, return_of } = Route.useSearch();
+  const id = copy ?? return_of;
+  const { data, isError } = useQuery({ ...invoiceQuery(id ?? ""), enabled: !!id });
+  if (id && !data) {
+    if (!isError) {
+      return (
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">{t("جارٍ تحميل الفاتورة…")}</div>
+        </div>
+      );
+    }
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("الفاتورة اللي عايز تنسخها")} queryKey={["invoice", id]} />
+      </div>
+    );
+  }
+  return <NewInvoice key={id ?? "new"} />;
 }
 
 function NewInvoice() {
@@ -150,17 +185,19 @@ function NewInvoice() {
   const isQuote = kind === "quote";
   const isSale = kind === "sale" || isQuote;
   const isPurchase = kind === "purchase" || kind === "purchase_return";
-  const needsLines = !!(edit || copy || return_of);
-  // The invoice list is headers-only; duplicating and returning need the lines of the whole history.
-  const { data: fullInvoices } = useQuery({ ...invoicesFullQuery(), enabled: !!(copy || return_of) });
-  const lineInvoices = needsLines && fullInvoices ? fullInvoices : invoices;
-  // An edit reads its own invoice (with lines) - the loader already put it in the cache, so the form
-  // starts filled even with no connection.
+  // An edit, a copy or a return reads its own invoice with its lines - the loader already put it in
+  // the cache, so the form starts filled even with no connection. Nothing here waits on the whole
+  // history: that load never settled on his ten thousand invoices.
   const { data: editTarget } = useQuery({ ...invoiceQuery(edit ?? ""), enabled: !!edit });
-  const editing = edit ? editTarget ?? lineInvoices.find((i) => i.id === edit) ?? null : null;
-  const source = return_of ? lineInvoices.find((i) => i.id === return_of) ?? null : null;
+  const { data: copyTarget } = useQuery({ ...invoiceQuery(copy ?? ""), enabled: !!copy });
+  const { data: returnTarget } = useQuery({ ...invoiceQuery(return_of ?? ""), enabled: !!return_of });
+  const editing = edit ? editTarget ?? null : null;
+  const source = return_of ? returnTarget ?? null : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
-  const copying = copy ? lineInvoices.find((i) => i.id === copy) ?? null : null;
+  const copying = copy ? copyTarget ?? null : null;
+  // What is left to return needs the returns already made against this invoice - and only those.
+  const { data: returnsOfSource = [], isError: returnsFailed } = useQuery({ ...returnInvoicesQuery(return_of ?? ""), enabled: !!return_of });
+  const lineInvoices = useMemo(() => (source ? [source, ...returnsOfSource] : invoices), [source, returnsOfSource, invoices]);
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? quotations.find((q) => q.id === quote) ?? null : null;
   /** Quantity of each product still returnable from the original invoice, in BASE units. */
@@ -231,6 +268,8 @@ function NewInvoice() {
   const [scanning, setScanning] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copySearch, setCopySearch] = useState("");
   const [saving, setSaving] = useState(false);
   const { data: stockRows = [] } = useQuery(stockQuery());
   // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
@@ -412,7 +451,7 @@ function NewInvoice() {
       setPartyName(inv.party_name);
       setPartyId(inv.party_id ?? null);
     }
-    toast.success(t("استُوردت أصناف الفاتورة {n}", { n: inv.number ?? "" }));
+    toast.success(t("استُوردت أصناف الفاتورة {n}", { n: invoiceNo(inv.number) }));
   };
 
   const handleScan = useCallback(
@@ -555,7 +594,7 @@ function NewInvoice() {
       const inv = draftInvoice();
       const { file } = await sharePdf(
         invoiceHtml(inv, items, settings, undefined, "a4"),
-        t("فاتورة-{v0}.pdf", { v0: inv.number ?? t("جديدة") }),
+        t("فاتورة-{v0}.pdf", { v0: invoiceNo(inv.number) || t("جديدة") }),
         "a4",
       );
       if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
@@ -570,7 +609,9 @@ function NewInvoice() {
    */
   const copyLines = () => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      // Nothing typed yet: pick the invoice to copy from a list of headers instead of guessing.
+      setCopySearch("");
+      setCopyOpen(true);
       return;
     }
     if (editing) {
@@ -778,6 +819,11 @@ function NewInvoice() {
         : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
+      // The manager's alert for a big sale: the phone writes it too, so it no longer depends on the
+      // database trigger alone. After the save, so a slow alert can never hold «جارٍ الحفظ».
+      void notifyLargeInvoiceOnce({ id: inv.id, number: inv.number ?? null, total: Number(inv.total) || 0, invoice_type: inv.invoice_type })
+        .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
+        .catch(() => undefined);
       if (!editing) {
         // A visit is a side effect of the sale, not part of saving it. The invoice is done the moment
         // the server has it, so this runs after the screen has moved on: a slow visit write can never
@@ -824,6 +870,16 @@ function NewInvoice() {
   const canPay = !isQuote;
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
 
+  // Without the returns already made, the screen cannot say what is left to return - better to say
+  // it is not loaded than to let him hand back more than he took.
+  if (return_of && returnsFailed) {
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("مرتجعات الفاتورة")} queryKey={["returns_of", return_of]} />
+      </div>
+    );
+  }
+
   return (
     <div className="nv pb-44">
       <style>{`
@@ -850,7 +906,7 @@ function NewInvoice() {
         .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
-      <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: editing.number ?? "" }) : isQuote ? (quote ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" }) : t("عرض سعر جديد")) : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
+      <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: invoiceNo(editing.number) }) : isQuote ? (quote ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" }) : t("عرض سعر جديد")) : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
 
       {isSale && !isQuote && !editing && (
         <div className="mb-3 flex gap-1.5">
@@ -1480,6 +1536,14 @@ function NewInvoice() {
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("استيراد أصناف من فاتورة قديمة")}</DialogTitle></DialogHeader>
           <Input autoFocus value={importSearch} onChange={(e) => setImportSearch(e.target.value)} placeholder={t("بحث برقم الفاتورة أو الاسم")} aria-label={t("بحث في الفواتير")} />
           <ImportInvoiceList search={importSearch} invoices={invoices} isPurchase={isPurchase} onPick={importFrom} />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("نسخ لفاتورة")}</DialogTitle></DialogHeader>
+          <Input autoFocus value={copySearch} onChange={(e) => setCopySearch(e.target.value)} placeholder={t("بحث برقم الفاتورة أو الاسم")} aria-label={t("بحث في الفواتير")} />
+          <ImportInvoiceList search={copySearch} invoices={invoices} isPurchase={isPurchase} onPick={(inv) => { setCopyOpen(false); navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } }); }} />
         </DialogContent>
       </Dialog>
     </div>

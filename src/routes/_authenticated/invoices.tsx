@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
-import { formatDate, formatDateTime, formatMoney, round2 } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -146,7 +146,7 @@ function InvoicesPage() {
       const [y, m, d] = day.split("-");
       map.set(
         inv.id,
-        [inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], day, `${d}/${m}/${y}`, `${d}/${m}`, String(inv.total), formatMoney(inv.total)]
+        [invoiceNo(inv.number), inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], day, `${d}/${m}/${y}`, `${d}/${m}`, String(inv.total), formatMoney(inv.total)]
           .join(" ")
           .toLowerCase(),
       );
@@ -193,7 +193,7 @@ function InvoicesPage() {
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [
       [t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"), t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات")],
       ...sorted.map((inv) => [
-        inv.number ?? "",
+        invoiceNo(inv.number),
         INVOICE_TYPE_LABELS[inv.invoice_type],
         inv.party_name ?? "",
         formatDateTime(inv.created_at),
@@ -321,7 +321,7 @@ function InvoicesPage() {
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
               </span>
-              <p className="mt-1 text-sm font-bold">{inv.number}</p>
+              <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
             </div>
             <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>

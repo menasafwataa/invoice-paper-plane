@@ -2,7 +2,7 @@ import type { Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Ex
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
-import { round2 } from "./format";
+import { invoiceNo, round2 } from "./format";
 
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
@@ -91,10 +91,10 @@ export function statementRows(
   for (const inv of invoices) {
     if (inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) {
-      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${inv.number ?? ""}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
+      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
       const net = Number(inv.total) - Number(inv.paid_amount);
-      if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${inv.number ?? ""}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
+      if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
     }
   }
   for (const p of payments) {

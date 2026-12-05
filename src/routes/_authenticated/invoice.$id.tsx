@@ -10,7 +10,7 @@ import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, lineCost, priceVsCost } from "@/lib/accounting";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
@@ -190,7 +190,7 @@ function InvoiceDetail() {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -215,11 +215,11 @@ function InvoiceDetail() {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoice.number ?? invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
-        openWhatsapp(t("فاتورة {n}", { n: invoice.number ?? "" }), invoice.party_phone, settings?.whatsapp_country_code);
+        openWhatsapp(t("فاتورة {n}", { n: invoiceNo(invoice.number) }), invoice.party_phone, settings?.whatsapp_country_code);
       }
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -252,10 +252,10 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back title={t("فاتورة {v0}", { v0: invoice.number ?? "" })} subtitle={invoiceTypeLabel(invoice)} />
+      <PageHeader back title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) })} subtitle={invoiceTypeLabel(invoice)} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoice.number}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number)}</p>
         <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
       </div>
