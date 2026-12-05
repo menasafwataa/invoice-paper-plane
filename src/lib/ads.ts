@@ -8,12 +8,16 @@
  * here throws.
  */
 import { isNativeApp } from "./native-bridge";
+import { isPaid } from "./license";
 
 type CapacitorBridge = {
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
 };
 
 function ads(): CapacitorBridge | undefined {
+  // A paid licence removes the ads: that is one of the things the subscription buys, so the whole
+  // ad path stops at the door rather than hiding a banner that was already loaded.
+  if (isPaid()) return undefined;
   if (!isNativeApp()) return undefined;
   const cap = (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
   return typeof cap?.nativePromise === "function" ? cap : undefined;

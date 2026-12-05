@@ -13,7 +13,7 @@
  */
 
 /** الميزات اللي بتتفتح بالدفع — الخمسة اللي حددهم بنفسه، ومفيش غيرهم. */
-export const PAID_FEATURES = ["publicOrderLink", "multiUser", "advancedReports", "multiCompany", "noAds"] as const;
+export const PAID_FEATURES = ["publicOrderLink", "multiUser", "advancedReports", "multiCompany", "noAds", "cheques", "voice"] as const;
 export type PaidFeature = (typeof PAID_FEATURES)[number];
 
 export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }> = {
@@ -22,6 +22,8 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
   advancedReports: { title: "التقارير المتقدمة", sub: "تحليل الأرباح والأصناف والمديونيات بالتفصيل" },
   multiCompany: { title: "تعدد الشركات والفروع", sub: "أكتر من شركة أو فرع على نفس الحساب" },
   noAds: { title: "إزالة الإعلانات", sub: "البرنامج يشتغل من غير إعلانات" },
+  cheques: { title: "إدارة الشيكات", sub: "تسجيل شيكات العملاء ومتابعة المتأخر والتحصيل" },
+  voice: { title: "الأمر الصوتي", sub: "تقول «فاتورة لأحمد ٣ شاي» والبرنامج يجهزها" },
 };
 
 const STORE_KEY = "license";

@@ -16,6 +16,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
+import { LockedFeature } from "@/components/app/LockedFeature";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
   head: () => ({
@@ -74,6 +76,14 @@ function ChequesPage() {
       <div>
         <PageHeader title={t("الشيكات")} back />
         <NotLoadedState what={t("الشيكات")} queryKey={["settings"]} />
+      </div>
+    );
+  }
+  if (!featureUnlocked("cheques")) {
+    return (
+      <div>
+        <PageHeader title={t("الشيكات")} back />
+        <LockedFeature feature="cheques" />
       </div>
     );
   }
