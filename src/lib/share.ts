@@ -113,12 +113,18 @@ export async function shareText(text: string): Promise<"shared" | "copied"> {
 const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);
 
 /**
- * Who a balance favors, as a print label: positive keeps the normal direction (a customer owes us
- * → عليكم, we owe a supplier → علينا) and a negative (credit) balance flips it.
+ * Who a balance favors, من ناحية المحل: «(لنا)» لما الفلوس علينا لنا، و«(علينا)» لما إحنا مدينين.
+ *
+ * الكلمتين دول كانوا بيتقالوا بمعنيين مختلفين: الكشف كان بيقول «(عليكم)» بمعنى «العميل عليه»,
+ * وشاشة الحسابات كانت بتقول «(عليكم)» بمعنى «إحنا علينا». نفس الكلمتين بعكس المعنى, وده اللي خلّى
+ * رجل الكشف تبان معكوسة. من هنا ورايح الاصطلاح واحد في كل المخرجات: الكشف، PDF، واتساب، الطباعة.
  */
 export function balanceSide(amount: number, purchaseSide: boolean): string {
-  const credit = Number(amount) < -0.004;
-  return credit !== purchaseSide ? t("(علينا)") : t("(عليكم)");
+  const value = Number(amount) || 0;
+  // صفر مش دين على حد: مفيش كلمة تتكتب أصلًا.
+  if (Math.abs(value) < 0.004) return "";
+  const owedToShop = purchaseSide ? value < 0 : value > 0;
+  return owedToShop ? t("(لنا)") : t("(علينا)");
 }
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
