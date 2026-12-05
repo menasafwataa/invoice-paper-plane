@@ -26,7 +26,7 @@ import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
-import { setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { adsTrialOn, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -336,6 +336,12 @@ function AppLayout() {
 
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
+      {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
+      {adsTrialOn() && (
+        <div className="sticky top-0 z-30 bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+          {t("وضع تجربة: الإعلانات شغالة")}
+        </div>
+      )}
       <main className={showTabs ? "pb-24" : "pb-6"}>
         <StaleDataBanner />
         <SyncChip />

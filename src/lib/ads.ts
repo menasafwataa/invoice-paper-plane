@@ -14,10 +14,32 @@ type CapacitorBridge = {
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
 };
 
+const TRIAL_KEY = "ads-trial";
+
+/** إظهار الإعلانات للتجربة: صاحب جهاز مفعّل يشوف الإعلانات زي أي جهاز تاني عشان يتأكد إنها شغالة. */
+export function adsTrialOn(): boolean {
+  try {
+    return localStorage.getItem(TRIAL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** تشغيل/قفل «إعلانات للتجربة». بيأثر في اللحظة، من غير ما يحتاج إعادة تشغيل. */
+export function setAdsTrial(on: boolean): void {
+  try {
+    localStorage.setItem(TRIAL_KEY, on ? "1" : "0");
+  } catch {
+    /* مساحة مش متاحة: الإعداد بيرجع لحالته القديمة، ومفيش حاجة بتتعطل */
+  }
+  shown = false;
+  sync();
+}
+
 function ads(): CapacitorBridge | undefined {
   // A paid licence removes the ads: that is one of the things the subscription buys, so the whole
   // ad path stops at the door rather than hiding a banner that was already loaded.
-  if (isPaid()) return undefined;
+  if (isPaid() && !adsTrialOn()) return undefined;
   if (!isNativeApp()) return undefined;
   const cap = (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
   return typeof cap?.nativePromise === "function" ? cap : undefined;
@@ -45,8 +67,12 @@ let shown = false;
  * which screen it is, but what is open on it. The empty path is the lock screen, which has nothing
  * to sell against.
  */
+/** الشاشات اللي ممنوع يظهر فيها إعلان: كتابة فاتورة، فاتورة محفوظة، كشف حساب، صفحة طلب. */
+const NEVER_ON = ["/new-invoice", "/invoice/", "/statement/", "/order/"];
+
 function onBannerScreen(pathname: string): boolean {
-  return pathname !== "";
+  if (pathname === "") return false;
+  return !NEVER_ON.some((p) => pathname.startsWith(p));
 }
 
 function sync(): void {

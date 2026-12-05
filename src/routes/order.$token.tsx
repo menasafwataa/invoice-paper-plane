@@ -26,7 +26,7 @@ export const Route = createFileRoute("/order/$token")({
   component: PublicOrderPage,
 });
 
-type CatalogItem = { id: string; name: string; unit: string | null; price: number | null };
+type CatalogItem = { id: string; name: string; unit: string | null; price: number | null; category?: string | null };
 type Catalog = { ok: boolean; reason?: string; company?: string; items?: CatalogItem[] };
 
 type Line = { id: string; name: string; unit: string | null; price: number | null; qty: number };
@@ -35,6 +35,7 @@ function PublicOrderPage() {
   const { token } = Route.useParams();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
+  const [cat, setCat] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
@@ -53,11 +54,18 @@ function PublicOrderPage() {
 
   const items = catalog.data?.items ?? [];
 
+  // أقسام الأصناف: أزرار فوق، والعميل بيفلتر بيها. صنف من غير قسم بيظهر في «الكل» بس.
+  const cats = useMemo(
+    () => Array.from(new Set(items.map((i) => (i.category ?? "").trim()).filter(Boolean))),
+    [items],
+  );
+
   const shown = useMemo(() => {
     const q = search.trim();
     if (!q) return items;
     return items.filter((i) => i.name.includes(q));
   }, [items, search]);
+  const shownCat = useMemo(() => (cat ? shown.filter((i) => (i.category ?? "").trim() === cat) : shown), [shown, cat]);
 
   const lines: Line[] = useMemo(
     () =>
@@ -138,6 +146,18 @@ function PublicOrderPage() {
             <Textarea id="po-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="أي حاجة تحب تقولها للمندوب" rows={2} />
           </div>
         </div>
+        {cats.length > 0 && (
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <Button size="sm" variant={cat ? "outline" : "default"} className="shrink-0 rounded-full" onClick={() => setCat("")}>
+              الكل
+            </Button>
+            {cats.map((c) => (
+              <Button key={c} size="sm" variant={cat === c ? "default" : "outline"} className="shrink-0 rounded-full" onClick={() => setCat(c)}>
+                {c}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="relative">
           <Search className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="دوّر على صنف" className="pe-9" />
@@ -147,7 +167,7 @@ function PublicOrderPage() {
           <p className="py-10 text-center text-sm text-muted-foreground">الشركة لسه مضافتش أصناف.</p>
         ) : (
           <ul className="space-y-2">
-            {shown.map((i) => {
+            {shownCat.map((i) => {
               const q = qty[i.id] ?? 0;
               return (
                 <li key={i.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">

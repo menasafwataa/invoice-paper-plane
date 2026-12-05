@@ -70,6 +70,9 @@
   .center { min-height: 80vh; display: grid; place-items: center; text-align: center; padding: 24px; font-size: 14px; }
   .tick { width: 56px; height: 56px; border-radius: 50%; background: #e6f4f1; color: var(--primary); display: grid; place-items: center; font-size: 26px; margin: 0 auto 12px; }
   .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
+  .chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--fg); }
+  .chip.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -106,6 +109,8 @@
   var items = [];
   var qty = {};
   var shop = "";
+  var cat = "";
+  var search = "";
 
   var $app = document.getElementById("app");
   var $shop = document.getElementById("shop");
@@ -160,10 +165,12 @@
       '<label for="phone">رقم الموبايل *</label><input id="phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" />' +
       '<label for="note">ملاحظات</label><textarea id="note" placeholder="أي حاجة تحب تقولها للمندوب"></textarea>' +
       '</div>' +
+      '<div class="chips" id="chips"></div>' +
       '<div class="card"><input id="q" placeholder="دوّر على صنف" /></div><ul id="list"></ul>';
     $app.innerHTML = html;
-    renderList("");
-    document.getElementById("q").addEventListener("input", function (e) { renderList(e.target.value.trim()); });
+    renderChips();
+    renderList();
+    document.getElementById("q").addEventListener("input", function (e) { search = e.target.value.trim(); renderList(); });
     ["name", "phone", "note"].forEach(function (id) {
       document.getElementById(id).addEventListener("input", update);
     });
@@ -171,9 +178,44 @@
     update();
   }
 
-  function renderList(q) {
+  /** أقسام الأصناف زي ما هي في القاعدة، بترتيب ظهورها. */
+  function cats() {
+    var out = [];
+    items.forEach(function (i) {
+      var c = String(i.category || "").trim();
+      if (c && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
+
+  function renderChips() {
+    var box = document.getElementById("chips");
+    if (!box) return;
+    var cs = cats();
+    if (!cs.length) { box.innerHTML = ""; box.style.display = "none"; return; }
+    box.style.display = "";
+    box.innerHTML = '<button type="button" class="chip' + (cat ? "" : " on") + '" data-cat="">الكل</button>' +
+      cs.map(function (c) {
+        return '<button type="button" class="chip' + (cat === c ? " on" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join("");
+  }
+
+  // فلترة بالأقسام: الضغط على قسم بيعيد رسم القايمة، والكميات اللي اتختارت بتفضل زي ما هي.
+  document.addEventListener("click", function (e) {
+    var chip = e.target.closest("[data-cat]");
+    if (!chip) return;
+    cat = chip.getAttribute("data-cat") || "";
+    renderChips();
+    renderList();
+  });
+
+  function renderList() {
     var list = document.getElementById("list");
-    var shown = items.filter(function (i) { return !q || String(i.name).indexOf(q) >= 0; });
+    var shown = items.filter(function (i) {
+      var okCat = !cat || String(i.category || "").trim() === cat;
+      var okSearch = !search || String(i.name).indexOf(search) >= 0;
+      return okCat && okSearch;
+    });
     if (!shown.length) { list.innerHTML = '<li class="item"><div class="txt"><div class="name">مفيش صنف بالاسم ده</div></div></li>'; return; }
     list.innerHTML = shown.map(function (i) {
       var n = qty[i.id] || 0;

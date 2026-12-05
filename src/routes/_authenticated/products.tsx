@@ -2,8 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { FileSpreadsheet, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, fillMissingLineCosts, productsQuery, teamQuery, upsertProduct } from "@/lib/data";
+import { Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, fillMissingLineCosts, productsQuery, setProductCategories, teamQuery, upsertCategory, upsertProduct, type ProductCategory } from "@/lib/data";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
@@ -39,11 +39,14 @@ export const Route = createFileRoute("/_authenticated/products")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(productsQuery()),
+  loader: async ({ context: { queryClient } }) => {
+    await queryClient.ensureQueryData(productsQuery());
+    await queryClient.ensureQueryData(categoriesQuery());
+  },
   component: ProductsPage,
 });
 
-const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "" };
+const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "", category_id: "" };
 type Form = typeof EMPTY;
 const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["name", "اسم الصنف *", false],
@@ -65,6 +68,7 @@ function ProductsPage() {
   const { data: serverProducts } = useSuspenseQuery(productsQuery());
   const notLoaded = useNotLoaded("products");
   const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: cats } = useSuspenseQuery(categoriesQuery());
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const serverQty = new Map(serverProducts.map((x) => [x.id, Number(x.qty)]));
   const qc = useQueryClient();
@@ -79,11 +83,19 @@ function ProductsPage() {
   // The scanner opened from the item form fills the barcode field; the one on the list searches.
   const [formScanning, setFormScanning] = useState(false);
   const [toDelete, setToDelete] = useState<Product | null>(null);
+  // الأقسام: فلتر فوق، وإدارة (إضافة/تعديل/مسح)، وتعيين جماعي لكذا صنف مرة واحدة.
+  const [cat, setCat] = useState("");
+  const [catManager, setCatManager] = useState(false);
+  const [catName, setCatName] = useState("");
+  const [renaming, setRenaming] = useState<Record<string, string>>({});
+  const [picking, setPicking] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
-  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products) }); setOpen(true); };
+  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products), category_id: cat && cat !== "__none" ? cat : "" }); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
-    setForm({ name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
+    setForm({ category_id: p.category_id ?? "", name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
     setOpen(true);
   };
 
@@ -115,6 +127,7 @@ function ProductsPage() {
       unit2_name: form.unit2_name.trim() || null,
       unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
       unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
+      category_id: form.category_id || null,
     };
     try {
       // An item still waiting on the device is corrected where it waits: the queue keeps its id,
@@ -205,7 +218,61 @@ function ProductsPage() {
   );
 
   const s = search.trim().toLowerCase();
-  const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  const hasNoCat = products.some((p) => !p.category_id);
+  const inCat = (p: Product) => !cat || (cat === "__none" ? !p.category_id : p.category_id === cat);
+  const list = products.filter((p) => inCat(p) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
+
+  const togglePick = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+
+  const addCat = async () => {
+    const name = catName.trim();
+    if (!name) return;
+    try {
+      await upsertCategory(null, name);
+      setCatName("");
+      await qc.invalidateQueries({ queryKey: ["product_categories"] });
+      toast.success(t("تمت إضافة القسم"));
+    } catch (e) {
+      toast.error(e instanceof DuplicateNameError ? t("الاسم موجود بالفعل — اختار اسم تاني") : t("تعذر الحفظ"));
+    }
+  };
+
+  const renameCat = async (c: ProductCategory) => {
+    const name = (renaming[c.id] ?? c.name).trim();
+    if (!name || name === c.name) return;
+    try {
+      await upsertCategory(c.id, name);
+      await qc.invalidateQueries({ queryKey: ["product_categories"] });
+      toast.success(t("اتحفظ"));
+    } catch {
+      toast.error(t("تعذر الحفظ"));
+    }
+  };
+
+  const removeCat = async (c: ProductCategory) => {
+    try {
+      await deleteCategoryRow(c.id);
+      await qc.invalidateQueries({ queryKey: ["product_categories"] });
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      if (cat === c.id) setCat("");
+      toast.success(t("تم حذف القسم — أصنافه بقت «بدون قسم»"));
+    } catch {
+      toast.error(t("تعذر الحذف"));
+    }
+  };
+
+  const assignBulk = async (catId: string | null) => {
+    try {
+      await setProductCategories(selected, catId);
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      setBulkOpen(false);
+      setPicking(false);
+      setSelected([]);
+      toast.success(t("اتحفظ القسم"));
+    } catch {
+      toast.error(t("تعذر الحفظ"));
+    }
+  };
 
   const exportCsv = () =>
     downloadCsv(`${t("الأصناف")}-${new Date().toISOString().slice(0, 10)}.csv`, [
@@ -220,6 +287,15 @@ function ProductsPage() {
         title={t("الأصناف")}
         actions={
           <div className="flex items-center gap-1.5">
+            <Button
+              size="icon"
+              variant={picking ? "default" : "outline"}
+              className="rounded-xl"
+              aria-label={t("تحديد أصناف")}
+              onClick={() => { setPicking((v) => !v); setSelected([]); }}
+            >
+              <CheckSquare className="size-5" />
+            </Button>
             <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
@@ -233,11 +309,40 @@ function ProductsPage() {
         placeholder={t("بحث بالاسم أو الباركود...")}
         trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
       />
+      <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+        {[{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
+          <button
+            key={c.id || "all"}
+            type="button"
+            onClick={() => setCat(c.id)}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
+          >
+            {c.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setCatManager(true)}
+          className="shrink-0 rounded-full border border-dashed border-border bg-card px-3 py-1.5 text-xs font-bold text-primary"
+        >
+          <FolderPlus className="inline size-3.5" /> {t("قسم")}
+        </button>
+      </div>
       <div className="mt-3 space-y-2">
         {list.map((p) => {
           const low = isLowStock(p);
           return (
             <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              {picking && (
+                <button
+                  type="button"
+                  aria-label={t("اختار الصنف")}
+                  onClick={() => togglePick(p.id)}
+                  className={`grid size-6 shrink-0 place-items-center rounded-md border ${selected.includes(p.id) ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}
+                >
+                  {selected.includes(p.id) ? <Check className="size-4" /> : null}
+                </button>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">
                   {p.name}{" "}
@@ -304,10 +409,70 @@ function ProductsPage() {
               </div>
             ))}
           </div>
+          <div className="mt-2.5 space-y-1">
+            <Label className="text-xs">{t("القسم")}</Label>
+            <div className="flex gap-2">
+              <select
+                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                value={form.category_id}
+                onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+              >
+                <option value="">{t("بدون قسم")}</option>
+                {cats.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" onClick={() => setCatManager(true)}>
+                <FolderPlus className="size-4" /> {t("قسم جديد")}
+              </Button>
+            </div>
+          </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {picking && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card p-3 shadow-card">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold">{t("مختار: {n}", { n: String(selected.length) })}</span>
+            <Button className="ms-auto" size="sm" disabled={!selected.length} onClick={() => setBulkOpen(true)}>{t("حط قسم")}</Button>
+            <Button size="sm" variant="outline" onClick={() => { setPicking(false); setSelected([]); }}>{t("إلغاء")}</Button>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={catManager} onOpenChange={setCatManager}>
+        <DialogContent className="max-h-[85vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("الأقسام")}</DialogTitle></DialogHeader>
+          <div className="space-y-2">
+            {cats.map((c) => (
+              <div key={c.id} className="flex items-center gap-1.5">
+                <Input value={renaming[c.id] ?? c.name} onChange={(e) => setRenaming({ ...renaming, [c.id]: e.target.value })} />
+                <Button size="icon" variant="ghost" aria-label={t("حفظ الاسم")} onClick={() => renameCat(c)}><Check className="text-success" /></Button>
+                <Button size="icon" variant="ghost" aria-label={t("حذف القسم")} onClick={() => removeCat(c)}><Trash2 className="text-destructive" /></Button>
+              </div>
+            ))}
+            {cats.length === 0 && <p className="text-sm text-muted-foreground">{t("مفيش أقسام لسه")}</p>}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <Input value={catName} onChange={(e) => setCatName(e.target.value)} placeholder={t("اسم قسم جديد")} />
+            <Button onClick={addCat} disabled={!catName.trim()}>{t("إضافة")}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("حط قسم لـ {n} صنف", { n: String(selected.length) })}</DialogTitle></DialogHeader>
+          <div className="grid gap-1.5">
+            {cats.map((c) => (
+              <Button key={c.id} variant="outline" onClick={() => assignBulk(c.id)}>{c.name}</Button>
+            ))}
+            <Button variant="outline" onClick={() => assignBulk(null)}>{t("بدون قسم")}</Button>
+          </div>
         </DialogContent>
       </Dialog>
 

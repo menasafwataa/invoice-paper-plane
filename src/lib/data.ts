@@ -86,6 +86,27 @@ export const productsQuery = () =>
       ),
   });
 
+export type ProductCategory = { id: string; company_id: string; name: string; created_at: string };
+
+export const categoriesQuery = () =>
+  queryOptions({
+    queryKey: ["product_categories"],
+    queryFn: () =>
+      withOfflineFallback(
+        "product_categories" as never,
+        async () => {
+          // الجدول ده جديد: لو الـ SQL لسه ما اتشغّلش على القاعدة، الشاشة تفضل شغالة من غير أقسام
+          // بدل ما تقع. أول ما الجدول يتعمل، الأقسام تظهر لوحدها.
+          try {
+            return await fetchAllRows<ProductCategory>("product_categories" as unknown as TableName, "*", "name", true);
+          } catch {
+            return [] as ProductCategory[];
+          }
+        },
+        [] as ProductCategory[],
+      ),
+  });
+
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
@@ -1274,6 +1295,33 @@ export async function createProducts(
     .select("id, name");
   if (error) throw error;
   return (data ?? []) as Array<{ id: string; name: string }>;
+}
+
+/** قسم جديد أو تعديل اسم قسم. بيرجع المعرّف. */
+export async function upsertCategory(id: string | null, name: string) {
+  const payload = { name: name.trim() };
+  const { data, error } = id
+    ? await fromAny("product_categories").update(payload).eq("id", id).select("id")
+    : await fromAny("product_categories").insert(payload).select("id");
+  if (error) throw explain(error);
+  const rows = (data ?? []) as Array<{ id: string }>;
+  if (!rows.length) throw new NotAllowedError("no rows");
+  return rows[0]?.id ?? null;
+}
+
+/** حذف قسم: الأصناف اللي فيه بترجع «بدون قسم» من غير ما تتمسح. */
+export async function deleteCategoryRow(id: string) {
+  const { data, error } = await fromAny("product_categories").delete().eq("id", id).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+/** تعيين قسم واحد لكذا صنف مرة واحدة. */
+export async function setProductCategories(ids: string[], categoryId: string | null) {
+  if (!ids.length) return;
+  const { data, error } = await fromAny("products").update({ category_id: categoryId }).in("id", ids).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 export async function deleteRow(table: TableName, id: string) {
