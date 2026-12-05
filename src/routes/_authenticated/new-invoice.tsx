@@ -60,7 +60,7 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
+import { formatDate, formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -226,12 +226,13 @@ function ImportInvoiceList({
         !q ||
         `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q),
     )
-    .map((i) => ({ id: i.id, number: i.number, party_name: i.party_name, total: i.total }));
+    .map((i) => ({ id: i.id, number: i.number, party_name: i.party_name, total: i.total, created_at: i.created_at }));
   const remoteRows = (remote.data ?? []).map((r) => ({
     id: r.id,
     number: r.number,
     party_name: r.party_name,
     total: r.total,
+    created_at: r.created_at,
   }));
   const seenIds = new Set(remoteRows.map((r) => r.id));
   const matches =
@@ -268,7 +269,10 @@ function ImportInvoiceList({
             <p className="truncate text-sm font-semibold">
               {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
             </p>
-            <p className="text-xs text-muted-foreground">{formatMoney(inv.total)}</p>
+            <p className="text-xs text-muted-foreground">
+              {inv.created_at ? `${formatDate(inv.created_at)} • ` : ""}
+              {formatMoney(inv.total)}
+            </p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />
         </button>
