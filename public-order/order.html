@@ -70,6 +70,7 @@
   .center { min-height: 80vh; display: grid; place-items: center; text-align: center; padding: 24px; font-size: 14px; }
   .tick { width: 56px; height: 56px; border-radius: 50%; background: #e6f4f1; color: var(--primary); display: grid; place-items: center; font-size: 26px; margin: 0 auto 12px; }
   .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .priv { display: block; text-align: center; font-size: 11px; color: var(--muted); text-decoration: none; padding: 10px 0 4px; }
   .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
   .chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--fg); }
   .chip.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 700; }
@@ -94,6 +95,7 @@
   <div class="err" id="err" hidden></div>
   <button class="send" id="send" disabled>ابعت الطلب</button>
   <p class="why" id="why"></p>
+  <a class="priv" href="privacy.html">سياسة الخصوصية</a>
 </footer>
 
 <script>
