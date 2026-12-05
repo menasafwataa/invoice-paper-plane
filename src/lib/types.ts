@@ -18,6 +18,8 @@ export interface Product {
   unit2_name?: string | null;
   unit2_factor?: number | null;
   unit2_price?: number | null;
+  /** قسم الصنف (product_categories) — فاضي يعني «بدون قسم». */
+  category_id?: string | null;
   created_at: string;
 }
 
