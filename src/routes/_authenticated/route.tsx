@@ -27,6 +27,7 @@ import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -342,6 +343,7 @@ function AppLayout() {
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
+      <ActiveSessionGuard />
       <main className={showTabs ? "pb-24" : "pb-6"}>
         <StaleDataBanner />
         <SyncChip />
