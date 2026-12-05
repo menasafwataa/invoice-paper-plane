@@ -18,6 +18,9 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
   const [acc, setAcc] = useState<number | null>(null);
   const [op, setOp] = useState<string | null>(null);
   const [fresh, setFresh] = useState(true);
+  // What he has typed so far, above the number: «5 × 6» while he types, «5 × 6 =» after equals.
+  // The big figure stays the number he is entering, so the expression never hides it.
+  const [expr, setExpr] = useState("");
 
   const apply = (a: number, b: number, o: string): number => {
     if (o === "+") return a + b;
@@ -28,6 +31,8 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
   };
 
   const digit = (d: string) => {
+    // A digit after a finished sum starts a new one.
+    if (expr.endsWith("=")) setExpr("");
     setDisplay((cur) => {
       if (fresh) return d === "." ? "0." : d === "00" ? "0" : d;
       if (d === "." && cur.includes(".")) return cur;
@@ -44,6 +49,7 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
     setOp(o);
     setDisplay(String(round2(next)));
     setFresh(true);
+    setExpr(`${round2(next)} ${o}`);
   };
 
   const percent = () => {
@@ -55,6 +61,7 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
   const equals = () => {
     if (acc === null || op === null) return;
     const next = round2(apply(acc, Number(display) || 0, op));
+    setExpr(`${expr ? `${expr.trim()} ` : ""}${display} =`);
     setDisplay(String(next));
     setAcc(null);
     setOp(null);
@@ -62,6 +69,7 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
   };
 
   const clear = () => {
+    setExpr("");
     setDisplay("0");
     setAcc(null);
     setOp(null);
@@ -87,11 +95,11 @@ export function Calculator({ open, onClose }: { open: boolean; onClose: () => vo
         <DialogTitle className="text-start text-base font-bold text-muted-foreground">{t("آلة حاسبة")}</DialogTitle>
         {/* A large display, as on the phone's own calculator: the number sits at its foot, right
             aligned, and there is room above it for a long figure. */}
-        <div
-          dir="ltr"
-          className="flex min-h-[6rem] items-end justify-end overflow-hidden whitespace-nowrap px-2 pb-1 text-[38px] font-semibold leading-tight tabular-nums"
-        >
-          {display}
+        <div dir="ltr" className="flex min-h-[6rem] flex-col items-end justify-end gap-1 overflow-hidden px-2 pb-1">
+          <p className="w-full truncate text-end text-lg font-semibold text-muted-foreground tabular-nums">
+            {expr.endsWith("=") ? expr : op !== null ? `${expr}${fresh ? "" : ` ${display}`}` : expr || "\u00a0"}
+          </p>
+          <p className="w-full truncate text-end text-[38px] font-semibold leading-tight tabular-nums">{display}</p>
         </div>
         {/* dir=ltr so the digits read 7-8-9 / 4-5-6 / 1-2-3 from the left, the way a calculator is
             read, even though the rest of the app is right to left. */}
