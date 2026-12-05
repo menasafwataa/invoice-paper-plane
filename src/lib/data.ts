@@ -1908,7 +1908,9 @@ export const teamQuery = () =>
           let company: CompanyInfo | null = null;
           if (me) {
             const { data: c } = await fromAny("companies")
-              .select("id, name, notify_invoice_over, notify_discount_pct, show_install_stats")
+              // select * so a company row from an older database (missing an optional column) still loads
+              // instead of failing the whole read and hiding the team and alerts cards.
+              .select("*")
               .eq("id", me.company_id)
               .maybeSingle();
             let codes: { rep_code: string; manager_code: string } | null = null;
@@ -1935,7 +1937,7 @@ export const teamQuery = () =>
                 join_manager: codes?.manager_code ?? null,
                 notify_invoice_over: row.notify_invoice_over ?? null,
                 notify_discount_pct: row.notify_discount_pct ?? null,
-                show_install_stats: row.show_install_stats === true,
+                show_install_stats: row.show_install_stats === true || me.role === "owner" || me.role === "manager",
               };
           }
           return { me, members, company };
