@@ -35,6 +35,7 @@ import {
   logoUrl,
   saveSettings,
   setNotifyThresholds,
+  installStatsQuery,
   settingsQuery,
   teamQuery,
   uploadLogo,
@@ -258,26 +259,6 @@ function NotifySection() {
 }
 
 
-/** الأجهزة: كارت واضح مش سطر مخفي — الأرقام اللي بقت في قاعدة البيانات بعد ملف install-stats. */
-function DevicesSection() {
-  const { data } = useQuery(teamQuery());
-  const me = data?.me ?? null;
-  if (!me || (me.role !== "owner" && me.role !== "manager")) return null;
-  return (
-    <Link to="/install-stats" className="block">
-      <Section
-        icon={<MonitorSmartphone className="size-5 text-info" />}
-        title={t("الأجهزة")}
-        hint={t("الأجهزة اللي فتحت البرنامج، إصدار كل واحد، وآخر مرة فتح")}
-      >
-        <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
-          {t("افتح شاشة الأجهزة")} <ChevronLeft className="size-4" />
-        </span>
-      </Section>
-    </Link>
-  );
-}
-
 /** لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب. */
 function OrderLinkSection() {
   const { data } = useQuery(teamQuery());
@@ -370,6 +351,12 @@ function SettingsPage() {
   const build = buildInfo();
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
+  // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
+  // الحساب على device_id مختلف، مش على عدد الصفوف، عشان الجهاز اللي اتحدّث ما يتعدّش مرتين.
+  // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
+  const canSeeDevices = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
+  const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
+  const deviceCount = installRows ? new Set(installRows.map((r) => r.device_id)).size : null;
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
@@ -769,7 +756,6 @@ function SettingsPage() {
               </Link>
             </Section>
 
-            <DevicesSection />
 
             <OrderLinkSection />
 
@@ -1066,6 +1052,14 @@ function SettingsPage() {
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
                 </div>
+                {deviceCount !== null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("الأجهزة")}</span>
+                    <span className="text-xs tabular-nums" dir="ltr">
+                      {deviceCount}
+                    </span>
+                  </div>
+                )}
               </div>
             </Section>
           </>

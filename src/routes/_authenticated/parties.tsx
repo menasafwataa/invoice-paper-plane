@@ -89,7 +89,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
   component: PartiesPage,
 });
 
-const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
+const EMPTY = { name: "", code: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
 
 type PartySort = "name" | "recent" | "owedDesc" | "owedAsc";
 const SORTS: Array<[PartySort, string]> = [
@@ -139,6 +139,7 @@ function PartiesPage() {
     setEditing(p);
     setForm({
       name: p.name,
+      code: p.code ?? "",
       phone: p.phone ?? "",
       address: p.address ?? "",
       opening: Number(p.opening_balance),
@@ -158,6 +159,7 @@ function PartiesPage() {
       // A rep cannot set the opening balance or credit limit: leave them out so a save never overwrites them.
       const payload = {
         name: form.name.trim(),
+        code: form.code.trim() || null,
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         ...(isAdmin ? { opening_balance: form.opening } : {}),
@@ -514,6 +516,13 @@ function PartiesPage() {
               placeholder={t("الاسم *")}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <Input
+              placeholder={t("الكود (اختياري)")}
+              inputMode="numeric"
+              dir="ltr"
+              value={form.code}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
             />
             <Input
               placeholder={t("رقم الهاتف")}

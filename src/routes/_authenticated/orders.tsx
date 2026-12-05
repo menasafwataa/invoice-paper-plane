@@ -197,7 +197,7 @@ function Orders() {
         back
         title={t("طلبيات")}
         actions={
-          <Button size="sm" className="gbtn gap-1" onClick={() => { setEditing(null); setOpen(true); }}>
+          <Button size="sm" className="gbtn gap-1" onClick={() => { void navigate({ to: "/new-order" as never }); }}>
             <Plus className="size-4" /> {t("جديدة")}
           </Button>
         }

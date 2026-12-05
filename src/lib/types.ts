@@ -52,6 +52,8 @@ export interface Party {
   /** Max allowed outstanding balance for a customer (0 = no limit). */
   credit_limit?: number | null;
   name: string;
+  /** كود الحساب اللي بيتكتب بإيده (مثال 13136)؛ فاضي يعني مفيش كود. */
+  code?: string | null;
   phone: string | null;
   address: string | null;
   opening_balance: number;
