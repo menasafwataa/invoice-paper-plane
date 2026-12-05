@@ -1,0 +1,1 @@
+import{d as e,p as t}from"./i18n-DeosYyb5.js";import{t as n}from"./offline-errors-KumtVu1r.js";import{t as r}from"./invoice._id-BonOGzAa.js";import{t as i}from"./RouteError-CDkp-_Np.js";var a=t();function o({error:t,reset:o}){let s=e();return t instanceof n?(0,a.jsx)(r,{error:t,onRetry:()=>{s.invalidate(),o()}}):(0,a.jsx)(i,{error:t,reset:o})}export{o as errorComponent};
