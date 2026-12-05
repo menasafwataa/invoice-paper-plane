@@ -487,6 +487,11 @@ function NewInvoice() {
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState("");
   const [lookupProductId, setLookupProductId] = useState<string | null>(null);
+  /** The line he tapped: تعديل / حذف / إلغاء, the way he does it on his old app. */
+  const [rowMenu, setRowMenu] = useState<number | null>(null);
+  const [rowEdit, setRowEdit] = useState(false);
+  const [rowQty, setRowQty] = useState("");
+  const [rowPrice, setRowPrice] = useState("");
   const [lookupSearched, setLookupSearched] = useState(false);
   /**
    * The purchase history lives on the invoice lines, and the invoice list in memory is headers only:
@@ -869,7 +874,13 @@ function NewInvoice() {
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
           <b className={balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}>{formatMoney(balance)} {balanceSide(balance, isPurchase)}</b>
-          {items.length > 0 && <span className="text-muted-foreground"> • {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)} {balanceSide(balanceAfter, isPurchase)}</span>}
+          {items.length > 0 && (
+            <span className="text-muted-foreground">
+              {" • "}
+              {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)} {balanceSide(balanceAfter, isPurchase)}
+              {cashMode && <span className="text-[10px]"> ({t("مدفوعة نقداً — الرصيد زي ما هو")})</span>}
+            </span>
+          )}
         </p>
       )}
       {!noParty && partyName.trim() && !exact && (
@@ -970,7 +981,16 @@ function NewInvoice() {
             // Selling at or below what the item cost: shown on the line while he types. Never blocks.
             const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
             return (
-              <tr key={`${it.product_id}-${idx}`} className="align-middle">
+              <tr
+                key={`${it.product_id}-${idx}`}
+                className="align-middle"
+                onClick={(e) => {
+                  const el = e.target as HTMLElement;
+                  if (el.closest("input,button,select,textarea")) return;
+                  setRowEdit(false);
+                  setRowMenu(idx);
+                }}
+              >
                 <td>
                   <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
                     <Trash2 className="mx-auto size-4" />
@@ -1168,7 +1188,7 @@ function NewInvoice() {
               setLookupSearched(true);
             }}
           >
-            <div className="relative flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <span className="shrink-0 text-xs font-bold">{t("اسم الصنف")}</span>
               <Input
                 className="h-11 flex-1"
@@ -1180,27 +1200,28 @@ function NewInvoice() {
                 }}
                 placeholder={t("اسم الصنف")}
               />
-              {lookupMatches.length > 0 && (
-                <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-                  {lookupMatches.map((p) => (
-                    <li key={p.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLookupQuery(p.name);
-                          setLookupProductId(p.id);
-                          setLookupSearched(true);
-                        }}
-                        className="flex w-full items-center justify-between gap-2 border-b border-border px-3 py-2 text-start last:border-0 hover:bg-secondary"
-                      >
-                        <span className="truncate text-sm font-semibold">{p.name}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(p.sale_price)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
+            {/* The list takes its own room under the field instead of floating over the buttons:
+                a suggestion he cannot tap because بحث is on top of it is worse than no list. */}
+            {lookupMatches.length > 0 && (
+              <ul className="mt-2 max-h-40 overflow-auto rounded-xl border border-border bg-card">
+                {lookupMatches.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLookupQuery(p.name);
+                        setLookupProductId(p.id);
+                        setLookupSearched(true);
+                      }}
+                      className="w-full truncate border-b border-border px-3 py-2.5 text-start text-sm font-semibold last:border-0 hover:bg-secondary"
+                    >
+                      {p.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-3 flex items-center justify-between gap-3">
               <Button type="submit" className="gbtn h-11 w-32">
                 {t("بحث")}
@@ -1229,6 +1250,91 @@ function NewInvoice() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* A tap on a line offers its three actions: no hunting for the small icons on the row. */}
+      <Dialog
+        open={rowMenu !== null}
+        onOpenChange={(v) => {
+          if (!v) {
+            setRowMenu(null);
+            setRowEdit(false);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-xl p-4">
+          {rowMenu !== null && items[rowMenu] ? (
+            <>
+              <DialogTitle className="text-center text-base font-bold">{items[rowMenu].product_name}</DialogTitle>
+              <p className="text-center text-sm text-muted-foreground">
+                {formatMoney(items[rowMenu].qty)} {items[rowMenu].unit} — {formatMoney(items[rowMenu].total)}
+              </p>
+              {rowEdit && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="lbl">{t("الكمية")}</p>
+                    <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowQty} onChange={(e) => setRowQty(e.target.value)} aria-label={t("الكمية")} />
+                  </div>
+                  <div>
+                    <p className="lbl">{t("السعر")}</p>
+                    <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowPrice} onChange={(e) => setRowPrice(e.target.value)} aria-label={t("السعر")} />
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                {rowEdit ? (
+                  <>
+                    <Button
+                      className="gbtn h-11 flex-1"
+                      onClick={() => {
+                        const idx = rowMenu;
+                        if (idx === null) return;
+                        setQty(idx, parseNumber(rowQty));
+                        setPrice(idx, parseNumber(rowPrice));
+                        setRowEdit(false);
+                        setRowMenu(null);
+                      }}
+                    >
+                      {t("حفظ")}
+                    </Button>
+                    <Button variant="outline" className="h-11 flex-1" onClick={() => setRowEdit(false)}>
+                      {t("إلغاء")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      className="gbtn h-11 flex-1"
+                      onClick={() => {
+                        const it = rowMenu === null ? null : items[rowMenu];
+                        setRowQty(String(it?.qty ?? 0));
+                        setRowPrice(String(it?.price ?? 0));
+                        setRowEdit(true);
+                      }}
+                    >
+                      {t("تعديل")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-11 flex-1 border-destructive text-destructive"
+                      onClick={() => {
+                        const idx = rowMenu;
+                        if (idx !== null) setItems((cur) => cur.filter((_, i) => i !== idx));
+                        setRowMenu(null);
+                        setRowEdit(false);
+                      }}
+                    >
+                      {t("حذف")}
+                    </Button>
+                    <Button variant="ghost" className="h-11 flex-1" onClick={() => setRowMenu(null)}>
+                      {t("إلغاء")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : null}
         </DialogContent>
       </Dialog>
 
