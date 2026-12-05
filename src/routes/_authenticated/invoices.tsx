@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
@@ -79,6 +79,7 @@ export function localDay(iso: string | Date): string {
 const FIRST_PAGE = 300;
 
 function InvoicesPage() {
+  const navigate = useNavigate();
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
@@ -221,8 +222,14 @@ function InvoicesPage() {
             <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button asChild size="icon" className="shrink-0 rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
-              <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
+            {/* زرار حقيقي بينادي التنقل، مش لينك جوه زرار. */}
+            <Button
+              size="icon"
+              className="shrink-0 rounded-xl"
+              aria-label={t("فاتورة بيع جديدة")}
+              onClick={() => void navigate({ to: "/new-invoice", search: { type: "sale" } as never })}
+            >
+              <Plus className="size-5" />
             </Button>
           </div>
         }
