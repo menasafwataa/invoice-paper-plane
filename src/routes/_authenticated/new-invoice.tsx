@@ -1445,7 +1445,11 @@ function NewInvoice() {
             <Row label={t("اجمالي الفاتورة")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(total)} /></Row>
             {isSale && !isQuote && (
               <Row label={t("نوع الفاتورة")}>
-                <span className={`rounded-lg px-4 py-1.5 text-sm font-bold text-white ${saleKind === "credit" ? "bg-blue-600" : "bg-[#5b8c2a]"}`}>{saleKind === "credit" ? t("آجل") : t("نقدي")}</span>
+                {/* The one place the type is set, so both choices are always visible and one tap switches. */}
+                <span className="flex gap-1.5">
+                  <Button type="button" size="chip" variant={saleKind === "cash" ? "chipActive" : "chip"} onClick={() => { setSaleKind("cash"); setMethod("cash"); }}>{t("نقدي")}</Button>
+                  <Button type="button" size="chip" variant={saleKind === "credit" ? "chipActive" : "chip"} onClick={() => { setSaleKind("credit"); setMethod("credit"); }}>{t("آجل")}</Button>
+                </span>
               </Row>
             )}
             {type === "purchase" && (
