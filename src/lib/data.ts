@@ -1132,6 +1132,12 @@ export async function deleteOrder(id: string) {
   if (error) throw error;
 }
 
+/** A cancelled order keeps its place in the list but stops counting as work still waiting. */
+export async function cancelOrder(id: string) {
+  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id);
+  if (error) throw error;
+}
+
 /**
  * An order that was delivered becomes a sale invoice with the same items and prices - the one moment
  * an order touches stock and the customer's account. The order keeps its number and remembers which
@@ -1292,6 +1298,8 @@ export interface CompanyInfo {
   /** Manager notification thresholds (admins only). */
   notify_invoice_over?: number | null;
   notify_discount_pct?: number | null;
+  /** Owner only: the install counter row is readable and its screen is reachable. */
+  show_install_stats?: boolean;
 }
 
 // company_members / companies are not in the generated Database types yet, so cast.
@@ -1310,14 +1318,14 @@ export const teamQuery = () =>
       const me = members.find((m) => m.user_id === uid) ?? null;
       let company: CompanyInfo | null = null;
       if (me) {
-        const { data: c } = await fromAny("companies").select("id, name, notify_invoice_over, notify_discount_pct").eq("id", me.company_id).maybeSingle();
+        const { data: c } = await fromAny("companies").select("id, name, notify_invoice_over, notify_discount_pct, show_install_stats").eq("id", me.company_id).maybeSingle();
         let codes: { rep_code: string; manager_code: string } | null = null;
         if (me.role === "owner" || me.role === "manager") {
           const { data: jc } = await fromAny("company_join_codes").select("rep_code, manager_code").eq("company_id", me.company_id).maybeSingle();
           if (jc) codes = { rep_code: String(jc.rep_code), manager_code: String(jc.manager_code) };
         }
-        const row = c as { id: string; name: string | null; notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
-        if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null };
+        const row = c as { id: string; name: string | null; notify_invoice_over?: number | null; notify_discount_pct?: number | null; show_install_stats?: boolean | null } | null;
+        if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null, show_install_stats: row.show_install_stats === true };
       }
       return { me, members, company };
     }, { me: null, members: [], company: null }),

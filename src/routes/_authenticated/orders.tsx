@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, PackageSearch, Plus, Trash2, Truck } from "lucide-react";
-import { addWantedItem, deleteOrder, orderToInvoice, ordersQuery, partiesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import { CalendarDays, Check, PackageSearch, Plus, Trash2, Truck, X } from "lucide-react";
+import { addWantedItem, cancelOrder, deleteOrder, orderToInvoice, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -41,8 +42,23 @@ function maskDate(text: string): string {
 
 const statusLabel = (o: Order) => (o.status === "done" ? t("اتعملت فاتورة") : o.status === "canceled" ? t("ملغية") : t("مفتوحة"));
 
+/** The four states he asked to see, in the order he thinks about them. */
+const ORDER_FILTERS = [
+  { key: "all", label: "الكل" },
+  { key: "open", label: "لسه" },
+  { key: "done", label: "تمت" },
+  { key: "canceled", label: "ملغية" },
+] as const;
+
+type OrderFilter = (typeof ORDER_FILTERS)[number]["key"];
+
+/** Done is what conversion produces; cancelled is its own state, never counted as still waiting. */
+const orderState = (o: Order): "open" | "done" | "canceled" =>
+  o.status === "canceled" ? "canceled" : o.invoice_id || o.status === "done" ? "done" : "open";
+
 function Orders() {
   const { data: orders } = useSuspenseQuery(ordersQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
@@ -52,9 +68,15 @@ function Orders() {
   const [editing, setEditing] = useState<Order | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [filter, setFilter] = useState<OrderFilter>("all");
 
   const s = search.trim().toLowerCase();
-  const list = orders.filter((o) => !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s));
+  const counts = { all: orders.length, open: 0, done: 0, canceled: 0 };
+  for (const o of orders) counts[orderState(o)] += 1;
+  const list = orders.filter((o) => {
+    if (filter !== "all" && orderState(o) !== filter) return false;
+    return !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s);
+  });
 
   const convert = async (o: Order) => {
     if (o.invoice_id) {
@@ -68,9 +90,23 @@ function Orders() {
       await qc.invalidateQueries();
       toast.success(t("اتعملت فاتورة {n}", { n: invoiceNo(inv.number) }));
       // Opens like any other invoice, and the payment is recorded there with «دفع».
-      navigate({ to: "/invoice/$id", params: { id: inv.id } });
+      navigate({ to: "/invoice/$id", params: { id: inv.id }, resetScroll: true });
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t("تعذر تحويل الطلبية"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancel = async (o: Order) => {
+    if (!window.confirm(t("إلغاء الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
+    setBusy(o.id);
+    try {
+      await cancelOrder(o.id);
+      await qc.invalidateQueries({ queryKey: ["orders"] });
+      toast.success(t("اتلغت الطلبية"));
+    } catch {
+      toast.error(t("تعذر الإلغاء"));
     } finally {
       setBusy(null);
     }
@@ -87,7 +123,7 @@ function Orders() {
   };
 
   return (
-    <div>
+    <div className="-mx-4 min-h-screen bg-orders px-4 pb-6">
       <PageHeader
         back
         title={t("طلبيات")}
@@ -98,23 +134,45 @@ function Orders() {
         }
       />
       <div className="space-y-2">
+        <div className="flex flex-wrap gap-1.5">
+          {ORDER_FILTERS.map((f) => (
+            <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>
+              {t(f.label)} {counts[f.key]}
+            </Button>
+          ))}
+        </div>
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث برقم الطلبية أو الاسم")} />
-        {list.map((o) => (
-          <div key={o.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+        {list.map((o) => {
+          // An order that became an invoice is finished work: it stays in the list, faded, with a
+          // tick on it, so he can tell at a glance what is still waiting and what already moved.
+          const done = orderState(o) === "done";
+          const canceled = orderState(o) === "canceled";
+          return (
+          <div key={o.id} className={`rounded-xl border p-3.5 shadow-card ${done || canceled ? "border-dashed border-border bg-secondary/40" : "border-border bg-card"}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-sm font-bold">{invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}</p>
+                <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>{invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}</p>
                 <p className="text-xs text-muted-foreground">
                   {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))}
                 </p>
               </div>
-              <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${o.status === "open" ? "bg-primary-soft text-primary" : "bg-secondary text-muted-foreground"}`}>{statusLabel(o)}</span>
+              {done ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                  <Check className="size-3" /> {t("اتعملت فاتورة")}
+                </span>
+              ) : canceled ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-destructive/80">
+                  <X className="size-3" /> {t("ملغية")}
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
+              )}
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { setEditing(o); setOpen(true); }}>
                 <CalendarDays className="size-3.5" /> {t("تعديل")}
               </Button>
-              {o.status === "open" ? (
+              {orderState(o) === "open" ? (
                 <Button size="sm" className="gbtn h-8 gap-1" disabled={busy === o.id} onClick={() => void convert(o)}>
                   <Truck className="size-3.5" /> {busy === o.id ? t("...") : t("حوّلها فاتورة")}
                 </Button>
@@ -123,12 +181,18 @@ function Orders() {
                   <Check className="size-3.5" /> {t("الفاتورة")}
                 </Link>
               ) : null}
+              {orderState(o) === "open" ? (
+                <Button size="sm" variant="outline" className="h-8 gap-1" disabled={busy === o.id} onClick={() => void cancel(o)}>
+                  <X className="size-3.5" /> {t("إلغاء الطلبية")}
+                </Button>
+              ) : null}
               <Button size="sm" variant="ghost" className="h-8 gap-1 text-destructive" onClick={() => void remove(o)}>
                 <Trash2 className="size-3.5" /> {t("حذف")}
               </Button>
             </div>
           </div>
-        ))}
+          );
+        })}
         {list.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
       </div>
       <OrderEditor
@@ -137,6 +201,7 @@ function Orders() {
         order={editing}
         products={products}
         customers={customers}
+        pricingMode={settings?.pricing_mode ?? "party"}
         onClose={() => setOpen(false)}
         onSaved={() => { setOpen(false); void qc.invalidateQueries({ queryKey: ["orders"] }); void qc.invalidateQueries({ queryKey: ["wanted"] }); }}
       />
@@ -149,6 +214,7 @@ function OrderEditor({
   order,
   products,
   customers,
+  pricingMode,
   onClose,
   onSaved,
 }: {
@@ -156,6 +222,7 @@ function OrderEditor({
   order: Order | null;
   products: Product[];
   customers: Array<{ id: string; name: string; phone?: string | null }>;
+  pricingMode: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -173,11 +240,19 @@ function OrderEditor({
     ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6)
     : [];
 
+  // The same two things the invoice line carries: what the item cost (so a line at or below cost is
+  // marked) and what this customer paid for it last time (so the price starts where it ended).
+  const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
+  const { data: partyInvoiceRows = [] } = useQuery({ ...partyInvoicesQuery(customerId ?? ""), enabled: !!customerId });
+  const lastPrices = useMemo(
+    () => (customerId && pricingMode === "party" ? lastPartyPrices(customerId, partyInvoiceRows, ["cash_sale", "credit_sale"]) : new Map<string, number>()),
+    [customerId, pricingMode, partyInvoiceRows],
+  );
+  const priceFor = (p: Product) => lastPrices.get(p.id) ?? (Number(p.sale_price) || 0);
+
   const addProduct = (p: Product) => {
-    setItems((list) => [
-      ...list,
-      { product_id: p.id, product_name: p.name, unit: p.unit, qty: 1, price: Number(p.sale_price) || 0, discount: 0, unit_factor: 1, total: Number(p.sale_price) || 0 },
-    ]);
+    const price = priceFor(p);
+    setItems((list) => [...list, { product_id: p.id, product_name: p.name, unit: p.unit, qty: 1, price, discount: 0, unit_factor: 1, total: price }]);
     setPick("");
   };
 
@@ -243,7 +318,7 @@ function OrderEditor({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-h-[85vh] max-w-sm overflow-y-auto">
+      <DialogContent className="max-h-[85vh] max-w-sm overflow-y-auto bg-orders">
         <DialogHeader className="text-start sm:text-start"><DialogTitle>{order ? t("تعديل طلبية {n}", { n: invoiceNo(order.number) }) : t("طلبية جديدة")}</DialogTitle></DialogHeader>
         <div className="space-y-2.5">
           <div>
@@ -279,7 +354,8 @@ function OrderEditor({
               <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-border">
                 {found.map((p) => (
                   <button key={p.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => addProduct(p)}>
-                    {p.name} — {formatMoney(Number(p.sale_price) || 0)}
+                    {p.name} — {formatMoney(priceFor(p))}
+                    {lastPrices.get(p.id) != null ? <span className="ms-1 text-[10px] text-muted-foreground">({t("آخر سعر")})</span> : null}
                   </button>
                 ))}
               </div>
@@ -291,18 +367,33 @@ function OrderEditor({
             ) : null}
           </div>
           <div className="space-y-1">
-            {items.map((it, idx) => (
+            {items.map((it, idx) => {
+              const warn = priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0);
+              const last = it.product_id ? lastPrices.get(it.product_id) : undefined;
+              return (
               <button
                 key={`${it.product_id ?? it.product_name}-${idx}`}
                 type="button"
                 className="flex w-full items-center gap-2 rounded-lg border border-border px-2 py-2 text-start"
                 onClick={() => { setRowMenu(idx); setRowEdit(false); }}
               >
-                <span className="min-w-0 flex-1 truncate text-sm">{it.product_name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{it.product_name}</span>
+                  {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} {formatMoney(last)}</span> : null}
+                </span>
+                {warn ? (
+                  <span
+                    className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-[10px] font-bold text-destructive"
+                    title={t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) })}
+                  >
+                    !
+                  </span>
+                ) : null}
                 <span className="text-xs text-muted-foreground tabular-nums">{formatMoney(Number(it.qty))} × {formatMoney(Number(it.price))}</span>
                 <span className="w-16 text-end text-sm font-semibold tabular-nums">{formatMoney(Number(it.total) || 0)}</span>
               </button>
-            ))}
+              );
+            })}
             {items.length === 0 ? <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش أصناف لسه")}</p> : null}
           </div>
           <div>
@@ -342,7 +433,16 @@ function OrderEditor({
                             const idx = rowMenu;
                             if (idx === null) return;
                             setQty(idx, Number(rowQty.replace(/[^\d.]/g, "")) || 0);
-                            setPrice(idx, Number(rowPrice.replace(/[^\d.]/g, "")) || 0);
+                            const price = Number(rowPrice.replace(/[^\d.]/g, "")) || 0;
+                            setPrice(idx, price);
+                            const it = items[idx];
+                            const warn = it ? priceVsCost(price, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
+                            if (warn) {
+                              toast.warning(
+                                t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),
+                                { id: "price-below-cost", duration: 2000 },
+                              );
+                            }
                             setRowEdit(false);
                             setRowMenu(null);
                           }}
