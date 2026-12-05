@@ -228,6 +228,63 @@ export const productMovementsQuery = (productId: string) =>
     },
   });
 
+/**
+ * What one item cost him, from supplier invoices, and from whom. Asked one item at a time on purpose:
+ * his history is ten thousand invoices and sixty thousand lines, and loading all of it to answer a
+ * question about one item is what made the price lookup hang. The server narrows by item id when the
+ * line carries one, and by the first word of the name otherwise, because restored lines came in with
+ * a name and no id; the caller matches the rest of the words.
+ */
+export interface PurchaseLineRow {
+  product_name: string;
+  product_id: string | null;
+  price: number;
+  created_at: string;
+  party_name: string | null;
+}
+
+export async function fetchPurchaseLines(productId: string | null, name: string, limit = 200): Promise<PurchaseLineRow[]> {
+  const words = name
+    .toLowerCase()
+    .replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627")
+    .replace(/\u0629/g, "\u0647")
+    .replace(/\u0649/g, "\u064a")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((w) => w.length >= 2);
+  const first = (words[0] ?? "").replace(/[%,()]/g, "");
+  let q = supabase
+    .from("invoice_items")
+    .select("product_name, product_id, price, created_at, invoices!inner(invoice_type, party_name, created_at)")
+    .eq("invoices.invoice_type", "purchase")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (productId && first) q = q.or(`product_id.eq.${productId},product_name.ilike.%${first}%`);
+  else if (productId) q = q.eq("product_id", productId);
+  else if (first) q = q.ilike("product_name", `%${first}%`);
+  else return [];
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []).map((r) => {
+    const row = r as unknown as {
+      product_name: string | null;
+      product_id: string | null;
+      price: number | null;
+      created_at: string;
+      invoices: { party_name: string | null; created_at: string } | null;
+    };
+    return {
+      product_name: row.product_name ?? "",
+      product_id: row.product_id,
+      price: Number(row.price) || 0,
+      created_at: row.invoices?.created_at ?? row.created_at,
+      party_name: row.invoices?.party_name ?? null,
+    };
+  });
+}
+
 /** Invoices WITH their lines - only for screens that really need lines (reports, editing an invoice). */
 export const invoicesFullQuery = () =>
   queryOptions({

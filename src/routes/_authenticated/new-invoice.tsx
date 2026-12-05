@@ -10,7 +10,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { customerCreditStatus, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesFullQuery, invoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -498,7 +498,19 @@ function NewInvoice() {
    * the lines of the last 90 days are fetched on demand. The lookup used to read the headers, so it
    * answered «مفيش مشتريات» for every item. It now asks for the lines as soon as the box opens.
    */
-  const { data: lookupInvoices, isLoading: lookupLoading, isError: lookupFailed } = useQuery({ ...invoicesFullQuery(), enabled: lookupOpen });
+  const lookupWords = useMemo(() => nameKey(lookupQuery).split(" ").filter(Boolean), [lookupQuery]);
+  /**
+   * One item at a time. The box used to pull every purchase invoice with its lines, and on his
+   * restored history (ten thousand invoices, sixty thousand lines) that never came back: the modal
+   * sat on «يتم تحميل فواتير الشراء». Nothing is fetched until an item is chosen, then only that
+   * item's supplier lines, capped at two hundred.
+   */
+  const { data: lookupLines, isLoading: lookupLoading, isError: lookupFailed } = useQuery({
+    queryKey: ["purchase_lines", lookupProductId, lookupWords.join(" ")],
+    enabled: lookupSearched && (!!lookupProductId || lookupWords.join(" ").length >= 2),
+    staleTime: 60_000,
+    queryFn: () => fetchPurchaseLines(lookupProductId, lookupQuery),
+  });
 
   /** What is on the form right now, shaped like a saved invoice, so print and PDF can read it. */
   const draftInvoice = (): Invoice =>
@@ -583,26 +595,22 @@ function NewInvoice() {
    * Newest first, and the date reads the way it does on the paper: dd-mm-yyyy.
    */
   const purchaseRows = useMemo(() => {
-    const words = nameKey(lookupQuery).split(" ").filter(Boolean);
-    if (words.length === 0 && !lookupProductId) return [] as Array<{ party: string; when: string; date: string; price: number }>;
     const rows: Array<{ party: string; when: string; date: string; price: number }> = [];
+    if (!lookupLines) return rows;
     const pad = (n: number) => String(n).padStart(2, "0");
-    for (const inv of lookupInvoices ?? lineInvoices) {
-      if (inv.invoice_type !== "purchase") continue;
-      const day = new Date(inv.created_at);
+    for (const it of lookupLines) {
+      const stored = nameKey(it.product_name ?? "");
+      const sameItem = !!lookupProductId && it.product_id === lookupProductId;
+      // Every word he typed appears in the stored name, in any order: a restored line says
+      // «كبد وقوانص البسمة» where his item says «البسمة كبد وقوانص».
+      const sameName = lookupWords.length > 0 && lookupWords.every((w) => stored.includes(w));
+      if (!sameItem && !sameName) continue;
+      const day = new Date(it.created_at);
       const date = `${pad(day.getDate())}-${pad(day.getMonth() + 1)}-${day.getFullYear()}`;
-      for (const it of inv.invoice_items ?? []) {
-        const stored = nameKey(it.product_name ?? "");
-        const sameItem = !!lookupProductId && it.product_id === lookupProductId;
-        // Every word he typed appears in the stored name, in any order: a restored line says
-        // «كبد وقوانص البسمة» where his item says «البسمة كبد وقوانص».
-        const sameName = words.length > 0 && words.every((w) => stored.includes(w));
-        if (!sameItem && !sameName) continue;
-        rows.push({ party: inv.party_name ?? "", when: inv.created_at, date, price: Number(it.price) || 0 });
-      }
+      rows.push({ party: it.party_name ?? "", when: it.created_at, date, price: it.price });
     }
     return rows.sort((a, b) => (a.when < b.when ? 1 : -1));
-  }, [lookupQuery, lookupProductId, lookupInvoices, lineInvoices]);
+  }, [lookupLines, lookupProductId, lookupWords]);
 
   /**
    * The item the lookup is about, so an item with no supplier invoice still answers with the price
@@ -1224,7 +1232,7 @@ function NewInvoice() {
             </div>
             {/* The list takes its own room under the field instead of floating over the buttons:
                 a suggestion he cannot tap because بحث is on top of it is worse than no list. */}
-            {lookupMatches.length > 0 && (
+            {lookupMatches.length > 0 && !lookupProductId && (
               <ul className="mt-2 max-h-40 overflow-auto rounded-xl border border-border bg-card">
                 {lookupMatches.map((p) => (
                   <li key={p.id}>
@@ -1254,9 +1262,7 @@ function NewInvoice() {
           </form>
           {lookupSearched && (
             <div className="max-h-[45vh] overflow-y-auto">
-              {lookupLoading ? (
-                <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("بيتم تحميل فواتير الشراء…")}</p>
-              ) : purchaseRows.length === 0 ? (
+              {purchaseRows.length === 0 ? (
                 <div className="rounded-lg bg-muted px-3 py-2 text-xs">
                   {lookupFailed && (
                     <p className="mb-1 font-bold text-destructive">{t("مش قادر أجيب فواتير الشراء دلوقتي — جرب تاني لما الشبكة ترجع.")}</p>
@@ -1268,11 +1274,12 @@ function NewInvoice() {
                       </p>
                       <p className="mt-1 text-muted-foreground">{t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}</p>
                     </>
-                  ) : (
+                  ) : lookupLoading ? null : (
                     <p className="text-muted-foreground">
                       {t("مفيش فواتير شراء من موردين للصنف ده، ومفيش سعر شراء مسجل عليه. سجّل سعر الشراء من شاشة الأصناف.")}
                     </p>
                   )}
+                  {lookupLoading && <p className="mt-1 text-[11px] text-muted-foreground">{t("بيتم تحميل فواتير الشراء…")}</p>}
                 </div>
               ) : (
                 <ul className="divide-y divide-border">
