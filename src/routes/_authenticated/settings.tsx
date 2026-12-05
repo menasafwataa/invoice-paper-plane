@@ -251,7 +251,7 @@ function NotifySection() {
       </Button>
       {(company as unknown as { show_install_stats?: boolean } | null)?.show_install_stats ? (
         <Link to="/install-stats" className="block text-sm font-semibold text-primary">
-          {t("إحصائيات التثبيت")}
+          {t("الأجهزة")}
         </Link>
       ) : null}
     </section>
