@@ -7,7 +7,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
-import { NotAllowedError, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment } from "@/lib/types";
@@ -62,6 +62,7 @@ function Statement() {
   const invoices = useInvoicesWithPending();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
   const payments = usePaymentsWithPending();
+  const { data: cheques } = useSuspenseQuery(chequesQuery());
   const invoicesMissing = useNotLoaded("invoices");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
@@ -89,7 +90,7 @@ function Statement() {
       </div>
     );
   }
-  const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType), from, to);
+  const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to);
   const balance = rows.at(-1)?.balance ?? 0;
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
@@ -136,7 +137,7 @@ function Statement() {
 
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
-    rows.map((r) => `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
@@ -307,11 +308,15 @@ function Statement() {
           const body = (
             <>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{r.label}</p>
+                <p className={r.info ? "text-sm font-semibold text-muted-foreground" : "truncate text-sm font-semibold"}>{r.label}</p>
                 {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
               </div>
-              <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
-              <span className="w-20 text-end text-sm font-semibold">{formatMoney(r.balance)}</span>
+              {r.info ? (
+                <span className="text-sm font-bold text-muted-foreground">—</span>
+              ) : (
+                <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
+              )}
+              <span className={`w-20 text-end text-sm font-semibold ${r.info ? "text-muted-foreground" : ""}`}>{formatMoney(r.balance)}</span>
             </>
           );
           const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";

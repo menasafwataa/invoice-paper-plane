@@ -75,6 +75,7 @@ import {
   type Product,
 } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
+import { DateField } from "@/components/app/DateField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import type { VoiceOrder } from "@/lib/voice-order";
@@ -527,6 +528,13 @@ function NewInvoice() {
     [products],
   );
   const today = new Date().toISOString().slice(0, 10);
+  /** The day written on the invoice. A new invoice can be dated back; an existing one keeps its own day. */
+  const [invDate, setInvDate] = useState<string>(() => {
+    const src = (editing ?? source ?? copying)?.created_at;
+    if (!src) return today;
+    const d = new Date(src);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   useEffect(() => {
     if (!isSale || editing) return;
     const next = applyPromotions(items, promos, promoUnits, today);
@@ -1351,6 +1359,8 @@ function NewInvoice() {
         notes: [notes.trim(), methodLabel].filter(Boolean).join(" — ") || null,
         ref_invoice_id: source?.id ?? null,
         warehouse_id: warehouseId || null,
+        // Only a new invoice takes a picked day: update_invoice keeps the original one.
+        ...(editing ? {} : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
       };
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
@@ -1624,12 +1634,22 @@ function NewInvoice() {
         )}
         <div>
           <p className="lbl">{t("التاريخ")}</p>
-          <Input
-            className="h-11 w-36 text-center text-muted-foreground"
-            readOnly
-            value={today}
-            aria-label={t("التاريخ")}
-          />
+          {editing ? (
+            <Input
+              className="h-11 w-36 text-center text-muted-foreground"
+              readOnly
+              value={invDate.split("-").reverse().join("/")}
+              aria-label={t("التاريخ")}
+            />
+          ) : (
+            <DateField
+              id="inv-date"
+              className="h-11 w-36 justify-center text-center"
+              value={invDate}
+              onChange={setInvDate}
+              aria-label={t("التاريخ")}
+            />
+          )}
         </div>
       </div>
       {!noParty && selected && (
@@ -1852,6 +1872,24 @@ function NewInvoice() {
                         {t("آخر سعر للعميل")}: {formatMoney(last)} — {t("دوس تحطه")}
                       </button>
                     );
+                  })()}
+                  {(() => {
+                    // فاتورة شراء: السعر جاي منين — مرجع صغير هادي، عشان يبقى عارف الرقم ده من إيه قبل ما يحفظ.
+                    if (!isPurchase || !it.product_id) return null;
+                    const price = Number(it.price) || 0;
+                    const lastBuy = partyPrices.get(it.product_id);
+                    const cost = Number(prod?.cost_price) || 0;
+                    if (lastBuy !== undefined && Math.abs(lastBuy - price) < 0.005)
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("آخر سعر من التاجر ده:")} {formatMoney(lastBuy)}
+                        </p>
+                      );
+                    if (cost > 0 && Math.abs(cost - price) < 0.005)
+                      return <p className="mt-1 text-[11px] text-muted-foreground">{t("سعر التكلفة المسجل على الصنف")}</p>;
+                    if (!(price > 0))
+                      return <p className="mt-1 text-[11px] text-muted-foreground">{t("سجّل سعر الشراء من شاشة الأصناف")}</p>;
+                    return null;
                   })()}
                   {it.promo_name && (
                     <p

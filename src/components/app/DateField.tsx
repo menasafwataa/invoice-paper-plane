@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { CalendarDays } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -20,10 +21,40 @@ type Props = {
  *
  * A native date input is painted by the phone in the system language, so on an Arabic phone it
  * shows ٢٠٢٦/١٢/٢٣ — and hiding only its text leaves stale digits behind on some WebViews. So the
- * native input is made fully invisible and used only as the tap target that opens the phone's own
+ * native input is made fully invisible and used only as the thing that opens the phone's own
  * picker, while the visible box below draws the date ourselves in Latin digits.
+ *
+ * The tap goes to the visible box, not to the invisible input: an invisible input is a tap target
+ * some Android WebViews ignore, which is how «بدوس على التاريخ ومش بيفتح حاجة» happened. The box
+ * opens the picker itself (`showPicker`), with focus + click as the fallback for older WebViews.
  */
 export function DateField({ value, onChange, mode = "date", id, className, wrapperClassName, overlayClassName, ...rest }: Props) {
+  const ref = useRef<HTMLInputElement>(null);
+
+  const openPicker = () => {
+    const el = ref.current;
+    if (!el || el.disabled) return;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+    const picker = (el as HTMLInputElement & { showPicker?: () => void }).showPicker;
+    if (typeof picker === "function") {
+      try {
+        picker.call(el);
+        return;
+      } catch {
+        // Older WebView: fall through to a click on the input, which opens its own dialog.
+      }
+    }
+    try {
+      el.click();
+    } catch {
+      // Nothing else to try: the field still accepts a typed value.
+    }
+  };
+
   const parts = (value || "").split("-");
   const shown =
     mode === "month"
@@ -37,9 +68,18 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
   return (
     <div className={cn("relative", wrapperClassName)} dir="ltr">
       <div
-        aria-hidden="true"
+        role="button"
+        tabIndex={0}
+        aria-label={rest["aria-label"]}
+        onClick={openPicker}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openPicker();
+          }
+        }}
         className={cn(
-          "flex h-9 w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-1 text-base shadow-sm md:text-sm",
+          "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 py-1 text-base shadow-sm md:text-sm",
           !shown && "text-muted-foreground",
           "focus-within:ring-1 focus-within:ring-ring",
           className,
@@ -50,11 +90,13 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
         <CalendarDays className="size-4 shrink-0 opacity-70" />
       </div>
       <Input
+        ref={ref}
         id={id}
         type={mode}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        tabIndex={-1}
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
         {...rest}
       />
     </div>
