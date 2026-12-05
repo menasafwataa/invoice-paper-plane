@@ -24,6 +24,24 @@ create table if not exists public.cheques (
   created_at timestamptz not null default now()
 );
 
+-- Self-healing: if an older copy of this table already exists, "create table if not exists" above
+-- skipped it, so add any column the app writes but the table is missing. Safe to run any number of times.
+alter table public.cheques add column if not exists user_id uuid default auth.uid();
+alter table public.cheques add column if not exists company_id uuid default public.my_company_id();
+alter table public.cheques add column if not exists created_by uuid default auth.uid();
+alter table public.cheques add column if not exists customer_id uuid references public.customers(id) on delete cascade;
+alter table public.cheques add column if not exists customer_name text;
+alter table public.cheques add column if not exists amount numeric;
+alter table public.cheques add column if not exists cheque_number text;
+alter table public.cheques add column if not exists bank text;
+alter table public.cheques add column if not exists due_date date;
+alter table public.cheques add column if not exists status text default 'pending';
+alter table public.cheques add column if not exists collected_at timestamptz;
+alter table public.cheques add column if not exists returned_at timestamptz;
+alter table public.cheques add column if not exists payment_id uuid;
+alter table public.cheques add column if not exists notes text;
+alter table public.cheques add column if not exists created_at timestamptz default now();
+
 create index if not exists cheques_company_due_idx on public.cheques (company_id, due_date);
 create index if not exists cheques_company_status_idx on public.cheques (company_id, status);
 

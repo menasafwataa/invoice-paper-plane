@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { dayKey, windowOf, type RangeWindow } from "@/lib/accounting";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/app/DateField";
 import { t } from "@/lib/i18n";
 
 export type PeriodKind = "day" | "week" | "month" | "range" | "all";
@@ -74,31 +75,31 @@ export function PeriodPicker({ value, onChange }: { value: PeriodState; onChange
         <p className="text-center text-xs text-muted-foreground">{t("الفترة")}</p>
         <p className="mt-0.5 text-center text-sm font-bold text-primary">{periodLabel(value)}</p>
         {value.kind === "day" && (
-          <input type="date" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={value.day} max={today} onChange={(e) => e.target.value && set({ day: e.target.value })} aria-label={t("اليوم")} />
+          <DateField wrapperClassName="mt-2" className="h-11 text-sm" value={value.day} max={today} onChange={(v) => v && set({ day: v })} aria-label={t("اليوم")} />
         )}
         {value.kind === "week" && (
           <div className="mt-2 flex items-center gap-2">
             <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع اللي فات")} onClick={() => set({ day: shiftDay(win?.from ?? value.day, -7) })}>
               <ChevronLeft className="size-4 ltr:rotate-180" />
             </Button>
-            <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={value.day} max={today} onChange={(e) => e.target.value && set({ day: e.target.value })} aria-label={t("أي يوم في الأسبوع")} />
+            <DateField wrapperClassName="min-w-0 flex-1" className="h-11 text-sm" value={value.day} max={today} onChange={(v) => v && set({ day: v })} aria-label={t("أي يوم في الأسبوع")} />
             <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("الأسبوع الجاي")} onClick={() => set({ day: shiftDay(win?.from ?? value.day, 7) })}>
               <ChevronLeft className="size-4 rotate-180 ltr:rotate-0" />
             </Button>
           </div>
         )}
         {value.kind === "month" && (
-          <input type="month" className="mt-2 h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={value.month} max={today.slice(0, 7)} onChange={(e) => e.target.value && set({ month: e.target.value })} aria-label={t("الشهر")} />
+          <DateField mode="month" wrapperClassName="mt-2" className="h-11 text-sm" value={value.month} max={today.slice(0, 7)} onChange={(v) => v && set({ month: v })} aria-label={t("الشهر")} />
         )}
         {value.kind === "range" && (
           <div className="mt-2 space-y-2">
             <label className="flex items-center gap-2 text-xs">
               <span className="w-10 shrink-0 text-muted-foreground">{t("من")}</span>
-              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={value.from} max={value.to} onChange={(e) => e.target.value && set({ from: e.target.value })} aria-label={t("من تاريخ")} />
+              <DateField wrapperClassName="min-w-0 flex-1" className="h-11 text-sm" value={value.from} max={value.to} onChange={(v) => v && set({ from: v })} aria-label={t("من تاريخ")} />
             </label>
             <label className="flex items-center gap-2 text-xs">
               <span className="w-10 shrink-0 text-muted-foreground">{t("إلى")}</span>
-              <input type="date" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" value={value.to} min={value.from} max={today} onChange={(e) => e.target.value && set({ to: e.target.value })} aria-label={t("إلى تاريخ")} />
+              <DateField wrapperClassName="min-w-0 flex-1" className="h-11 text-sm" value={value.to} min={value.from} max={today} onChange={(v) => v && set({ to: v })} aria-label={t("إلى تاريخ")} />
             </label>
           </div>
         )}

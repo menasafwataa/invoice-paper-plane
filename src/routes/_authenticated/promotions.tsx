@@ -8,6 +8,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
+import { DateField } from "@/components/app/DateField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -89,8 +90,8 @@ function Promotions() {
           </div>
           <NumberField value={value} onValue={setValue} placeholder={kind === "percent" ? t("النسبة ٪") : kind === "amount" ? t("المبلغ المخصوم من سعر الوحدة") : t("عدد الوحدات المجانية لكل كمية كاملة")} />
           <div className="flex gap-2">
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t("من تاريخ")} />
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label={t("إلى تاريخ")} />
+            <DateField value={from} onChange={setFrom} aria-label={t("من تاريخ")} />
+            <DateField value={to} onChange={setTo} aria-label={t("إلى تاريخ")} />
           </div>
           <Button className="w-full" disabled={saving} onClick={add}>{t("إضافة العرض")}</Button>
         </div>
