@@ -962,9 +962,11 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
     await document.fonts?.ready;
     await waitForImages(page);
     const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
-    // first pass warms up fonts/images (Safari often returns an empty first frame)
-    await toCanvas(page, opts).catch(() => undefined);
-    const raw = await toCanvas(page, opts);
+    // One capture, not two: a receipt is a tall page and every capture is a full repaint, which is
+    // what made printing feel slow. Safari used to need a warm-up pass; it is only repeated when the
+    // first frame really did come back empty.
+    let raw = await toCanvas(page, opts);
+    if (!raw || raw.width < 2 || raw.height < 2) raw = await toCanvas(page, opts);
     const out = document.createElement("canvas");
     out.width = widthPx;
     out.height = Math.max(1, Math.round((raw.height / Math.max(1, raw.width)) * widthPx));

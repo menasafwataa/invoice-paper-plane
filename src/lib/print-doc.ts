@@ -138,15 +138,19 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
   // network printer, or USB. A failure says why and still leaves him a way to the paper.
   const nativePrinter = printerNativeSupported() ? savedPrinterConfig() : null;
   if (nativePrinter) {
+    // Drawing the receipt at printer resolution takes a moment, and a tap that says nothing for two
+    // seconds reads as broken. The toast appears at once and then becomes the result.
+    const waiting = toast.loading(t("بيجهز الإيصال ويبعته للطابعة…"));
     try {
       const pagePaper = nativePrinter.widthMm === 58 ? "thermal58" : "thermal80";
       const canvas = await renderDocCanvas(inner, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
       await sendToPrinter(nativePrinter, escPosRaster(canvas));
-      toast.success(t("اتبعتت للطابعة"));
+      toast.success(t("اتبعتت للطابعة"), { id: waiting });
       return;
     } catch (error) {
       console.warn("[print]", detailOf(error));
       toast.error(printerMessage(error), {
+        id: waiting,
         duration: 12000,
         action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
       });

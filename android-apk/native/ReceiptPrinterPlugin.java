@@ -413,15 +413,20 @@ public class ReceiptPrinterPlugin extends Plugin {
         call.resolve();
     }
 
-    /** Cheap printers have a small buffer: hand the receipt over in pieces and let it breathe. */
+    /**
+     * Hands the receipt to the printer in pieces. Bluetooth SPP already pushes back when the printer's
+     * buffer is full (the write blocks), so the pause only has to be long enough not to overrun a
+     * cheap controller: 1KB then a breath. The old 256 bytes every 20ms turned a long receipt into
+     * several seconds of waiting before the app could even say it had sent it.
+     */
     private void writeInChunks(OutputStream out, byte[] bytes) throws Exception {
-        final int chunk = 256;
+        final int chunk = 1024;
         for (int i = 0; i < bytes.length; i += chunk) {
             int len = Math.min(chunk, bytes.length - i);
             out.write(bytes, i, len);
             out.flush();
             try {
-                Thread.sleep(20);
+                Thread.sleep(4);
             } catch (InterruptedException ignored) {
                 // Nothing to clean up: the loop ends with the data.
             }
