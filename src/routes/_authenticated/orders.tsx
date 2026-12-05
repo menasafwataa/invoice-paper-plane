@@ -2,17 +2,19 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
+import { CalendarDays, Check, MessageCircle, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
+import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { InvoiceItem, Order, Product } from "@/lib/types";
 
@@ -97,6 +99,9 @@ function Orders() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<OrderFilter>("all");
+  // The WhatsApp message for one order, open in a box he can edit or copy before it is sent.
+  const [waOrder, setWaOrder] = useState<Order | null>(null);
+  const [waText, setWaText] = useState("");
 
   const s = search.trim().toLowerCase();
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -138,6 +143,18 @@ function Orders() {
       .filter((r) => !s || `${r.name} ${r.people.map((x) => x.name).join(" ")}`.toLowerCase().includes(s))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [orders, productsById, productsByName, s]);
+
+  /** The number the order is sent to: the one saved with the order, else the customer's own. */
+  const phoneFor = (o: Order) => o.customer_phone || customers.find((c) => c.id === o.customer_id)?.phone || null;
+
+  const askWhatsapp = (o: Order) => {
+    if (!phoneFor(o)) {
+      toast.error(t("مفيش رقم موبايل للعميل — ضيفه من «تعديل» الأول"));
+      return;
+    }
+    setWaOrder(o);
+    setWaText(orderWhatsappText(o, settings));
+  };
 
   const convert = async (o: Order) => {
     if (o.invoice_id) {
@@ -263,6 +280,11 @@ function Orders() {
                 </Link>
               ) : null}
               {orderState(o) === "open" ? (
+                <Button size="sm" variant="whatsapp" className="h-8 gap-1" onClick={() => askWhatsapp(o)}>
+                  <MessageCircle className="size-3.5" /> {t("اطلب على واتساب")}
+                </Button>
+              ) : null}
+              {orderState(o) === "open" ? (
                 <Button size="sm" variant="outline" className="h-8 gap-1" disabled={busy === o.id} onClick={() => void cancel(o)}>
                   <X className="size-3.5" /> {t("إلغاء الطلبية")}
                 </Button>
@@ -276,6 +298,33 @@ function Orders() {
         })}
         {filter !== "purchase" && list.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
       </div>
+      <Dialog open={!!waOrder} onOpenChange={(v) => { if (!v) setWaOrder(null); }}>
+        <DialogContent className="max-h-[88vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("اطلب على واتساب")} — {invoiceNo(waOrder?.number ?? null)}</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">{t("دي الرسالة اللي هتوصل للعميل — عدّلها زي ما تحب أو انسخها قبل ما تتبعت.")}</p>
+          <Textarea value={waText} onChange={(e) => setWaText(e.target.value)} className="min-h-52 text-[13px] leading-6" dir="rtl" aria-label={t("نص رسالة واتساب")} />
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="whatsapp"
+              className="h-11 gap-1"
+              onClick={() => { if (waOrder) openWhatsapp(waText, phoneFor(waOrder), settings?.whatsapp_country_code); }}
+            >
+              <MessageCircle className="size-4" /> {t("ابعت على واتساب")}
+            </Button>
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                void shareText(waText).then((r) => toast.success(r === "copied" ? t("اتنسخت الرسالة") : t("اتفتحت المشاركة"))).catch(() => toast.error(t("تعذر النسخ")));
+              }}
+            >
+              {t("نسخ")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <OrderEditor
         key={editing?.id ?? "new"}
         open={open}
