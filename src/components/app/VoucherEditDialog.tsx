@@ -6,6 +6,7 @@ import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import type { Payment } from "@/lib/types";
 import { NumberField } from "@/components/app/NumberField";
+import { DateField } from "@/components/app/DateField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -92,7 +93,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
           </Select>
           {needsReference(method) && <Input placeholder={method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")} value={reference} onChange={(e) => setReference(e.target.value)} />}
           <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
-          <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={day} onChange={setDay} /></label>
         </div>
         <DialogFooter className="gap-2 sm:justify-start">
           <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

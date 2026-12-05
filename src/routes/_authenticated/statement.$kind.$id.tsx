@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
 import { NotAllowedError, invoicesQuery, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { DateField } from "@/components/app/DateField";
 import type { Payment } from "@/lib/types";
 import { statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
@@ -274,8 +275,8 @@ function Statement() {
         <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
-        <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
+        <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
         {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2">
@@ -394,7 +395,7 @@ function Statement() {
               />
             )}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
-            {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<Input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} /></label>}
+            {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={editDate} onChange={setEditDate} /></label>}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

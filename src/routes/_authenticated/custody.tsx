@@ -11,6 +11,7 @@ import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending}
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { SearchBox } from "@/components/app/SearchBox";
+import { DateField } from "@/components/app/DateField";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -170,7 +171,7 @@ function Custody() {
       <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-bold">{t("قفل اليوم")}</h2>
-          <input type="date" dir="ltr" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs" />
+          <DateField value={closeDate} onChange={setCloseDate} className="h-8 px-2 text-xs" overlayClassName="text-xs" />
         </div>
         <div className="mt-2 space-y-1.5">
           {whoList.map((m) => {

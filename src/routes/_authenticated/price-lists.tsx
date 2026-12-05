@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
+import { errorHint } from "@/lib/errors";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -105,7 +106,7 @@ function PriceListsPage() {
       toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
     } catch (error) {
       toast.error(
-        error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ القايمة"),
+        errorHint(error) || t("مقدرتش أحفظ القايمة"),
       );
     } finally {
       setBusy(false);
@@ -120,7 +121,7 @@ function PriceListsPage() {
       toast.success(t("«{n}» بقت القايمة الافتراضية", { n: list.name }));
     } catch (error) {
       toast.error(
-        error instanceof Error && error.message ? error.message : t("مقدرتش أظبط الافتراضية"),
+        errorHint(error) || t("مقدرتش أظبط الافتراضية"),
       );
     } finally {
       setBusy(false);
@@ -135,7 +136,7 @@ function PriceListsPage() {
       toast.success(t("اتحذفت القايمة"));
     } catch (error) {
       toast.error(
-        error instanceof Error && error.message ? error.message : t("مقدرتش أحذف القايمة"),
+        errorHint(error) || t("مقدرتش أحذف القايمة"),
       );
     } finally {
       setBusy(false);
@@ -149,7 +150,7 @@ function PriceListsPage() {
       await setListPrice(listId, productId, price);
       await refresh();
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ السعر"));
+      toast.error(errorHint(error) || t("مقدرتش أحفظ السعر"));
     }
   };
 

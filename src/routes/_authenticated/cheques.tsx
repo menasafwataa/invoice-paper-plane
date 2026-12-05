@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/format";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { DateField } from "@/components/app/DateField";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
+import { errorHint } from "@/lib/errors";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 
@@ -154,7 +156,8 @@ function ChequesLoaded() {
     setOpen(true);
   };
 
-  const failure = (error: unknown, fallback: string) => toast.error(error instanceof Error && error.message ? error.message : fallback, { duration: 8000 });
+  // Supabase errors are plain objects, not Errors: read the message off either shape, never swallow it.
+  const failure = (error: unknown, fallback: string) => toast.error(errorHint(error) || fallback, { duration: 8000 });
 
   const save = async () => {
     const amount = Number(form.amount.replace(/,/g, ""));
@@ -324,7 +327,7 @@ function ChequesLoaded() {
             </div>
             <div>
               <Label htmlFor="ch-due" className="text-xs font-bold">{t("تاريخ الاستحقاق")}</Label>
-              <Input id="ch-due" type="date" value={form.due_date} onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))} dir="ltr" />
+              <DateField id="ch-due" value={form.due_date} onChange={(v) => setForm((f) => ({ ...f, due_date: v }))} />
             </div>
             <div>
               <Label htmlFor="ch-num" className="text-xs font-bold">{t("رقم الشيك")}</Label>

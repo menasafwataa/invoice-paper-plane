@@ -10,6 +10,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
+import { DateField } from "@/components/app/DateField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -264,11 +265,11 @@ function InvoicesPage() {
         <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
           <label className="space-y-1 text-xs text-muted-foreground">
             {t("من تاريخ")}
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <DateField value={from} onChange={setFrom} aria-label={t("من تاريخ")} />
           </label>
           <label className="space-y-1 text-xs text-muted-foreground">
             {t("إلى تاريخ")}
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <DateField value={to} onChange={setTo} aria-label={t("إلى تاريخ")} />
           </label>
           <Button size="chip" variant={unpaidOnly ? "chipActive" : "chip"} className="col-span-2" onClick={() => setUnpaidOnly((v) => !v)}>
             {t("غير المسددة بالكامل فقط")}
