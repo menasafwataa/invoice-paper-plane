@@ -8,7 +8,7 @@ import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuer
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -109,7 +109,7 @@ function Reports() {
       const key = sign === 1 ? inv.id : inv.ref_invoice_id;
       if (!key) continue;
       const cur = byInvoice.get(key) ?? { id: key, label: "", profit: 0 };
-      if (sign === 1) cur.label = `${inv.number ? `#${inv.number} — ` : ""}${inv.party_name || t("نقدي")}`;
+      if (sign === 1) cur.label = `${inv.number ? `#${invoiceNo(inv.number)} — ` : ""}${inv.party_name || t("نقدي")}`;
       cur.profit += sign * costedProfit(inv);
       byInvoice.set(key, cur);
     }

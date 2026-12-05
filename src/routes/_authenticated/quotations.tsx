@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -41,7 +41,7 @@ function Quotations() {
   const [toDelete, setToDelete] = useState<Quotation | null>(null);
 
   const s = search.trim().toLowerCase();
-  const list = quotations.filter((q) => !s || `${q.number ?? ""} ${q.party_name ?? ""}`.toLowerCase().includes(s));
+  const list = quotations.filter((q) => !s || `${invoiceNo(q.number)} ${q.party_name ?? ""}`.toLowerCase().includes(s));
 
   const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
   const share = async (q: Quotation) => {
@@ -50,7 +50,7 @@ function Quotations() {
   };
   const pdf = async (q: Quotation) => {
     try {
-      const { result } = await sharePdf(quotationHtml(q, settings), `${t("عرض سعر")}-${q.number ?? q.id.slice(0, 8)}.pdf`);
+      const { result } = await sharePdf(quotationHtml(q, settings), `${t("عرض سعر")}-${invoiceNo(q.number) || q.id.slice(0, 8)}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -83,7 +83,7 @@ function Quotations() {
           <div key={q.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{q.number} — {q.party_name || t("نقدي")}</p>
+                <p className="truncate font-bold">{invoiceNo(q.number)} — {q.party_name || t("نقدي")}</p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(q.created_at)} • {(q.items ?? []).length} {t("صنف")}</p>
               </div>
               <span className="text-lg font-bold text-primary">{formatMoney(q.total)}</span>
@@ -112,7 +112,7 @@ function Quotations() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف عرض السعر")}
-        description={t("حذف {n}؟", { n: toDelete?.number ?? "" })}
+        description={t("حذف {n}؟", { n: invoiceNo(toDelete?.number) })}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && remove(toDelete)}
       />

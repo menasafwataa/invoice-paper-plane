@@ -6,7 +6,7 @@ import { InvoiceOfflineError, NEEDS_CONNECTION_PAGE, NeedsConnectionError, withD
 import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
-import { formatMoney } from "./format";
+import { formatMoney, invoiceNo } from "./format";
 import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
@@ -290,6 +290,25 @@ export const invoicesFullQuery = () =>
   queryOptions({
     queryKey: ["invoices_full"],
     queryFn: () => fetchAllRows<Invoice>("invoices", "*, invoice_items(*)", "created_at", false),
+  });
+
+/**
+ * The return invoices already made against ONE invoice, with their lines. Returns are what is left
+ * to give back, so this is the only other history the return screen needs - never the whole file.
+ */
+export const returnInvoicesQuery = (sourceId: string) =>
+  queryOptions({
+    queryKey: ["returns_of", sourceId],
+    queryFn: async (): Promise<Invoice[]> => {
+      // ref_invoice_id is newer than the generated types (see fromAny).
+      const { data, error } = await fromAny("invoices")
+        .select("*, invoice_items(*)")
+        .eq("ref_invoice_id", sourceId)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (error) throw error;
+      return (data ?? []) as unknown as Invoice[];
+    },
   });
 
 /** One party's invoice headers, paged: a party can have thousands, and one screen shows one invoice. */
@@ -963,6 +982,39 @@ export async function markNotificationsRead(rows: AppNotification[], userId: str
 export async function pushNotification(kind: string, message: string, entityId: string | null = null) {
   const { error } = await fromAny("notifications").insert({ kind, message, entity_id: entityId });
   if (error) throw error;
+}
+
+/** Where an interrupted import left the owner's alert thresholds, so nothing stays silenced. */
+export const notifyBackupKey = (companyId: string) => `notify-backup:${companyId}`;
+
+/**
+ * The «فاتورة كبيرة» alert for one sale, written by the phone as well as by the database trigger.
+ * The trigger stayed silent on invoices above the threshold tonight, so the app no longer depends on
+ * it alone: it reads the owner's threshold, skips when the alert is turned off (zero means off), and
+ * checks for an alert already written about this invoice first, so the two never make a double.
+ */
+export async function notifyLargeInvoiceOnce(inv: { id: string; number: number | null; total: number; invoice_type: string }): Promise<void> {
+  if (inv.invoice_type !== "cash_sale" && inv.invoice_type !== "credit_sale") return;
+  const { data } = await fromAny("companies").select("id, notify_invoice_over, notify_discount_pct").limit(1).maybeSingle();
+  const row = data as { id?: string; notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
+  let over = Number(row?.notify_invoice_over ?? 5000);
+  if (!(over > 0) && row?.id) {
+    // Zero can also be what an interrupted import left behind. Put the owner's real threshold back.
+    try {
+      const saved = JSON.parse(localStorage.getItem(notifyBackupKey(String(row.id))) ?? "null") as { notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
+      if (saved && Number(saved.notify_invoice_over) > 0) {
+        await setNotifyThresholds(String(row.id), Number(saved.notify_invoice_over), Number(saved.notify_discount_pct ?? 3));
+        over = Number(saved.notify_invoice_over);
+        localStorage.removeItem(notifyBackupKey(String(row.id)));
+      }
+    } catch {
+      // no saved threshold: the alert stays off, as the owner set it
+    }
+  }
+  if (!(over > 0) || !(Number(inv.total) >= over)) return;
+  const { data: already } = await fromAny("notifications").select("id").eq("kind", "large_invoice").eq("entity_id", inv.id).limit(1);
+  if (((already ?? []) as unknown[]).length > 0) return;
+  await pushNotification("large_invoice", `فاتورة كبيرة: ${invoiceNo(inv.number)} بقيمة ${Number(inv.total).toFixed(2)}`, inv.id);
 }
 
 /** Manager notification thresholds on the company. */

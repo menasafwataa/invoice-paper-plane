@@ -9,7 +9,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -63,7 +63,7 @@ function ProductMovement() {
     const moves = [...invMoves, ...transferRows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
     const adjustment = isAdmin && !loadingMoves ? unexplainedStock(Number(selected.qty), all) : 0;
-    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatMoney(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${m.number}` : ""} • ${m.party || "—"}`);
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatMoney(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`);
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
@@ -121,7 +121,7 @@ function ProductMovement() {
           ) : (
             <Link key={i} to="/invoice/$id" params={{ id: m.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${m.number}` : ""}</p>
+                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${invoiceNo(m.number)}` : ""}</p>
                 <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
               </div>
               <div className="text-end">

@@ -76,10 +76,29 @@ export async function runImport(
         notify_invoice_over: (data as any).notify_invoice_over ?? null,
         notify_discount_pct: (data as any).notify_discount_pct ?? null,
       };
+      // Keep what he had on the device as well: an import killed halfway used to leave the alert
+      // thresholds at zero, and then no invoice was ever announced again.
+      try {
+        if (Number((data as any).notify_invoice_over) > 0) {
+          localStorage.setItem(`notify-backup:${companyId}`, JSON.stringify({ notify_invoice_over: Number((data as any).notify_invoice_over), notify_discount_pct: Number((data as any).notify_discount_pct ?? 3) }));
+        }
+      } catch {
+        // no device storage: the finally below still restores the row
+      }
       await fromAny("companies").update({ notify_invoice_over: 0, notify_discount_pct: 0 }).eq("id", companyId);
     }
   } catch {
     restore = null; // best effort; import still works
+  }
+  // An import killed halfway left the thresholds at zero on the company. What he had is still on
+  // the device, so the next run puts it back instead of restoring zero over zero.
+  try {
+    const saved = JSON.parse(localStorage.getItem(`notify-backup:${companyId}`) ?? "null") as { notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
+    if (saved && Number(saved.notify_invoice_over) > 0 && !(Number(restore?.notify_invoice_over ?? 0) > 0)) {
+      restore = { notify_invoice_over: Number(saved.notify_invoice_over), notify_discount_pct: Number(saved.notify_discount_pct ?? 3) };
+    }
+  } catch {
+    // nothing saved on the device
   }
 
   const saved: ResumeState = (() => {
@@ -129,6 +148,7 @@ export async function runImport(
     if (restore) {
       try {
         await fromAny("companies").update(restore).eq("id", companyId);
+        try { localStorage.removeItem(`notify-backup:${companyId}`); } catch { /* nothing saved */ }
       } catch {
         // leave thresholds; the owner can re-set them from the notifications screen
       }

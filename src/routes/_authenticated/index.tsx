@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { AlertTriangle, BarChart3, Bell, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
 import { homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
-import { formatDate, formatMoney, round2 } from "@/lib/format";
+import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
 import { usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
@@ -232,7 +232,7 @@ function Home() {
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {inv.number} — {inv.party_name || t("نقدي")}
+                {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
               </p>
               <p className="text-xs text-muted-foreground">
                 {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
