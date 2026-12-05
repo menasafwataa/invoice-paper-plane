@@ -200,16 +200,24 @@ function ExpensesPage() {
 
   return (
     <div>
-      <PageHeader back title={t("المصروفات")} />
+      <PageHeader
+        back
+        stackActions
+        title={t("المصروفات")}
+        actions={
+          <div className="flex w-full items-center gap-1.5">
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+          </div>
+        }
+      />
       <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
         <p className="font-display text-3xl font-extrabold">{expensesMissing ? "—" : formatMoney(total)}</p>
       </div>
-      <div className="mt-3 flex gap-2">
-        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} /></div>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+      <div className="mt-3">
+        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} />
       </div>
       <div className="mt-3 space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
         {/* One row per field, each label next to its own box: side-by-side boxes left him typing the

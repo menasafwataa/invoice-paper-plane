@@ -286,21 +286,22 @@ function ProductsPage() {
       <PageHeader
         back
         title={t("الأصناف")}
+        stackActions
         actions={
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5">
+            <Button onClick={() => openNew()} className="flex-1"><Plus />  {t("صنف جديد")}</Button>
             <Button
               size="icon"
               variant={picking ? "default" : "outline"}
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("تحديد أصناف")}
               onClick={() => { setPicking((v) => !v); setSelected([]); }}
             >
               <CheckSquare className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button onClick={() => openNew()}><Plus />  {t("صنف جديد")}</Button>
           </div>
         }
       />

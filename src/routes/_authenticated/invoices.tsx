@@ -212,15 +212,16 @@ function InvoicesPage() {
     <div>
       <PageHeader
         title={t("الفواتير")}
+        stackActions
         actions={
-          <div className="flex items-center gap-1.5">
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
+          <div className="flex w-full items-center gap-1.5">
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
               <SearchCheck className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
+            <Button asChild size="icon" className="shrink-0 rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
               <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
             </Button>
           </div>
