@@ -39,7 +39,7 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
         type={mode}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={cn("pr-9 [&::-webkit-datetime-edit]:text-transparent", className)}
+        className={cn("[&::-webkit-datetime-edit]:text-transparent", className)}
         {...rest}
       />
       <span
