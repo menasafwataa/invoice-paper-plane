@@ -7,7 +7,7 @@ import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { formatMoney, invoiceNo } from "./format";
-import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, ProductStock, Promotion, Quotation, StockTransfer, Visit, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
+import type { ActivityEntry, Advance, AppNotification, AppSettings, ExtraCharge, Expense, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
 
 type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
@@ -1069,6 +1069,113 @@ export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "create
 
 export async function deleteQuotation(id: string) {
   const { error } = await fromAny("quotations").delete().eq("id", id);
+  if (error) throw error;
+}
+
+/** Customer orders: what was asked for and when it is due. Never an invoice until he converts it. */
+export const ordersQuery = () =>
+  queryOptions({
+    queryKey: ["orders"],
+    queryFn: () => withOfflineFallback("orders", () => fetchAllRows<Order>("orders" as never, "*", "created_at", false), [] as Order[]),
+  });
+
+export async function saveOrder(o: {
+  id?: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  items: InvoiceItem[];
+  delivery_date: string | null;
+  status?: Order["status"];
+  notes: string | null;
+}): Promise<Order | null> {
+  const payload: Record<string, unknown> = {
+    customer_id: o.customer_id,
+    customer_name: o.customer_name,
+    customer_phone: o.customer_phone,
+    items: o.items,
+    delivery_date: o.delivery_date,
+    notes: o.notes,
+  };
+  if (o.status) payload["status"] = o.status;
+  const q = o.id
+    ? fromAny("orders").update(payload).eq("id", o.id)
+    : fromAny("orders").insert(payload);
+  const { data, error } = await q.select("*").maybeSingle();
+  if (error) throw error;
+  return (data ?? null) as unknown as Order | null;
+}
+
+export async function deleteOrder(id: string) {
+  const { error } = await fromAny("orders").delete().eq("id", id);
+  if (error) throw error;
+}
+
+/**
+ * An order that was delivered becomes a sale invoice with the same items and prices - the one moment
+ * an order touches stock and the customer's account. The order keeps its number and remembers which
+ * invoice it became, so it is never converted twice.
+ */
+export async function orderToInvoice(order: Order): Promise<Invoice> {
+  const items: InvoiceItem[] = (order.items ?? []).map((it) => ({
+    product_id: it.product_id,
+    product_name: it.product_name,
+    unit: it.unit,
+    qty: Number(it.qty),
+    price: Number(it.price),
+    discount: Number(it.discount) || 0,
+    unit_factor: Number(it.unit_factor) || 1,
+    total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+  }));
+  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  const payload: NewInvoice = {
+    invoice_type: "cash_sale",
+    party_id: order.customer_id,
+    party_name: order.customer_name ?? "",
+    subtotal: total,
+    discount: 0,
+    total,
+    paid_amount: total,
+    notes: order.number ? `طلبية ${invoiceNo(order.number)}` : null,
+  };
+  const key = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}`;
+  const inv = await saveInvoiceOnce(payload, items, key, null);
+  await fromAny("orders").update({ status: "done", invoice_id: inv.id }).eq("id", order.id);
+  return inv;
+}
+
+/** What customers asked for and the shop did not have. One list, grouped by item. */
+export const wantedQuery = () =>
+  queryOptions({
+    queryKey: ["wanted"],
+    queryFn: () => withOfflineFallback("wanted", () => fetchAllRows<WantedItem>("wanted_items" as never, "*", "created_at", false), [] as WantedItem[]),
+  });
+
+export async function addWantedItem(w: {
+  customer_id: string | null;
+  customer_name: string | null;
+  product_id: string | null;
+  product_name: string;
+  unit: string | null;
+  qty: number;
+  order_id?: string | null;
+  note?: string | null;
+}): Promise<void> {
+  const { error } = await fromAny("wanted_items").insert({
+    customer_id: w.customer_id,
+    customer_name: w.customer_name,
+    product_id: w.product_id,
+    product_name: w.product_name,
+    unit: w.unit,
+    qty: w.qty,
+    order_id: w.order_id ?? null,
+    note: w.note ?? null,
+  });
+  if (error) throw error;
+}
+
+export async function setWantedStatus(id: string, status: WantedItem["status"]): Promise<void> {
+  const { error } = await fromAny("wanted_items").update({ status }).eq("id", id);
   if (error) throw error;
 }
 

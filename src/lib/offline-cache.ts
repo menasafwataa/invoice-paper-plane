@@ -21,6 +21,8 @@ const DB_STORE = "snapshots";
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 export const OFFLINE_KEYS = [
+  "orders",
+  "wanted",
   "products",
   "customers",
   "suppliers",
