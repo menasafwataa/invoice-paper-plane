@@ -26,8 +26,8 @@ import { Route as AuthenticatedInventoryRouteImport } from './routes/_authentica
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
-import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedNewOrderRouteImport } from './routes/_authenticated/new-order'
+import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
@@ -97,11 +97,6 @@ const AuthenticatedCollectionsRoute =
     path: '/collections',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedNewOrderRoute = AuthenticatedNewOrderRouteImport.update({
-  id: '/new-order',
-  path: '/new-order',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthenticatedCustodyRoute = AuthenticatedCustodyRouteImport.update({
   id: '/custody',
   path: '/custody',
@@ -118,6 +113,130 @@ const AuthenticatedImportLegacyRoute =
     path: '/import-legacy',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
+  id: '/inventory',
+  path: '/inventory',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedInvoicesRoute = AuthenticatedInvoicesRouteImport.update({
+  id: '/invoices',
+  path: '/invoices',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedItemSearchRoute = AuthenticatedItemSearchRouteImport.update({
+  id: '/item-search',
+  path: '/item-search',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedNewInvoiceRoute = AuthenticatedNewInvoiceRouteImport.update({
+  id: '/new-invoice',
+  path: '/new-invoice',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedNewOrderRoute = AuthenticatedNewOrderRouteImport.update({
+  id: '/new-order',
+  path: '/new-order',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedNotificationsRoute =
+  AuthenticatedNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedOrdersRoute = AuthenticatedOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPartiesRoute = AuthenticatedPartiesRouteImport.update({
+  id: '/parties',
+  path: '/parties',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPaymentsRoute = AuthenticatedPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPriceListsRoute = AuthenticatedPriceListsRouteImport.update({
+  id: '/price-lists',
+  path: '/price-lists',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPricingRoute = AuthenticatedPricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedProductMovementRoute =
+  AuthenticatedProductMovementRouteImport.update({
+    id: '/product-movement',
+    path: '/product-movement',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedProductsRoute = AuthenticatedProductsRouteImport.update({
+  id: '/products',
+  path: '/products',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedProfitsRoute = AuthenticatedProfitsRouteImport.update({
+  id: '/profits',
+  path: '/profits',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPromotionsRoute = AuthenticatedPromotionsRouteImport.update({
+  id: '/promotions',
+  path: '/promotions',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedQuotationsRoute = AuthenticatedQuotationsRouteImport.update({
+  id: '/quotations',
+  path: '/quotations',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedUncostedRoute = AuthenticatedUncostedRouteImport.update({
+  id: '/uncosted',
+  path: '/uncosted',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedVisitsRoute = AuthenticatedVisitsRouteImport.update({
+  id: '/visits',
+  path: '/visits',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWarehousesRoute = AuthenticatedWarehousesRouteImport.update({
+  id: '/warehouses',
+  path: '/warehouses',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const OrderTokenRoute = OrderTokenRouteImport.update({
+  id: '/order/$token',
+  path: '/order/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedInvoiceIdRoute = AuthenticatedInvoiceIdRouteImport.update({
+  id: '/invoice/$id',
+  path: '/invoice/$id',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedStatementKindIdRoute =
+  AuthenticatedStatementKindIdRouteImport.update({
+    id: '/statement/$kind/$id',
+    path: '/statement/$kind/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/auth': typeof AuthRoute
@@ -135,9 +254,8 @@ export interface FileRoutesByFullPath {
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/new-order': typeof AuthenticatedNewOrderRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
-  '/new-order': typeof AuthenticatedNewOrderRoute
-  '/new-order': typeof AuthenticatedNewOrderRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
@@ -173,6 +291,7 @@ export interface FileRoutesByTo {
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/new-order': typeof AuthenticatedNewOrderRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
@@ -212,8 +331,8 @@ export interface FileRoutesById {
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
-  '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/new-order': typeof AuthenticatedNewOrderRoute
+  '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
@@ -253,9 +372,8 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/item-search'
     | '/new-invoice'
+    | '/new-order'
     | '/notifications'
-    | '/new-order'
-    | '/new-order'
     | '/orders'
     | '/parties'
     | '/payments'
@@ -291,6 +409,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/item-search'
     | '/new-invoice'
+    | '/new-order'
     | '/notifications'
     | '/orders'
     | '/parties'
@@ -329,8 +448,8 @@ export interface FileRouteTypes {
     | '/_authenticated/invoices'
     | '/_authenticated/item-search'
     | '/_authenticated/new-invoice'
-    | '/_authenticated/notifications'
     | '/_authenticated/new-order'
+    | '/_authenticated/notifications'
     | '/_authenticated/orders'
     | '/_authenticated/parties'
     | '/_authenticated/payments'
@@ -637,8 +756,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
-  AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedNewOrderRoute: typeof AuthenticatedNewOrderRoute
+  AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
@@ -672,8 +791,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
-  AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedNewOrderRoute: AuthenticatedNewOrderRoute,
+  AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
