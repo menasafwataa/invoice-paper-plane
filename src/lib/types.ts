@@ -126,6 +126,41 @@ export interface Quotation {
   created_at: string;
 }
 
+/**
+ * An order: what a customer asked for, with a delivery date. It is not an invoice and touches
+ * neither stock nor balances; it becomes one only when it is delivered and turned into a sale.
+ */
+export interface Order {
+  id: string;
+  number: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  items: InvoiceItem[];
+  delivery_date: string | null;
+  status: "open" | "done" | "canceled";
+  notes: string | null;
+  invoice_id: string | null;
+  created_by?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** A customer asked for something that was not in stock: buy it, and tell him when it arrives. */
+export interface WantedItem {
+  id: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  product_id: string | null;
+  product_name: string;
+  unit: string | null;
+  qty: number;
+  order_id: string | null;
+  status: "open" | "ordered" | "done";
+  note: string | null;
+  created_at: string;
+}
+
 export interface Promotion {
   id: string;
   product_id: string;

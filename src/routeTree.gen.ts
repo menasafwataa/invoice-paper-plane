@@ -26,6 +26,7 @@ import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
+import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
 import { Route as AuthenticatedPricingRouteImport } from './routes/_authenticated/pricing'
@@ -38,6 +39,7 @@ import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedUncostedRouteImport } from './routes/_authenticated/uncosted'
 import { Route as AuthenticatedVisitsRouteImport } from './routes/_authenticated/visits'
+import { Route as AuthenticatedWantedRouteImport } from './routes/_authenticated/wanted'
 import { Route as AuthenticatedWarehousesRouteImport } from './routes/_authenticated/warehouses'
 import { Route as AuthenticatedInvoiceIdRouteImport } from './routes/_authenticated/invoice.$id'
 import { Route as AuthenticatedStatementKindIdRouteImport } from './routes/_authenticated/statement.$kind.$id'
@@ -129,6 +131,11 @@ const AuthenticatedNotificationsRoute =
     path: '/notifications',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedOrdersRoute = AuthenticatedOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPartiesRoute = AuthenticatedPartiesRouteImport.update({
   id: '/parties',
   path: '/parties',
@@ -190,6 +197,11 @@ const AuthenticatedVisitsRoute = AuthenticatedVisitsRouteImport.update({
   path: '/visits',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedWantedRoute = AuthenticatedWantedRouteImport.update({
+  id: '/wanted',
+  path: '/wanted',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedWarehousesRoute = AuthenticatedWarehousesRouteImport.update({
   id: '/warehouses',
   path: '/warehouses',
@@ -224,6 +236,7 @@ export interface FileRoutesByFullPath {
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
+  '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/pricing': typeof AuthenticatedPricingRoute
@@ -236,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/uncosted': typeof AuthenticatedUncostedRoute
   '/visits': typeof AuthenticatedVisitsRoute
+  '/wanted': typeof AuthenticatedWantedRoute
   '/warehouses': typeof AuthenticatedWarehousesRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
   '/statement/$kind/$id': typeof AuthenticatedStatementKindIdRoute
@@ -256,6 +270,7 @@ export interface FileRoutesByTo {
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
+  '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/pricing': typeof AuthenticatedPricingRoute
@@ -268,6 +283,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/uncosted': typeof AuthenticatedUncostedRoute
   '/visits': typeof AuthenticatedVisitsRoute
+  '/wanted': typeof AuthenticatedWantedRoute
   '/warehouses': typeof AuthenticatedWarehousesRoute
   '/': typeof AuthenticatedIndexRoute
   '/invoice/$id': typeof AuthenticatedInvoiceIdRoute
@@ -291,6 +307,7 @@ export interface FileRoutesById {
   '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
+  '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
   '/_authenticated/pricing': typeof AuthenticatedPricingRoute
@@ -303,6 +320,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/uncosted': typeof AuthenticatedUncostedRoute
   '/_authenticated/visits': typeof AuthenticatedVisitsRoute
+  '/_authenticated/wanted': typeof AuthenticatedWantedRoute
   '/_authenticated/warehouses': typeof AuthenticatedWarehousesRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/invoice/$id': typeof AuthenticatedInvoiceIdRoute
@@ -327,6 +345,7 @@ export interface FileRouteTypes {
     | '/item-search'
     | '/new-invoice'
     | '/notifications'
+    | '/orders'
     | '/parties'
     | '/payments'
     | '/pricing'
@@ -339,6 +358,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/uncosted'
     | '/visits'
+    | '/wanted'
     | '/warehouses'
     | '/invoice/$id'
     | '/statement/$kind/$id'
@@ -359,6 +379,7 @@ export interface FileRouteTypes {
     | '/item-search'
     | '/new-invoice'
     | '/notifications'
+    | '/orders'
     | '/parties'
     | '/payments'
     | '/pricing'
@@ -371,6 +392,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/uncosted'
     | '/visits'
+    | '/wanted'
     | '/warehouses'
     | '/'
     | '/invoice/$id'
@@ -393,6 +415,7 @@ export interface FileRouteTypes {
     | '/_authenticated/item-search'
     | '/_authenticated/new-invoice'
     | '/_authenticated/notifications'
+    | '/_authenticated/orders'
     | '/_authenticated/parties'
     | '/_authenticated/payments'
     | '/_authenticated/pricing'
@@ -405,6 +428,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/uncosted'
     | '/_authenticated/visits'
+    | '/_authenticated/wanted'
     | '/_authenticated/warehouses'
     | '/_authenticated/'
     | '/_authenticated/invoice/$id'
@@ -539,6 +563,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNotificationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/orders': {
+      id: '/_authenticated/orders'
+      path: '/orders'
+      fullPath: '/orders'
+      preLoaderRoute: typeof AuthenticatedOrdersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/parties': {
       id: '/_authenticated/parties'
       path: '/parties'
@@ -623,6 +654,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedVisitsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/wanted': {
+      id: '/_authenticated/wanted'
+      path: '/wanted'
+      fullPath: '/wanted'
+      preLoaderRoute: typeof AuthenticatedWantedRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/warehouses': {
       id: '/_authenticated/warehouses'
       path: '/warehouses'
@@ -660,6 +698,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
+  AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
   AuthenticatedPricingRoute: typeof AuthenticatedPricingRoute
@@ -672,6 +711,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedUncostedRoute: typeof AuthenticatedUncostedRoute
   AuthenticatedVisitsRoute: typeof AuthenticatedVisitsRoute
+  AuthenticatedWantedRoute: typeof AuthenticatedWantedRoute
   AuthenticatedWarehousesRoute: typeof AuthenticatedWarehousesRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedInvoiceIdRoute: typeof AuthenticatedInvoiceIdRoute
@@ -691,6 +731,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
+  AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
   AuthenticatedPricingRoute: AuthenticatedPricingRoute,
@@ -703,6 +744,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedUncostedRoute: AuthenticatedUncostedRoute,
   AuthenticatedVisitsRoute: AuthenticatedVisitsRoute,
+  AuthenticatedWantedRoute: AuthenticatedWantedRoute,
   AuthenticatedWarehousesRoute: AuthenticatedWarehousesRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedInvoiceIdRoute: AuthenticatedInvoiceIdRoute,
