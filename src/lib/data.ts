@@ -1716,6 +1716,9 @@ export const installStatsQuery = () =>
 export const ordersQuery = () =>
   queryOptions({
     queryKey: ["orders"],
+    // الطلب ممكن يتكتب من برّه (لينك الطلب) في أي لحظة: الشاشة بتسحب من السيرفر كل مرة تفتح،
+    // عشان طلب العميل ما يستخبّاش ورا نسخة محفوظة على الجهاز.
+    refetchOnMount: "always",
     queryFn: () =>
       withOfflineFallback(
         "orders",
