@@ -1108,7 +1108,6 @@ export async function saveOrder(o: {
   items: InvoiceItem[];
   delivery_date: string | null;
   status?: Order["status"];
-  sale_type?: Order["sale_type"];
   notes: string | null;
 }): Promise<Order | null> {
   const payload: Record<string, unknown> = {
@@ -1120,17 +1119,11 @@ export async function saveOrder(o: {
     notes: o.notes,
   };
   if (o.status) payload["status"] = o.status;
-  if (o.sale_type) payload["sale_type"] = o.sale_type;
   const write = () => {
     const q = o.id ? fromAny("orders").update(payload).eq("id", o.id) : fromAny("orders").insert(payload);
     return q.select("*").maybeSingle();
   };
-  let { data, error } = await write();
-  // The sale-type column arrives with a migration; until it is run the order still saves, without it.
-  if (error && /sale_type/.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
-    delete payload["sale_type"];
-    ({ data, error } = await write());
-  }
+  const { data, error } = await write();
   if (error) throw error;
   return (data ?? null) as unknown as Order | null;
 }
@@ -1147,39 +1140,13 @@ export async function cancelOrder(id: string) {
 }
 
 /**
- * An order that was delivered becomes a sale invoice with the same items and prices - the one moment
- * an order touches stock and the customer's account. The order keeps its number and remembers which
+ * An order that was delivered is invoiced through the invoice screen itself, so the cash/credit
+ * choice is made there on the finished invoice. The order keeps its number and remembers which
  * invoice it became, so it is never converted twice.
  */
-export async function orderToInvoice(order: Order): Promise<Invoice> {
-  const items: InvoiceItem[] = (order.items ?? []).map((it) => ({
-    product_id: it.product_id,
-    product_name: it.product_name,
-    unit: it.unit,
-    qty: Number(it.qty),
-    price: Number(it.price),
-    discount: Number(it.discount) || 0,
-    unit_factor: Number(it.unit_factor) || 1,
-    total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
-  }));
-  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
-  // The type is the order's own choice now: آجل stays آجل, نقدي is paid in full when it becomes a
-  // sale. Anything else (an order saved before this existed) falls back to نقدي.
-  const credit = order.sale_type === "credit";
-  const payload: NewInvoice = {
-    invoice_type: credit ? "credit_sale" : "cash_sale",
-    party_id: order.customer_id,
-    party_name: order.customer_name ?? "",
-    subtotal: total,
-    discount: 0,
-    total,
-    paid_amount: credit ? 0 : total,
-    notes: order.number ? `طلبية ${invoiceNo(order.number)}` : null,
-  };
-  const key = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}`;
-  const inv = await saveInvoiceOnce(payload, items, key, null);
-  await fromAny("orders").update({ status: "done", invoice_id: inv.id }).eq("id", order.id);
-  return inv;
+export async function markOrderInvoiced(orderId: string, invoiceId: string) {
+  const { error } = await fromAny("orders").update({ status: "done", invoice_id: invoiceId }).eq("id", orderId);
+  if (error) throw error;
 }
 
 /** What customers asked for and the shop did not have. One list, grouped by item. */

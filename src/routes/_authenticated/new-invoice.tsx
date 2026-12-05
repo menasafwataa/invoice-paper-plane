@@ -10,7 +10,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesQuery, returnInvoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, notifyLargeInvoiceOnce, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesQuery, markOrderInvoiced, ordersQuery, returnInvoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, notifyLargeInvoiceOnce, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -51,13 +51,14 @@ type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
 const KINDS: Kind[] = ["sale", "purchase", "sale_return", "purchase_return", "quote"];
 
 export const Route = createFileRoute("/_authenticated/new-invoice")({
-  validateSearch: (s: Record<string, unknown>): { type: Kind; edit?: string | undefined; return_of?: string | undefined; copy?: string | undefined; quote?: string | undefined; pos?: string | undefined } => ({
+  validateSearch: (s: Record<string, unknown>): { type: Kind; edit?: string | undefined; return_of?: string | undefined; copy?: string | undefined; quote?: string | undefined; pos?: string | undefined; order?: string | undefined } => ({
     type: KINDS.includes(s["type"] as Kind) ? (s["type"] as Kind) : "sale",
     edit: typeof s["edit"] === "string" ? (s["edit"] as string) : undefined,
     return_of: typeof s["return_of"] === "string" ? (s["return_of"] as string) : undefined,
     copy: typeof s["copy"] === "string" ? (s["copy"] as string) : undefined,
     quote: typeof s["quote"] === "string" ? (s["quote"] as string) : undefined,
     pos: typeof s["pos"] === "string" ? (s["pos"] as string) : undefined,
+    order: typeof s["order"] === "string" ? (s["order"] as string) : undefined,
   }),
   head: () => ({
     meta: [
@@ -146,9 +147,25 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
  * number.
  */
 function NewInvoiceGate() {
-  const { copy, return_of } = Route.useSearch();
+  const { copy, return_of, order } = Route.useSearch();
   const id = copy ?? return_of;
   const { data, isError } = useQuery({ ...invoiceQuery(id ?? ""), enabled: !!id });
+  // An order is invoiced here: wait for it, so the draft starts with its customer and lines.
+  const { data: orderRows, isError: orderFailed } = useQuery({ ...ordersQuery(), enabled: !!order });
+  if (order && !orderRows) {
+    if (!orderFailed) {
+      return (
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">{t("جارٍ تحميل الطلبية…")}</div>
+        </div>
+      );
+    }
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("الطلبية اللي عايز تحوّلها")} queryKey={["orders"]} />
+      </div>
+    );
+  }
   if (id && !data) {
     if (!isError) {
       return (
@@ -163,11 +180,11 @@ function NewInvoiceGate() {
       </div>
     );
   }
-  return <NewInvoice key={id ?? "new"} />;
+  return <NewInvoice key={id ?? order ?? "new"} />;
 }
 
 function NewInvoice() {
-  const { type: kind, edit, return_of, copy, quote, pos } = Route.useSearch();
+  const { type: kind, edit, return_of, copy, quote, pos, order } = Route.useSearch();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const products = useProductsWithPending();
@@ -200,6 +217,9 @@ function NewInvoice() {
   const lineInvoices = useMemo(() => (source ? [source, ...returnsOfSource] : invoices), [source, returnsOfSource, invoices]);
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? quotations.find((q) => q.id === quote) ?? null : null;
+  // An order being invoiced: same customer and lines, and the type is picked here in «دفع».
+  const { data: orderRows } = useQuery({ ...ordersQuery(), enabled: !!order });
+  const ordering = order ? orderRows?.find((o) => o.id === order) ?? null : null;
   /** Quantity of each product still returnable from the original invoice, in BASE units. */
   const returnable = useMemo(() => {
     const map = new Map<string, number>();
@@ -226,11 +246,13 @@ function NewInvoice() {
   const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
 
   const base = editing ?? source ?? copying ?? quoting;
-  const [partyName, setPartyName] = useState(base?.party_name ?? "");
-  const [partyId, setPartyId] = useState<string | null>(base?.party_id ?? null);
+  // An order carries the customer as customer_name/customer_id, an invoice as party_name/party_id.
+  const [partyName, setPartyName] = useState(base?.party_name ?? ordering?.customer_name ?? "");
+  const [partyId, setPartyId] = useState<string | null>(base?.party_id ?? ordering?.customer_id ?? null);
   const [showParties, setShowParties] = useState(false);
   const [items, setItems] = useState<InvoiceItem[]>(() => {
     if (copying) return (copying.invoice_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
+    if (ordering) return (ordering.items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
     if (quoting) return (quoting.items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
     if (editing) return (editing.invoice_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
     if (source) {
@@ -264,7 +286,7 @@ function NewInvoice() {
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
   const [paid, setPaid] = useState<number>(editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0);
-  const [notes, setNotes] = useState(editing?.notes ?? copying?.notes ?? "");
+  const [notes, setNotes] = useState(editing?.notes ?? copying?.notes ?? (ordering?.number ? `${t("طلبية")} ${invoiceNo(ordering.number)}` : ""));
   const [scanning, setScanning] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");
@@ -819,6 +841,16 @@ function NewInvoice() {
         : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
+      // The order this invoice came from is done now, and remembers which invoice it became. A failure
+      // here never undoes the saved invoice: it only leaves the order marked as still waiting.
+      if (order && !editing) {
+        try {
+          await markOrderInvoiced(order, inv.id);
+          void qc.invalidateQueries({ queryKey: ["orders"] });
+        } catch {
+          toast.error(t("الفاتورة اتحفظت — تعذر تعليم الطلبية"));
+        }
+      }
       // The manager's alert for a big sale: the phone writes it too, so it no longer depends on the
       // database trigger alone. After the save, so a slow alert can never hold «جارٍ الحفظ».
       void notifyLargeInvoiceOnce({ id: inv.id, number: inv.number ?? null, total: Number(inv.total) || 0, invoice_type: inv.invoice_type })

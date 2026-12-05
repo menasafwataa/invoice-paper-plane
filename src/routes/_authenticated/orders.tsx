@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
-import { cancelOrder, deleteOrder, orderToInvoice, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
@@ -144,19 +144,9 @@ function Orders() {
       toast.error(t("الطلبية دي اتعملت فاتورة قبل كده"));
       return;
     }
-    setBusy(o.id);
-    try {
-      const inv = await orderToInvoice(o);
-      await qc.invalidateQueries({ queryKey: ["orders"] });
-      await qc.invalidateQueries();
-      toast.success(t("اتعملت فاتورة {n}", { n: invoiceNo(inv.number) }));
-      // Opens like any other invoice, and the payment is recorded there with «دفع».
-      navigate({ to: "/invoice/$id", params: { id: inv.id }, resetScroll: true });
-    } catch (e) {
-      toast.error(e instanceof Error && e.message ? e.message : t("تعذر تحويل الطلبية"));
-    } finally {
-      setBusy(null);
-    }
+    // The invoice screen is where the sale becomes an invoice: the whole invoice in front of him, and
+    // نقدي/آجل picked there in «دفع». Saving it marks the order done.
+    navigate({ to: "/new-invoice", search: { type: "sale", order: o.id } });
   };
 
   const cancel = async (o: Order) => {
@@ -239,7 +229,7 @@ function Orders() {
               <div className="min-w-0">
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>{invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}</p>
                 <p className="text-xs text-muted-foreground">
-                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))} • {o.sale_type === "credit" ? t("آجل") : t("نقدي")}
+                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))}
                 </p>
               </div>
               {!done && !canceled && owesStock(o) ? (
@@ -322,7 +312,6 @@ function OrderEditor({
   const [customerPhone, setCustomerPhone] = useState(order?.customer_phone ?? null);
   const [items, setItems] = useState<InvoiceItem[]>(order?.items ?? []);
   const [due, setDue] = useState(order?.delivery_date ?? "");
-  const [saleType, setSaleType] = useState<"cash" | "credit">(order?.sale_type === "credit" ? "credit" : "cash");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
@@ -403,7 +392,6 @@ function OrderEditor({
         customer_phone: customerPhone,
         items,
         delivery_date: due || null,
-        sale_type: saleType,
         notes: notes.trim() || null,
       });
       toast.success(order ? t("تم تعديل الطلبية") : t("تم حفظ الطلبية"));
@@ -445,13 +433,6 @@ function OrderEditor({
               aria-label={t("ميعاد التسليم")}
             />
             <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم، زي باقي التواريخ في البرنامج")}</p>
-          </div>
-          <div>
-            <p className="lbl">{t("نوع البيع")}</p>
-            <div className="flex gap-1.5">
-              <Button size="chip" variant={saleType === "cash" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSaleType("cash")}>{t("نقدي")}</Button>
-              <Button size="chip" variant={saleType === "credit" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSaleType("credit")}>{t("آجل")}</Button>
-            </div>
           </div>
           <div>
             <p className="lbl">{t("إضافة صنف")}</p>
