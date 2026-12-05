@@ -1,6 +1,6 @@
-import type { AppSettings, Invoice, InvoiceItem, Payment, Quotation } from "./types";
+import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { formatDateTime, formatMoney, invoiceNo } from "./format";
+import { formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -144,6 +144,33 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     (bal ? `\n------------------------\n${t("حساب {party}", { party })}\n${t("الرصيد السابق:")} ${formatMoney(bal.previous)}\n${t("الباقي من الفاتورة:")} ${formatMoney(bal.remaining)}\n${t("الرصيد الحالي:")} ${formatMoney(bal.current)} ${settings?.currency || ""}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
+}
+
+/**
+ * An order as the message the customer reads on WhatsApp: the shop, what he asked for with the
+ * quantity, unit and price he was given, and the total. Numbers are Latin digits like the rest of
+ * the app, and the text is his to edit before it leaves.
+ */
+export function orderWhatsappText(order: Order, settings: AppSettings | null): string {
+  const shop = settings?.store_name || t("مبيعاتي");
+  const cur = settings?.currency || "";
+  // Two decimals everywhere, like the invoice he sends: 45.00, not 45.
+  const num2 = (n: number | string) => latinDigits((Number(n) || 0).toFixed(2));
+  const money = (n: number | string) => `${num2(n)}${cur ? ` ${cur}` : ""}`;
+  const qtyText = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : num2(n));
+  const items = order.items ?? [];
+  const lines = items.map((it, i) => {
+    const unit = it.unit ? ` ${it.unit}` : "";
+    return `${i + 1}) ${it.product_name} — ${qtyText(it.qty)}${unit} × ${num2(it.price)} = ${money(it.total)}`;
+  });
+  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  return [
+    shop,
+    `${t("أهلاً")} ${order.customer_name || t("عميلنا العزيز")}، ${t("ده طلبك")}${order.number ? ` (${t("طلبية")} ${invoiceNo(order.number)})` : ""}:`,
+    ...lines,
+    `${t("الإجمالي:")} ${money(total)}`,
+    t("لو تمام رد بـ «تأكيد» أو ابعتلنا أي تعديل تحبه."),
+  ].join("\n");
 }
 
 const PRINT_CSS = `
