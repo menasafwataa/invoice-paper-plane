@@ -661,8 +661,15 @@ export async function updateCheque(id: string, patch: Partial<Cheque>) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
+/** The cheque's own day, at local noon: the date it was written for, never the moment the button was pressed. */
+export function chequeDay(dueDate: string): string {
+  const [y = 1970, m = 1, d = 1] = dueDate.split("-").map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+}
+
 /** Cleared at the bank: the money is real now, so it becomes a payment on the customer's account. */
 export async function collectCheque(c: Cheque) {
+  const day = chequeDay(c.due_date);
   const { data, error } = await fromAny("payments")
     .insert({
       party_type: "customer",
@@ -672,16 +679,38 @@ export async function collectCheque(c: Cheque) {
       method: "شيك",
       reference: c.cheque_number,
       notes: c.notes,
+      created_at: day,
     })
     .select("id");
   if (error) throw error;
   const paymentId = (data as Array<{ id?: string }> | null)?.[0]?.id ?? null;
   await updateCheque(c.id, {
     status: "collected",
-    collected_at: new Date().toISOString(),
+    collected_at: day,
     returned_at: null,
     payment_id: paymentId,
   });
+}
+
+/**
+ * Editing a cheque that was already collected has to move its payment too, otherwise the customer's
+ * balance keeps the old amount and the statement disagrees with the cheque.
+ */
+export async function editCheque(c: Cheque, patch: ChequeDraft) {
+  if (c.payment_id) {
+    const { error } = await fromAny("payments")
+      .update({
+        party_id: patch.customer_id,
+        party_name: patch.customer_name,
+        amount: patch.amount,
+        reference: patch.cheque_number,
+        notes: patch.notes,
+        created_at: chequeDay(patch.due_date),
+      })
+      .eq("id", c.payment_id);
+    if (error) throw error;
+  }
+  await updateCheque(c.id, { ...patch, ...(c.payment_id ? { collected_at: chequeDay(patch.due_date) } : {}) });
 }
 
 /** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
@@ -1019,6 +1048,11 @@ export interface NewInvoice {
   ref_invoice_id?: string | null;
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
   warehouse_id?: string | null;
+  /**
+   * The invoice's own day, when he picked one. save_invoice_once honours it (`coalesce(created_at, now())`);
+   * update_invoice ignores it, so an existing invoice keeps its date.
+   */
+  created_at?: string;
 }
 
 function invoiceLines(items: InvoiceItem[]) {

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { chequesQuery, collectCheque, deleteCheque, partiesQuery, returnCheque, saveCheque, settingsQuery, updateCheque } from "@/lib/data";
+import { chequesQuery, collectCheque, deleteCheque, editCheque, partiesQuery, returnCheque, saveCheque, settingsQuery } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -177,7 +177,7 @@ function ChequesLoaded() {
     };
     setBusy("save");
     try {
-      if (editing) await updateCheque(editing.id, draft);
+      if (editing) await editCheque(editing, draft);
       else await saveCheque(draft);
       await refresh();
       setOpen(false);

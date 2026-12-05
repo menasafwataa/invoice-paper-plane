@@ -138,7 +138,23 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
-  useEffect(() => { void pingInstall(); }, []);
+  // The install count waits for the session (see pingInstall) and tries again a few times: the first
+  // attempt can land before the phone has restored the login, and that attempt is refused.
+  useEffect(() => {
+    let stopped = false;
+    const run = async (tries: number) => {
+      if (stopped) return;
+      const ok = await pingInstall();
+      if (!ok && tries < 4) setTimeout(() => void run(tries + 1), 4000 * (tries + 1));
+    };
+    void run(0);
+    const onOnline = () => void pingInstall();
+    window.addEventListener("online", onOnline);
+    return () => {
+      stopped = true;
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 

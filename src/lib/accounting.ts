@@ -1,8 +1,8 @@
-import type { Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
+import type { Cheque, Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
-import { invoiceNo, round2 } from "./format";
+import { formatDate, invoiceNo, round2 } from "./format";
 
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
@@ -76,6 +76,11 @@ export interface StatementRow {
   invoiceId?: string;
   /** Set on receipt/payment voucher rows so they can be printed. */
   paymentId?: string;
+  /**
+   * A note that is not money: a cheque still under collection. It sits in the statement so the
+   * customer sees it, and it never changes the balance.
+   */
+  info?: boolean;
 }
 
 export function statementRows(
@@ -84,6 +89,7 @@ export function statementRows(
   invoices: Invoice[],
   payments: Payment[],
   partyType: PartyType,
+  cheques: Cheque[] = [],
 ): StatementRow[] {
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
@@ -99,17 +105,38 @@ export function statementRows(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    rows.push({ date: p.created_at, label: partyType === "supplier" ? t("سند صرف") : t("سند قبض"), debit: 0, credit: Number(p.amount), paymentId: p.id });
+    // A collected cheque reads as what it is, with its number, not as a plain receipt voucher.
+    const isCheque = (p.method ?? "") === "شيك";
+    const label = isCheque
+      ? `${t("تحصيل شيك")}${p.reference ? ` ${t("رقم {n}", { n: p.reference })}` : ""}`
+      : partyType === "supplier"
+        ? t("سند صرف")
+        : t("سند قبض");
+    rows.push({ date: p.created_at, label, debit: 0, credit: Number(p.amount), paymentId: p.id });
   }
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const all: Omit<StatementRow, "balance">[] = [];
   if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
   all.push(...rows);
   let running = 0;
-  return all.map((r) => {
+  const out: StatementRow[] = all.map((r) => {
     running += r.debit - r.credit;
     return { ...r, balance: running };
   });
+  // Cheques still under collection: shown so the customer sees them, and the balance is untouched.
+  if (partyType === "customer") {
+    for (const c of [...cheques].filter((c) => c.customer_id === partyId && c.status === "pending").sort((a, b) => (a.due_date < b.due_date ? -1 : 1))) {
+      out.push({
+        date: "",
+        label: `${t("شيك تحت التحصيل")}${c.cheque_number ? ` ${t("رقم {n}", { n: c.cheque_number })}` : ""} — ${t("يستحق {d}", { d: formatDate(c.due_date) })}`,
+        debit: 0,
+        credit: 0,
+        balance: running,
+        info: true,
+      });
+    }
+  }
+  return out;
 }
 
 export type ReportRange = "today" | "month" | "all" | "custom";
@@ -586,8 +613,14 @@ export function statementInRange(rows: StatementRow[], from: string, to: string)
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
   const out: StatementRow[] = [];
+  const notes: StatementRow[] = [];
   let carried: number | null = null;
   for (const r of rows) {
+    // A cheque under collection is a note, not a movement: it stays whatever period is shown.
+    if (r.info) {
+      notes.push(r);
+      continue;
+    }
     const d = localDay(r.date);
     if (from && (!d || d < from)) {
       carried = r.balance;
@@ -599,7 +632,7 @@ export function statementInRange(rows: StatementRow[], from: string, to: string)
   if (carried !== null) {
     out.unshift({ date: "", label: t("رصيد سابق"), debit: carried > 0 ? carried : 0, credit: carried < 0 ? -carried : 0, balance: carried });
   }
-  return out;
+  return out.concat(notes);
 }
 
 export interface Aging {

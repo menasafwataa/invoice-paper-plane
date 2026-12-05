@@ -479,7 +479,7 @@ export function statementHtml(
     [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }],
     rows.map((r) => [
       `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
-      r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+      r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
       pmoney(r.balance),
     ]),
     undefined,
@@ -521,7 +521,7 @@ export function statementPagesHtml(
       cols,
       slice.map((r) => [
         `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
-        r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+        r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
         pmoney(r.balance),
       ]),
     );
