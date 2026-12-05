@@ -1390,9 +1390,24 @@ export async function renameCompany(companyId: string, name: string) {
   if (error) throw error;
 }
 
-export async function regenerateJoinCodes() {
-  const { error } = await supabase.rpc("regenerate_join_codes" as never);
+/**
+ * New join codes, and a row created when the company never had one. The old version only ran an
+ * UPDATE, so a company whose codes row was missing kept showing nothing and the button did nothing.
+ * The function is an upsert now.
+ */
+export async function regenerateJoinCodes(): Promise<{ rep_code: string; manager_code: string } | null> {
+  const { data, error } = await supabase.rpc("regenerate_join_codes" as never);
   if (error) throw error;
+  const row = (data as Array<{ rep_code?: string; manager_code?: string }> | null)?.[0];
+  return row?.rep_code ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) } : null;
+}
+
+/** Fills in missing join codes without changing the ones already in use. */
+export async function ensureJoinCodes(): Promise<{ rep_code: string; manager_code: string } | null> {
+  const { data, error } = await supabase.rpc("ensure_join_codes" as never);
+  if (error) throw error;
+  const row = (data as Array<{ rep_code?: string; manager_code?: string }> | null)?.[0];
+  return row?.rep_code ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) } : null;
 }
 
 export async function setMemberRole(userId: string, role: MemberRole) {

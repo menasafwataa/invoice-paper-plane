@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
 import { Copy, RefreshCw, Users } from "lucide-react";
-import { joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, setMemberTarget, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { ensureJoinCodes, joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, setMemberTarget, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
 import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -47,6 +47,19 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
     }
   };
 
+  // A company created before the join-codes table has no row, and nothing on this screen could make
+  // one. It is filled in once on open, so the codes are simply there.
+  const triedCodes = useRef(false);
+  useEffect(() => {
+    if (!me || triedCodes.current) return;
+    if (me.role !== "owner" && me.role !== "manager") return;
+    if (!company || company.join_rep) return;
+    triedCodes.current = true;
+    void ensureJoinCodes()
+      .then(() => refresh())
+      .catch(() => undefined);
+  }, [me, company]);
+
   if (!me) return null;
   const isOwner = me.role === "owner";
   const isAdmin = isOwner || me.role === "manager";
@@ -72,16 +85,37 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
         </div>
       )}
 
-      {isAdmin && company?.join_rep && (
+      {isAdmin && company && (
         <div className="space-y-2 rounded-lg bg-secondary p-3 text-sm">
-          <p className="text-xs text-muted-foreground">{t("أعطِ الكود للشخص ليكتبه في تطبيقه بعد التسجيل. لا يعمل إلا لحساب جديد فارغ.")}</p>
-          <div className="flex items-center justify-between"><span>{t("كود المندوب")}: <b dir="ltr">{company.join_rep}</b></span>
-            <Button size="icon" variant="ghost" aria-label={t("نسخ")} onClick={() => copy(t("مندوب"), company.join_rep!)}><Copy className="size-4" /></Button></div>
-          {isOwner && company.join_manager && (
-            <div className="flex items-center justify-between"><span>{t("كود المدير")}: <b dir="ltr">{company.join_manager}</b></span>
-              <Button size="icon" variant="ghost" aria-label={t("نسخ")} onClick={() => copy(t("مدير"), company.join_manager!)}><Copy className="size-4" /></Button></div>
+          {company.join_rep ? (
+            <>
+              <p className="text-xs text-muted-foreground">{t("أعطِ الكود للشخص ليكتبه في تطبيقه بعد التسجيل. لا يعمل إلا لحساب جديد فارغ.")}</p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 break-all text-xs">{t("كود المندوب")}: <b dir="ltr" className="select-all">{company.join_rep}</b></span>
+                <Button size="icon" variant="ghost" aria-label={t("نسخ")} onClick={() => copy(t("مندوب"), company.join_rep!)}><Copy className="size-4" /></Button>
+              </div>
+              {isOwner && company.join_manager && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 flex-1 break-all text-xs">{t("كود المدير")}: <b dir="ltr" className="select-all">{company.join_manager}</b></span>
+                  <Button size="icon" variant="ghost" aria-label={t("نسخ")} onClick={() => copy(t("مدير"), company.join_manager!)}><Copy className="size-4" /></Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("الشركة دي لسه مالهاش أكواد انضمام. دوس «إنشاء أكواد» وتطلع فورًا.")}</p>
           )}
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => run(regenerateJoinCodes, t("تم إنشاء أكواد جديدة"))}><RefreshCw className="size-4" /> {t("إنشاء أكواد جديدة")}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const codes = await regenerateJoinCodes();
+                if (codes) await refresh();
+              }, t("تم إنشاء أكواد جديدة"))
+            }
+          >
+            <RefreshCw className="size-4" /> {company.join_rep ? t("إنشاء أكواد جديدة") : t("إنشاء أكواد")}</Button>
         </div>
       )}
 
