@@ -37,7 +37,7 @@ DECLARE
 BEGIN
   SELECT * INTO v_company FROM public.companies WHERE public_order_token = p_token;
   IF v_company.id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'reason', 'link');
+    RETURN jsonb_build_object('ok', false, 'reason', 'link', 'v', 2);
   END IF;
 
   SELECT id INTO v_list FROM public.price_lists
@@ -56,7 +56,9 @@ BEGIN
            ON plp.list_id = v_list AND plp.product_id = p.id
    WHERE p.company_id = v_company.id;
 
-  RETURN jsonb_build_object('ok', true, 'company', coalesce(v_company.name, ''), 'items', v_items);
+  -- v=2: النسخة اللي مش بتبعت أسعار. علامة صغيرة بتخلي التأكد من برّه ممكن من غير أي بيانات من صاحب الحساب.
+  RETURN jsonb_build_object('ok', true, 'company', coalesce(v_company.name, ''), 'items', v_items,
+                            'show_prices', v_company.public_order_show_prices, 'v', 2);
 END;
 $$;
 
