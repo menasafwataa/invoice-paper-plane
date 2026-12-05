@@ -8,6 +8,7 @@ import {
   FileDown,
   FileInput,
   FilePlus2,
+  Mic,
   Plus,
   Printer,
   ScanLine,
@@ -75,6 +76,8 @@ import {
 } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
+import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
+import type { VoiceOrder } from "@/lib/voice-order";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
@@ -564,7 +567,7 @@ function NewInvoice() {
       : Math.max(total - paidNow, 0) - extraPaid);
 
   // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
-  const { data: partyItems } = useQuery({
+  const { data: partyItems, isFetched: partyItemsFetched } = useQuery({
     ...partyItemsQuery(selected?.id ?? ""),
     enabled: !!selected?.id,
   });
@@ -668,7 +671,9 @@ function NewInvoice() {
         : null,
     [listMode, selected, priceLists],
   );
-  const { data: listPrices = [] } = useQuery(priceListPricesForQuery(chosenList));
+  const { data: listPrices = [], isFetched: listPricesFetched } = useQuery(
+    priceListPricesForQuery(chosenList),
+  );
   const listPriceMap = useMemo(() => {
     const map = new Map<string, number>();
     // حارس زيادة: السطور المفروض كلها للقايمة المختارة، وأي سطر من قايمة تانية ميتحطش.
@@ -683,6 +688,64 @@ function NewInvoice() {
     listPriceMap.get(p.id) ??
     partyPrices.get(p.id) ??
     (Number(p[priceField]) || 0);
+
+  // الأمر الصوتي: الكلام بيتقرا لعميل وأصناف، وبعد ما العميل يتظبط السطور بتتحسب على قايمته.
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voicePending, setVoicePending] = useState<VoiceOrder | null>(null);
+  const applyVoice = (order: VoiceOrder) => {
+    if (order.customerId) {
+      setPartyId(order.customerId);
+      setPartyName(order.customerName ?? "");
+    }
+    if (!isPurchase && order.payment) setSaleKind(order.payment);
+    setVoicePending(order);
+  };
+  useEffect(() => {
+    if (!voicePending) return;
+    // سعر السطر بيعتمد على العميل: لو الوضع «قايمة» أو «آخر سعر»، بنستنى بيانات العميل توصل
+    // عشان السطر ما يتحسبش بسعر الصنف العادي بدل سعره الحقيقي.
+    if (listMode && chosenList && !listPricesFetched) return;
+    if (settings.pricing_mode === "party" && voicePending.customerId && !partyItemsFetched) return;
+    const lines: InvoiceItem[] = [];
+    for (const it of voicePending.items) {
+      const p = products.find((x) => x.id === it.productId);
+      if (!p) continue;
+      const price = priceFor(p);
+      lines.push({
+        product_id: p.id,
+        product_name: p.name,
+        unit: p.unit,
+        qty: it.qty,
+        price,
+        total: round2(price * it.qty),
+        unit_factor: 1,
+      });
+    }
+    if (lines.length) {
+      setItems((cur) => {
+        const next = [...cur];
+        for (const line of lines) {
+          const at = next.findIndex((x) => x.product_id === line.product_id);
+          const existing = at >= 0 ? next[at] : undefined;
+          if (existing) {
+            const qty = round2(existing.qty + line.qty);
+            next[at] = { ...existing, qty, total: round2(qty * (Number(existing.price) || 0)) };
+          } else next.push(line);
+        }
+        return next;
+      });
+    }
+    setVoicePending(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    voicePending,
+    selected,
+    listPrices,
+    listPricesFetched,
+    partyItemsFetched,
+    listMode,
+    chosenList,
+  ]);
 
   const addProduct = useCallback(
     (p: Product) => {
@@ -1947,6 +2010,22 @@ function NewInvoice() {
                 {t("باركود")}
               </span>
             </div>
+            {!isPurchase && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("الأمر الصوتي")}
+                  onClick={() => setVoiceOpen(true)}
+                >
+                  <Mic className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("صوت")}
+                </span>
+              </div>
+            )}
             {!editing && !source && (
               <div className="flex shrink-0 flex-col items-center gap-0.5">
                 <Button
@@ -1993,6 +2072,16 @@ function NewInvoice() {
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
 
       <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />
+
+      {voiceOpen && (
+        <VoiceOrderDialog
+          open={voiceOpen}
+          onOpenChange={setVoiceOpen}
+          parties={parties.map((p) => ({ id: p.id, name: p.name }))}
+          products={products.map((p) => ({ id: p.id, name: p.name }))}
+          onApply={applyVoice}
+        />
+      )}
 
       {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
