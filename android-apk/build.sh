@@ -139,6 +139,31 @@ print("camera permission declared")
 CAM
 grep -q "android.permission.CAMERA" android/app/src/main/AndroidManifest.xml || { echo "the camera permission was not added to the manifest"; exit 1; }
 
+echo "== bluetooth for the receipt printer =="
+# The printer plugin talks to a paired thermal printer itself (Bluetooth Classic SPP). Android 11 and
+# below gate that on BLUETOOTH/BLUETOOTH_ADMIN; Android 12 and up replaced both with the runtime
+# BLUETOOTH_CONNECT permission, so the old two are capped at API 30 and the new one is declared for
+# the phones that need it. USB printers over OTG need no permission, only the host feature.
+python3 - <<'BT'
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+if "android.permission.BLUETOOTH_CONNECT" not in x:
+    x = x.replace(
+        "<application",
+        '    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />\n'
+        '    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />\n'
+        '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n'
+        '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />\n'
+        '    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />\n'
+        '    <uses-feature android:name="android.hardware.usb.host" android:required="false" />\n\n'
+        "    <application",
+        1,
+    )
+    open(manifest, "w", encoding="utf-8").write(x)
+print("bluetooth permissions declared")
+BT
+grep -q "android.permission.BLUETOOTH_CONNECT" android/app/src/main/AndroidManifest.xml || { echo "the bluetooth permission was not added to the manifest"; exit 1; }
+
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 

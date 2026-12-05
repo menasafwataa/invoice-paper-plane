@@ -1,9 +1,9 @@
 import { toast } from "sonner";
 import { t } from "@/lib/i18n";
-import { printViaBluetooth } from "@/lib/bluetooth-print";
 import { getPaper, getPrintRoute, mmToPx, printableWidthMm } from "@/lib/print-settings";
 import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { printHtml, renderDocCanvas } from "@/lib/share";
+import { printerMessage, printerNativeSupported, savedPrinterConfig, sendToPrinter, type SavedPrinter } from "@/lib/receipt-printer";
 import { ThermalPrintError, bleSupported, escPosRaster, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 
 /** The technical half of a failure, shown small under the sentence so a screenshot carries the cause. */
@@ -28,6 +28,23 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
   const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
   const widthMm = thermal === "thermal58" ? 58 : 80;
   const total = pages.length;
+
+  // The printer he picked in settings: every page straight to it, no dialog in between.
+  const nativePrinter = printerNativeSupported() ? savedPrinterConfig() : null;
+  if (nativePrinter) {
+    try {
+      const pagePaper = nativePrinter.widthMm === 58 ? "thermal58" : "thermal80";
+      for (const page of pages) {
+        const canvas = await renderDocCanvas(page, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
+        await sendToPrinter(nativePrinter, escPosRaster(canvas));
+      }
+      toast.success(t("اتبعتت للطابعة"));
+      return;
+    } catch (error) {
+      console.warn("[print]", detailOf(error));
+      toast.error(printerMessage(error), { duration: 12000 });
+    }
+  }
 
   const rawbtPage = async (i: number): Promise<void> => {
     try {
@@ -99,8 +116,6 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
     printHtml(inner);
     return;
   }
-  // The installed Android app has its own paired-printer route; it returns false in a browser.
-  if (opts?.text && (await printViaBluetooth(opts.text))) return;
   const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
   const widthMm = thermal === "thermal58" ? 58 : 80;
 
@@ -118,6 +133,25 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
       toast.error(failureText(error), { description: detailOf(error) || undefined, duration: 15000 });
     }
   };
+
+  // The printer he picked in settings, printed straight from the phone: Bluetooth SPP, the shop's
+  // network printer, or USB. A failure says why and still leaves him a way to the paper.
+  const nativePrinter = printerNativeSupported() ? savedPrinterConfig() : null;
+  if (nativePrinter) {
+    try {
+      const pagePaper = nativePrinter.widthMm === 58 ? "thermal58" : "thermal80";
+      const canvas = await renderDocCanvas(inner, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
+      await sendToPrinter(nativePrinter, escPosRaster(canvas));
+      toast.success(t("اتبعتت للطابعة"));
+      return;
+    } catch (error) {
+      console.warn("[print]", detailOf(error));
+      toast.error(printerMessage(error), {
+        duration: 12000,
+        action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
+      });
+    }
+  }
 
   if (rawbtSupported() && getPrintRoute() === "rawbt") {
     await toRawbt();
@@ -153,4 +187,26 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
       action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
     });
   }
+}
+
+/**
+ * A short test page for the printer screen: if this paper comes out, the printer, the cable or the
+ * Wi-Fi and the width are all right, and he can go back to printing invoices.
+ */
+export async function printTestReceipt(printer: SavedPrinter): Promise<void> {
+  const paper = printer.widthMm === 58 ? "thermal58" : "thermal80";
+  const now = new Date();
+  const stamp = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const where = printer.kind === "bt" ? "بلوتوث" : printer.kind === "lan" ? "شبكة" : "USB";
+  const html = `<div class="doc" style="font-family:inherit">
+    <div class="head"><h2>المندوب</h2></div>
+    <p><b>طباعة تجريبية</b></p>
+    <p>${t("الطابعة")}: ${printer.name || where} (${where})</p>
+    <p>${t("العرض")}: ${printer.widthMm} ${t("مم")}</p>
+    <p>${stamp}</p>
+    <p>لو وصلت الورقة دي، الطابعة شغالة تمام.</p>
+    <p>١٢٣٤٥٦٧٨٩٠ — 1,234.50</p>
+  </div>`;
+  const canvas = await renderDocCanvas(html, headDots(printer.widthMm), mmToPx(printableWidthMm(paper)));
+  await sendToPrinter(printer, escPosRaster(canvas));
 }
