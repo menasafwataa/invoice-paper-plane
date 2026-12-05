@@ -67,11 +67,17 @@ function ExpensesPage() {
   const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
 
   // Coming from the activity log: open that expense instead of dropping him on a list.
+  // Once only: بعد الحفظ أو الإلغاء القائمة بتتحدّث، وكان الإفكت بيفتح نفس المصروف تاني
+  // فالفورم يفضل مفتوح على التعديل مهما عملت.
   const { focus } = Route.useSearch();
+  const focusHandled = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus) return;
+    if (!focus || focusHandled.current === focus) return;
     const found = expenses.find((e) => e.id === focus);
-    if (found) setEditing(found);
+    if (found) {
+      focusHandled.current = focus;
+      setEditing(found);
+    }
   }, [focus, expenses]);
   const shownTotal = shown.reduce((sum, e) => sum + Number(e.amount), 0);
   const doc = () =>
