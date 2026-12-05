@@ -170,10 +170,23 @@ function PartiesPage() {
             }
           : {}),
       } as never;
-      const outcome = await writeOrQueue({
-        op: "party",
-        args: { kind, id: editing?.id ?? null, payload },
-      });
+      let outcome: Awaited<ReturnType<typeof writeOrQueue>>;
+      try {
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload },
+        });
+      } catch (e) {
+        // The code column only exists after its migration is applied: never let a missing
+        // column block saving the account itself.
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!/code/i.test(msg) || !/(schema cache|PGRST204|column)/i.test(msg)) throw e;
+        const { code: _dropped, ...rest } = payload as Record<string, unknown>;
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload: rest as never },
+        });
+      }
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
