@@ -98,6 +98,15 @@ function InvoiceDetail() {
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
 
+  // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
+  // the number, date and customer is the first thing he sees, even when the screen he came from was
+  // scrolled down (a converted order, a long list).
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [id]);
+
   // Painted from the phone: ask the server for its copy in the background, so a change made
   // somewhere else shows up without the person ever waiting for it.
   useEffect(() => {

@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { FileText, Receipt, Wallet } from "lucide-react";
+import { ChevronLeft, FileText, Receipt, Wallet } from "lucide-react";
 import { activityQuery, teamQuery } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/types";
@@ -57,6 +57,17 @@ function ActivityPage() {
     return m?.display_name || m?.rep_code || id.slice(0, 6);
   };
   const list = entries.filter((e) => filter === "all" || e.entity === filter);
+  /**
+   * The log row carries the id of the row it recorded (entity_label), so a tap goes straight to the
+   * document: the invoice screen, or the voucher/expense opened on its screen. A row whose record is
+   * gone has nothing to open and stays a plain row instead of looking tappable.
+   */
+  const targetOf = (e: ActivityEntry): { kind: "invoices" | "payments" | "expenses"; id: string } | null => {
+    const id = (e.entity_label ?? "").trim();
+    if (!id) return null;
+    if (e.entity === "invoices" || e.entity === "payments" || e.entity === "expenses") return { kind: e.entity, id };
+    return null;
+  };
 
   if (teamMissing) {
     return (
@@ -86,8 +97,11 @@ function ActivityPage() {
         ))}
       </div>
       <div className="space-y-2">
-        {list.map((e) => (
-          <div key={e.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+        {list.map((e) => {
+          const target = targetOf(e);
+          const rowClass = "flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-start shadow-card transition-transform active:scale-[0.99]";
+          const body = (
+            <>
             {entityIcon(e.entity)}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
@@ -98,8 +112,19 @@ function ActivityPage() {
             <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive" : e.action === "update" ? "text-warning" : "text-success"}`}>
               {t(ACTION_LABEL[e.action])}
             </span>
-          </div>
-        ))}
+            {target ? <ChevronLeft className="size-4 shrink-0 text-muted-foreground" /> : null}
+            </>
+          );
+          if (!target) return <div key={e.id} className={rowClass}>{body}</div>;
+          if (target.kind === "invoices") {
+            return <Link key={e.id} to="/invoice/$id" params={{ id: target.id }} resetScroll className={rowClass}>{body}</Link>;
+          }
+          return (
+            <Link key={e.id} to={target.kind === "payments" ? "/payments" : "/expenses"} search={{ focus: target.id }} className={rowClass}>
+              {body}
+            </Link>
+          );
+        })}
         {list.length === 0 && <EmptyState>{t("لا يوجد نشاط مسجل بعد")}</EmptyState>}
       </div>
     </div>

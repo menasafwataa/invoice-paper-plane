@@ -2,10 +2,10 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { toast } from "sonner";
 import { BadgePercent, Bell, ChevronLeft, CreditCard, FileWarning, TrendingDown } from "lucide-react";
 import { markNotificationsRead, notificationsQuery, teamQuery } from "@/lib/data";
+import type { AppNotification } from "@/lib/types";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 
@@ -49,15 +49,17 @@ function NotificationsPage() {
   const isAdmin = me?.role === "owner" || me?.role === "manager";
   const unread = (id: string | undefined) => notifications.filter((n) => !n.read_by?.includes(id ?? "")).length;
 
-  // Opening the screen marks everything as read by this manager.
-  useEffect(() => {
-    if (!me?.user_id || !isAdmin || notifications.length === 0) return;
-    if (unread(me.user_id) === 0) return;
-    markNotificationsRead(notifications, me.user_id)
+  /**
+   * One alert is read when he opens that alert, not the whole list when the screen opens: otherwise
+   * every row goes quiet the moment he looks and he can never tell what is new.
+   */
+  const markOne = (n: AppNotification) => {
+    const uid = me?.user_id;
+    if (!uid || n.read_by?.includes(uid)) return;
+    markNotificationsRead([n], uid)
       .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
       .catch(() => { if (navigator.onLine) toast.error(t("تعذر تحديث حالة القراءة")); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me?.user_id, isAdmin, notifications.length]);
+  };
 
   if (teamMissing) {
     return (
@@ -89,16 +91,24 @@ function NotificationsPage() {
             <>
               {kindIcon(n.kind)}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{n.message}</p>
+                <p className={isUnread ? "text-sm font-bold text-foreground" : "text-sm font-normal text-foreground"}>{n.message}</p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(n.created_at)}</p>
               </div>
-              {isUnread && <span className="size-2.5 shrink-0 rounded-full bg-primary" aria-label={t("جديد")} />}
+              {isUnread && <span className="size-2.5 shrink-0 rounded-full bg-warning" aria-label={t("جديد")} />}
             </>
           );
-          const cls = `flex items-center gap-3 rounded-xl border p-3.5 shadow-card ${isUnread ? "border-primary/40 bg-primary-soft" : "border-border bg-card"}`;
-          if (!invoiceId) return <div key={n.id} className={cls}>{body}</div>;
+          // Two clearly different colours: a new alert sits on a warm tinted card, an opened one on
+          // plain white. Nothing subtle about it - he has to see at a glance what he has not read.
+          const cls = `flex items-center gap-3 rounded-xl border p-3.5 shadow-card ${isUnread ? "border-warning/60 bg-warning-soft" : "border-border bg-card"}`;
+          if (!invoiceId) {
+            return (
+              <button key={n.id} type="button" onClick={() => markOne(n)} className={`${cls} w-full text-start`}>
+                {body}
+              </button>
+            );
+          }
           return (
-            <Link key={n.id} to="/invoice/$id" params={{ id: invoiceId }} className={cls}>
+            <Link key={n.id} to="/invoice/$id" params={{ id: invoiceId }} className={cls} onClick={() => markOne(n)}>
               {body}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </Link>

@@ -22,6 +22,9 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --color-background: var(--background);
+  /* Orders live on their own paper, cool blue against the invoices' warm one, so the two lists
+     never read as the same screen at a glance. */
+  --color-orders: var(--orders);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -88,6 +91,7 @@
 :root {
   --radius: 0.875rem;
   --background: oklch(0.975 0.008 85);
+  --orders: oklch(0.962 0.016 225);
   --foreground: oklch(0.22 0.03 200);
   --card: oklch(0.995 0.003 85);
   --card-foreground: oklch(0.22 0.03 200);
@@ -153,6 +157,7 @@
 /* Dark palette: same ink/paper idea, flipped. Tiles keep their saturated colours. */
 .dark {
   --background: oklch(0.17 0.015 200);
+  --orders: oklch(0.2 0.022 225);
   --foreground: oklch(0.94 0.008 85);
   --card: oklch(0.21 0.018 200);
   --card-foreground: oklch(0.94 0.008 85);

@@ -1119,10 +1119,11 @@ export async function saveOrder(o: {
     notes: o.notes,
   };
   if (o.status) payload["status"] = o.status;
-  const q = o.id
-    ? fromAny("orders").update(payload).eq("id", o.id)
-    : fromAny("orders").insert(payload);
-  const { data, error } = await q.select("*").maybeSingle();
+  const write = () => {
+    const q = o.id ? fromAny("orders").update(payload).eq("id", o.id) : fromAny("orders").insert(payload);
+    return q.select("*").maybeSingle();
+  };
+  const { data, error } = await write();
   if (error) throw error;
   return (data ?? null) as unknown as Order | null;
 }
@@ -1132,39 +1133,20 @@ export async function deleteOrder(id: string) {
   if (error) throw error;
 }
 
+/** A cancelled order keeps its place in the list but stops counting as work still waiting. */
+export async function cancelOrder(id: string) {
+  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id);
+  if (error) throw error;
+}
+
 /**
- * An order that was delivered becomes a sale invoice with the same items and prices - the one moment
- * an order touches stock and the customer's account. The order keeps its number and remembers which
+ * An order that was delivered is invoiced through the invoice screen itself, so the cash/credit
+ * choice is made there on the finished invoice. The order keeps its number and remembers which
  * invoice it became, so it is never converted twice.
  */
-export async function orderToInvoice(order: Order): Promise<Invoice> {
-  const items: InvoiceItem[] = (order.items ?? []).map((it) => ({
-    product_id: it.product_id,
-    product_name: it.product_name,
-    unit: it.unit,
-    qty: Number(it.qty),
-    price: Number(it.price),
-    discount: Number(it.discount) || 0,
-    unit_factor: Number(it.unit_factor) || 1,
-    total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
-  }));
-  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
-  // The same default the sale screen starts with. نقدي or آجل is decided where it always is: when
-  // he taps دفع on the invoice that opens after this.
-  const payload: NewInvoice = {
-    invoice_type: "cash_sale",
-    party_id: order.customer_id,
-    party_name: order.customer_name ?? "",
-    subtotal: total,
-    discount: 0,
-    total,
-    paid_amount: total,
-    notes: order.number ? `طلبية ${invoiceNo(order.number)}` : null,
-  };
-  const key = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}`;
-  const inv = await saveInvoiceOnce(payload, items, key, null);
-  await fromAny("orders").update({ status: "done", invoice_id: inv.id }).eq("id", order.id);
-  return inv;
+export async function markOrderInvoiced(orderId: string, invoiceId: string) {
+  const { error } = await fromAny("orders").update({ status: "done", invoice_id: invoiceId }).eq("id", orderId);
+  if (error) throw error;
 }
 
 /** What customers asked for and the shop did not have. One list, grouped by item. */
@@ -1292,6 +1274,8 @@ export interface CompanyInfo {
   /** Manager notification thresholds (admins only). */
   notify_invoice_over?: number | null;
   notify_discount_pct?: number | null;
+  /** Owner only: the install counter row is readable and its screen is reachable. */
+  show_install_stats?: boolean;
 }
 
 // company_members / companies are not in the generated Database types yet, so cast.
@@ -1310,14 +1294,14 @@ export const teamQuery = () =>
       const me = members.find((m) => m.user_id === uid) ?? null;
       let company: CompanyInfo | null = null;
       if (me) {
-        const { data: c } = await fromAny("companies").select("id, name, notify_invoice_over, notify_discount_pct").eq("id", me.company_id).maybeSingle();
+        const { data: c } = await fromAny("companies").select("id, name, notify_invoice_over, notify_discount_pct, show_install_stats").eq("id", me.company_id).maybeSingle();
         let codes: { rep_code: string; manager_code: string } | null = null;
         if (me.role === "owner" || me.role === "manager") {
           const { data: jc } = await fromAny("company_join_codes").select("rep_code, manager_code").eq("company_id", me.company_id).maybeSingle();
           if (jc) codes = { rep_code: String(jc.rep_code), manager_code: String(jc.manager_code) };
         }
-        const row = c as { id: string; name: string | null; notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
-        if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null };
+        const row = c as { id: string; name: string | null; notify_invoice_over?: number | null; notify_discount_pct?: number | null; show_install_stats?: boolean | null } | null;
+        if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null, show_install_stats: row.show_install_stats === true };
       }
       return { me, members, company };
     }, { me: null, members: [], company: null }),
