@@ -62,6 +62,7 @@ import {
 import { rawbtSupported } from "@/lib/rawbt";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
@@ -262,53 +263,6 @@ function NotifySection() {
   );
 }
 
-
-/** لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب. */
-function OrderLinkSection() {
-  const { data } = useQuery(teamQuery());
-  const token = data?.company?.public_order_token ?? null;
-  const link = publicOrderLink(token);
-  const [copied, setCopied] = useState(false);
-  if (!link || !featureUnlocked("publicOrderLink")) return null;
-
-  const message = `${t("اطلب من")} ${data?.company?.name ?? ""}: ${link}`;
-
-  return (
-    <Section
-      icon={<Link2 className="size-5 text-primary" />}
-      title={t("لينك الطلب للعميل")}
-      hint={t("العميل يفتحه من أي موبايل، يختار الأصناف ويبعت طلبه — من غير حساب ومن غير ما ينزّل البرنامج")}
-    >
-      <p className="select-all break-all rounded-lg border border-border bg-muted/40 p-2 text-xs" dir="ltr">
-        {link}
-      </p>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <Button
-          variant="outline"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(link);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            } catch {
-              toast.error(t("مقدرتش أنسخ — اضغط على اللينك وانسخه بإيدك"));
-            }
-          }}
-        >
-          {copied ? t("اتنسخ") : t("انسخ اللينك")}
-        </Button>
-        <Button variant="outline" onClick={() => openWhatsapp("", message)}>
-          {t("ابعته واتساب")}
-        </Button>
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {PUBLIC_ORDER_LIVE
-          ? t("الطلب بيوصلك في شاشة الطلبيات، ومش بيأثر على المخزون ولا على رصيد العميل لحد ما تحوّله فاتورة.")
-          : t("اللينك ده هيفتح للعملاء بعد ما ننشر الصفحة العامة — خطوة واحدة لسه، وبعدها يشتغل على طول.")}
-      </p>
-    </Section>
-  );
-}
 
 function SettingsPage() {
   const { data: s } = useSuspenseQuery(settingsQuery());
@@ -774,7 +728,7 @@ function SettingsPage() {
             </Section>
 
 
-            <OrderLinkSection />
+            <OrderLinkCard />
 
             <TeamSection />
 

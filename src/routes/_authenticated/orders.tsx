@@ -9,6 +9,7 @@ import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -202,6 +203,9 @@ function Orders() {
           </Button>
         }
       />
+      <div className="mb-2 empty:hidden">
+        <OrderLinkCard />
+      </div>
       <div className="space-y-2">
         <div className="flex flex-wrap gap-1.5">
           {ORDER_FILTERS.map((f) => (
