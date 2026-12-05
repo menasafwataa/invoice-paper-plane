@@ -2,8 +2,10 @@
 /**
  * بيولّد كود تفعيل للنسخة المدفوعة. نفس المعادلة اللي في src/lib/license.ts بالحرف.
  *
- *   node scripts/license-code.mjs 201227525066 2027-01-01
- *   node scripts/license-code.mjs 201227525066 12m      # ١٢ شهر من النهاردة
+ *   node android-apk/tools/license-code.mjs 201227525066 2027-01-01 ABCDE-12345
+ *   node android-apk/tools/license-code.mjs 201227525066 12m ABCDE-12345   # ١٢ شهر من النهاردة
+ *
+ * البصمة هي اللي العميل بيبعتها من شاشة التفعيل («بصمة الجهاز»)، والكود مش بيشتغل على جهاز تاني.
  *
  * الكود اللي بيطلع بيتكتب في البرنامج زي ما هو (كبير أو صغير، والمسافات مش مهمة).
  */
@@ -25,8 +27,9 @@ function base32(buf) {
 
 const phone = String(process.argv[2] ?? "").replace(/\D/g, "");
 let when = String(process.argv[3] ?? "");
-if (!phone) {
-  console.error("usage: node scripts/license-code.mjs <phone> <YYYY-MM-DD | Nm | Nd>");
+const device = String(process.argv[4] ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+if (!phone || !device) {
+  console.error("usage: node android-apk/tools/license-code.mjs <phone> <YYYY-MM-DD | Nm | Nd> <device fingerprint>");
   process.exit(1);
 }
 if (/^\d+[mM]$/.test(when)) {
@@ -43,6 +46,6 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(when)) {
   process.exit(1);
 }
 
-const payload = `${phone}|${when}`;
+const payload = `${phone}|${when}|${device}`;
 const sig = base32(createHmac("sha256", SECRET).update(payload).digest()).slice(0, 12);
 console.log(`${phone}.${when}.${sig}`);

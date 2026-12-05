@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativePrintPlugin.class);
         registerPlugin(AdMobPlugin.class);
         registerPlugin(ReceiptPrinterPlugin.class);
+        registerPlugin(DeviceIdPlugin.class);
         super.onCreate(savedInstanceState);
 
         // The app's own pages come from https://localhost while the data lives on another host, so

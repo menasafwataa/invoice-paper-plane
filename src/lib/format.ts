@@ -13,6 +13,8 @@ let dayLocale = "";
 let dayFormatter: Intl.DateTimeFormat | null = null;
 let timeLocale = "";
 let timeFormatter: Intl.DateTimeFormat | null = null;
+let longLocale = "";
+let longFormatter: Intl.DateTimeFormat | null = null;
 
 function moneyFormat(): Intl.NumberFormat {
   const locale = getLocale();
@@ -27,7 +29,11 @@ function dayFormat(): Intl.DateTimeFormat {
   const locale = getLocale();
   if (!dayFormatter || dayLocale !== locale) {
     dayLocale = locale;
-    dayFormatter = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormatter = new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
   }
   return dayFormatter;
 }
@@ -61,6 +67,24 @@ export function formatMoney(n: number | string | null | undefined): string {
 
 export function formatDate(iso: string): string {
   return latinDigits(dayFormat().format(new Date(iso)));
+}
+
+/**
+ * تاريخ بالشهر بالاسم: «5 ديسمبر 2027». بيتستخدم في الشاشات اللي التاريخ فيها بيتقري مرة واحدة
+ * بالعين (زي تاريخ انتهاء التفعيل) — الأرقام لوحدها في سطر عربي بتتلخبط في اتجاهها، والشهر بالاسم
+ * بيشيل أي لبس بين اليوم والشهر.
+ */
+export function formatDateLong(iso: string): string {
+  const locale = getLocale();
+  if (!longFormatter || longLocale !== locale) {
+    longLocale = locale;
+    longFormatter = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  }
+  return latinDigits(longFormatter.format(new Date(iso)));
 }
 
 export function formatDateTime(iso: string): string {
