@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
-import { priceListPricesForQuery, priceListsQuery } from "@/lib/data";
+import { priceListPricesForQuery, priceListsQuery , searchInvoicesByNumber } from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -203,7 +203,7 @@ function ImportInvoiceList({
   search: string;
   invoices: Invoice[];
   isPurchase: boolean;
-  onPick: (inv: Invoice) => void;
+  onPick: (inv: { id: string }) => void;
 }) {
   const invoicesMissing = useNotLoaded("invoices");
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
@@ -211,21 +211,50 @@ function ImportInvoiceList({
   // Headers only, newest first, a page at a time: his file is ten thousand invoices and the screen
   // must open at once. The lines of the one he picks are read after he taps it, never before.
   const [pages, setPages] = useState(1);
-  const matches = invoices
+  // الرقم اللي بيكتبه بيسأل القاعدة نفسها كمان: القايمة اللي على الجهاز ممكن تكون قديمة أو لسه
+  // بتحمّل، والنافذة كانت بتقول «لا توجد فواتير سابقة» لفاتورة موجودة فعلًا.
+  const remote = useQuery({
+    queryKey: ["invoice_lookup", q, isPurchase],
+    queryFn: () => searchInvoicesByNumber(q, isPurchase),
+    enabled: q.length >= 2,
+    staleTime: 30_000,
+  });
+  const localMatches = invoices
     .filter((i) => wanted.includes(i.invoice_type))
     .filter(
       (i) =>
         !q ||
         `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q),
-    );
+    )
+    .map((i) => ({ id: i.id, number: i.number, party_name: i.party_name, total: i.total }));
+  const remoteRows = (remote.data ?? []).map((r) => ({
+    id: r.id,
+    number: r.number,
+    party_name: r.party_name,
+    total: r.total,
+  }));
+  const seenIds = new Set(remoteRows.map((r) => r.id));
+  const matches =
+    q.length >= 2 ? [...remoteRows, ...localMatches.filter((m) => !seenIds.has(m.id))] : localMatches;
   const pageSize = 20;
   const list = matches.slice(0, pageSize * pages);
-  if (list.length === 0)
+  if (list.length === 0) {
+    if (q.length >= 2 && remote.isFetching) {
+      return <p className="py-4 text-center text-sm text-muted-foreground">{t("بندوّر في كل الفواتير…")}</p>;
+    }
+    if (q.length >= 2) {
+      return (
+        <p className="py-4 text-center text-sm text-muted-foreground">
+          {t("مفيش فاتورة بالرقم ده في {kind}", { kind: isPurchase ? t("فواتير الشراء") : t("فواتير البيع") })}
+        </p>
+      );
+    }
     return invoicesMissing ? (
       <NotLoadedState what={t("الفواتير السابقة")} queryKey={["invoices"]} />
     ) : (
       <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير سابقة")}</p>
     );
+  }
   return (
     <div className="mt-2 space-y-1.5">
       {list.map((inv) => (
@@ -239,10 +268,7 @@ function ImportInvoiceList({
             <p className="truncate text-sm font-semibold">
               {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {inv.invoice_items ? `${inv.invoice_items.length} ${t("صنف")} • ` : ""}
-              {formatMoney(inv.total)}
-            </p>
+            <p className="text-xs text-muted-foreground">{formatMoney(inv.total)}</p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />
         </button>
@@ -863,17 +889,16 @@ function NewInvoice() {
     addLine();
   };
   /** Imports the lines of an older invoice into this draft (the customer may differ). */
-  const importFrom = async (inv: Invoice) => {
+  const importFrom = async (inv: { id: string }) => {
     setImportOpen(false);
     // The list is headers-only, so the picked invoice's lines are fetched here.
-    let full = inv;
-    if (!inv.invoice_items) {
-      try {
-        full = (await qc.fetchQuery(invoiceQuery(inv.id))) ?? inv;
-      } catch {
-        return;
-      }
+    let full: Invoice;
+    try {
+      full = (await qc.fetchQuery(invoiceQuery(inv.id))) as Invoice;
+    } catch {
+      return;
     }
+    if (!full) return;
     setItems((cur) => {
       const next = [...cur];
       for (const li of full.invoice_items ?? []) {
@@ -906,11 +931,11 @@ function NewInvoice() {
       }
       return next;
     });
-    if (!partyName.trim() && inv.party_name) {
-      setPartyName(inv.party_name);
-      setPartyId(inv.party_id ?? null);
+    if (!partyName.trim() && full.party_name) {
+      setPartyName(full.party_name);
+      setPartyId(full.party_id ?? null);
     }
-    toast.success(t("استُوردت أصناف الفاتورة {n}", { n: invoiceNo(inv.number) }));
+    toast.success(t("استُوردت أصناف الفاتورة {n}", { n: invoiceNo(full.number) }));
   };
 
   const handleScan = useCallback(
@@ -2660,7 +2685,7 @@ function NewInvoice() {
             search={copySearch}
             invoices={invoices}
             isPurchase={isPurchase}
-            onPick={(inv) => {
+            onPick={(inv: { id: string }) => {
               setCopyOpen(false);
               navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } });
             }}
