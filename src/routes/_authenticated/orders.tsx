@@ -553,8 +553,8 @@ function OrderEditor({
             <p className="lbl">{t("ملاحظات")}</p>
             <Textarea className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظة على الطلبية")} />
           </div>
-          <div className="flex items-center justify-between rounded-lg bg-secondary/50 px-3 py-2 text-sm font-bold">
-            <span>{t("إجمالي الطلبية")}</span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">{t("إجمالي الطلبية")}</span>
             <span className="tabular-nums">{formatMoney(items.reduce((sum, it) => sum + (Number(it.total) || 0), 0))}</span>
           </div>
           <Dialog open={rowMenu !== null} onOpenChange={(v) => { if (!v) { setRowMenu(null); setRowEdit(false); } }}>
