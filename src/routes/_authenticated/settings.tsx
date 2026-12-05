@@ -27,6 +27,7 @@ import {
   Sun,
   UserCog,
   Link2,
+  ChevronLeft,
 } from "lucide-react";
 import {
   deleteMyAccount,
@@ -252,15 +253,30 @@ function NotifySection() {
       <Button variant="outline" className="w-full" onClick={save} disabled={busy}>
         {busy ? "..." : t("حفظ التنبيهات")}
       </Button>
-      {(company as unknown as { show_install_stats?: boolean } | null)?.show_install_stats ? (
-        <Link to="/install-stats" className="block text-sm font-semibold text-primary">
-          {t("الأجهزة")}
-        </Link>
-      ) : null}
     </section>
   );
 }
 
+
+/** الأجهزة: كارت واضح مش سطر مخفي — الأرقام اللي بقت في قاعدة البيانات بعد ملف install-stats. */
+function DevicesSection() {
+  const { data } = useQuery(teamQuery());
+  const me = data?.me ?? null;
+  if (!me || (me.role !== "owner" && me.role !== "manager")) return null;
+  return (
+    <Link to="/install-stats" className="block">
+      <Section
+        icon={<MonitorSmartphone className="size-5 text-info" />}
+        title={t("الأجهزة")}
+        hint={t("الأجهزة اللي فتحت البرنامج، إصدار كل واحد، وآخر مرة فتح")}
+      >
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
+          {t("افتح شاشة الأجهزة")} <ChevronLeft className="size-4" />
+        </span>
+      </Section>
+    </Link>
+  );
+}
 
 /** لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب. */
 function OrderLinkSection() {
@@ -748,6 +764,8 @@ function SettingsPage() {
                 <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
+
+            <DevicesSection />
 
             <OrderLinkSection />
 
