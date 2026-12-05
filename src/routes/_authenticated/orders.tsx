@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, MessageCircle, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
+import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { InvoiceItem, Order, Product } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
@@ -266,7 +267,7 @@ function Orders() {
                 <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
               )}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { setEditing(o); setOpen(true); }}>
                 <CalendarDays className="size-3.5" /> {t("تعديل")}
               </Button>
@@ -280,17 +281,26 @@ function Orders() {
                 </Link>
               ) : null}
               {orderState(o) === "open" ? (
-                <Button size="sm" variant="whatsapp" className="h-8 gap-1" onClick={() => askWhatsapp(o)}>
-                  <MessageCircle className="size-3.5" /> {t("اطلب على واتساب")}
+                <Button size="icon" variant="whatsapp" className="size-8 rounded-lg" aria-label={t("اطلب على واتساب")} title={t("اطلب على واتساب")} onClick={() => askWhatsapp(o)}>
+                  <MessageCircle className="size-4" />
                 </Button>
               ) : null}
               {orderState(o) === "open" ? (
-                <Button size="sm" variant="outline" className="h-8 gap-1" disabled={busy === o.id} onClick={() => void cancel(o)}>
-                  <X className="size-3.5" /> {t("إلغاء الطلبية")}
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon" variant="outline" className="size-8 rounded-lg" aria-label={t("أوامر الطلبية")}>
+                      <MoreVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void cancel(o)}>
+                      <X className="size-3.5" /> {t("إلغاء الطلبية")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : null}
-              <Button size="sm" variant="ghost" className="h-8 gap-1 text-destructive" onClick={() => void remove(o)}>
-                <Trash2 className="size-3.5" /> {t("حذف")}
+              <Button size="icon" variant="ghost" className="size-8 text-destructive" aria-label={t("حذف")} title={t("حذف")} onClick={() => void remove(o)}>
+                <Trash2 className="size-4" />
               </Button>
             </div>
           </div>
@@ -304,7 +314,7 @@ function Orders() {
             <DialogTitle>{t("اطلب على واتساب")} — {invoiceNo(waOrder?.number ?? null)}</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">{t("دي الرسالة اللي هتوصل للعميل — عدّلها زي ما تحب أو انسخها قبل ما تتبعت.")}</p>
-          <Textarea value={waText} onChange={(e) => setWaText(e.target.value)} className="min-h-52 text-[13px] leading-6" dir="rtl" aria-label={t("نص رسالة واتساب")} />
+          <Textarea value={waText} onChange={(e) => setWaText(e.target.value)} className="min-h-[19rem] text-[13px] leading-6" dir="rtl" aria-label={t("نص رسالة واتساب")} />
           <div className="grid grid-cols-2 gap-2">
             <Button
               variant="whatsapp"
