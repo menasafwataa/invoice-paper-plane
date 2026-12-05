@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Building2,
@@ -74,7 +74,7 @@ import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatDateLong } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -356,7 +356,20 @@ function SettingsPage() {
   // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
   const canSeeDevices = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
   const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
-  const deviceCount = installRows ? new Set(installRows.map((r) => r.device_id)).size : null;
+  // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
+  // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.
+  const deviceStats = useMemo(() => {
+    if (!installRows || installRows.length === 0) return null;
+    const devices = new Set<string>();
+    const versions = new Set<string>();
+    let lastOpen = "";
+    for (const r of installRows) {
+      devices.add(r.device_id);
+      versions.add(r.app_version || "—");
+      if (r.last_seen_at > lastOpen) lastOpen = r.last_seen_at;
+    }
+    return { devices: devices.size, versions: versions.size, lastOpen: lastOpen || null };
+  }, [installRows]);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
@@ -1052,13 +1065,27 @@ function SettingsPage() {
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
                 </div>
-                {deviceCount !== null && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-muted-foreground">{t("الأجهزة")}</span>
-                    <span className="text-xs tabular-nums" dir="ltr">
-                      {deviceCount}
-                    </span>
-                  </div>
+                {deviceStats && (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{t("الأجهزة")}</span>
+                      <span className="text-xs tabular-nums" dir="ltr">
+                        {deviceStats.devices}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{t("الإصدارات")}</span>
+                      <span className="text-xs tabular-nums" dir="ltr">
+                        {deviceStats.versions}
+                      </span>
+                    </div>
+                    {deviceStats.lastOpen && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">{t("آخر فتح")}</span>
+                        <span className="text-xs">{formatDateLong(deviceStats.lastOpen)}</span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </Section>
