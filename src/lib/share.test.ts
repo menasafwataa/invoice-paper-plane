@@ -78,11 +78,12 @@ describe("thermal branding", () => {
 
 describe("balance side labels", () => {
   it("positive keeps the normal direction, negative (credit) flips it", () => {
-    expect(balanceSide(500, false)).toBe("(عليكم)");
+    // من ناحية المحل: العميل اللي عليه فلوس → (لنا)، والمورد اللي إحنا عليه → (علينا).
+    expect(balanceSide(500, false)).toBe("(لنا)");
     expect(balanceSide(-1000, false)).toBe("(علينا)");
     expect(balanceSide(500, true)).toBe("(علينا)");
-    expect(balanceSide(-1000, true)).toBe("(عليكم)");
-    expect(balanceSide(0, false)).toBe("(عليكم)");
+    expect(balanceSide(-1000, true)).toBe("(لنا)");
+    expect(balanceSide(0, false)).toBe("");
   });
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };

@@ -28,7 +28,7 @@ import {
 } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balanceFromMap } from "@/lib/accounting";
+import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -57,7 +57,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -106,11 +106,13 @@ function PartiesPage() {
   const notLoaded = useNotLoaded(kind);
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
-  const balMap = usePartyBalanceMap();
+  // الأرصدة بتتحسب هنا من نفس الداتا اللي كشف الحساب بيحسب منها: الفواتير والسندات، واللي لسه على
+  // الجهاز كمان. قبل كده كانت بتيجي رقم جاهز من السيرفر (RPC party_balances) والكشف بيحسب محليًا،
+  // فأي فرق بين الاتنين كان بيطلّع رقمين مختلفين لنفس العميل. دلوقتي مصدر واحد، وكمان بتفضل صح من غير نت.
+  const allInvoices = useInvoicesWithPending();
+  const allPayments = usePaymentsWithPending();
+  const balMap = useMemo(() => partyBalanceMap(allInvoices, allPayments), [allInvoices, allPayments]);
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
-  // Vouchers still on the device are vouchers: the list and every balance read them too.
-  const payments = usePaymentsWithPending();
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
@@ -227,8 +229,8 @@ function PartiesPage() {
     if (!Number.isFinite(t)) return;
     if ((lastAt.get(id) ?? 0) < t) lastAt.set(id, t);
   };
-  for (const i of invoices) note(i.party_id, i.created_at);
-  for (const p of payments) note(p.party_id, p.created_at);
+  for (const i of allInvoices) note(i.party_id, i.created_at);
+  for (const p of allPayments) note(p.party_id, p.created_at);
   const sorted = (rows: Party[]) => {
     const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
     if (sort === "name") return [...rows].sort(byName);
@@ -491,7 +493,7 @@ function PartiesPage() {
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
             <span className="font-semibold">
-              {totals.net < 0 ? t("الصافي (لكم)") : t("الصافي (عليكم)")}
+              {totals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}
             </span>
             <span className="font-bold">{formatMoney(Math.abs(totals.net))}</span>
           </div>
