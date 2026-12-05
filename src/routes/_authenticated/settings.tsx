@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Building2, Bell, Headset, Info, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
+import { Building2, Bell, Sparkles, Headset, Info, MessageCircle, SlidersHorizontal, ClipboardList, Lock, LockOpen, Printer, ShieldCheck, Trash2, Coins, Languages, LogOut, MonitorSmartphone, Moon, Percent, Save, Sun, UserCog } from "lucide-react";
 import { deleteMyAccount, deleteMyData, logoUrl, saveSettings, setNotifyThresholds, settingsQuery, teamQuery, uploadLogo } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -12,6 +12,7 @@ import { rawbtSupported } from "@/lib/rawbt";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
+import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
 
@@ -347,6 +348,12 @@ function SettingsPage() {
         </Section>
 
         </>)}
+        {sec === "general" && (
+          <Section icon={<Sparkles className="size-5 text-primary" />} title={t("النسخة والتفعيل")} hint={t("إيه المتاح في المجاني وإيه اللي بيتفتح بالدفع")}>
+            <SubscriptionCard />
+          </Section>
+        )}
+
         {sec === "company" && (<>
         <Section icon={<Building2 className="size-5 text-primary" />} title={t("بيانات الشركة")} hint={t("تظهر في فواتير البيع والشراء عند الطباعة والمشاركة")}>
           <Field label={t("اسم الشركة *")}><Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder={t("مثال: شركة النور للتوزيع")} /></Field>
