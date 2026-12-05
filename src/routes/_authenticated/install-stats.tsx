@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
  */
 export const Route = createFileRoute("/_authenticated/install-stats")({
   head: () => ({
-    meta: [{ title: "إحصائيات — المندوب" }],
+    meta: [{ title: "الأجهزة — المندوب" }],
   }),
   loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(installStatsQuery()), qc.ensureQueryData(teamQuery())]),
   component: InstallStats,
@@ -36,10 +36,10 @@ function InstallStats() {
 
   return (
     <div>
-      <PageHeader back title={t("إحصائيات التثبيت")} />
+      <PageHeader back title={t("الأجهزة")} subtitle={t("الأجهزة اللي فتحت البرنامج")} />
       <div className="space-y-2">
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("أجهزة عليها البرنامج")}</p>
+          <p className="text-xs text-muted-foreground">{t("الإجمالي")}</p>
           <p className="text-2xl font-bold tabular-nums">{total}</p>
         </div>
         {[...byPlatform.entries()].map(([name, count]) => (
@@ -61,7 +61,7 @@ function InstallStats() {
             <p key={r.id} className="flex justify-between text-xs"><span className="truncate">{r.device_id.slice(0, 8)}</span><span className="text-muted-foreground">{formatDateTime(r.last_seen_at)}</span></p>
           ))}
         </div>
-        {total === 0 ? <EmptyState>{t("مفيش أجهزة متسجلة بعد")}</EmptyState> : null}
+        {total === 0 ? <EmptyState>{t("مفيش أجهزة بعد")}</EmptyState> : null}
       </div>
     </div>
   );
