@@ -9,8 +9,9 @@ import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { getLogoSize, getPaper, getPrintRoute, getTextSize, PAPERS, setLogoSize, setPaper, setPrintRoute, setTextSize, SIZES, type Paper, type PrintRoute, type SizeStep } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
-import { bleSupported, failureText, forgetPrinter, pickPrinter, savedPrinter, type Printer as SavedPrinter } from "@/lib/thermal-ble";
+import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
 
@@ -171,7 +172,8 @@ function SettingsPage() {
   // The invoice's own text and logo size: the sheet is read from arm's length in a shop.
   const [textSize, setTextSizeState] = useState<SizeStep>(getTextSize());
   const [logoSize, setLogoSizeState] = useState<SizeStep>(getLogoSize());
-  const [printer, setPrinterState] = useState<SavedPrinter | null>(() => savedPrinter());
+  const [receiptPrinter, setReceiptPrinter] = useState<SavedPrinter | null>(() => savedPrinterConfig());
+  const [printerOpen, setPrinterOpen] = useState(false);
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const build = buildInfo();
@@ -421,37 +423,22 @@ function SettingsPage() {
             </div>
           </div>
           <div className="mt-3 rounded-lg border border-border p-2">
-            <p className="text-xs font-bold">{t("طابعة البلوتوث")}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {printer
-                ? `${t("الطابعة المحفوظة:")} ${printer.name || t("بدون اسم")} — ${printer.widthMm} ${t("مم")}`
-                : t("لم يتم اختيار طابعة بعد. تختارها أول مرة تطبع، والبرنامج يفتكرها بعد كده.")}
-            </p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                disabled={!bleSupported()}
-                onClick={async () => {
-                  try {
-                    setPrinterState(await pickPrinter(paper === "thermal58" ? 58 : 80));
-                    toast.success(t("اتحفظت الطابعة"));
-                  } catch (error) {
-                    toast.error(failureText(error), { duration: 8000 });
-                  }
-                }}
-              >
-                <Printer /> {printer ? t("تغيير الطابعة") : t("اختيار طابعة")}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!printer}
-                onClick={() => { forgetPrinter(); setPrinterState(null); toast.success(t("اتنسيت الطابعة")); }}
-              >
-                {t("نسيان الطابعة")}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold">{t("طابعة الإيصالات")}</p>
+                <p className="mt-1 truncate text-xs text-muted-foreground">
+                  {receiptPrinter ? printerLabel(receiptPrinter) : t("لسه مفيش طابعة متختارة")}
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setPrinterOpen(true)}>
+                <Printer className="size-4" /> {receiptPrinter ? t("تغيير") : t("اختيار")}
               </Button>
             </div>
-            {!bleSupported() && <p className="mt-2 text-xs text-muted-foreground">{t("الطباعة على البلوتوث من المتصفح تحتاج كروم على أندرويد.")}</p>}
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("بلوتوث أو شبكة (واي فاي) أو USB — الإيصال يخرج من البرنامج على طول، من غير تطبيق تاني.")}
+            </p>
           </div>
+          <PrinterDialog open={printerOpen} onOpenChange={setPrinterOpen} onSaved={setReceiptPrinter} />
           <div className="mt-3 rounded-lg border border-border p-2">
             <p className="text-xs font-bold">{t("طريقة الطباعة")}</p>
             <div className="mt-2 grid grid-cols-2 gap-2">

@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // Plugins written for this app are registered before the bridge starts.
         registerPlugin(NativePrintPlugin.class);
         registerPlugin(AdMobPlugin.class);
+        registerPlugin(ReceiptPrinterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // The app's own pages come from https://localhost while the data lives on another host, so
