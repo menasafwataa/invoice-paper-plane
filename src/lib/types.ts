@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 
-export type InvoiceType = "cash_sale" | "credit_sale" | "purchase" | "sale_return" | "purchase_return";
+export type InvoiceType =
+  "cash_sale" | "credit_sale" | "purchase" | "sale_return" | "purchase_return";
 export type PartyType = "customer" | "supplier";
 export type PartyKind = "customers" | "suppliers";
 
@@ -85,7 +86,9 @@ export interface ExtraCharge {
 export const EXTRA_CHARGE_PRESETS = ["تحميل", "تعبئة", "توصيل"] as const;
 
 export function invoiceExtras(inv: { extra_charges?: ExtraCharge[] | null }): ExtraCharge[] {
-  return Array.isArray(inv.extra_charges) ? inv.extra_charges.filter((e) => Number(e.amount) > 0) : [];
+  return Array.isArray(inv.extra_charges)
+    ? inv.extra_charges.filter((e) => Number(e.amount) > 0)
+    : [];
 }
 
 export interface Invoice {

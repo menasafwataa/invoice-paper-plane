@@ -4,8 +4,28 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { FileSpreadsheet, FileText, MessageCircle, Pencil, Phone, Plus, Printer, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, invoicesQuery, partiesQuery, partyBalancesQuery, paymentsQuery, priceListsQuery, settingsQuery, teamQuery, upsertParty } from "@/lib/data";
+import {
+  FileSpreadsheet,
+  FileText,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
+import {
+  DuplicateNameError,
+  NotAllowedError,
+  invoicesQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  paymentsQuery,
+  priceListsQuery,
+  settingsQuery,
+  teamQuery,
+  upsertParty,
+} from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balanceFromMap } from "@/lib/accounting";
@@ -22,14 +42,28 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
-import { usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
+import { usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
-  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({ kind: s["kind"] === "suppliers" ? "suppliers" : "customers" }),
+  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({
+    kind: s["kind"] === "suppliers" ? "suppliers" : "customers",
+  }),
   head: () => ({
     meta: [
       { title: "العملاء والموردين — المندوب" },
@@ -92,10 +126,21 @@ function PartiesPage() {
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
 
-  const openNew = () => { setEditing(null); setForm(EMPTY); setOpen(true); };
+  const openNew = () => {
+    setEditing(null);
+    setForm(EMPTY);
+    setOpen(true);
+  };
   const openEdit = (p: Party) => {
     setEditing(p);
-    setForm({ name: p.name, phone: p.phone ?? "", address: p.address ?? "", opening: Number(p.opening_balance), credit_limit: Number(p.credit_limit ?? 0), price_list_id: p.price_list_id ?? "" });
+    setForm({
+      name: p.name,
+      phone: p.phone ?? "",
+      address: p.address ?? "",
+      opening: Number(p.opening_balance),
+      credit_limit: Number(p.credit_limit ?? 0),
+      price_list_id: p.price_list_id ?? "",
+    });
     setOpen(true);
   };
 
@@ -112,9 +157,17 @@ function PartiesPage() {
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         ...(isAdmin ? { opening_balance: form.opening } : {}),
-        ...(isAdmin && !isSupplier ? { credit_limit: Math.max(form.credit_limit, 0), price_list_id: form.price_list_id || null } : {}),
+        ...(isAdmin && !isSupplier
+          ? {
+              credit_limit: Math.max(form.credit_limit, 0),
+              price_list_id: form.price_list_id || null,
+            }
+          : {}),
       } as never;
-      const outcome = await writeOrQueue({ op: "party", args: { kind, id: editing?.id ?? null, payload } });
+      const outcome = await writeOrQueue({
+        op: "party",
+        args: { kind, id: editing?.id ?? null, payload },
+      });
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
@@ -153,12 +206,19 @@ function PartiesPage() {
       refreshAfterMoneyChange(qc);
       toast.success(t("تم الحذف"));
     } catch (e) {
-      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
+      toast.error(
+        e instanceof NotAllowedError
+          ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب")
+          : isNetworkFailure(e)
+            ? t(NEEDS_CONNECTION)
+            : t("تعذر الحذف"),
+      );
     }
   };
 
   const s = search.trim().toLowerCase();
-  const balanceOf = (p: Party) => round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance));
+  const balanceOf = (p: Party) =>
+    round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance));
   // When each account last moved: an invoice or a payment, whichever came last.
   const lastAt = new Map<string, number>();
   const note = (id: string | null | undefined, when: string) => {
@@ -172,40 +232,77 @@ function PartiesPage() {
   const sorted = (rows: Party[]) => {
     const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
     if (sort === "name") return [...rows].sort(byName);
-    if (sort === "recent") return [...rows].sort((a, b) => (lastAt.get(b.id) ?? 0) - (lastAt.get(a.id) ?? 0) || byName(a, b));
-    if (sort === "owedDesc") return [...rows].sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
+    if (sort === "recent")
+      return [...rows].sort(
+        (a, b) => (lastAt.get(b.id) ?? 0) - (lastAt.get(a.id) ?? 0) || byName(a, b),
+      );
+    if (sort === "owedDesc")
+      return [...rows].sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
     return [...rows].sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
   };
-  const list = sorted(parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)));
+  const list = sorted(
+    parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)),
+  );
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),
     balanceLabel: isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
     rows: list
-      .map((p) => ({ name: p.name, phone: p.phone, balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)) }))
+      .map((p) => ({
+        name: p.name,
+        phone: p.phone,
+        balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+      }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
   });
   const printSummary = () => {
     const store = settings.store_name || t("مبيعاتي");
     const sections = [summarySection()];
-    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), { text: accountsSummaryText(store, sections, settings.currency) });
+    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), {
+      text: accountsSummaryText(store, sections, settings.currency),
+    });
   };
   const shareSummary = async () => {
-    const r = await shareText(accountsSummaryText(settings.store_name || t("مبيعاتي"), [summarySection()], settings.currency));
+    const r = await shareText(
+      accountsSummaryText(
+        settings.store_name || t("مبيعاتي"),
+        [summarySection()],
+        settings.currency,
+      ),
+    );
     if (r === "copied") toast.success(t("تم النسخ"));
   };
 
   const exportCsv = () =>
-    downloadCsv(`${isSupplier ? t("الموردين") : t("العملاء")}-${new Date().toISOString().slice(0, 10)}.csv`, [
-      [t("الاسم"), t("الهاتف"), t("العنوان"), t("الرصيد الافتتاحي"), isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")],
-      ...list.map((p) => [p.name, p.phone ?? "", p.address ?? "", Number(p.opening_balance), round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance))]),
-    ]);
+    downloadCsv(
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        [
+          t("الاسم"),
+          t("الهاتف"),
+          t("العنوان"),
+          t("الرصيد الافتتاحي"),
+          isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
+        ],
+        ...list.map((p) => [
+          p.name,
+          p.phone ?? "",
+          p.address ?? "",
+          Number(p.opening_balance),
+          round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+        ]),
+      ],
+    );
 
   // The other side of the ledger, so the footer can total both without a second screen.
-  const { data: otherParties = [] } = useQuery(partiesQuery(isSupplier ? "customers" : "suppliers"));
+  const { data: otherParties = [] } = useQuery(
+    partiesQuery(isSupplier ? "customers" : "suppliers"),
+  );
   const totals = useMemo(() => {
     const sumOf = (rows: Party[], type: "customer" | "supplier") =>
-      round2(rows.reduce((acc, p) => acc + balanceFromMap(balMap, type, p.id, p.opening_balance), 0));
+      round2(
+        rows.reduce((acc, p) => acc + balanceFromMap(balMap, type, p.id, p.opening_balance), 0),
+      );
     const customers = sumOf(isSupplier ? otherParties : parties, "customer");
     const suppliers = sumOf(isSupplier ? parties : otherParties, "supplier");
     // Owed to the suppliers minus owed by the customers: what the shop still has to find.
@@ -219,34 +316,69 @@ function PartiesPage() {
         title={isSupplier ? t("الموردين") : t("العملاء")}
         actions={
           <div className="flex items-center gap-1.5">
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة كشف الحسابات")} onClick={printSummary} disabled={list.length === 0}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="rounded-xl"
+              aria-label={t("طباعة كشف الحسابات")}
+              onClick={printSummary}
+              disabled={list.length === 0}
+            >
               <Printer className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة")} onClick={shareSummary} disabled={list.length === 0}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="rounded-xl"
+              aria-label={t("مشاركة")}
+              onClick={shareSummary}
+              disabled={list.length === 0}
+            >
               <MessageCircle className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+            <Button
+              size="icon"
+              variant="outline"
+              className="rounded-xl"
+              aria-label={t("تصدير CSV")}
+              onClick={exportCsv}
+              disabled={list.length === 0}
+            >
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button onClick={openNew}><Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}</Button>
+            <Button onClick={openNew}>
+              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </Button>
           </div>
         }
       />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
-          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
+          {t("الترتيب")}:{" "}
+          <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
         </p>
         <div className="grid grid-cols-4 gap-1.5">
           {SORTS.map(([k, l]) => (
-            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+            <Button
+              key={k}
+              size="chip"
+              variant={sort === k ? "chipActive" : "chip"}
+              className="w-full"
+              onClick={() => setSort(k)}
+            >
               {t(l)}
             </Button>
           ))}
         </div>
       </div>
       <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-        <input type="checkbox" checked={onlyOwing} onChange={(e) => setOnlyOwing(e.target.checked)} /> {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
+        <input
+          type="checkbox"
+          checked={onlyOwing}
+          onChange={(e) => setOnlyOwing(e.target.checked)}
+        />{" "}
+        {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
       </label>
       {!notLoaded && (
         <p className="mt-3 text-xs text-muted-foreground">
@@ -257,13 +389,29 @@ function PartiesPage() {
         {list.map((p) => {
           const bal = balanceFromMap(balMap, partyType, p.id, p.opening_balance);
           return (
-            <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
-              <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
+            <div
+              key={p.id}
+              className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card"
+            >
+              <Link
+                to="/statement/$kind/$id"
+                params={{ kind, id: p.id }}
+                className="min-w-0 flex-1"
+              >
                 <p className="truncate font-bold">{p.name}</p>
-                {p.phone && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="size-3" /><span dir="ltr">{p.phone}</span></p>}
-                <p className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                {p.phone && (
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Phone className="size-3" />
+                    <span dir="ltr">{p.phone}</span>
+                  </p>
+                )}
+                <p
+                  className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}
+                >
                   {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {formatMoney(bal)}
-                  {!isSupplier && Number(p.credit_limit) > 0 ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}` : ""}
+                  {!isSupplier && Number(p.credit_limit) > 0
+                    ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}`
+                    : ""}
                 </p>
               </Link>
               <Button
@@ -274,8 +422,17 @@ function PartiesPage() {
                   p.phone
                     ? openWhatsapp(
                         isSupplier
-                          ? t("المستحق لكم عند {store}: {v} {currency}.", { store: settings.store_name || t("مبيعاتي"), v: formatMoney(Math.abs(bal)), currency: settings.currency })
-                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v} {currency}.", { name: p.name, store: settings.store_name || t("مبيعاتي"), v: formatMoney(Math.abs(bal)), currency: settings.currency }),
+                          ? t("المستحق لكم عند {store}: {v} {currency}.", {
+                              store: settings.store_name || t("مبيعاتي"),
+                              v: formatMoney(Math.abs(bal)),
+                              currency: settings.currency,
+                            })
+                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v} {currency}.", {
+                              name: p.name,
+                              store: settings.store_name || t("مبيعاتي"),
+                              v: formatMoney(Math.abs(bal)),
+                              currency: settings.currency,
+                            }),
                         p.phone,
                         settings.whatsapp_country_code,
                       )
@@ -285,22 +442,41 @@ function PartiesPage() {
                 <MessageCircle className="text-whatsapp" />
               </Button>
               <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
-                <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}><FileText className="text-info" /></Link>
+                <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}>
+                  <FileText className="text-info" />
+                </Link>
               </Button>
               {isAdmin && (
                 <>
-                  <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-muted-foreground" /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("تعديل")}
+                    onClick={() => openEdit(p)}
+                  >
+                    <Pencil className="text-muted-foreground" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("حذف")}
+                    onClick={() => setToDelete(p)}
+                  >
+                    <Trash2 className="text-destructive" />
+                  </Button>
                 </>
               )}
             </div>
           );
         })}
-        {list.length === 0 && (notLoaded ? (
-          <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
-        ) : (
-          <EmptyState>{t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}</EmptyState>
-        ))}
+        {list.length === 0 &&
+          (notLoaded ? (
+            <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
+          ) : (
+            <EmptyState>
+              {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
+            </EmptyState>
+          ))}
       </div>
 
       {!notLoaded && (
@@ -314,7 +490,9 @@ function PartiesPage() {
             <span className="font-bold">{formatMoney(totals.suppliers)}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
-            <span className="font-semibold">{totals.net < 0 ? t("الصافي (لكم)") : t("الصافي (عليكم)")}</span>
+            <span className="font-semibold">
+              {totals.net < 0 ? t("الصافي (لكم)") : t("الصافي (عليكم)")}
+            </span>
             <span className="font-bold">{formatMoney(Math.abs(totals.net))}</span>
           </div>
         </div>
@@ -322,26 +500,58 @@ function PartiesPage() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-sm">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>
+              {editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </DialogTitle>
+          </DialogHeader>
           <div className="space-y-2.5">
-            <Input placeholder={t("الاسم *")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <Input placeholder={t("رقم الهاتف")} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <Input placeholder={t("العنوان")} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <Input
+              placeholder={t("الاسم *")}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <Input
+              placeholder={t("رقم الهاتف")}
+              inputMode="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+            <Input
+              placeholder={t("العنوان")}
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
             {isAdmin && (
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{t("رصيد افتتاحي")}</span>
-                <NumberField className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm" placeholder="0" value={form.opening} onValue={(v) => setForm({ ...form, opening: v })} emptyWhenZero={false} />
+                <NumberField
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
+                  placeholder="0"
+                  value={form.opening}
+                  onValue={(v) => setForm({ ...form, opening: v })}
+                  emptyWhenZero={false}
+                />
               </label>
             )}
             {!isSupplier && (
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{t("قايمة الأسعار")}</span>
-                <Select value={form.price_list_id || "default"} onValueChange={(v) => setForm({ ...form, price_list_id: v === "default" ? "" : v })}>
-                  <SelectTrigger aria-label={t("قايمة الأسعار")}><SelectValue /></SelectTrigger>
+                <Select
+                  value={form.price_list_id || "default"}
+                  onValueChange={(v) =>
+                    setForm({ ...form, price_list_id: v === "default" ? "" : v })
+                  }
+                >
+                  <SelectTrigger aria-label={t("قايمة الأسعار")}>
+                    <SelectValue />
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="default">{t("القايمة الافتراضية")}</SelectItem>
                     {priceLists.map((l) => (
-                      <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                      <SelectItem key={l.id} value={l.id}>
+                        {l.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -349,14 +559,26 @@ function PartiesPage() {
             )}
             {isAdmin && !isSupplier && (
               <label className="block space-y-1">
-                <span className="text-xs text-muted-foreground">{t("حد الائتمان (0 = بلا حد)")}</span>
-                <NumberField className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm" placeholder="0" value={form.credit_limit} onValue={(v) => setForm({ ...form, credit_limit: v })} emptyWhenZero={false} />
+                <span className="text-xs text-muted-foreground">
+                  {t("حد الائتمان (0 = بلا حد)")}
+                </span>
+                <NumberField
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
+                  placeholder="0"
+                  value={form.credit_limit}
+                  onValue={(v) => setForm({ ...form, credit_limit: v })}
+                  emptyWhenZero={false}
+                />
               </label>
             )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
-            <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
+            <Button onClick={save} disabled={saving}>
+              {saving ? "..." : t("حفظ")}
+            </Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {t("إلغاء")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -365,7 +587,7 @@ function PartiesPage() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف")}
-        description={t("حذف \"{v0}\"؟ تبقى فواتيره محفوظة باسمه.", { v0: toDelete?.name ?? "" })}
+        description={t('حذف "{v0}"؟ تبقى فواتيره محفوظة باسمه.', { v0: toDelete?.name ?? "" })}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && remove(toDelete)}
       />

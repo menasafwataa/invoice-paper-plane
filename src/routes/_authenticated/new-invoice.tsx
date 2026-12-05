@@ -2,21 +2,77 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Calculator as CalculatorIcon, Copy, FileDown, FileInput, FilePlus2, Plus, Printer, ScanLine, Search, StickyNote, TrendingDown, Trash2, Wallet } from "lucide-react";
+import {
+  Calculator as CalculatorIcon,
+  Copy,
+  FileDown,
+  FileInput,
+  FilePlus2,
+  Plus,
+  Printer,
+  ScanLine,
+  Search,
+  StickyNote,
+  TrendingDown,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
-import { priceListPricesQuery, priceListsQuery } from "@/lib/data";
+import { priceListPricesForQuery, priceListsQuery } from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
-import { customerCreditStatus, fetchPurchaseLines, invoiceQuery, invoicesQuery, markOrderInvoiced, ordersQuery, returnInvoicesQuery, lineTotal, partiesQuery, partyItemsQuery, paymentsQuery, productsQuery, promotionsQuery, notifyLargeInvoiceOnce, pushNotification, quotationsQuery, saveInvoiceOnce, settingsQuery, stockQuery, teamQuery, updateInvoice, warehousesQuery } from "@/lib/data";
+import {
+  customerCreditStatus,
+  fetchPurchaseLines,
+  invoiceQuery,
+  invoicesQuery,
+  markOrderInvoiced,
+  ordersQuery,
+  returnInvoicesQuery,
+  lineTotal,
+  partiesQuery,
+  partyItemsQuery,
+  paymentsQuery,
+  productsQuery,
+  promotionsQuery,
+  notifyLargeInvoiceOnce,
+  pushNotification,
+  quotationsQuery,
+  saveInvoiceOnce,
+  settingsQuery,
+  stockQuery,
+  teamQuery,
+  updateInvoice,
+  warehousesQuery,
+} from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
-import { balanceFromMap, lastPartyNetPrices, lastPartyPrices, lineCost, partyBalanceMap, priceVsCost } from "@/lib/accounting";
+import {
+  balanceFromMap,
+  lastPartyNetPrices,
+  lastPartyPrices,
+  lineCost,
+  partyBalanceMap,
+  priceVsCost,
+} from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
-import { EXTRA_CHARGE_PRESETS, INVOICE_TYPE_LABELS, formatStockQty, hasUnit2, invoiceExtras, type ExtraCharge, type Invoice, type InvoiceItem, type InvoiceType, type Party, type Product } from "@/lib/types";
+import {
+  EXTRA_CHARGE_PRESETS,
+  INVOICE_TYPE_LABELS,
+  formatStockQty,
+  hasUnit2,
+  invoiceExtras,
+  type ExtraCharge,
+  type Invoice,
+  type InvoiceItem,
+  type InvoiceType,
+  type Party,
+  type Product,
+} from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { PageHeader } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -31,11 +87,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import { useInvoicesWithPending, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
+import {
+  useInvoicesWithPending,
+  useProductsWithPending,
+  useWarehousesWithPending,
+} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
-function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function ToolButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -52,7 +120,17 @@ type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
 const KINDS: Kind[] = ["sale", "purchase", "sale_return", "purchase_return", "quote"];
 
 export const Route = createFileRoute("/_authenticated/new-invoice")({
-  validateSearch: (s: Record<string, unknown>): { type: Kind; edit?: string | undefined; return_of?: string | undefined; copy?: string | undefined; quote?: string | undefined; pos?: string | undefined; order?: string | undefined } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): {
+    type: Kind;
+    edit?: string | undefined;
+    return_of?: string | undefined;
+    copy?: string | undefined;
+    quote?: string | undefined;
+    pos?: string | undefined;
+    order?: string | undefined;
+  } => ({
     type: KINDS.includes(s["type"] as Kind) ? (s["type"] as Kind) : "sale",
     edit: typeof s["edit"] === "string" ? (s["edit"] as string) : undefined,
     return_of: typeof s["return_of"] === "string" ? (s["return_of"] as string) : undefined,
@@ -64,21 +142,30 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
   head: () => ({
     meta: [
       { title: "فاتورة جديدة — المندوب" },
-      { name: "description", content: "إنشاء فاتورة بيع أو شراء أو مرتجع مع البحث عن الأصناف ومسح الباركود." },
+      {
+        name: "description",
+        content: "إنشاء فاتورة بيع أو شراء أو مرتجع مع البحث عن الأصناف ومسح الباركود.",
+      },
       { property: "og:title", content: "فاتورة جديدة — المندوب" },
       { property: "og:description", content: "إنشاء فاتورة بيع أو شراء أو مرتجع." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loaderDeps: ({ search }) => ({ edit: search.edit, copy: search.copy, return_of: search.return_of }),
+  loaderDeps: ({ search }) => ({
+    edit: search.edit,
+    copy: search.copy,
+    return_of: search.return_of,
+  }),
   loader: ({ context: { queryClient: qc }, deps }) =>
     Promise.all([
       // Editing, duplicating or returning reads that ONE invoice with its lines, which also survives
       // with no connection (the copy saved when it was opened). Asking for the whole history's lines
       // here is what left the copy screen spinning forever on his data.
       deps.edit || deps.copy || deps.return_of
-        ? qc.ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!)).catch(() => null)
+        ? qc
+            .ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!))
+            .catch(() => null)
         : Promise.resolve(null),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(promotionsQuery()),
@@ -103,7 +190,17 @@ const METHODS = [
 type Method = (typeof METHODS)[number]["key"];
 
 /** Old invoices of the same side (sale/purchase), newest first, for the import picker. */
-function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: string; invoices: Invoice[]; isPurchase: boolean; onPick: (inv: Invoice) => void }) {
+function ImportInvoiceList({
+  search,
+  invoices,
+  isPurchase,
+  onPick,
+}: {
+  search: string;
+  invoices: Invoice[];
+  isPurchase: boolean;
+  onPick: (inv: Invoice) => void;
+}) {
   const invoicesMissing = useNotLoaded("invoices");
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
   const q = search.trim().toLowerCase();
@@ -112,7 +209,11 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
   const [pages, setPages] = useState(1);
   const matches = invoices
     .filter((i) => wanted.includes(i.invoice_type))
-    .filter((i) => !q || `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q));
+    .filter(
+      (i) =>
+        !q ||
+        `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q),
+    );
   const pageSize = 20;
   const list = matches.slice(0, pageSize * pages);
   if (list.length === 0)
@@ -124,16 +225,30 @@ function ImportInvoiceList({ search, invoices, isPurchase, onPick }: { search: s
   return (
     <div className="mt-2 space-y-1.5">
       {list.map((inv) => (
-        <button key={inv.id} type="button" onClick={() => onPick(inv)} className="flex w-full items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-start">
+        <button
+          key={inv.id}
+          type="button"
+          onClick={() => onPick(inv)}
+          className="flex w-full items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-start"
+        >
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}</p>
-            <p className="text-xs text-muted-foreground">{inv.invoice_items ? `${inv.invoice_items.length} ${t("صنف")} • ` : ""}{formatMoney(inv.total)}</p>
+            <p className="truncate text-sm font-semibold">
+              {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {inv.invoice_items ? `${inv.invoice_items.length} ${t("صنف")} • ` : ""}
+              {formatMoney(inv.total)}
+            </p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />
         </button>
       ))}
       {matches.length > list.length ? (
-        <button type="button" onClick={() => setPages((n) => n + 1)} className="w-full rounded-lg border border-dashed border-border py-2 text-sm font-semibold text-primary">
+        <button
+          type="button"
+          onClick={() => setPages((n) => n + 1)}
+          className="w-full rounded-lg border border-dashed border-border py-2 text-sm font-semibold text-primary"
+        >
           {t("عرض المزيد")} ({matches.length - list.length})
         </button>
       ) : null}
@@ -152,12 +267,17 @@ function NewInvoiceGate() {
   const id = copy ?? return_of;
   const { data, isError } = useQuery({ ...invoiceQuery(id ?? ""), enabled: !!id });
   // An order is invoiced here: wait for it, so the draft starts with its customer and lines.
-  const { data: orderRows, isError: orderFailed } = useQuery({ ...ordersQuery(), enabled: !!order });
+  const { data: orderRows, isError: orderFailed } = useQuery({
+    ...ordersQuery(),
+    enabled: !!order,
+  });
   if (order && !orderRows) {
     if (!orderFailed) {
       return (
         <div className="p-4" role="status">
-          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">{t("جارٍ تحميل الطلبية…")}</div>
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("جارٍ تحميل الطلبية…")}
+          </div>
         </div>
       );
     }
@@ -171,7 +291,9 @@ function NewInvoiceGate() {
     if (!isError) {
       return (
         <div className="p-4" role="status">
-          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">{t("جارٍ تحميل الفاتورة…")}</div>
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("جارٍ تحميل الفاتورة…")}
+          </div>
         </div>
       );
     }
@@ -208,31 +330,54 @@ function NewInvoice() {
   // history: that load never settled on his ten thousand invoices.
   const { data: editTarget } = useQuery({ ...invoiceQuery(edit ?? ""), enabled: !!edit });
   const { data: copyTarget } = useQuery({ ...invoiceQuery(copy ?? ""), enabled: !!copy });
-  const { data: returnTarget } = useQuery({ ...invoiceQuery(return_of ?? ""), enabled: !!return_of });
-  const editing = edit ? editTarget ?? null : null;
-  const source = return_of ? returnTarget ?? null : null;
+  const { data: returnTarget } = useQuery({
+    ...invoiceQuery(return_of ?? ""),
+    enabled: !!return_of,
+  });
+  const editing = edit ? (editTarget ?? null) : null;
+  const source = return_of ? (returnTarget ?? null) : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
-  const copying = copy ? copyTarget ?? null : null;
+  const copying = copy ? (copyTarget ?? null) : null;
   // What is left to return needs the returns already made against this invoice - and only those.
-  const { data: returnsOfSource = [], isError: returnsFailed } = useQuery({ ...returnInvoicesQuery(return_of ?? ""), enabled: !!return_of });
-  const lineInvoices = useMemo(() => (source ? [source, ...returnsOfSource] : invoices), [source, returnsOfSource, invoices]);
+  const { data: returnsOfSource = [], isError: returnsFailed } = useQuery({
+    ...returnInvoicesQuery(return_of ?? ""),
+    enabled: !!return_of,
+  });
+  const lineInvoices = useMemo(
+    () => (source ? [source, ...returnsOfSource] : invoices),
+    [source, returnsOfSource, invoices],
+  );
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
-  const quoting = quote ? quotations.find((q) => q.id === quote) ?? null : null;
+  const quoting = quote ? (quotations.find((q) => q.id === quote) ?? null) : null;
   // An order being invoiced: same customer and lines, and the type is picked here in «دفع».
   const { data: orderRows } = useQuery({ ...ordersQuery(), enabled: !!order });
-  const ordering = order ? orderRows?.find((o) => o.id === order) ?? null : null;
+  const ordering = order ? (orderRows?.find((o) => o.id === order) ?? null) : null;
   /** Quantity of each product still returnable from the original invoice, in BASE units. */
   const returnable = useMemo(() => {
     const map = new Map<string, number>();
     if (!source) return map;
-    for (const it of source.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) + Number(it.qty) * (Number(it.unit_factor) || 1));
+    for (const it of source.invoice_items ?? [])
+      if (it.product_id)
+        map.set(
+          it.product_id,
+          (map.get(it.product_id) ?? 0) + Number(it.qty) * (Number(it.unit_factor) || 1),
+        );
     for (const inv of lineInvoices) {
       if (inv.ref_invoice_id !== source.id) continue;
-      for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, (map.get(it.product_id) ?? 0) - Number(it.qty) * (Number(it.unit_factor) || 1));
+      for (const it of inv.invoice_items ?? [])
+        if (it.product_id)
+          map.set(
+            it.product_id,
+            (map.get(it.product_id) ?? 0) - Number(it.qty) * (Number(it.unit_factor) || 1),
+          );
     }
     return map;
   }, [source, lineInvoices]);
-  const [saleKind, setSaleKind] = useState<"cash" | "credit">(editing?.invoice_type === "credit_sale" || copying?.invoice_type === "credit_sale" ? "credit" : "cash");
+  const [saleKind, setSaleKind] = useState<"cash" | "credit">(
+    editing?.invoice_type === "credit_sale" || copying?.invoice_type === "credit_sale"
+      ? "credit"
+      : "cash",
+  );
   // A purchase is one type in the database: cash means paid in full when it is saved, credit means
   // it lands on the supplier's balance. Editing reads it back from what was paid.
   const [purchaseKind, setPurchaseKind] = useState<"cash" | "credit">(() => {
@@ -240,7 +385,9 @@ function NewInvoice() {
     const total = Number(editing.total) || 0;
     return total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit";
   });
-  const [method, setMethod] = useState<Method>(editing?.invoice_type === "credit_sale" ? "credit" : "cash");
+  const [method, setMethod] = useState<Method>(
+    editing?.invoice_type === "credit_sale" ? "credit" : "cash",
+  );
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
   const parties = isPurchase ? suppliers : customers;
   const partyType: "supplier" | "customer" = isPurchase ? "supplier" : "customer";
@@ -249,13 +396,55 @@ function NewInvoice() {
   const base = editing ?? source ?? copying ?? quoting;
   // An order carries the customer as customer_name/customer_id, an invoice as party_name/party_id.
   const [partyName, setPartyName] = useState(base?.party_name ?? ordering?.customer_name ?? "");
-  const [partyId, setPartyId] = useState<string | null>(base?.party_id ?? ordering?.customer_id ?? null);
+  const [partyId, setPartyId] = useState<string | null>(
+    base?.party_id ?? ordering?.customer_id ?? null,
+  );
   const [showParties, setShowParties] = useState(false);
   const [items, setItems] = useState<InvoiceItem[]>(() => {
-    if (copying) return (copying.invoice_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
-    if (ordering) return (ordering.items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
-    if (quoting) return (quoting.items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
-    if (editing) return (editing.invoice_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0) }));
+    if (copying)
+      return (copying.invoice_items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    if (ordering)
+      return (ordering.items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    if (quoting)
+      return (quoting.items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    if (editing)
+      return (editing.invoice_items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
     if (source) {
       // Keep the line's unit factor and discount: dropping them would return cartons as single pieces in stock.
       return (source.invoice_items ?? [])
@@ -264,7 +453,16 @@ function NewInvoice() {
           const factor = Number(i.unit_factor) || 1;
           const maxBase = returnable.get(i.product_id as string) ?? 0;
           const qty = round2(Math.max(Math.min(Number(i.qty), maxBase / factor), 0));
-          return { product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty, price: Number(i.price), discount: Number(i.discount) || 0, unit_factor: factor, total: 0 };
+          return {
+            product_id: i.product_id,
+            product_name: i.product_name,
+            unit: i.unit,
+            qty,
+            price: Number(i.price),
+            discount: Number(i.discount) || 0,
+            unit_factor: factor,
+            total: 0,
+          };
         })
         .filter((i) => i.qty > 0)
         .map((i) => ({ ...i, total: lineTotal(i.qty, i.price, i.discount) }));
@@ -286,8 +484,14 @@ function NewInvoice() {
     const src = editing ?? copying ?? quoting;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
-  const [paid, setPaid] = useState<number>(editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0);
-  const [notes, setNotes] = useState(editing?.notes ?? copying?.notes ?? (ordering?.number ? `${t("طلبية")} ${invoiceNo(ordering.number)}` : ""));
+  const [paid, setPaid] = useState<number>(
+    editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
+  );
+  const [notes, setNotes] = useState(
+    editing?.notes ??
+      copying?.notes ??
+      (ordering?.number ? `${t("طلبية")} ${invoiceNo(ordering.number)}` : ""),
+  );
   const [scanning, setScanning] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");
@@ -297,9 +501,17 @@ function NewInvoice() {
   const { data: stockRows = [] } = useQuery(stockQuery());
   // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
   // database returns the invoice already saved instead of making a second one.
-  const saveKey = useRef<string>(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const saveKey = useRef<string>(
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
   // What the last save attempt was sending, so a connection failure can park it on the device.
-  const lastAttempt = useRef<{ payload: NewInvoiceData; items: InvoiceItem[]; extra?: QueuedPayment | undefined } | null>(null);
+  const lastAttempt = useRef<{
+    payload: NewInvoiceData;
+    items: InvoiceItem[];
+    extra?: QueuedPayment | undefined;
+  } | null>(null);
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? warehouses[0] ?? null;
   const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
@@ -307,7 +519,10 @@ function NewInvoice() {
   const [noParty, setNoParty] = useState(pos === "1" && !edit && !copy && !quote);
 
   // Quantity promotions: applied instantly (no network needed, promotions are cached), removed when the quantity drops.
-  const promoUnits = useMemo(() => new Map(products.map((p) => [p.id, { unit: p.unit }])), [products]);
+  const promoUnits = useMemo(
+    () => new Map(products.map((p) => [p.id, { unit: p.unit }])),
+    [products],
+  );
   const today = new Date().toISOString().slice(0, 10);
   useEffect(() => {
     if (!isSale || editing) return;
@@ -316,28 +531,43 @@ function NewInvoice() {
   }, [items, promos, promoUnits, isSale, editing, today]);
 
   const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
-  const discountValue = discountPct ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal) : Math.min(Math.max(discount, 0), subtotal);
-  const extraLines: ExtraCharge[] = extras.map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) })).filter((e) => e.amount > 0);
+  const discountValue = discountPct
+    ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
+    : Math.min(Math.max(discount, 0), subtotal);
+  const extraLines: ExtraCharge[] = extras
+    .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
+    .filter((e) => e.amount > 0);
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
   const balMap = useMemo(() => partyBalanceMap(invoices, payments), [invoices, payments]);
-  const balance = selected ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance) : 0;
+  const balance = selected
+    ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance)
+    : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
   const cashPurchase = type === "purchase" && purchaseKind === "cash";
   const cashMode = cashSale || cashPurchase;
   const typedPaid = Math.max(paid, 0);
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
-  const maxExtra = !editing && !isReturnType && !cashMode && selected ? Math.max(round2(balance), 0) : 0;
+  const maxExtra =
+    !editing && !isReturnType && !cashMode && selected ? Math.max(round2(balance), 0) : 0;
   const paidNow = cashMode ? total : round2(Math.min(typedPaid, total));
   // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
   // so anything beyond the old balance becomes a credit balance in the party's favor.
-  const extraPaid = cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
-  const balanceAfter = balance + (type === "sale_return" || type === "purchase_return" ? -total : Math.max(total - paidNow, 0) - extraPaid);
+  const extraPaid =
+    cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
+  const balanceAfter =
+    balance +
+    (type === "sale_return" || type === "purchase_return"
+      ? -total
+      : Math.max(total - paidNow, 0) - extraPaid);
 
   // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
-  const { data: partyItems } = useQuery({ ...partyItemsQuery(selected?.id ?? ""), enabled: !!selected?.id });
+  const { data: partyItems } = useQuery({
+    ...partyItemsQuery(selected?.id ?? ""),
+    enabled: !!selected?.id,
+  });
   const partyInvoices = useMemo(() => {
     if (!selected || !partyItems) return [];
     const byInvoice = new Map<string, Invoice["invoice_items"]>();
@@ -347,15 +577,22 @@ function NewInvoice() {
       if (list) list.push(it);
       else byInvoice.set(it.invoice_id, [it]);
     }
-    return invoices.filter((i) => i.party_id === selected.id).map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
+    return invoices
+      .filter((i) => i.party_id === selected.id)
+      .map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
   }, [selected, partyItems, invoices]);
   const partyPrices = useMemo(
     // Both sides: a customer's last price for the item, and a supplier's last price for it too.
     () =>
-      selected && settings.pricing_mode === "party"
-        ? lastPartyPrices(selected.id, partyInvoices, isPurchase ? ["purchase", "purchase_return"] : ["cash_sale", "credit_sale"])
+      // في وضع القايمة كمان: آخر سعر للعميل بيظهر كمرجع جنب السطر، والسعر الافتراضي يفضل سعر القايمة.
+      selected && (settings.pricing_mode === "party" || settings.pricing_mode === "list")
+        ? lastPartyPrices(
+            selected.id,
+            partyInvoices,
+            isPurchase ? ["purchase", "purchase_return"] : ["cash_sale", "credit_sale"],
+          )
         : new Map<string, number>(),
-    [selected, isPurchase, settings.pricing_mode, invoices],
+    [selected, isPurchase, settings.pricing_mode, partyInvoices],
   );
 
   // Standalone returns default to the net price this party was actually charged (after line and
@@ -364,7 +601,11 @@ function NewInvoice() {
   const returnPrices = useMemo(
     () =>
       isReturnType && selected
-        ? lastPartyNetPrices(selected.id, partyInvoices, isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"])
+        ? lastPartyNetPrices(
+            selected.id,
+            partyInvoices,
+            isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"],
+          )
         : new Map<string, number>(),
     [isReturnType, selected, isPurchase, partyInvoices],
   );
@@ -374,12 +615,24 @@ function NewInvoice() {
   const exact = parties.find((p) => p.name.toLowerCase() === q);
 
   const ps = productSearch.trim().toLowerCase();
-  const productMatches = ps ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) || nameKey(p.name).includes(nameKey(ps))).slice(0, 8) : [];
+  const productMatches = ps
+    ? products
+        .filter(
+          (p) =>
+            `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) ||
+            nameKey(p.name).includes(nameKey(ps)),
+        )
+        .slice(0, 8)
+    : [];
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
-  const exactProduct = ps ? products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps) : undefined;
+  const exactProduct = ps
+    ? (products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps))
+    : undefined;
   // An exact code works like an exact name: typing the code and pressing Enter adds the item.
-  const exactCode = ps ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps) : undefined;
+  const exactCode = ps
+    ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps)
+    : undefined;
 
   /** Adds a line for a product that does not exist yet; it is created when the invoice is saved. */
   const addNewProduct = () => {
@@ -387,37 +640,74 @@ function NewInvoice() {
     if (!name) return;
     setProductSearch("");
     setItems((cur) => {
-      const ex = cur.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase());
-      if (ex) return cur.map((it) => (it === ex ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) } : it));
-      return [...cur, { product_id: null, product_name: name, unit: "قطعة", qty: 1, price: 0, total: 0 }];
+      const ex = cur.find(
+        (it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (ex)
+        return cur.map((it) =>
+          it === ex ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) } : it,
+        );
+      return [
+        ...cur,
+        { product_id: null, product_name: name, unit: "قطعة", qty: 1, price: 0, total: 0 },
+      ];
     });
-    toast.success(t("سيُضاف \"{name}\" للأصناف عند حفظ الفاتورة — اكتب السعر", { name }));
+    toast.success(t('سيُضاف "{name}" للأصناف عند حفظ الفاتورة — اكتب السعر', { name }));
   };
 
   // قايمة أسعار العميل: هي الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنب السطر كمرجع.
   const listMode = settings.pricing_mode === "list" && !isPurchase;
   const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
-  const { data: listPrices = [] } = useQuery({ ...priceListPricesQuery(), enabled: listMode });
+  // قايمة العميل، وإلا الافتراضية. أسعار القايمة دي بس اللي بتتقري.
+  const chosenList = useMemo(
+    () =>
+      listMode
+        ? ((selected as { price_list_id?: string | null } | null)?.price_list_id ??
+          priceLists.find((l) => l.is_default)?.id ??
+          null)
+        : null,
+    [listMode, selected, priceLists],
+  );
+  const { data: listPrices = [] } = useQuery(priceListPricesForQuery(chosenList));
   const listPriceMap = useMemo(() => {
-    if (!listMode) return new Map<string, number>();
-    const chosen = (selected as { price_list_id?: string | null } | null)?.price_list_id ?? priceLists.find((l) => l.is_default)?.id ?? null;
     const map = new Map<string, number>();
-    if (!chosen) return map;
-    for (const row of listPrices) if (row.list_id === chosen) map.set(row.product_id, Number(row.price));
+    // حارس زيادة: السطور المفروض كلها للقايمة المختارة، وأي سطر من قايمة تانية ميتحطش.
+    for (const row of listPrices)
+      if (!chosenList || row.list_id === chosenList) map.set(row.product_id, Number(row.price));
     return map;
-  }, [listMode, selected, priceLists, listPrices]);
+  }, [listPrices, chosenList]);
 
   // سعر القايمة الأول (لو الوضع «قايمة أسعار»)، وبعده آخر سعر للعميل، وبعده سعر الصنف.
-  const priceFor = (p: Product) => returnPrices.get(p.id) ?? listPriceMap.get(p.id) ?? partyPrices.get(p.id) ?? (Number(p[priceField]) || 0);
+  const priceFor = (p: Product) =>
+    returnPrices.get(p.id) ??
+    listPriceMap.get(p.id) ??
+    partyPrices.get(p.id) ??
+    (Number(p[priceField]) || 0);
 
   const addProduct = useCallback(
     (p: Product) => {
       setProductSearch("");
       setItems((cur) => {
         const ex = cur.find((it) => it.product_id === p.id);
-        if (ex) return cur.map((it) => (it.product_id === p.id ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) } : it));
+        if (ex)
+          return cur.map((it) =>
+            it.product_id === p.id
+              ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) }
+              : it,
+          );
         const price = priceFor(p);
-        return [...cur, { product_id: p.id, product_name: p.name, unit: p.unit, qty: 1, price, total: price, unit_factor: 1 }];
+        return [
+          ...cur,
+          {
+            product_id: p.id,
+            product_name: p.name,
+            unit: p.unit,
+            qty: 1,
+            price,
+            total: price,
+            unit_factor: 1,
+          },
+        ];
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -429,17 +719,59 @@ function NewInvoice() {
     const name = productSearch.trim();
     if (!name) return;
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
-    const known = pick && pick.id ? pick : exactProduct ?? exactCode ?? null;
-    const price = pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
+    const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
+    const price =
+      pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     setItems((cur) => {
       if (known) {
         const ex = cur.find((it) => it.product_id === known.id);
-        if (ex) return cur.map((it) => (it === ex ? { ...it, qty: round2(it.qty + qty), total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0) } : it));
-        return [...cur, { product_id: known.id, product_name: known.name, unit: known.unit, qty, price, total: lineTotal(qty, price), unit_factor: 1 }];
+        if (ex)
+          return cur.map((it) =>
+            it === ex
+              ? {
+                  ...it,
+                  qty: round2(it.qty + qty),
+                  total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0),
+                }
+              : it,
+          );
+        return [
+          ...cur,
+          {
+            product_id: known.id,
+            product_name: known.name,
+            unit: known.unit,
+            qty,
+            price,
+            total: lineTotal(qty, price),
+            unit_factor: 1,
+          },
+        ];
       }
-      const ex = cur.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase());
-      if (ex) return cur.map((it) => (it === ex ? { ...it, qty: round2(it.qty + qty), total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0) } : it));
-      return [...cur, { product_id: null, product_name: name, unit: "قطعة", qty, price, total: lineTotal(qty, price) }];
+      const ex = cur.find(
+        (it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (ex)
+        return cur.map((it) =>
+          it === ex
+            ? {
+                ...it,
+                qty: round2(it.qty + qty),
+                total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0),
+              }
+            : it,
+        );
+      return [
+        ...cur,
+        {
+          product_id: null,
+          product_name: name,
+          unit: "قطعة",
+          qty,
+          price,
+          total: lineTotal(qty, price),
+        },
+      ];
     });
     setProductSearch("");
     setPick(null);
@@ -474,12 +806,31 @@ function NewInvoice() {
     setItems((cur) => {
       const next = [...cur];
       for (const li of full.invoice_items ?? []) {
-        const ex = li.product_id ? next.find((it) => it.product_id === li.product_id) : next.find((it) => !it.product_id && it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase());
+        const ex = li.product_id
+          ? next.find((it) => it.product_id === li.product_id)
+          : next.find(
+              (it) =>
+                !it.product_id &&
+                it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase(),
+            );
         if (ex) {
           const i = next.indexOf(ex);
-          next[i] = { ...ex, qty: round2(ex.qty + Number(li.qty)), total: lineTotal(ex.qty + Number(li.qty), ex.price, Number(ex.discount) || 0) };
+          next[i] = {
+            ...ex,
+            qty: round2(ex.qty + Number(li.qty)),
+            total: lineTotal(ex.qty + Number(li.qty), ex.price, Number(ex.discount) || 0),
+          };
         } else {
-          next.push({ product_id: li.product_id, product_name: li.product_name, unit: li.unit, qty: Number(li.qty), price: Number(li.price), discount: Number(li.discount) || 0, unit_factor: Number(li.unit_factor) || 1, total: lineTotal(Number(li.qty), Number(li.price), Number(li.discount) || 0) });
+          next.push({
+            product_id: li.product_id,
+            product_name: li.product_name,
+            unit: li.unit,
+            qty: Number(li.qty),
+            price: Number(li.price),
+            discount: Number(li.discount) || 0,
+            unit_factor: Number(li.unit_factor) || 1,
+            total: lineTotal(Number(li.qty), Number(li.price), Number(li.discount) || 0),
+          });
         }
       }
       return next;
@@ -494,7 +845,9 @@ function NewInvoice() {
   const handleScan = useCallback(
     (code: string) => {
       setScanning(false);
-      const match = products.find((p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase());
+      const match = products.find(
+        (p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase(),
+      );
       if (match) {
         addProduct(match);
         toast.success(t("أُضيف: {name}", { name: match.name }));
@@ -515,10 +868,30 @@ function NewInvoice() {
         qty = maxLine;
       }
     }
-    setItems((list) => list.map((it, i) => (i === idx && qty > 0 ? { ...it, qty, total: lineTotal(qty, it.price, Number(it.discount) || 0) } : it)));
+    setItems((list) =>
+      list.map((it, i) =>
+        i === idx && qty > 0
+          ? { ...it, qty, total: lineTotal(qty, it.price, Number(it.discount) || 0) }
+          : it,
+      ),
+    );
   };
   const setDisc = (idx: number, d: number) =>
-    setItems((cur) => cur.map((it, i) => (i === idx ? { ...it, discount: Math.min(Math.max(d, 0), 100), total: lineTotal(it.qty, it.price, d), promo_id: null, promo_name: null, promo_kind: null, promo_discount: 0 } : it)));
+    setItems((cur) =>
+      cur.map((it, i) =>
+        i === idx
+          ? {
+              ...it,
+              discount: Math.min(Math.max(d, 0), 100),
+              total: lineTotal(it.qty, it.price, d),
+              promo_id: null,
+              promo_name: null,
+              promo_kind: null,
+              promo_discount: 0,
+            }
+          : it,
+      ),
+    );
   /** Switches a line between the base unit and the second unit (carton), adjusting the price. */
   const setUnit = (idx: number, second: boolean) => {
     const it = items[idx];
@@ -527,17 +900,55 @@ function NewInvoice() {
     if (!prod || !hasUnit2(prod)) return;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
-      const price = Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod) * factor);
-      setItems((cur) => cur.map((x, i) => (i === idx ? { ...x, unit: prod.unit2_name as string, unit_factor: factor, price, total: lineTotal(x.qty, price, Number(x.discount) || 0) } : x)));
+      const price =
+        Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod) * factor);
+      setItems((cur) =>
+        cur.map((x, i) =>
+          i === idx
+            ? {
+                ...x,
+                unit: prod.unit2_name as string,
+                unit_factor: factor,
+                price,
+                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+              }
+            : x,
+        ),
+      );
     } else {
       const price = priceFor(prod);
-      setItems((cur) => cur.map((x, i) => (i === idx ? { ...x, unit: prod.unit, unit_factor: 1, price, total: lineTotal(x.qty, price, Number(x.discount) || 0) } : x)));
+      setItems((cur) =>
+        cur.map((x, i) =>
+          i === idx
+            ? {
+                ...x,
+                unit: prod.unit,
+                unit_factor: 1,
+                price,
+                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+              }
+            : x,
+        ),
+      );
     }
   };
   const setPrice = (idx: number, price: number) =>
-    setItems((cur) => cur.map((it, i) => (i === idx ? { ...it, price: Math.max(price, 0), total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0) } : it)));
+    setItems((cur) =>
+      cur.map((it, i) =>
+        i === idx
+          ? {
+              ...it,
+              price: Math.max(price, 0),
+              total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0),
+            }
+          : it,
+      ),
+    );
   // What each item costs per base unit, so a line sold by the carton is measured against the carton.
-  const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
+  const costByProduct = useMemo(
+    () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
+    [products],
+  );
 
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
@@ -545,7 +956,9 @@ function NewInvoice() {
     const a = lastAttempt.current;
     if (!a || editing) return false;
     const err = e as { code?: string; message?: string } | null;
-    const network = (typeof navigator !== "undefined" && !navigator.onLine) || (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
+    const network =
+      (typeof navigator !== "undefined" && !navigator.onLine) ||
+      (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
     if (!network) return false;
     const uid = await currentUserId();
     if (!uid) return false;
@@ -581,7 +994,11 @@ function NewInvoice() {
    * sat on «يتم تحميل فواتير الشراء». Nothing is fetched until an item is chosen, then only that
    * item's supplier lines, capped at two hundred.
    */
-  const { data: lookupLines, isLoading: lookupLoading, isError: lookupFailed } = useQuery({
+  const {
+    data: lookupLines,
+    isLoading: lookupLoading,
+    isError: lookupFailed,
+  } = useQuery({
     queryKey: ["purchase_lines", lookupProductId, lookupWords.join(" ")],
     enabled: lookupSearched && (!!lookupProductId || lookupWords.join(" ").length >= 2),
     staleTime: 60_000,
@@ -616,7 +1033,9 @@ function NewInvoice() {
     }
     try {
       const inv = draftInvoice();
-      await printDoc(invoiceHtml(inv, items, settings, undefined, "a4"), { text: invoiceText(inv, settings) });
+      await printDoc(invoiceHtml(inv, items, settings, undefined, "a4"), {
+        text: invoiceText(inv, settings),
+      });
     } catch {
       toast.error(t("تعذر فتح الطباعة"));
     }
@@ -634,7 +1053,8 @@ function NewInvoice() {
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(inv.number) || t("جديدة") }),
         "a4",
       );
-      if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+      if ((await shareOrDownloadFile(file)) === "downloaded")
+        toast.success(t("تم تنزيل ملف الفاتورة"));
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة"));
     }
@@ -663,7 +1083,10 @@ function NewInvoice() {
     setDiscountPct(false);
     setExtras([]);
     setNotes("");
-    saveKey.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    saveKey.current =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     toast.success(t("تم نسخ البنود في فاتورة جديدة"));
   };
 
@@ -699,7 +1122,11 @@ function NewInvoice() {
     if (lookupProductId) return products.find((p) => p.id === lookupProductId) ?? null;
     const q = nameKey(lookupQuery);
     if (!q) return null;
-    return products.find((p) => nameKey(p.name) === q) ?? products.find((p) => nameKey(p.name).includes(q)) ?? null;
+    return (
+      products.find((p) => nameKey(p.name) === q) ??
+      products.find((p) => nameKey(p.name).includes(q)) ??
+      null
+    );
   }, [lookupProductId, lookupQuery, products]);
 
   /** His own items, two letters in: the picker he asked for instead of typing a name blind. */
@@ -740,22 +1167,46 @@ function NewInvoice() {
       // main store is no help to a rep selling from a vehicle that has none.
       const wid = warehouseId || mainWarehouse?.id || "";
       const have = (pid: string) => {
-        const row = wid ? stockRows.find((r) => r.product_id === pid && r.warehouse_id === wid) : undefined;
-        const base = wid ? Number(row?.qty ?? 0) : Number(products.find((p) => p.id === pid)?.qty ?? 0);
+        const row = wid
+          ? stockRows.find((r) => r.product_id === pid && r.warehouse_id === wid)
+          : undefined;
+        const base = wid
+          ? Number(row?.qty ?? 0)
+          : Number(products.find((p) => p.id === pid)?.qty ?? 0);
         // Editing: this invoice's own earlier deduction in the same warehouse is already out of stock.
-        const own = editing && (editing.warehouse_id ?? mainWarehouse?.id ?? "") === wid
-          ? (editing.invoice_items ?? []).filter((x) => x.product_id === pid).reduce((sum, x) => sum + Number(x.qty) * (Number(x.unit_factor) || 1), 0)
-          : 0;
+        const own =
+          editing && (editing.warehouse_id ?? mainWarehouse?.id ?? "") === wid
+            ? (editing.invoice_items ?? [])
+                .filter((x) => x.product_id === pid)
+                .reduce((sum, x) => sum + Number(x.qty) * (Number(x.unit_factor) || 1), 0)
+            : 0;
         return base + own;
       };
       const need = new Map<string, number>();
-      for (const it of items) if (it.product_id) need.set(it.product_id, (need.get(it.product_id) ?? 0) + it.qty * (Number(it.unit_factor) || 1));
-      const short = [...need.entries()].filter(([pid, n]) => products.some((p) => p.id === pid) && n > have(pid) + 0.0001);
-      if (short.length && !window.confirm(t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }))) return;
+      for (const it of items)
+        if (it.product_id)
+          need.set(
+            it.product_id,
+            (need.get(it.product_id) ?? 0) + it.qty * (Number(it.unit_factor) || 1),
+          );
+      const short = [...need.entries()].filter(
+        ([pid, n]) => products.some((p) => p.id === pid) && n > have(pid) + 0.0001,
+      );
+      if (
+        short.length &&
+        !window.confirm(
+          t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }),
+        )
+      )
+        return;
     }
     // A return without its original invoice is a manager-only action (the server enforces it too).
     if (isReturnType && !source && !editing && !isAdmin) {
-      toast.error(t("مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية"));
+      toast.error(
+        t(
+          "مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية",
+        ),
+      );
       return;
     }
     let creditOverride: { name: string; projected: number; limit: number } | null = null;
@@ -765,12 +1216,24 @@ function NewInvoice() {
       let current = balance;
       if (!isAdmin) {
         const real = await customerCreditStatus(selected.id);
-        if (real) { limit = real.credit_limit; current = real.balance; }
+        if (real) {
+          limit = real.credit_limit;
+          current = real.balance;
+        }
       }
       if (limit > 0) {
         const projected = current + (total - paidNow) - extraPaid;
         if (projected > limit + 0.004) {
-          if (!window.confirm(t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", { name: selected.name, limit: formatMoney(limit), proj: formatMoney(projected) }))) return;
+          if (
+            !window.confirm(
+              t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", {
+                name: selected.name,
+                limit: formatMoney(limit),
+                proj: formatMoney(projected),
+              }),
+            )
+          )
+            return;
           creditOverride = { name: selected.name, projected, limit };
         }
       }
@@ -778,24 +1241,41 @@ function NewInvoice() {
     setSaving(true);
     try {
       if (isQuote) {
-        const quoteOutcome = await writeOrQueue({ op: "quotation", args: {
-          // Opening a saved quotation in the quote form edits it in place instead of making a copy.
-          ...(quote ? { id: quote } : {}),
-          party_id: exact?.id ?? partyId,
-          party_name: name,
-          party_phone: selected?.phone ?? null,
-          items: items.map((it) => ({ ...it, total: lineTotal(it.qty, it.price, Number(it.discount) || 0) })),
-          discount: discountValue,
-          extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
-          total,
-          notes: notes.trim() || null,
-        } });
+        const quoteOutcome = await writeOrQueue({
+          op: "quotation",
+          args: {
+            // Opening a saved quotation in the quote form edits it in place instead of making a copy.
+            ...(quote ? { id: quote } : {}),
+            party_id: exact?.id ?? partyId,
+            party_name: name,
+            party_phone: selected?.phone ?? null,
+            items: items.map((it) => ({
+              ...it,
+              total: lineTotal(it.qty, it.price, Number(it.discount) || 0),
+            })),
+            discount: discountValue,
+            extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
+            total,
+            notes: notes.trim() || null,
+          },
+        });
         await qc.invalidateQueries({ queryKey: ["quotations"] });
-        toast.success(quoteOutcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : quote ? t("تم تعديل عرض السعر") : t("تم حفظ عرض السعر"));
+        toast.success(
+          quoteOutcome === "queued"
+            ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع")
+            : quote
+              ? t("تم تعديل عرض السعر")
+              : t("تم حفظ عرض السعر"),
+        );
         navigate({ to: "/quotations" });
         return;
       }
-      const methodLabel = isSale && method !== "cash" && method !== "credit" ? t("طريقة التحصيل: {label}", { label: t(METHODS.find((m) => m.key === method)?.label ?? "") }) : "";
+      const methodLabel =
+        isSale && method !== "cash" && method !== "credit"
+          ? t("طريقة التحصيل: {label}", {
+              label: t(METHODS.find((m) => m.key === method)?.label ?? ""),
+            })
+          : "";
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
         party_id: noParty ? null : (exact?.id ?? partyId),
@@ -818,11 +1298,16 @@ function NewInvoice() {
           const merged = {
             ...editing,
             ...payload,
-            invoice_items: items.map((it) => ({ ...it, total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0) })),
+            invoice_items: items.map((it) => ({
+              ...it,
+              total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+            })),
           } as unknown as Invoice;
           qc.setQueryData(["invoice", editing.id], merged);
           rememberInvoice(qc, merged);
-          toast.success(t("لا يوجد اتصال — التعديل محفوظ على الجهاز وسيُرسل تلقائياً عند عودة الإنترنت"));
+          toast.success(
+            t("لا يوجد اتصال — التعديل محفوظ على الجهاز وسيُرسل تلقائياً عند عودة الإنترنت"),
+          );
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
           return;
         }
@@ -830,27 +1315,47 @@ function NewInvoice() {
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
         const uid = await currentUserId();
         if (uid) {
-          const extra = extraPaid > 0 && selected ? { party_type: partyType, party_id: selected.id, party_name: selected.name, amount: extraPaid, notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)") } : undefined;
+          const extra =
+            extraPaid > 0 && selected
+              ? {
+                  party_type: partyType,
+                  party_id: selected.id,
+                  party_name: selected.name,
+                  amount: extraPaid,
+                  notes:
+                    extraPaid > maxExtra
+                      ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)")
+                      : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
+                }
+              : undefined;
           enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
-          toast.success(t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"));
+          toast.success(
+            t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
+          );
           navigate({ to: "/invoices" });
           return;
         }
       }
       // One save, keyed: the same key never makes a second invoice, and the payment for an old
       // balance is written by the same call, so it cannot be lost on its own.
-      const oldBalancePayment = extraPaid > 0 && selected
-        ? {
-            party_type: partyType,
-            party_id: selected.id,
-            party_name: selected.name,
-            amount: extraPaid,
-            notes: extraPaid > maxExtra ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)") : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
-            method: methodLabel || null,
-            reference: null,
-          }
-        : null;
-      lastAttempt.current = editing ? null : { payload, items, extra: oldBalancePayment ?? undefined };
+      const oldBalancePayment =
+        extraPaid > 0 && selected
+          ? {
+              party_type: partyType,
+              party_id: selected.id,
+              party_name: selected.name,
+              amount: extraPaid,
+              notes:
+                extraPaid > maxExtra
+                  ? t("دفعة مع فاتورة (تسوية الرصيد القديم + رصيد زائد)")
+                  : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
+              method: methodLabel || null,
+              reference: null,
+            }
+          : null;
+      lastAttempt.current = editing
+        ? null
+        : { payload, items, extra: oldBalancePayment ?? undefined };
       const inv = editing
         ? await updateInvoice(editing.id, payload, items)
         : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
@@ -868,7 +1373,12 @@ function NewInvoice() {
       }
       // The manager's alert for a big sale: the phone writes it too, so it no longer depends on the
       // database trigger alone. After the save, so a slow alert can never hold «جارٍ الحفظ».
-      void notifyLargeInvoiceOnce({ id: inv.id, number: inv.number ?? null, total: Number(inv.total) || 0, invoice_type: inv.invoice_type })
+      void notifyLargeInvoiceOnce({
+        id: inv.id,
+        number: inv.number ?? null,
+        total: Number(inv.total) || 0,
+        invoice_type: inv.invoice_type,
+      })
         .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
         .catch(() => undefined);
       if (!editing) {
@@ -876,7 +1386,11 @@ function NewInvoice() {
         // the server has it, so this runs after the screen has moved on: a slow visit write can never
         // hold «جاري الحفظ» or the confirmation. The saved invoice carries the customer the database
         // created for a newly typed name.
-        void recordVisitForInvoice({ invoice_type: inv.invoice_type, party_id: inv.party_id, party_name: inv.party_name ?? "" })
+        void recordVisitForInvoice({
+          invoice_type: inv.invoice_type,
+          party_id: inv.party_id,
+          party_name: inv.party_name ?? "",
+        })
           .then((wrote) => {
             if (wrote) void qc.invalidateQueries({ queryKey: ["visits"] });
           })
@@ -884,7 +1398,11 @@ function NewInvoice() {
       }
       if (creditOverride && !editing) {
         // Tell the managers a credit limit was overridden.
-        pushNotification("credit_limit", `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`, inv.id).catch(() => undefined);
+        pushNotification(
+          "credit_limit",
+          `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`,
+          inv.id,
+        ).catch(() => undefined);
       }
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
@@ -897,7 +1415,10 @@ function NewInvoice() {
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
       // the device under the same key, so sending it later cannot make a second invoice.
       const queued = await keepFailedSave(e);
-      if (queued) toast.success(t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"));
+      if (queued)
+        toast.success(
+          t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
+        );
       else toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
       if (!queued && e instanceof Error && e.message) console.warn(e.message);
     } finally {
@@ -912,7 +1433,11 @@ function NewInvoice() {
   };
 
   const discountAmountShown = discountPct ? discountValue : discount;
-  const discountPctShown = discountPct ? discount : discountValue > 0 && subtotal > 0 ? round2((discountValue / subtotal) * 100) : 0;
+  const discountPctShown = discountPct
+    ? discount
+    : discountValue > 0 && subtotal > 0
+      ? round2((discountValue / subtotal) * 100)
+      : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
@@ -953,12 +1478,41 @@ function NewInvoice() {
         .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
-      <PageHeader back title={editing ? t("تعديل فاتورة {n}", { n: invoiceNo(editing.number) }) : isQuote ? (quote ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" }) : t("عرض سعر جديد")) : isSale ? t("فاتورة بيع") : INVOICE_TYPE_LABELS[type]} />
+      <PageHeader
+        back
+        title={
+          editing
+            ? t("تعديل فاتورة {n}", { n: invoiceNo(editing.number) })
+            : isQuote
+              ? quote
+                ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" })
+                : t("عرض سعر جديد")
+              : isSale
+                ? t("فاتورة بيع")
+                : INVOICE_TYPE_LABELS[type]
+        }
+      />
 
       {isSale && !isQuote && !editing && (
         <div className="mb-3 flex gap-1.5">
-          <Button size="chip" variant={noParty ? "chipActive" : "chip"} onClick={() => { setNoParty(true); setSaleKind("cash"); setMethod("cash"); setPartyId(null); setPartyName(""); }}>{t("بيع سريع بدون عميل")}</Button>
-          {noParty && <Button size="chip" variant="chip" onClick={() => setNoParty(false)}>{t("فاتورة باسم عميل")}</Button>}
+          <Button
+            size="chip"
+            variant={noParty ? "chipActive" : "chip"}
+            onClick={() => {
+              setNoParty(true);
+              setSaleKind("cash");
+              setMethod("cash");
+              setPartyId(null);
+              setPartyName("");
+            }}
+          >
+            {t("بيع سريع بدون عميل")}
+          </Button>
+          {noParty && (
+            <Button size="chip" variant="chip" onClick={() => setNoParty(false)}>
+              {t("فاتورة باسم عميل")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -975,7 +1529,9 @@ function NewInvoice() {
               onChange={(e) => {
                 setPartyName(e.target.value);
                 setShowParties(true);
-                const m = parties.find((p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
+                const m = parties.find(
+                  (p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase(),
+                );
                 setPartyId(m ? m.id : null);
               }}
             />
@@ -983,10 +1539,16 @@ function NewInvoice() {
               <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
                 {matched.slice(0, 8).map((p) => (
                   <li key={p.id}>
-                    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectParty(p)} className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectParty(p)}
+                      className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
+                    >
                       <p className="text-sm font-semibold">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {p.phone || t("بدون هاتف")}  {t("• رصيد:")} {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
+                        {p.phone || t("بدون هاتف")} {t("• رصيد:")}{" "}
+                        {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
                       </p>
                     </button>
                   </li>
@@ -999,86 +1561,129 @@ function NewInvoice() {
         )}
         <div>
           <p className="lbl">{t("التاريخ")}</p>
-          <Input className="h-11 w-36 text-center text-muted-foreground" readOnly value={today} aria-label={t("التاريخ")} />
+          <Input
+            className="h-11 w-36 text-center text-muted-foreground"
+            readOnly
+            value={today}
+            aria-label={t("التاريخ")}
+          />
         </div>
       </div>
       {!noParty && selected && (
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
-          <b className={balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"}>{formatMoney(balance)} {balanceSide(balance, isPurchase)}</b>
+          <b
+            className={
+              balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"
+            }
+          >
+            {formatMoney(balance)} {balanceSide(balance, isPurchase)}
+          </b>
           {items.length > 0 && (
             <span className="text-muted-foreground">
               {" • "}
-              {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)} {balanceSide(balanceAfter, isPurchase)}
-              {cashMode && <span className="text-[10px]"> ({t("مدفوعة نقداً — الرصيد زي ما هو")})</span>}
+              {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}{" "}
+              {balanceSide(balanceAfter, isPurchase)}
+              {cashMode && (
+                <span className="text-[10px]"> ({t("مدفوعة نقداً — الرصيد زي ما هو")})</span>
+              )}
             </span>
           )}
         </p>
       )}
       {!noParty && partyName.trim() && !exact && (
-        <p className="mb-2 text-xs text-muted-foreground">{isPurchase ? t("سيتم إضافة \"{name}\" كمورد جديد تلقائياً", { name: partyName.trim() }) : t("سيتم إضافة \"{name}\" كعميل جديد تلقائياً", { name: partyName.trim() })}</p>
+        <p className="mb-2 text-xs text-muted-foreground">
+          {isPurchase
+            ? t('سيتم إضافة "{name}" كمورد جديد تلقائياً', { name: partyName.trim() })
+            : t('سيتم إضافة "{name}" كعميل جديد تلقائياً', { name: partyName.trim() })}
+        </p>
       )}
 
       {warehouses.length > 1 && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
-          <select className="h-11 w-full px-3 text-sm" value={warehouseId || mainWarehouse?.id || ""} onChange={(e) => setWarehouseId(e.target.value)} aria-label={t("المخزن")}>
+          <select
+            className="h-11 w-full px-3 text-sm"
+            value={warehouseId || mainWarehouse?.id || ""}
+            onChange={(e) => setWarehouseId(e.target.value)}
+            aria-label={t("المخزن")}
+          >
             {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>{w.name}</option>
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
             ))}
           </select>
         </div>
       )}
 
       <form className="contents" onSubmit={onPickerSubmit}>
-      <div className="relative mb-2">
-        <p className="lbl">{t("الصنف")}</p>
-        <Input
-          ref={searchRef}
-          enterKeyHint="next"
-          className="h-11"
-          value={productSearch}
-          onChange={(e) => {
-            setProductSearch(e.target.value);
-            setPick(null);
-          }}
-          placeholder={t("الصنف: اسم أو كود")}
-          onKeyDown={onEnterAdd}
-        />
-        {ps && !pick && productMatches.length > 0 && (
-          <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-            {productMatches.map((p) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPick(p);
-                    setProductSearch(p.name);
-                    setPickPrice(String(priceFor(p)));
-                  }}
-                  className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
-                >
-                  <p className="text-sm font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{t("متوفر:")} {formatStockQty(p)}  {t("• سعر:")} {formatMoney(priceFor(p))}</p>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-        <div>
-          <p className="lbl">{t("الكمية")}</p>
-          <Input className="h-11" inputMode="decimal" enterKeyHint="next" value={pickQty} onChange={(e) => setPickQty(e.target.value)} onKeyDown={onEnterAdd} placeholder={t("الكمية")} />
+        <div className="relative mb-2">
+          <p className="lbl">{t("الصنف")}</p>
+          <Input
+            ref={searchRef}
+            enterKeyHint="next"
+            className="h-11"
+            value={productSearch}
+            onChange={(e) => {
+              setProductSearch(e.target.value);
+              setPick(null);
+            }}
+            placeholder={t("الصنف: اسم أو كود")}
+            onKeyDown={onEnterAdd}
+          />
+          {ps && !pick && productMatches.length > 0 && (
+            <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+              {productMatches.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPick(p);
+                      setProductSearch(p.name);
+                      setPickPrice(String(priceFor(p)));
+                    }}
+                    className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
+                  >
+                    <p className="text-sm font-semibold">{p.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("متوفر:")} {formatStockQty(p)} {t("• سعر:")} {formatMoney(priceFor(p))}
+                    </p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <div>
-          <p className="lbl">{t("السعر")}</p>
-          <Input className="h-11" inputMode="decimal" enterKeyHint="done" value={pickPrice} onChange={(e) => setPickPrice(e.target.value)} onKeyDown={onEnterAdd} placeholder={t("السعر")} />
+        <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+          <div>
+            <p className="lbl">{t("الكمية")}</p>
+            <Input
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="next"
+              value={pickQty}
+              onChange={(e) => setPickQty(e.target.value)}
+              onKeyDown={onEnterAdd}
+              placeholder={t("الكمية")}
+            />
+          </div>
+          <div>
+            <p className="lbl">{t("السعر")}</p>
+            <Input
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="done"
+              value={pickPrice}
+              onChange={(e) => setPickPrice(e.target.value)}
+              onKeyDown={onEnterAdd}
+              placeholder={t("السعر")}
+            />
+          </div>
+          <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
+            <Plus className="size-5" /> {t("اضف")}
+          </Button>
         </div>
-        <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
-          <Plus className="size-5" /> {t("اضف")}
-        </Button>
-      </div>
       </form>
 
       {/*
@@ -1111,7 +1716,13 @@ function NewInvoice() {
             const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
             const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
             // Selling at or below what the item cost: shown on the line while he types. Never blocks.
-            const costWarn = isSale ? priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
+            const costWarn = isSale
+              ? priceVsCost(
+                  Number(it.price) || 0,
+                  lineCost(it, costByProduct),
+                  Number(it.discount) || 0,
+                )
+              : null;
             return (
               <tr
                 key={`${it.product_id}-${idx}`}
@@ -1124,27 +1735,51 @@ function NewInvoice() {
                 }}
               >
                 <td>
-                  <button type="button" aria-label={t("حذف البند")} onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))} className="text-destructive">
+                  <button
+                    type="button"
+                    aria-label={t("حذف البند")}
+                    onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))}
+                    className="text-destructive"
+                  >
                     <Trash2 className="mx-auto size-4" />
                   </button>
-                  <span className="block text-[10px] leading-none text-muted-foreground">{idx + 1}</span>
+                  <span className="block text-[10px] leading-none text-muted-foreground">
+                    {idx + 1}
+                  </span>
                 </td>
                 <td className="nm">
                   <p className="flex items-center gap-1 text-[13px] font-bold leading-tight">
-                    {costWarn && <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />}
+                    {costWarn && (
+                      <TrendingDown
+                        className="size-4 shrink-0 text-destructive"
+                        aria-label={t("لا يمكن البيع بأقل من التكلفة")}
+                      />
+                    )}
                     <span>{it.product_name}</span>
                   </p>
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                     <span className="flex items-center gap-1 whitespace-nowrap">
                       {t("خصم٪")}
-                      <NumberField className="disc shrink-0 tabular-nums" dir="ltr" value={Number(it.discount) || 0} onValue={(v) => setDisc(idx, v)} aria-label={t("خصم ٪")} placeholder="0" />
+                      <NumberField
+                        className="disc shrink-0 tabular-nums"
+                        dir="ltr"
+                        value={Number(it.discount) || 0}
+                        onValue={(v) => setDisc(idx, v)}
+                        aria-label={t("خصم ٪")}
+                        placeholder="0"
+                      />
                     </span>
                     <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
                   </div>
                   {(() => {
                     // آخر سعر باع بيه للعميل ده فعلًا: مرجع بضغطة، مش بديل للسعر.
                     const last = it.product_id ? partyPrices.get(it.product_id) : undefined;
-                    if (!listMode || last === undefined || Math.abs(last - (Number(it.price) || 0)) < 0.005) return null;
+                    if (
+                      !listMode ||
+                      last === undefined ||
+                      Math.abs(last - (Number(it.price) || 0)) < 0.005
+                    )
+                      return null;
                     return (
                       <button
                         type="button"
@@ -1156,21 +1791,51 @@ function NewInvoice() {
                     );
                   })()}
                   {it.promo_name && (
-                    <p className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success" role="status">
+                    <p
+                      className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success"
+                      role="status"
+                    >
                       🎁 {t("عرض مطبق:")} {it.promo_name}
-                      {it.promo_kind === "bonus" ? (Number(it.price) === 0 ? ` — ${t("وحدات مجانية")}` : "") : ` — ${t("وفّرت")} ${formatMoney(Number(it.promo_discount) || 0)}`}
+                      {it.promo_kind === "bonus"
+                        ? Number(it.price) === 0
+                          ? ` — ${t("وحدات مجانية")}`
+                          : ""
+                        : ` — ${t("وفّرت")} ${formatMoney(Number(it.promo_discount) || 0)}`}
                     </p>
                   )}
-                  {nxt && <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">{t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}</p>}
+                  {nxt && (
+                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
+                      {t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}
+                    </p>
+                  )}
                   {costWarn && (
-                    <p className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive" style={{ whiteSpace: "normal", lineHeight: 1.6 }} role="status">
-                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")} {formatMoney(costWarn.cost)}
+                    <p
+                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive"
+                      style={{ whiteSpace: "normal", lineHeight: 1.6 }}
+                      role="status"
+                    >
+                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")}{" "}
+                      {formatMoney(costWarn.cost)}
                     </p>
                   )}
                   {prod && hasUnit2(prod) && (
                     <div className="mt-1 flex gap-1">
-                      <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"} onClick={() => setUnit(idx, false)}>{prod.unit}</Button>
-                      <Button type="button" size="chip" variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"} onClick={() => setUnit(idx, true)}>{prod.unit2_name} ({formatMoney(Number(prod.unit2_factor) || 0)})</Button>
+                      <Button
+                        type="button"
+                        size="chip"
+                        variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"}
+                        onClick={() => setUnit(idx, false)}
+                      >
+                        {prod.unit}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="chip"
+                        variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"}
+                        onClick={() => setUnit(idx, true)}
+                      >
+                        {prod.unit2_name} ({formatMoney(Number(prod.unit2_factor) || 0)})
+                      </Button>
                     </div>
                   )}
                 </td>
@@ -1203,10 +1868,16 @@ function NewInvoice() {
                     value={Number(it.price) || 0}
                     onValue={(v) => {
                       setPrice(idx, v);
-                      const warn = priceVsCost(v, lineCost(it, costByProduct), Number(it.discount) || 0);
+                      const warn = priceVsCost(
+                        v,
+                        lineCost(it, costByProduct),
+                        Number(it.discount) || 0,
+                      );
                       if (warn) {
                         toast.warning(
-                          t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),
+                          t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", {
+                            v0: formatMoney(warn.cost),
+                          }),
                           { id: "price-below-cost", duration: 2000 },
                         );
                       }
@@ -1214,13 +1885,17 @@ function NewInvoice() {
                     aria-label={t("السعر")}
                   />
                 </td>
-                <td className="whitespace-nowrap text-[13px] font-bold leading-tight tabular-nums">{formatMoney(it.total)}</td>
+                <td className="whitespace-nowrap text-[13px] font-bold leading-tight tabular-nums">
+                  {formatMoney(it.total)}
+                </td>
               </tr>
             );
           })}
           {items.length === 0 && (
             <tr>
-              <td colSpan={5} className="py-6 text-sm text-muted-foreground">{t("أضف أصنافا للفاتورة")}</td>
+              <td colSpan={5} className="py-6 text-sm text-muted-foreground">
+                {t("أضف أصنافا للفاتورة")}
+              </td>
             </tr>
           )}
         </tbody>
@@ -1232,36 +1907,60 @@ function NewInvoice() {
             <tbody>
               <tr className="tot">
                 <td className="whitespace-nowrap tabular-nums">{formatMoney(total)}</td>
-                <td style={{ width: 70 }} className="whitespace-nowrap tabular-nums">{formatMoney(qtyTotal)}</td>
+                <td style={{ width: 70 }} className="whitespace-nowrap tabular-nums">
+                  {formatMoney(qtyTotal)}
+                </td>
                 <td style={{ width: "40%" }}>{t("الاجمالي")}</td>
               </tr>
             </tbody>
           </table>
           <div className="flex items-end gap-2">
             {canPay ? (
-              <Button className="gbtn h-12 flex-1 gap-1 text-base" onClick={() => setPayOpen(true)} disabled={saving}>
+              <Button
+                className="gbtn h-12 flex-1 gap-1 text-base"
+                onClick={() => setPayOpen(true)}
+                disabled={saving}
+              >
                 <Wallet className="size-5" /> {t("دفع")}
               </Button>
             ) : (
               <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
-                {saving ? t("جارٍ الحفظ...") : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
+                {saving
+                  ? t("جارٍ الحفظ...")
+                  : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
               </Button>
             )}
             {/* Each icon carries its word: a row of bare glyphs says nothing, and two of them read as
                 one shape. Same width, same gap, and the label under the button, so the row is read
                 rather than guessed. */}
             <div className="flex shrink-0 flex-col items-center gap-0.5">
-              <Button size="icon" variant="outline" className="size-11 rounded-xl" aria-label={t("مسح باركود")} onClick={() => setScanning(true)}>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-11 rounded-xl"
+                aria-label={t("مسح باركود")}
+                onClick={() => setScanning(true)}
+              >
                 <ScanLine className="size-5" />
               </Button>
-              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">{t("باركود")}</span>
+              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                {t("باركود")}
+              </span>
             </div>
             {!editing && !source && (
               <div className="flex shrink-0 flex-col items-center gap-0.5">
-                <Button size="icon" variant="outline" className="size-11 rounded-xl" aria-label={t("استيراد أصناف من فاتورة قديمة")} onClick={() => setImportOpen(true)}>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("استيراد أصناف من فاتورة قديمة")}
+                  onClick={() => setImportOpen(true)}
+                >
                   <FileInput className="size-5" />
                 </Button>
-                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">{t("استيراد")}</span>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("استيراد")}
+                </span>
               </div>
             )}
           </div>
@@ -1298,7 +1997,9 @@ function NewInvoice() {
       {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-2xl p-4">
-          <DialogTitle className="text-start text-base font-bold">{t("ملحوظة أسفل الفاتورة")}</DialogTitle>
+          <DialogTitle className="text-start text-base font-bold">
+            {t("ملحوظة أسفل الفاتورة")}
+          </DialogTitle>
           <Textarea
             autoFocus
             className="min-h-24"
@@ -1312,7 +2013,7 @@ function NewInvoice() {
         </DialogContent>
       </Dialog>
 
-            {/* What the item cost him, from whom, and when: a sale is priced from the supplier invoices. */}
+      {/* What the item cost him, from whom, and when: a sale is priced from the supplier invoices. */}
       <Dialog
         open={lookupOpen}
         onOpenChange={(v) => {
@@ -1372,7 +2073,12 @@ function NewInvoice() {
               <Button type="submit" className="gbtn h-11 w-32">
                 {t("بحث")}
               </Button>
-              <Button type="button" variant="outline" className="h-11 w-32" onClick={() => setLookupOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-32"
+                onClick={() => setLookupOpen(false)}
+              >
                 {t("إلغاء")}
               </Button>
             </div>
@@ -1382,29 +2088,47 @@ function NewInvoice() {
               {purchaseRows.length === 0 ? (
                 <div className="rounded-lg bg-muted px-3 py-2 text-xs">
                   {lookupFailed && (
-                    <p className="mb-1 font-bold text-destructive">{t("مش قادر أجيب فواتير الشراء دلوقتي — جرب تاني لما الشبكة ترجع.")}</p>
+                    <p className="mb-1 font-bold text-destructive">
+                      {t("مش قادر أجيب فواتير الشراء دلوقتي — جرب تاني لما الشبكة ترجع.")}
+                    </p>
                   )}
                   {lookupItem && Number(lookupItem.cost_price) > 0 ? (
                     <>
                       <p className="font-bold">
-                        {t("سعر الشراء المسجل:")} {formatMoney(lookupItem.cost_price)} {settings.currency}
+                        {t("سعر الشراء المسجل:")} {formatMoney(lookupItem.cost_price)}{" "}
+                        {settings.currency}
                       </p>
-                      <p className="mt-1 text-muted-foreground">{t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}</p>
+                      <p className="mt-1 text-muted-foreground">
+                        {t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}
+                      </p>
                     </>
                   ) : lookupLoading ? null : (
                     <p className="text-muted-foreground">
-                      {t("مفيش فواتير شراء من موردين للصنف ده، ومفيش سعر شراء مسجل عليه. سجّل سعر الشراء من شاشة الأصناف.")}
+                      {t(
+                        "مفيش فواتير شراء من موردين للصنف ده، ومفيش سعر شراء مسجل عليه. سجّل سعر الشراء من شاشة الأصناف.",
+                      )}
                     </p>
                   )}
-                  {lookupLoading && <p className="mt-1 text-[11px] text-muted-foreground">{t("بيتم تحميل فواتير الشراء…")}</p>}
+                  {lookupLoading && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {t("بيتم تحميل فواتير الشراء…")}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <ul className="divide-y divide-border">
                   {purchaseRows.map((r, i) => (
-                    <li key={i} className="flex items-center justify-between gap-2 px-1 py-2 text-sm">
+                    <li
+                      key={i}
+                      className="flex items-center justify-between gap-2 px-1 py-2 text-sm"
+                    >
                       <span className="truncate font-semibold">{r.party || t("بدون مورد")}</span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">({r.date})</span>
-                      <span className="shrink-0 font-bold tabular-nums">({formatMoney(r.price)})</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        ({r.date})
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums">
+                        ({formatMoney(r.price)})
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -1427,19 +2151,36 @@ function NewInvoice() {
         <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-xl p-4">
           {rowMenu !== null && items[rowMenu] ? (
             <>
-              <DialogTitle className="text-center text-base font-bold">{items[rowMenu].product_name}</DialogTitle>
+              <DialogTitle className="text-center text-base font-bold">
+                {items[rowMenu].product_name}
+              </DialogTitle>
               <p className="text-center text-sm text-muted-foreground">
-                {formatMoney(items[rowMenu].qty)} {items[rowMenu].unit} — {formatMoney(items[rowMenu].total)}
+                {formatMoney(items[rowMenu].qty)} {items[rowMenu].unit} —{" "}
+                {formatMoney(items[rowMenu].total)}
               </p>
               {rowEdit && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <p className="lbl">{t("الكمية")}</p>
-                    <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowQty} onChange={(e) => setRowQty(e.target.value)} aria-label={t("الكمية")} />
+                    <Input
+                      className="h-11 text-center tabular-nums"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={rowQty}
+                      onChange={(e) => setRowQty(e.target.value)}
+                      aria-label={t("الكمية")}
+                    />
                   </div>
                   <div>
                     <p className="lbl">{t("السعر")}</p>
-                    <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowPrice} onChange={(e) => setRowPrice(e.target.value)} aria-label={t("السعر")} />
+                    <Input
+                      className="h-11 text-center tabular-nums"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={rowPrice}
+                      onChange={(e) => setRowPrice(e.target.value)}
+                      aria-label={t("السعر")}
+                    />
                   </div>
                 </div>
               )}
@@ -1459,7 +2200,11 @@ function NewInvoice() {
                     >
                       {t("حفظ")}
                     </Button>
-                    <Button variant="outline" className="h-11 flex-1" onClick={() => setRowEdit(false)}>
+                    <Button
+                      variant="outline"
+                      className="h-11 flex-1"
+                      onClick={() => setRowEdit(false)}
+                    >
                       {t("إلغاء")}
                     </Button>
                   </>
@@ -1488,7 +2233,11 @@ function NewInvoice() {
                     >
                       {t("حذف")}
                     </Button>
-                    <Button variant="ghost" className="h-11 flex-1" onClick={() => setRowMenu(null)}>
+                    <Button
+                      variant="ghost"
+                      className="h-11 flex-1"
+                      onClick={() => setRowMenu(null)}
+                    >
                       {t("إلغاء")}
                     </Button>
                   </>
@@ -1501,23 +2250,65 @@ function NewInvoice() {
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
         <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-[#5b8c2a]">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("دفع")}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("دفع")}</DialogTitle>
+          </DialogHeader>
           <div className="space-y-2.5">
-            <Row label={t("اجمالي الفاتورة")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(total)} /></Row>
+            <Row label={t("اجمالي الفاتورة")}>
+              <Input
+                readOnly
+                className="h-10 w-36 bg-muted text-center font-bold text-blue-700"
+                value={formatMoney(total)}
+              />
+            </Row>
             {isSale && !isQuote && (
               <Row label={t("نوع الفاتورة")}>
                 {/* The one place the type is set, so both choices are always visible and one tap switches. */}
                 <span className="flex gap-1.5">
-                  <Button type="button" size="chip" variant={saleKind === "cash" ? "chipActive" : "chip"} onClick={() => { setSaleKind("cash"); setMethod("cash"); }}>{t("نقدي")}</Button>
-                  <Button type="button" size="chip" variant={saleKind === "credit" ? "chipActive" : "chip"} onClick={() => { setSaleKind("credit"); setMethod("credit"); }}>{t("آجل")}</Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={saleKind === "cash" ? "chipActive" : "chip"}
+                    onClick={() => {
+                      setSaleKind("cash");
+                      setMethod("cash");
+                    }}
+                  >
+                    {t("نقدي")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={saleKind === "credit" ? "chipActive" : "chip"}
+                    onClick={() => {
+                      setSaleKind("credit");
+                      setMethod("credit");
+                    }}
+                  >
+                    {t("آجل")}
+                  </Button>
                 </span>
               </Row>
             )}
             {type === "purchase" && (
               <Row label={t("نوع الفاتورة")}>
                 <span className="flex gap-1.5">
-                  <Button type="button" size="chip" variant={purchaseKind === "cash" ? "chipActive" : "chip"} onClick={() => setPurchaseKind("cash")}>{t("نقدي")}</Button>
-                  <Button type="button" size="chip" variant={purchaseKind === "credit" ? "chipActive" : "chip"} onClick={() => setPurchaseKind("credit")}>{t("آجل")}</Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={purchaseKind === "cash" ? "chipActive" : "chip"}
+                    onClick={() => setPurchaseKind("cash")}
+                  >
+                    {t("نقدي")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={purchaseKind === "credit" ? "chipActive" : "chip"}
+                    onClick={() => setPurchaseKind("credit")}
+                  >
+                    {t("آجل")}
+                  </Button>
                 </span>
               </Row>
             )}
@@ -1534,7 +2325,9 @@ function NewInvoice() {
                   }}
                 >
                   {METHODS.map((m) => (
-                    <option key={m.key} value={m.key}>{t(m.label)}</option>
+                    <option key={m.key} value={m.key}>
+                      {t(m.label)}
+                    </option>
                   ))}
                 </select>
               </Row>
@@ -1551,46 +2344,153 @@ function NewInvoice() {
               </Row>
             )}
             {!isReturnType && !cashSale && typedPaid > total + maxExtra + 0.004 && (
-              <p className="text-xs font-semibold text-destructive">{t("تنبيه: المدفوع أكبر من الفاتورة والرصيد القديم — الزيادة ({a}) هتتسجل رصيد في الحساب", { a: formatMoney(round2(typedPaid - total - maxExtra)) })}</p>
+              <p className="text-xs font-semibold text-destructive">
+                {t(
+                  "تنبيه: المدفوع أكبر من الفاتورة والرصيد القديم — الزيادة ({a}) هتتسجل رصيد في الحساب",
+                  { a: formatMoney(round2(typedPaid - total - maxExtra)) },
+                )}
+              </p>
             )}
-            {extraPaid > 0 && extraPaid <= maxExtra && <p className="text-xs text-muted-foreground">{t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}</p>}
-            {maxExtra > 0 && extraPaid === 0 && !cashSale && <p className="text-xs text-muted-foreground">{t("ممكن تدفع أكتر من الفاتورة — الزيادة تخصم من الرصيد القديم، ولو زادت عنه تتحسب رصيد في الحساب")}</p>}
+            {extraPaid > 0 && extraPaid <= maxExtra && (
+              <p className="text-xs text-muted-foreground">
+                {t("منها {a} تُخصم من الرصيد القديم للعميل", { a: formatMoney(extraPaid) })}
+              </p>
+            )}
+            {maxExtra > 0 && extraPaid === 0 && !cashSale && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "ممكن تدفع أكتر من الفاتورة — الزيادة تخصم من الرصيد القديم، ولو زادت عنه تتحسب رصيد في الحساب",
+                )}
+              </p>
+            )}
             <Row label={t("خصم")}>
               <span className="flex items-center gap-1.5">
-                <NumberField className="h-10 w-20 text-center" value={discountAmountShown} onValue={(v) => { setDiscountPct(false); setDiscount(v); }} placeholder="0" aria-label={t("خصم مبلغ")} />
+                <NumberField
+                  className="h-10 w-20 text-center"
+                  value={discountAmountShown}
+                  onValue={(v) => {
+                    setDiscountPct(false);
+                    setDiscount(v);
+                  }}
+                  placeholder="0"
+                  aria-label={t("خصم مبلغ")}
+                />
                 <span className="text-sm">$</span>
-                <NumberField className="h-10 w-16 text-center" value={discountPctShown} onValue={(v) => { setDiscountPct(true); setDiscount(v); }} placeholder="0" aria-label={t("خصم ٪")} />
+                <NumberField
+                  className="h-10 w-16 text-center"
+                  value={discountPctShown}
+                  onValue={(v) => {
+                    setDiscountPct(true);
+                    setDiscount(v);
+                  }}
+                  placeholder="0"
+                  aria-label={t("خصم ٪")}
+                />
                 <span className="text-sm">%</span>
               </span>
             </Row>
             {!isReturnType && (
               <div className="rounded-lg border border-dashed border-border p-2">
-                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("مصاريف إضافية")}</p>
+                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
+                  {t("مصاريف إضافية")}
+                </p>
                 {extras.map((e, i) => (
                   <div key={i} className="mb-1.5 flex items-center gap-1.5">
-                    <Input className="h-9 flex-1" value={e.name} onChange={(ev) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} placeholder={t("اسم المصروف")} />
-                    <NumberField className="h-9 w-20" value={e.amount} onValue={(v) => setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: v } : x)))} placeholder="0" />
-                    <button type="button" aria-label={t("حذف")} className="px-2 text-destructive" onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}>×</button>
+                    <Input
+                      className="h-9 flex-1"
+                      value={e.name}
+                      onChange={(ev) =>
+                        setExtras((l) =>
+                          l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)),
+                        )
+                      }
+                      placeholder={t("اسم المصروف")}
+                    />
+                    <NumberField
+                      className="h-9 w-20"
+                      value={e.amount}
+                      onValue={(v) =>
+                        setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: v } : x)))
+                      }
+                      placeholder="0"
+                    />
+                    <button
+                      type="button"
+                      aria-label={t("حذف")}
+                      className="px-2 text-destructive"
+                      onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
                 <div className="flex flex-wrap gap-1.5">
                   {EXTRA_CHARGE_PRESETS.map((n) => (
-                    <Button key={n} type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: t(n), amount: 0 }])}>+ {t(n)}</Button>
+                    <Button
+                      key={n}
+                      type="button"
+                      size="chip"
+                      variant="chip"
+                      onClick={() => setExtras((l) => [...l, { name: t(n), amount: 0 }])}
+                    >
+                      + {t(n)}
+                    </Button>
                   ))}
-                  <Button type="button" size="chip" variant="chip" onClick={() => setExtras((l) => [...l, { name: "", amount: 0 }])}>+ {t("أخرى")}</Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant="chip"
+                    onClick={() => setExtras((l) => [...l, { name: "", amount: 0 }])}
+                  >
+                    + {t("أخرى")}
+                  </Button>
                 </div>
               </div>
             )}
-            {!noParty && <Row label={isPurchase ? t("المورد") : t("العميل")}><Input readOnly className="h-10 w-44 bg-muted" value={partyName} /></Row>}
-            {!isReturnType && <Row label={t("الباقي")}><Input readOnly className="h-10 w-36 bg-muted text-center" value={formatMoney(remainingNow)} /></Row>}
-            {!noParty && selected && <Row label={t("الحساب الحالي")}><Input readOnly className="h-10 w-36 bg-muted text-center font-bold text-blue-700" value={formatMoney(balanceAfter)} /></Row>}
+            {!noParty && (
+              <Row label={isPurchase ? t("المورد") : t("العميل")}>
+                <Input readOnly className="h-10 w-44 bg-muted" value={partyName} />
+              </Row>
+            )}
+            {!isReturnType && (
+              <Row label={t("الباقي")}>
+                <Input
+                  readOnly
+                  className="h-10 w-36 bg-muted text-center"
+                  value={formatMoney(remainingNow)}
+                />
+              </Row>
+            )}
+            {!noParty && selected && (
+              <Row label={t("الحساب الحالي")}>
+                <Input
+                  readOnly
+                  className="h-10 w-36 bg-muted text-center font-bold text-blue-700"
+                  value={formatMoney(balanceAfter)}
+                />
+              </Row>
+            )}
             <div>
               <p className="lbl">{t("ملاحظات")}</p>
-              <Textarea ref={notesRef} className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظات إضافية...")} />
+              <Textarea
+                ref={notesRef}
+                className="min-h-16"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t("ملاحظات إضافية...")}
+              />
             </div>
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
-              <Button className="gbtn h-11" onClick={save} disabled={saving}>{saving ? t("جارٍ الحفظ...") : t("حفظ")}</Button>
-              <Button variant="outline" className="h-11 rounded-xl" onClick={() => setPayOpen(false)}>{t("الغاء")}</Button>
+              <Button className="gbtn h-11" onClick={save} disabled={saving}>
+                {saving ? t("جارٍ الحفظ...") : t("حفظ")}
+              </Button>
+              <Button
+                variant="outline"
+                className="h-11 rounded-xl"
+                onClick={() => setPayOpen(false)}
+              >
+                {t("الغاء")}
+              </Button>
             </div>
           </div>
         </DialogContent>
@@ -1598,17 +2498,46 @@ function NewInvoice() {
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("استيراد أصناف من فاتورة قديمة")}</DialogTitle></DialogHeader>
-          <Input autoFocus value={importSearch} onChange={(e) => setImportSearch(e.target.value)} placeholder={t("بحث برقم الفاتورة أو الاسم")} aria-label={t("بحث في الفواتير")} />
-          <ImportInvoiceList search={importSearch} invoices={invoices} isPurchase={isPurchase} onPick={importFrom} />
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("استيراد أصناف من فاتورة قديمة")}</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={importSearch}
+            onChange={(e) => setImportSearch(e.target.value)}
+            placeholder={t("بحث برقم الفاتورة أو الاسم")}
+            aria-label={t("بحث في الفواتير")}
+          />
+          <ImportInvoiceList
+            search={importSearch}
+            invoices={invoices}
+            isPurchase={isPurchase}
+            onPick={importFrom}
+          />
         </DialogContent>
       </Dialog>
 
       <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
         <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("نسخ لفاتورة")}</DialogTitle></DialogHeader>
-          <Input autoFocus value={copySearch} onChange={(e) => setCopySearch(e.target.value)} placeholder={t("بحث برقم الفاتورة أو الاسم")} aria-label={t("بحث في الفواتير")} />
-          <ImportInvoiceList search={copySearch} invoices={invoices} isPurchase={isPurchase} onPick={(inv) => { setCopyOpen(false); navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } }); }} />
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("نسخ لفاتورة")}</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={copySearch}
+            onChange={(e) => setCopySearch(e.target.value)}
+            placeholder={t("بحث برقم الفاتورة أو الاسم")}
+            aria-label={t("بحث في الفواتير")}
+          />
+          <ImportInvoiceList
+            search={copySearch}
+            invoices={invoices}
+            isPurchase={isPurchase}
+            onPick={(inv) => {
+              setCopyOpen(false);
+              navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } });
+            }}
+          />
         </DialogContent>
       </Dialog>
     </div>

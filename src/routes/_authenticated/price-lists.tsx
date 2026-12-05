@@ -68,7 +68,10 @@ function PriceListsPage() {
   }, [prices]);
 
   const refresh = async () => {
-    await Promise.all([qc.invalidateQueries({ queryKey: ["price_lists"] }), qc.invalidateQueries({ queryKey: ["price_list_prices"] })]);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["price_lists"] }),
+      qc.invalidateQueries({ queryKey: ["price_list_prices"] }),
+    ]);
   };
 
   const startNew = () => {
@@ -89,7 +92,9 @@ function PriceListsPage() {
       setNameOpen(false);
       toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ القايمة"));
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("مقدرتش أحفظ القايمة"),
+      );
     } finally {
       setBusy(false);
     }
@@ -102,7 +107,9 @@ function PriceListsPage() {
       await refresh();
       toast.success(t("«{n}» بقت القايمة الافتراضية", { n: list.name }));
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أظبط الافتراضية"));
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("مقدرتش أظبط الافتراضية"),
+      );
     } finally {
       setBusy(false);
     }
@@ -115,7 +122,9 @@ function PriceListsPage() {
       await refresh();
       toast.success(t("اتحذفت القايمة"));
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : t("مقدرتش أحذف القايمة"));
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("مقدرتش أحذف القايمة"),
+      );
     } finally {
       setBusy(false);
     }
@@ -134,7 +143,9 @@ function PriceListsPage() {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)) : products;
+    const list = q
+      ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q))
+      : products;
     return list.slice(0, 200);
   }, [products, search]);
 
@@ -151,33 +162,71 @@ function PriceListsPage() {
       />
 
       <p className="mb-3 rounded-xl bg-secondary p-3 text-xs leading-relaxed text-muted-foreground">
-        {t("كل عميل بيتحدد له قايمة من شاشة العملاء. سعر القايمة هو اللي بيظهر في الفاتورة، وجنبه آخر سعر باع بيه للعميل ده تقدر تدوس عليه.")}
+        {t(
+          "كل عميل بيتحدد له قايمة من شاشة العملاء. سعر القايمة هو اللي بيظهر في الفاتورة، وجنبه آخر سعر باع بيه للعميل ده تقدر تدوس عليه.",
+        )}
       </p>
 
-      {lists.length === 0 && <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>}
+      {lists.length === 0 && (
+        <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
+      )}
 
       <div className="space-y-2">
         {lists.map((list) => (
           <div key={list.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-start justify-between gap-2">
-              <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { setOpenList(list); setSearch(""); }}>
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-start"
+                onClick={() => {
+                  setOpenList(list);
+                  setSearch("");
+                }}
+              >
                 <p className="flex items-center gap-1.5 text-sm font-bold">
                   {list.name}
-                  {list.is_default && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{t("الافتراضية")}</span>}
+                  {list.is_default && (
+                    <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                      {t("الافتراضية")}
+                    </span>
+                  )}
                 </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}
+                </p>
               </button>
               <div className="flex shrink-0 gap-1">
                 {!list.is_default && (
-                  <Button size="icon" variant="ghost" aria-label={t("خليها الافتراضية")} disabled={busy} onClick={() => void makeDefault(list)}>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("خليها الافتراضية")}
+                    disabled={busy}
+                    onClick={() => void makeDefault(list)}
+                  >
                     <Check className="size-4" />
                   </Button>
                 )}
-                <Button size="icon" variant="ghost" aria-label={t("تعديل الاسم")} onClick={() => { setEditing(list); setName(list.name); setNameOpen(true); }}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("تعديل الاسم")}
+                  onClick={() => {
+                    setEditing(list);
+                    setName(list.name);
+                    setNameOpen(true);
+                  }}
+                >
                   <Pencil className="size-4" />
                 </Button>
                 {!list.is_default && (
-                  <Button size="icon" variant="ghost" className="text-destructive" aria-label={t("حذف")} onClick={() => setToDelete(list)}>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="text-destructive"
+                    aria-label={t("حذف")}
+                    onClick={() => setToDelete(list)}
+                  >
                     <Trash2 className="size-4" />
                   </Button>
                 )}
@@ -191,7 +240,9 @@ function PriceListsPage() {
         <p className="flex items-center gap-1.5 font-bold text-foreground">
           <Tag className="size-4" /> {t("إزاي تظبط أسعار القايمة")}
         </p>
-        <p className="mt-1">{t("دوس على القايمة، واكتب سعر كل صنف. الصنف اللي تسيبه فاضي بياخد سعر بيعه العادي.")}</p>
+        <p className="mt-1">
+          {t("دوس على القايمة، واكتب سعر كل صنف. الصنف اللي تسيبه فاضي بياخد سعر بيعه العادي.")}
+        </p>
       </div>
 
       {/* Prices of one list */}
@@ -202,16 +253,26 @@ function PriceListsPage() {
           </DialogHeader>
           <div className="relative">
             <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("دور على صنف")} className="ps-8" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("دور على صنف")}
+              className="ps-8"
+            />
           </div>
           <div className="space-y-2">
             {shown.map((p) => {
               const current = openList ? priceOf.get(`${openList.id}:${p.id}`) : undefined;
               return (
-                <div key={p.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
+                <div
+                  key={p.id}
+                  className="flex items-center gap-2 rounded-lg border border-border p-2"
+                >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold">{p.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{t("سعر البيع")}: {formatMoney(Number(p.sale_price) || 0)}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("سعر البيع")}: {formatMoney(Number(p.sale_price) || 0)}
+                    </p>
                   </div>
                   <Input
                     key={`${p.id}-${current ?? "none"}`}
@@ -242,10 +303,19 @@ function PriceListsPage() {
             <DialogTitle>{editing ? t("اسم القايمة") : t("قايمة جديدة")}</DialogTitle>
           </DialogHeader>
           <div>
-            <Label htmlFor="list-name" className="text-xs font-bold">{t("الاسم")}</Label>
-            <Input id="list-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("مثال: جملة، نصف جملة، تجزئة")} />
+            <Label htmlFor="list-name" className="text-xs font-bold">
+              {t("الاسم")}
+            </Label>
+            <Input
+              id="list-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("مثال: جملة، نصف جملة، تجزئة")}
+            />
           </div>
-          <Button disabled={busy} onClick={() => void saveName()}>{t("حفظ")}</Button>
+          <Button disabled={busy} onClick={() => void saveName()}>
+            {t("حفظ")}
+          </Button>
         </DialogContent>
       </Dialog>
 

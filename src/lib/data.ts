@@ -1,18 +1,63 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
-import { isOfflineNow, markServedFromDevice, readLinesMirror, readOfflineEntry, saveLinesFromQuery, withOfflineFallback, writeLinesMirror } from "./offline-cache";
-import { InvoiceOfflineError, NEEDS_CONNECTION_PAGE, NeedsConnectionError, withDeadline } from "./offline-errors";
+import {
+  isOfflineNow,
+  markServedFromDevice,
+  readLinesMirror,
+  readOfflineEntry,
+  saveLinesFromQuery,
+  withOfflineFallback,
+  writeLinesMirror,
+} from "./offline-cache";
+import {
+  InvoiceOfflineError,
+  NEEDS_CONNECTION_PAGE,
+  NeedsConnectionError,
+  withDeadline,
+} from "./offline-errors";
 import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { formatMoney, invoiceNo } from "./format";
-import type { ActivityEntry, Advance, AppNotification, AppSettings, Cheque, ExtraCharge, Expense, PriceList, PriceListPrice, MemberTarget, Order, ProductStock, Promotion, Quotation, StockTransfer, Visit, WantedItem, Invoice, InvoiceItem, InvoiceType, Party, PartyKind, Payment, Product, Warehouse } from "./types";
+import type {
+  ActivityEntry,
+  Advance,
+  AppNotification,
+  AppSettings,
+  Cheque,
+  ExtraCharge,
+  Expense,
+  PriceList,
+  PriceListPrice,
+  MemberTarget,
+  Order,
+  ProductStock,
+  Promotion,
+  Quotation,
+  StockTransfer,
+  Visit,
+  WantedItem,
+  Invoice,
+  InvoiceItem,
+  InvoiceType,
+  Party,
+  PartyKind,
+  Payment,
+  Product,
+  Warehouse,
+} from "./types";
 
-type TableName = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
+type TableName =
+  "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
 /** Reads every row (the data API returns at most 1000 rows per request). */
-async function fetchAllRows<T>(table: TableName, select: string, order: string, ascending: boolean): Promise<T[]> {
+async function fetchAllRows<T>(
+  table: TableName,
+  select: string,
+  order: string,
+  ascending: boolean,
+): Promise<T[]> {
   const pageSize = 1000;
   const out: T[] = [];
   for (let from = 0; ; from += pageSize) {
@@ -31,20 +76,38 @@ async function fetchAllRows<T>(table: TableName, select: string, order: string, 
 }
 
 export const productsQuery = () =>
-  queryOptions({ queryKey: ["products"], queryFn: () => withOfflineFallback("products", () => fetchAllRows<Product>("products", "*", "name", true), [] as Product[]) });
+  queryOptions({
+    queryKey: ["products"],
+    queryFn: () =>
+      withOfflineFallback(
+        "products",
+        () => fetchAllRows<Product>("products", "*", "name", true),
+        [] as Product[],
+      ),
+  });
 
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
-    queryFn: () => withOfflineFallback(kind, async () => {
-      const rows = await fetchAllRows<Party>(kind, "*", "name", true);
-      // A rep's balances come from his own invoices and vouchers only, so the company-wide
-      // opening balance is hidden from him (it is one number on the shared customer row).
-      const { data: u } = await supabase.auth.getUser();
-      const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members").select("role").eq("user_id", u.user?.id ?? "").maybeSingle();
-      if (me?.role !== "rep") return rows;
-      return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
-    }, [] as Party[]),
+    queryFn: () =>
+      withOfflineFallback(
+        kind,
+        async () => {
+          const rows = await fetchAllRows<Party>(kind, "*", "name", true);
+          // A rep's balances come from his own invoices and vouchers only, so the company-wide
+          // opening balance is hidden from him (it is one number on the shared customer row).
+          const { data: u } = await supabase.auth.getUser();
+          const { data: me } = await (supabase.from as unknown as (t: string) => any)(
+            "company_members",
+          )
+            .select("role")
+            .eq("user_id", u.user?.id ?? "")
+            .maybeSingle();
+          if (me?.role !== "rep") return rows;
+          return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
+        },
+        [] as Party[],
+      ),
   });
 
 /**
@@ -55,7 +118,12 @@ export const partiesQuery = (kind: PartyKind) =>
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
-    queryFn: () => withOfflineFallback("invoices", () => fetchAllRows<Invoice>("invoices", "*", "created_at", false), [] as Invoice[]),
+    queryFn: () =>
+      withOfflineFallback(
+        "invoices",
+        () => fetchAllRows<Invoice>("invoices", "*", "created_at", false),
+        [] as Invoice[],
+      ),
   });
 
 /**
@@ -83,7 +151,11 @@ export const homeSummaryQuery = () =>
           if (error) {
             // The SQL that creates home_summary() has not been run on this database yet: say so on
             // screen instead of showing zeros that look like real money.
-            if (error.code === "PGRST202" || error.code === "42883" || /could not find the function|does not exist/i.test(error.message ?? "")) {
+            if (
+              error.code === "PGRST202" ||
+              error.code === "42883" ||
+              /could not find the function|does not exist/i.test(error.message ?? "")
+            ) {
               return { ...EMPTY_SUMMARY, unavailable: true };
             }
             throw error;
@@ -192,7 +264,10 @@ export const productMovementsQuery = (productId: string) =>
         if (mirror) {
           return mirror.rows
             .filter((r) => (r.invoice_items ?? []).some((it) => it.product_id === productId))
-            .map((r) => ({ ...r, invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId) }));
+            .map((r) => ({
+              ...r,
+              invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId),
+            }));
         }
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       }
@@ -206,7 +281,9 @@ export const productMovementsQuery = (productId: string) =>
           .order("id", { ascending: true })
           .range(from, from + pageSize - 1);
         if (error) throw error;
-        const rows = (data ?? []) as unknown as Array<Record<string, unknown> & { invoice?: Record<string, unknown> | null }>;
+        const rows = (data ?? []) as unknown as Array<
+          Record<string, unknown> & { invoice?: Record<string, unknown> | null }
+        >;
         for (const row of rows) {
           const head = row["invoice"] as Record<string, unknown> | null | undefined;
           if (!head) continue;
@@ -243,7 +320,11 @@ export interface PurchaseLineRow {
   party_name: string | null;
 }
 
-export async function fetchPurchaseLines(productId: string | null, name: string, limit = 200): Promise<PurchaseLineRow[]> {
+export async function fetchPurchaseLines(
+  productId: string | null,
+  name: string,
+  limit = 200,
+): Promise<PurchaseLineRow[]> {
   const words = name
     .toLowerCase()
     .replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627")
@@ -257,7 +338,9 @@ export async function fetchPurchaseLines(productId: string | null, name: string,
   const first = (words[0] ?? "").replace(/[%,()]/g, "");
   let q = supabase
     .from("invoice_items")
-    .select("product_name, product_id, price, created_at, invoices!inner(invoice_type, party_name, created_at)")
+    .select(
+      "product_name, product_id, price, created_at, invoices!inner(invoice_type, party_name, created_at)",
+    )
     .eq("invoices.invoice_type", "purchase")
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -352,7 +435,9 @@ export const invoiceReturnsQuery = (invoiceId: string) =>
         "invoices",
         async (): Promise<Invoice[]> => {
           // ref_invoice_id is newer than the generated types (see fromAny).
-          const { data, error } = await fromAny("invoices").select("*").eq("ref_invoice_id", invoiceId);
+          const { data, error } = await fromAny("invoices")
+            .select("*")
+            .eq("ref_invoice_id", invoiceId);
           if (error) throw error;
           return (data ?? []) as unknown as Invoice[];
         },
@@ -451,7 +536,11 @@ export const LINES_MIRROR_DAYS = 90;
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
  * and the uncosted screen open with no connection. A rep's own invoices are a small slice of this.
  */
-export async function warmLinesMirror(userId: string, days = LINES_MIRROR_DAYS, force = false): Promise<void> {
+export async function warmLinesMirror(
+  userId: string,
+  days = LINES_MIRROR_DAYS,
+  force = false,
+): Promise<void> {
   if (!userId || isOfflineNow()) return;
   const existing = await readLinesMirror(userId);
   if (!force && existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
@@ -500,17 +589,35 @@ export const purchasePriceItemsQuery = (name: string) =>
       if (!q) return [];
       const { data, error } = await supabase
         .from("invoice_items")
-        .select("id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)")
+        .select(
+          "id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
+        )
         .ilike("product_name", `%${q}%`)
         .eq("invoices.invoice_type", "purchase")
         .limit(100);
       if (error) throw error;
-      return (data ?? []) as unknown as Array<{ id: string; product_name: string; unit: string; qty: number; price: number; invoice_id: string; invoices: { party_name: string | null; created_at: string } }>;
+      return (data ?? []) as unknown as Array<{
+        id: string;
+        product_name: string;
+        unit: string;
+        qty: number;
+        price: number;
+        invoice_id: string;
+        invoices: { party_name: string | null; created_at: string };
+      }>;
     },
   });
 
 export const paymentsQuery = () =>
-  queryOptions({ queryKey: ["payments"], queryFn: () => withOfflineFallback("payments", () => fetchAllRows<Payment>("payments", "*", "created_at", false), [] as Payment[]) });
+  queryOptions({
+    queryKey: ["payments"],
+    queryFn: () =>
+      withOfflineFallback(
+        "payments",
+        () => fetchAllRows<Payment>("payments", "*", "created_at", false),
+        [] as Payment[],
+      ),
+  });
 
 /**
  * Cheques (شيكات). A cheque is money later, so it is its own table: the customer's balance only
@@ -525,7 +632,10 @@ export const chequesQuery = () =>
         "cheques",
         async (): Promise<Cheque[]> => {
           // fromAny: the table is newer than the generated Database types.
-          const { data, error } = await fromAny("cheques").select("*").order("due_date", { ascending: true }).limit(2000);
+          const { data, error } = await fromAny("cheques")
+            .select("*")
+            .order("due_date", { ascending: true })
+            .limit(2000);
           if (error) throw error;
           return (data ?? []) as Cheque[];
         },
@@ -534,7 +644,10 @@ export const chequesQuery = () =>
   });
 
 /** The fields a person fills in; status and the payment link are set by collecting or returning. */
-export type ChequeDraft = Pick<Cheque, "customer_id" | "customer_name" | "amount" | "cheque_number" | "bank" | "due_date" | "notes">;
+export type ChequeDraft = Pick<
+  Cheque,
+  "customer_id" | "customer_name" | "amount" | "cheque_number" | "bank" | "due_date" | "notes"
+>;
 
 export async function saveCheque(c: ChequeDraft) {
   const { data, error } = await fromAny("cheques").insert(c).select("id");
@@ -563,7 +676,12 @@ export async function collectCheque(c: Cheque) {
     .select("id");
   if (error) throw error;
   const paymentId = (data as Array<{ id?: string }> | null)?.[0]?.id ?? null;
-  await updateCheque(c.id, { status: "collected", collected_at: new Date().toISOString(), returned_at: null, payment_id: paymentId });
+  await updateCheque(c.id, {
+    status: "collected",
+    collected_at: new Date().toISOString(),
+    returned_at: null,
+    payment_id: paymentId,
+  });
 }
 
 /** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
@@ -572,7 +690,12 @@ export async function returnCheque(c: Cheque) {
     const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
     if (error) throw error;
   }
-  await updateCheque(c.id, { status: "returned", returned_at: new Date().toISOString(), collected_at: null, payment_id: null });
+  await updateCheque(c.id, {
+    status: "returned",
+    returned_at: new Date().toISOString(),
+    collected_at: null,
+    payment_id: null,
+  });
 }
 
 export async function deleteCheque(c: Cheque) {
@@ -596,7 +719,10 @@ export const priceListsQuery = () =>
         "price_lists",
         async (): Promise<PriceList[]> => {
           // fromAny: newer than the generated Database types.
-          const { data, error } = await fromAny("price_lists").select("*").order("is_default", { ascending: false }).order("name", { ascending: true });
+          const { data, error } = await fromAny("price_lists")
+            .select("*")
+            .order("is_default", { ascending: false })
+            .order("name", { ascending: true });
           if (error) throw error;
           return (data ?? []) as PriceList[];
         },
@@ -604,6 +730,7 @@ export const priceListsQuery = () =>
       ),
   });
 
+/** كل أسعار كل القوايم: شاشة القوايم بس هي اللي محتاجاها (بتعرض عدد الأصناف في كل قايمة). */
 export const priceListPricesQuery = () =>
   queryOptions({
     queryKey: ["price_list_prices"],
@@ -611,12 +738,35 @@ export const priceListPricesQuery = () =>
       withOfflineFallback(
         "price_list_prices",
         async (): Promise<PriceListPrice[]> => {
-          const { data, error } = await fromAny("price_list_prices").select("*").limit(20000);
+          const { data, error } = await fromAny("price_list_prices")
+            .select("id, list_id, product_id, price")
+            .order("list_id")
+            .order("product_id")
+            .limit(50000);
           if (error) throw error;
           return (data ?? []) as PriceListPrice[];
         },
         [] as PriceListPrice[],
       ),
+  });
+
+/**
+ * أسعار قايمة واحدة: ده اللي الفاتورة بتحتاجه. مش بيتقري من الكاش الأوفلاين عن قصد — الكاش بيحتفظ
+ * بآخر قايمة اتقريت، وعرض سعر قايمة عميل تاني على عميل تاني أسوأ من الرجوع لسعر الصنف.
+ */
+export const priceListPricesForQuery = (listId: string | null) =>
+  queryOptions({
+    queryKey: ["price_list_prices", listId],
+    enabled: !!listId,
+    queryFn: async (): Promise<PriceListPrice[]> => {
+      if (!listId) return [];
+      const { data, error } = await fromAny("price_list_prices")
+        .select("id, list_id, product_id, price")
+        .eq("list_id", listId)
+        .limit(20000);
+      if (error) throw error;
+      return (data ?? []) as PriceListPrice[];
+    },
   });
 
 export async function savePriceList(name: string, id?: string) {
@@ -636,7 +786,9 @@ export async function deletePriceList(id: string) {
 
 /** قايمة واحدة افتراضية للشركة: تعليم واحدة بيشيل العلامة من الباقي. */
 export async function setDefaultPriceList(id: string) {
-  const { error: clear } = await fromAny("price_lists").update({ is_default: false }).eq("is_default", true);
+  const { error: clear } = await fromAny("price_lists")
+    .update({ is_default: false })
+    .eq("is_default", true);
   if (clear) throw clear;
   const { error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id);
   if (error) throw error;
@@ -646,11 +798,17 @@ export async function setDefaultPriceList(id: string) {
 export async function setListPrice(listId: string, productId: string, price: number) {
   const value = Math.max(0, Math.round(price * 100) / 100);
   if (value === 0) {
-    const { error } = await fromAny("price_list_prices").delete().eq("list_id", listId).eq("product_id", productId);
+    const { error } = await fromAny("price_list_prices")
+      .delete()
+      .eq("list_id", listId)
+      .eq("product_id", productId);
     if (error) throw error;
     return;
   }
-  const { error } = await fromAny("price_list_prices").upsert({ list_id: listId, product_id: productId, price: value }, { onConflict: "list_id,product_id" });
+  const { error } = await fromAny("price_list_prices").upsert(
+    { list_id: listId, product_id: productId, price: value },
+    { onConflict: "list_id,product_id" },
+  );
   if (error) throw error;
 }
 
@@ -662,12 +820,22 @@ export async function ensureDefaultPriceList(): Promise<string | null> {
 }
 
 export async function setCustomerPriceList(customerId: string, listId: string | null) {
-  const { error } = await fromAny("customers").update({ price_list_id: listId }).eq("id", customerId);
+  const { error } = await fromAny("customers")
+    .update({ price_list_id: listId })
+    .eq("id", customerId);
   if (error) throw error;
 }
 
 export const expensesQuery = () =>
-  queryOptions({ queryKey: ["expenses"], queryFn: () => withOfflineFallback("expenses", () => fetchAllRows<Expense>("expenses", "*", "created_at", false), [] as Expense[]) });
+  queryOptions({
+    queryKey: ["expenses"],
+    queryFn: () =>
+      withOfflineFallback(
+        "expenses",
+        () => fetchAllRows<Expense>("expenses", "*", "created_at", false),
+        [] as Expense[],
+      ),
+  });
 
 /** An invoice with its lines from the 90-day copy kept for the reports, when it is in it. */
 async function invoiceFromLinesMirror(id: string): Promise<Invoice | undefined> {
@@ -690,7 +858,8 @@ export function takeServedFromDevice(id: string): boolean {
  */
 export async function liveInvoice(id: string): Promise<Invoice | null | undefined> {
   const live = await withDeadline(
-    (async () => supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle())(),
+    (async () =>
+      supabase.from("invoices").select("*, invoice_items(*)").eq("id", id).maybeSingle())(),
   );
   if (live === null) return undefined;
   const { data, error } = live;
@@ -702,7 +871,10 @@ export async function liveInvoice(id: string): Promise<Invoice | null | undefine
 function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
   return items.map((it) => ({
     ...it,
-    total: Number(it.total) || Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) / 100,
+    total:
+      Number(it.total) ||
+      Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) /
+        100,
   }));
 }
 
@@ -720,7 +892,9 @@ function invoiceFromQueued(q: QueuedInvoice): Invoice {
     extra_charges: q.invoice.extra_charges ?? [],
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
-    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
+    paid_amount:
+      (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) +
+      (q.extraPayment?.amount ?? 0),
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
@@ -735,7 +909,8 @@ function invoiceFromQueued(q: QueuedInvoice): Invoice {
  * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
  */
 async function deviceInvoice(id: string): Promise<Invoice | undefined> {
-  const saved = (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
+  const saved =
+    (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
   const uid = await currentUserId();
   if (!uid) return saved;
   const queue = readQueue(uid);
@@ -754,7 +929,10 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
     subtotal: edit.invoice.subtotal,
     discount: edit.invoice.discount,
     extra_charges: edit.invoice.extra_charges ?? [],
-    extra_total: (edit.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    extra_total: (edit.invoice.extra_charges ?? []).reduce(
+      (s, e) => s + (Number(e.amount) || 0),
+      0,
+    ),
     total: edit.invoice.total,
     paid_amount: edit.invoice.paid_amount,
     notes: edit.invoice.notes,
@@ -774,7 +952,8 @@ export const invoiceQuery = (id: string) =>
       const onDevice = (): Promise<Invoice | undefined> => deviceInvoice(id);
       // Which of the two truths to tell: the saved window does not reach this invoice, or nothing
       // at all was downloaded on this phone.
-      const notHere = async (): Promise<InvoiceOfflineError> => new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
+      const notHere = async (): Promise<InvoiceOfflineError> =>
+        new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
       const saved = await onDevice();
       if (saved) {
         servedFromDevice.add(id);
@@ -806,7 +985,11 @@ export const settingsQuery = () =>
           void warmLogo((data as AppSettings).logo_path);
           return data as AppSettings;
         }
-        const { data: created, error: insErr } = await supabase.from("app_settings").insert({}).select("*").single();
+        const { data: created, error: insErr } = await supabase
+          .from("app_settings")
+          .insert({})
+          .select("*")
+          .single();
         if (insErr) throw insErr;
         return created as AppSettings;
       }),
@@ -839,7 +1022,19 @@ export interface NewInvoice {
 }
 
 function invoiceLines(items: InvoiceItem[]) {
-  return items.map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, qty: i.qty, price: i.price, discount: Number(i.discount) || 0, unit_factor: Number(i.unit_factor) || 1, promo_id: i.promo_id ?? null, promo_name: i.promo_name ?? null, promo_kind: i.promo_kind ?? null, promo_discount: Number(i.promo_discount) || 0 })) as never;
+  return items.map((i) => ({
+    product_id: i.product_id,
+    product_name: i.product_name,
+    unit: i.unit,
+    qty: i.qty,
+    price: i.price,
+    discount: Number(i.discount) || 0,
+    unit_factor: Number(i.unit_factor) || 1,
+    promo_id: i.promo_id ?? null,
+    promo_name: i.promo_name ?? null,
+    promo_kind: i.promo_kind ?? null,
+    promo_discount: Number(i.promo_discount) || 0,
+  })) as never;
 }
 
 /** Net line total after the line discount percent. */
@@ -854,13 +1049,19 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
  */
 type RpcResult = { data: unknown; error: { code?: string | null; message?: string | null } | null };
 const callRpc = (fn: string, args: Record<string, unknown>): Promise<RpcResult> =>
-  (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<RpcResult> }).rpc(fn, args);
+  (
+    supabase as unknown as {
+      rpc: (fn: string, args: Record<string, unknown>) => Promise<RpcResult>;
+    }
+  ).rpc(fn, args);
 
 /**
  * The customer's real credit limit and full company balance (opening balance included), for a rep
  * whose own screens hide both. Null when offline or the call fails: the caller skips the warning.
  */
-export async function customerCreditStatus(customerId: string): Promise<{ credit_limit: number; balance: number } | null> {
+export async function customerCreditStatus(
+  customerId: string,
+): Promise<{ credit_limit: number; balance: number } | null> {
   try {
     const { data, error } = await callRpc("customer_credit_status", { p_customer: customerId });
     if (error || !data) return null;
@@ -900,10 +1101,23 @@ export async function saveInvoiceOnce(
   invoice: NewInvoice,
   items: InvoiceItem[],
   clientId: string,
-  payment?: { party_type: "customer" | "supplier"; party_id: string | null; party_name: string | null; amount: number; notes: string | null; method?: string | null; reference?: string | null } | null,
+  payment?: {
+    party_type: "customer" | "supplier";
+    party_id: string | null;
+    party_name: string | null;
+    amount: number;
+    notes: string | null;
+    method?: string | null;
+    reference?: string | null;
+  } | null,
 ): Promise<Invoice> {
   const rpc = callRpc;
-  const { data, error } = await rpc("save_invoice_once", { p_client_id: clientId, p_invoice: invoice as never, p_items: invoiceLines(items), p_payment: (payment ?? null) as never });
+  const { data, error } = await rpc("save_invoice_once", {
+    p_client_id: clientId,
+    p_invoice: invoice as never,
+    p_items: invoiceLines(items),
+    p_payment: (payment ?? null) as never,
+  });
   if (error) throw explain(error);
   const saved = data as unknown as Invoice;
   // The manager and the owner hear about an item that went out at or below its cost. The invoice is
@@ -922,22 +1136,44 @@ export async function alertBelowCost(invoice: Invoice, items: InvoiceItem[]): Pr
   const ids = [...new Set(items.map((i) => i.product_id).filter((x): x is string => !!x))];
   if (ids.length === 0) return;
   const { data: prods } = await fromAny("products").select("id,cost_price").in("id", ids);
-  const costById = new Map(((prods ?? []) as Array<{ id: string; cost_price: number }>).map((p) => [p.id, Number(p.cost_price) || 0]));
+  const costById = new Map(
+    ((prods ?? []) as Array<{ id: string; cost_price: number }>).map((p) => [
+      p.id,
+      Number(p.cost_price) || 0,
+    ]),
+  );
   const lines = belowCostLines(items, costById);
   if (lines.length === 0) return;
-  const { data: already } = await fromAny("notifications").select("id").eq("kind", "below_cost").eq("entity_id", invoice.id).limit(1);
+  const { data: already } = await fromAny("notifications")
+    .select("id")
+    .eq("kind", "below_cost")
+    .eq("entity_id", invoice.id)
+    .limit(1);
   if (already && (already as unknown[]).length > 0) return;
   let rep: string | null = null;
   if (invoice.created_by) {
-    const { data: who } = await fromAny("memberships").select("display_name").eq("user_id", invoice.created_by).limit(1);
+    const { data: who } = await fromAny("memberships")
+      .select("display_name")
+      .eq("user_id", invoice.created_by)
+      .limit(1);
     rep = ((who ?? []) as Array<{ display_name: string | null }>)[0]?.display_name ?? null;
   }
   const message =
-    lines.map((l) => `بيع بأقل من التكلفة: ${l.name} — البيع ${formatMoney(l.price)} والشراء ${formatMoney(l.cost)} (فرق ${formatMoney(l.diff)})`).join(" • ") +
+    lines
+      .map(
+        (l) =>
+          `بيع بأقل من التكلفة: ${l.name} — البيع ${formatMoney(l.price)} والشراء ${formatMoney(l.cost)} (فرق ${formatMoney(l.diff)})`,
+      )
+      .join(" • ") +
     (invoice.number ? ` • فاتورة ${invoice.number}` : "") +
     (invoice.party_name ? ` • العميل: ${invoice.party_name}` : "") +
     (rep ? ` • المندوب: ${rep}` : "");
-  await fromAny("notifications").insert({ kind: "below_cost", message, entity_id: invoice.id, actor: invoice.created_by ?? null });
+  await fromAny("notifications").insert({
+    kind: "below_cost",
+    message,
+    entity_id: invoice.id,
+    actor: invoice.created_by ?? null,
+  });
 }
 
 /** Fills sale lines saved with no cost from the item's last purchase invoice. Returns how many. */
@@ -949,7 +1185,9 @@ export async function fillMissingLineCosts(): Promise<number> {
 }
 
 /** What a restore would do, before it deletes anything. */
-export async function restorePreview(payload: unknown): Promise<{ incoming: Record<string, number>; current: Record<string, number> }> {
+export async function restorePreview(
+  payload: unknown,
+): Promise<{ incoming: Record<string, number>; current: Record<string, number> }> {
   const rpc = callRpc;
   const { data, error } = await rpc("restore_backup_preview", { p_data: payload as never });
   if (error) throw new Error(error.message ?? "error");
@@ -957,8 +1195,16 @@ export async function restorePreview(payload: unknown): Promise<{ incoming: Reco
 }
 
 /** Edits an invoice (number, type and date stay). Stock is corrected by the database. */
-export async function updateInvoice(id: string, invoice: Partial<NewInvoice>, items: InvoiceItem[]): Promise<Invoice> {
-  const { data, error } = await supabase.rpc("update_invoice", { p_id: id, p_invoice: invoice as never, p_items: invoiceLines(items) });
+export async function updateInvoice(
+  id: string,
+  invoice: Partial<NewInvoice>,
+  items: InvoiceItem[],
+): Promise<Invoice> {
+  const { data, error } = await supabase.rpc("update_invoice", {
+    p_id: id,
+    p_invoice: invoice as never,
+    p_items: invoiceLines(items),
+  });
   if (error) throw error;
   return data as unknown as Invoice;
 }
@@ -968,18 +1214,26 @@ export async function deleteInvoice(id: string) {
   if (error) throw error;
 }
 
-export async function upsertProduct(id: string | null, payload: Omit<Product, "id" | "created_at">, clientId?: string) {
+export async function upsertProduct(
+  id: string | null,
+  payload: Omit<Product, "id" | "created_at">,
+  clientId?: string,
+) {
   // fromAny: the multi-unit columns are newer than the generated Database types.
   // select("id") so a row the database refused (no permission, already deleted) is not reported as saved.
   const { data, error } = id
     ? await fromAny("products").update(payload).eq("id", id).select("id")
-    : await fromAny("products").insert(clientId ? { id: clientId, ...payload } : payload).select("id");
+    : await fromAny("products")
+        .insert(clientId ? { id: clientId, ...payload } : payload)
+        .select("id");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** Creates products typed directly in an invoice; returns their ids by name. */
-export async function createProducts(rows: Array<{ name: string; unit: string; cost_price: number; sale_price: number }>) {
+export async function createProducts(
+  rows: Array<{ name: string; unit: string; cost_price: number; sale_price: number }>,
+) {
   const { data, error } = await supabase
     .from("products")
     .insert(rows.map((r) => ({ ...r, code: null, qty: 0, min_qty: 0 })))
@@ -994,10 +1248,22 @@ export async function deleteRow(table: TableName, id: string) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function upsertParty(kind: PartyKind, id: string | null, payload: Omit<Party, "id" | "created_at">, clientId?: string) {
+export async function upsertParty(
+  kind: PartyKind,
+  id: string | null,
+  payload: Omit<Party, "id" | "created_at">,
+  clientId?: string,
+) {
   const { data, error } = id
-    ? await supabase.from(kind).update(payload as never).eq("id", id).select("id")
-    : await supabase.from(kind).insert((clientId ? { id: clientId, ...payload } : payload) as never).select("id");
+    ? await supabase
+        .from(kind)
+        .update(payload as never)
+        .eq("id", id)
+        .select("id")
+    : await supabase
+        .from(kind)
+        .insert((clientId ? { id: clientId, ...payload } : payload) as never)
+        .select("id");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
@@ -1009,7 +1275,10 @@ export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?:
 }
 
 /** Corrects a recorded receipt or payment voucher in place (amount, note, date, method). */
-export async function updatePayment(id: string, patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference">>) {
+export async function updatePayment(
+  id: string,
+  patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference">>,
+) {
   // select("id") so a voucher the database refused (no permission) is not reported as saved.
   const { data, error } = await fromAny("payments").update(patch).eq("id", id).select("id");
   if (error) throw error;
@@ -1023,7 +1292,10 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?:
 }
 
 /** Corrects a recorded expense in place, so a wrong amount does not mean delete and retype. */
-export async function updateExpense(id: string, patch: Partial<Omit<Expense, "id" | "created_at">>) {
+export async function updateExpense(
+  id: string,
+  patch: Partial<Omit<Expense, "id" | "created_at">>,
+) {
   const { error } = await fromAny("expenses").update(patch).eq("id", id);
   if (error) throw error;
 }
@@ -1033,17 +1305,28 @@ export async function updateExpense(id: string, patch: Partial<Omit<Expense, "id
 export const warehousesQuery = () =>
   queryOptions({
     queryKey: ["warehouses"],
-    queryFn: () => withOfflineFallback("warehouses", async (): Promise<Warehouse[]> => {
-      const { data, error } = await fromAny("warehouses").select("*").order("created_at", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Warehouse[];
-    }, []),
+    queryFn: () =>
+      withOfflineFallback(
+        "warehouses",
+        async (): Promise<Warehouse[]> => {
+          const { data, error } = await fromAny("warehouses")
+            .select("*")
+            .order("created_at", { ascending: true });
+          if (error) throw error;
+          return (data ?? []) as Warehouse[];
+        },
+        [],
+      ),
   });
 
 /** Creates a vehicle warehouse for a rep (admin only). */
 export async function addWarehouse(name: string, memberId: string | null, id?: string) {
   // The id is made on the device when the warehouse waits there, so a retry cannot make a second one.
-  const { error } = await fromAny("warehouses").insert(id ? { id, name, kind: "vehicle", member_id: memberId } : { name, kind: "vehicle", member_id: memberId });
+  const { error } = await fromAny("warehouses").insert(
+    id
+      ? { id, name, kind: "vehicle", member_id: memberId }
+      : { name, kind: "vehicle", member_id: memberId },
+  );
   if (error) throw error;
 }
 
@@ -1062,26 +1345,47 @@ export async function removeWarehouse(id: string) {
 export const stockQuery = () =>
   queryOptions({
     queryKey: ["product_stock"],
-    queryFn: () => withOfflineFallback("product_stock", async (): Promise<ProductStock[]> => {
-      const { data, error } = await fromAny("product_stock").select("*");
-      if (error) throw error;
-      return (data ?? []) as ProductStock[];
-    }, []),
+    queryFn: () =>
+      withOfflineFallback(
+        "product_stock",
+        async (): Promise<ProductStock[]> => {
+          const { data, error } = await fromAny("product_stock").select("*");
+          if (error) throw error;
+          return (data ?? []) as ProductStock[];
+        },
+        [],
+      ),
   });
 
-export async function transferStock(fromWarehouse: string, toWarehouse: string, productId: string, qty: number) {
-  const { error } = await supabase.rpc("transfer_stock" as never, { p_from: fromWarehouse, p_to: toWarehouse, p_product: productId, p_qty: qty } as never);
+export async function transferStock(
+  fromWarehouse: string,
+  toWarehouse: string,
+  productId: string,
+  qty: number,
+) {
+  const { error } = await supabase.rpc(
+    "transfer_stock" as never,
+    { p_from: fromWarehouse, p_to: toWarehouse, p_product: productId, p_qty: qty } as never,
+  );
   if (error) throw error;
 }
 
 export const transfersQuery = () =>
   queryOptions({
     queryKey: ["stock_transfers"],
-    queryFn: () => withOfflineFallback("stock_transfers", async (): Promise<StockTransfer[]> => {
-      const { data, error } = await fromAny("stock_transfers").select("*").order("created_at", { ascending: false }).limit(100);
-      if (error) throw error;
-      return (data ?? []) as StockTransfer[];
-    }, []),
+    queryFn: () =>
+      withOfflineFallback(
+        "stock_transfers",
+        async (): Promise<StockTransfer[]> => {
+          const { data, error } = await fromAny("stock_transfers")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(100);
+          if (error) throw error;
+          return (data ?? []) as StockTransfer[];
+        },
+        [],
+      ),
   });
 
 /** One item's warehouse transfers (a rep sees only his own: the database filters them). */
@@ -1094,7 +1398,11 @@ export const productTransfersQuery = (productId: string) =>
         const saved = (await readOfflineEntry<StockTransfer[]>("stock_transfers")) ?? [];
         return saved.filter((t) => t.product_id === productId);
       }
-      const { data, error } = await fromAny("stock_transfers").select("*").eq("product_id", productId).order("created_at", { ascending: false }).limit(500);
+      const { data, error } = await fromAny("stock_transfers")
+        .select("*")
+        .eq("product_id", productId)
+        .order("created_at", { ascending: false })
+        .limit(500);
       if (error) throw error;
       return (data ?? []) as StockTransfer[];
     },
@@ -1106,7 +1414,10 @@ export const activityQuery = () =>
   queryOptions({
     queryKey: ["activity_log"],
     queryFn: async (): Promise<ActivityEntry[]> => {
-      const { data, error } = await fromAny("activity_log").select("*").order("created_at", { ascending: false }).limit(200);
+      const { data, error } = await fromAny("activity_log")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200);
       if (error) throw error;
       return (data ?? []) as ActivityEntry[];
     },
@@ -1116,24 +1427,38 @@ export const activityQuery = () =>
 export const notificationsQuery = () =>
   queryOptions({
     queryKey: ["notifications"],
-    queryFn: () => withOfflineFallback("notifications", async (): Promise<AppNotification[]> => {
-      const { data, error } = await fromAny("notifications").select("*").order("created_at", { ascending: false }).limit(100);
-      if (error) throw error;
-      return (data ?? []) as AppNotification[];
-    }, []),
+    queryFn: () =>
+      withOfflineFallback(
+        "notifications",
+        async (): Promise<AppNotification[]> => {
+          const { data, error } = await fromAny("notifications")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(100);
+          if (error) throw error;
+          return (data ?? []) as AppNotification[];
+        },
+        [],
+      ),
   });
 
 /** Marks notifications as read by the signed-in user. */
 export async function markNotificationsRead(rows: AppNotification[], userId: string) {
   const unread = rows.filter((n) => !n.read_by?.includes(userId));
   for (const n of unread) {
-    const { error } = await fromAny("notifications").update({ read_by: [...(n.read_by ?? []), userId] }).eq("id", n.id);
+    const { error } = await fromAny("notifications")
+      .update({ read_by: [...(n.read_by ?? []), userId] })
+      .eq("id", n.id);
     if (error) throw error;
   }
 }
 
 /** Adds a manager notification (e.g. a credit-limit override by a rep). */
-export async function pushNotification(kind: string, message: string, entityId: string | null = null) {
+export async function pushNotification(
+  kind: string,
+  message: string,
+  entityId: string | null = null,
+) {
   const { error } = await fromAny("notifications").insert({ kind, message, entity_id: entityId });
   if (error) throw error;
 }
@@ -1147,17 +1472,36 @@ export const notifyBackupKey = (companyId: string) => `notify-backup:${companyId
  * it alone: it reads the owner's threshold, skips when the alert is turned off (zero means off), and
  * checks for an alert already written about this invoice first, so the two never make a double.
  */
-export async function notifyLargeInvoiceOnce(inv: { id: string; number: number | null; total: number; invoice_type: string }): Promise<void> {
+export async function notifyLargeInvoiceOnce(inv: {
+  id: string;
+  number: number | null;
+  total: number;
+  invoice_type: string;
+}): Promise<void> {
   if (inv.invoice_type !== "cash_sale" && inv.invoice_type !== "credit_sale") return;
-  const { data } = await fromAny("companies").select("id, notify_invoice_over, notify_discount_pct").limit(1).maybeSingle();
-  const row = data as { id?: string; notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
+  const { data } = await fromAny("companies")
+    .select("id, notify_invoice_over, notify_discount_pct")
+    .limit(1)
+    .maybeSingle();
+  const row = data as {
+    id?: string;
+    notify_invoice_over?: number | null;
+    notify_discount_pct?: number | null;
+  } | null;
   let over = Number(row?.notify_invoice_over ?? 5000);
   if (!(over > 0) && row?.id) {
     // Zero can also be what an interrupted import left behind. Put the owner's real threshold back.
     try {
-      const saved = JSON.parse(localStorage.getItem(notifyBackupKey(String(row.id))) ?? "null") as { notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
+      const saved = JSON.parse(localStorage.getItem(notifyBackupKey(String(row.id))) ?? "null") as {
+        notify_invoice_over?: number | null;
+        notify_discount_pct?: number | null;
+      } | null;
       if (saved && Number(saved.notify_invoice_over) > 0) {
-        await setNotifyThresholds(String(row.id), Number(saved.notify_invoice_over), Number(saved.notify_discount_pct ?? 3));
+        await setNotifyThresholds(
+          String(row.id),
+          Number(saved.notify_invoice_over),
+          Number(saved.notify_discount_pct ?? 3),
+        );
         over = Number(saved.notify_invoice_over);
         localStorage.removeItem(notifyBackupKey(String(row.id)));
       }
@@ -1166,22 +1510,39 @@ export async function notifyLargeInvoiceOnce(inv: { id: string; number: number |
     }
   }
   if (!(over > 0) || !(Number(inv.total) >= over)) return;
-  const { data: already } = await fromAny("notifications").select("id").eq("kind", "large_invoice").eq("entity_id", inv.id).limit(1);
+  const { data: already } = await fromAny("notifications")
+    .select("id")
+    .eq("kind", "large_invoice")
+    .eq("entity_id", inv.id)
+    .limit(1);
   if (((already ?? []) as unknown[]).length > 0) return;
-  await pushNotification("large_invoice", `فاتورة كبيرة: ${invoiceNo(inv.number)} بقيمة ${Number(inv.total).toFixed(2)}`, inv.id);
+  await pushNotification(
+    "large_invoice",
+    `فاتورة كبيرة: ${invoiceNo(inv.number)} بقيمة ${Number(inv.total).toFixed(2)}`,
+    inv.id,
+  );
 }
 
 /** Manager notification thresholds on the company. */
-export async function setNotifyThresholds(companyId: string, invoiceOver: number, discountPct: number) {
-  const { error } = await fromAny("companies").update({ notify_invoice_over: invoiceOver, notify_discount_pct: discountPct }).eq("id", companyId);
+export async function setNotifyThresholds(
+  companyId: string,
+  invoiceOver: number,
+  discountPct: number,
+) {
+  const { error } = await fromAny("companies")
+    .update({ notify_invoice_over: invoiceOver, notify_discount_pct: discountPct })
+    .eq("id", companyId);
   if (error) throw error;
 }
 
 /** Uploads an expense receipt photo and returns its storage path. */
 export async function uploadReceipt(userId: string, file: File): Promise<string> {
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  const ext =
+    (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await supabase.storage.from("receipts").upload(path, file, { contentType: file.type || "image/jpeg" });
+  const { error } = await supabase.storage
+    .from("receipts")
+    .upload(path, file, { contentType: file.type || "image/jpeg" });
   if (error) throw error;
   return path;
 }
@@ -1212,12 +1573,31 @@ export function refreshAll(qc: QueryClient) {
 export const quotationsQuery = () =>
   queryOptions({
     queryKey: ["quotations"],
-    queryFn: () => withOfflineFallback("quotations", () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false), []),
+    queryFn: () =>
+      withOfflineFallback(
+        "quotations",
+        () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false),
+        [],
+      ),
   });
 
-export async function saveQuotation(q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string }, clientId?: string) {
-  const payload = { party_id: q.party_id, party_name: q.party_name, party_phone: q.party_phone, items: q.items, discount: q.discount, extra_charges: q.extra_charges ?? [], total: q.total, notes: q.notes };
-  const { error } = q.id ? await fromAny("quotations").update(payload).eq("id", q.id) : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload);
+export async function saveQuotation(
+  q: Omit<Quotation, "id" | "number" | "created_at" | "created_by"> & { id?: string },
+  clientId?: string,
+) {
+  const payload = {
+    party_id: q.party_id,
+    party_name: q.party_name,
+    party_phone: q.party_phone,
+    items: q.items,
+    discount: q.discount,
+    extra_charges: q.extra_charges ?? [],
+    total: q.total,
+    notes: q.notes,
+  };
+  const { error } = q.id
+    ? await fromAny("quotations").update(payload).eq("id", q.id)
+    : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload);
   if (error) throw error;
 }
 
@@ -1240,7 +1620,10 @@ export const installStatsQuery = () =>
   queryOptions({
     queryKey: ["install_stats"],
     queryFn: async (): Promise<InstallRow[]> => {
-      const { data, error } = await fromAny("install_pings").select("*").order("last_seen_at", { ascending: false }).limit(2000);
+      const { data, error } = await fromAny("install_pings")
+        .select("*")
+        .order("last_seen_at", { ascending: false })
+        .limit(2000);
       if (error) throw error;
       return (data ?? []) as unknown as InstallRow[];
     },
@@ -1251,7 +1634,12 @@ export const installStatsQuery = () =>
 export const ordersQuery = () =>
   queryOptions({
     queryKey: ["orders"],
-    queryFn: () => withOfflineFallback("orders", () => fetchAllRows<Order>("orders" as never, "*", "created_at", false), [] as Order[]),
+    queryFn: () =>
+      withOfflineFallback(
+        "orders",
+        () => fetchAllRows<Order>("orders" as never, "*", "created_at", false),
+        [] as Order[],
+      ),
   });
 
 export async function saveOrder(o: {
@@ -1274,7 +1662,9 @@ export async function saveOrder(o: {
   };
   if (o.status) payload["status"] = o.status;
   const write = () => {
-    const q = o.id ? fromAny("orders").update(payload).eq("id", o.id) : fromAny("orders").insert(payload);
+    const q = o.id
+      ? fromAny("orders").update(payload).eq("id", o.id)
+      : fromAny("orders").insert(payload);
     return q.select("*").maybeSingle();
   };
   const { data, error } = await write();
@@ -1299,7 +1689,9 @@ export async function cancelOrder(id: string) {
  * invoice it became, so it is never converted twice.
  */
 export async function markOrderInvoiced(orderId: string, invoiceId: string) {
-  const { error } = await fromAny("orders").update({ status: "done", invoice_id: invoiceId }).eq("id", orderId);
+  const { error } = await fromAny("orders")
+    .update({ status: "done", invoice_id: invoiceId })
+    .eq("id", orderId);
   if (error) throw error;
 }
 
@@ -1307,7 +1699,12 @@ export async function markOrderInvoiced(orderId: string, invoiceId: string) {
 export const wantedQuery = () =>
   queryOptions({
     queryKey: ["wanted"],
-    queryFn: () => withOfflineFallback("wanted", () => fetchAllRows<WantedItem>("wanted_items" as never, "*", "created_at", false), [] as WantedItem[]),
+    queryFn: () =>
+      withOfflineFallback(
+        "wanted",
+        () => fetchAllRows<WantedItem>("wanted_items" as never, "*", "created_at", false),
+        [] as WantedItem[],
+      ),
   });
 
 export async function addWantedItem(w: {
@@ -1339,9 +1736,20 @@ export async function setWantedStatus(id: string, status: WantedItem["status"]):
 }
 
 export const visitsQuery = () =>
-  queryOptions({ queryKey: ["visits"], queryFn: () => withOfflineFallback("visits", () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false), []) });
+  queryOptions({
+    queryKey: ["visits"],
+    queryFn: () =>
+      withOfflineFallback(
+        "visits",
+        () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false),
+        [],
+      ),
+  });
 
-export async function addVisit(v: { customer_id: string | null; customer_name: string; note: string | null }, clientId?: string) {
+export async function addVisit(
+  v: { customer_id: string | null; customer_name: string; note: string | null },
+  clientId?: string,
+) {
   // The id comes from the device when the visit waited there, so a replay hits the same row.
   const { error } = await fromAny("customer_visits").insert(clientId ? { id: clientId, ...v } : v);
   if (error) throw error;
@@ -1349,7 +1757,15 @@ export async function addVisit(v: { customer_id: string | null; customer_name: s
 
 /** Quantity promotions. Everyone in the company reads them (cached for offline); only owner/manager can change them. */
 export const promotionsQuery = () =>
-  queryOptions({ queryKey: ["promotions"], queryFn: () => withOfflineFallback("promotions", () => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false), []) });
+  queryOptions({
+    queryKey: ["promotions"],
+    queryFn: () =>
+      withOfflineFallback(
+        "promotions",
+        () => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false),
+        [],
+      ),
+  });
 
 export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }) {
   const { id, ...row } = p;
@@ -1364,9 +1780,23 @@ export async function deletePromotion(id: string) {
 }
 
 export const advancesQuery = () =>
-  queryOptions({ queryKey: ["advances"], queryFn: () => withOfflineFallback("advances", () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false), []) });
+  queryOptions({
+    queryKey: ["advances"],
+    queryFn: () =>
+      withOfflineFallback(
+        "advances",
+        () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false),
+        [],
+      ),
+  });
 
-export async function addAdvance(a: { id?: string; member_id: string; kind: "give" | "settle"; amount: number; note: string | null }) {
+export async function addAdvance(a: {
+  id?: string;
+  member_id: string;
+  kind: "give" | "settle";
+  amount: number;
+  note: string | null;
+}) {
   const { error } = await fromAny("rep_advances").insert(a);
   if (error) throw error;
 }
@@ -1374,23 +1804,45 @@ export async function addAdvance(a: { id?: string; member_id: string; kind: "giv
 export const targetsQuery = () =>
   queryOptions({
     queryKey: ["targets"],
-    queryFn: () => withOfflineFallback("targets", async (): Promise<MemberTarget[]> => {
-      const { data, error } = await fromAny("member_targets").select("*");
-      if (error) throw error;
-      return (data ?? []) as MemberTarget[];
-    }, []),
+    queryFn: () =>
+      withOfflineFallback(
+        "targets",
+        async (): Promise<MemberTarget[]> => {
+          const { data, error } = await fromAny("member_targets").select("*");
+          if (error) throw error;
+          return (data ?? []) as MemberTarget[];
+        },
+        [],
+      ),
   });
 
-export async function setMemberTarget(companyId: string, userId: string, month: string, target: number, commissionPct: number, salary = 0) {
-  const { error } = await fromAny("member_targets").upsert({ company_id: companyId, user_id: userId, month, target, commission_pct: commissionPct, salary });
+export async function setMemberTarget(
+  companyId: string,
+  userId: string,
+  month: string,
+  target: number,
+  commissionPct: number,
+  salary = 0,
+) {
+  const { error } = await fromAny("member_targets").upsert({
+    company_id: companyId,
+    user_id: userId,
+    month,
+    target,
+    commission_pct: commissionPct,
+    salary,
+  });
   if (error) throw error;
 }
 
 /** Uploads the company logo and returns its storage path. */
 export async function uploadLogo(userId: string, file: File): Promise<string> {
-  const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+  const ext =
+    (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
   const path = `${userId}/logo-${Date.now()}.${ext}`;
-  const { error } = await supabase.storage.from("branding").upload(path, file, { contentType: file.type || "image/png", upsert: true });
+  const { error } = await supabase.storage
+    .from("branding")
+    .upload(path, file, { contentType: file.type || "image/png", upsert: true });
   if (error) throw error;
   return path;
 }
@@ -1439,30 +1891,64 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 export const teamQuery = () =>
   queryOptions({
     queryKey: ["team"],
-    queryFn: () => withOfflineFallback("team", async (): Promise<{ me: Membership | null; members: Membership[]; company: CompanyInfo | null }> => {
-      const { data: u } = await supabase.auth.getUser();
-      const uid = u.user?.id;
-      const { data: memRows, error: memErr } = await fromAny("company_members").select("*");
-      if (memErr) throw memErr;
-      const members = (memRows ?? []) as Membership[];
-      const me = members.find((m) => m.user_id === uid) ?? null;
-      let company: CompanyInfo | null = null;
-      if (me) {
-        const { data: c } = await fromAny("companies").select("id, name, notify_invoice_over, notify_discount_pct, show_install_stats").eq("id", me.company_id).maybeSingle();
-        let codes: { rep_code: string; manager_code: string } | null = null;
-        if (me.role === "owner" || me.role === "manager") {
-          const { data: jc } = await fromAny("company_join_codes").select("rep_code, manager_code").eq("company_id", me.company_id).maybeSingle();
-          if (jc) codes = { rep_code: String(jc.rep_code), manager_code: String(jc.manager_code) };
-        }
-        const row = c as { id: string; name: string | null; notify_invoice_over?: number | null; notify_discount_pct?: number | null; show_install_stats?: boolean | null } | null;
-        if (row) company = { id: row.id, name: row.name ?? "", join_rep: codes?.rep_code ?? null, join_manager: codes?.manager_code ?? null, notify_invoice_over: row.notify_invoice_over ?? null, notify_discount_pct: row.notify_discount_pct ?? null, show_install_stats: row.show_install_stats === true };
-      }
-      return { me, members, company };
-    }, { me: null, members: [], company: null }),
+    queryFn: () =>
+      withOfflineFallback(
+        "team",
+        async (): Promise<{
+          me: Membership | null;
+          members: Membership[];
+          company: CompanyInfo | null;
+        }> => {
+          const { data: u } = await supabase.auth.getUser();
+          const uid = u.user?.id;
+          const { data: memRows, error: memErr } = await fromAny("company_members").select("*");
+          if (memErr) throw memErr;
+          const members = (memRows ?? []) as Membership[];
+          const me = members.find((m) => m.user_id === uid) ?? null;
+          let company: CompanyInfo | null = null;
+          if (me) {
+            const { data: c } = await fromAny("companies")
+              .select("id, name, notify_invoice_over, notify_discount_pct, show_install_stats")
+              .eq("id", me.company_id)
+              .maybeSingle();
+            let codes: { rep_code: string; manager_code: string } | null = null;
+            if (me.role === "owner" || me.role === "manager") {
+              const { data: jc } = await fromAny("company_join_codes")
+                .select("rep_code, manager_code")
+                .eq("company_id", me.company_id)
+                .maybeSingle();
+              if (jc)
+                codes = { rep_code: String(jc.rep_code), manager_code: String(jc.manager_code) };
+            }
+            const row = c as {
+              id: string;
+              name: string | null;
+              notify_invoice_over?: number | null;
+              notify_discount_pct?: number | null;
+              show_install_stats?: boolean | null;
+            } | null;
+            if (row)
+              company = {
+                id: row.id,
+                name: row.name ?? "",
+                join_rep: codes?.rep_code ?? null,
+                join_manager: codes?.manager_code ?? null,
+                notify_invoice_over: row.notify_invoice_over ?? null,
+                notify_discount_pct: row.notify_discount_pct ?? null,
+                show_install_stats: row.show_install_stats === true,
+              };
+          }
+          return { me, members, company };
+        },
+        { me: null, members: [], company: null },
+      ),
   });
 
 export async function joinCompany(code: string): Promise<MemberRole> {
-  const { data, error } = await supabase.rpc("join_company" as never, { p_code: code.trim() } as never);
+  const { data, error } = await supabase.rpc(
+    "join_company" as never,
+    { p_code: code.trim() } as never,
+  );
   if (error) throw error;
   return data as unknown as MemberRole;
 }
@@ -1477,19 +1963,29 @@ export async function renameCompany(companyId: string, name: string) {
  * UPDATE, so a company whose codes row was missing kept showing nothing and the button did nothing.
  * The function is an upsert now.
  */
-export async function regenerateJoinCodes(): Promise<{ rep_code: string; manager_code: string } | null> {
+export async function regenerateJoinCodes(): Promise<{
+  rep_code: string;
+  manager_code: string;
+} | null> {
   const { data, error } = await supabase.rpc("regenerate_join_codes" as never);
   if (error) throw error;
   const row = (data as Array<{ rep_code?: string; manager_code?: string }> | null)?.[0];
-  return row?.rep_code ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) } : null;
+  return row?.rep_code
+    ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) }
+    : null;
 }
 
 /** Fills in missing join codes without changing the ones already in use. */
-export async function ensureJoinCodes(): Promise<{ rep_code: string; manager_code: string } | null> {
+export async function ensureJoinCodes(): Promise<{
+  rep_code: string;
+  manager_code: string;
+} | null> {
   const { data, error } = await supabase.rpc("ensure_join_codes" as never);
   if (error) throw error;
   const row = (data as Array<{ rep_code?: string; manager_code?: string }> | null)?.[0];
-  return row?.rep_code ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) } : null;
+  return row?.rep_code
+    ? { rep_code: String(row.rep_code), manager_code: String(row.manager_code) }
+    : null;
 }
 
 export async function setMemberRole(userId: string, role: MemberRole) {
