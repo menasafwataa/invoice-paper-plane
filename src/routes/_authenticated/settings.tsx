@@ -10,6 +10,7 @@ import {
   Headset,
   Info,
   MessageCircle,
+  Facebook,
   SlidersHorizontal,
   ClipboardList,
   Lock,
@@ -65,11 +66,14 @@ import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
+import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
 import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
+// صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
+const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
@@ -1003,17 +1007,26 @@ function SettingsPage() {
             <Section
               icon={<Headset className="size-5 text-primary" />}
               title={t("الدعم الفني")}
-              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا واتساب")}
+              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا على واتساب أو فيسبوك")}
             >
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() =>
-                  openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
-                }
-              >
-                <MessageCircle /> {t("تواصل واتساب")}
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
+                  }
+                >
+                  <MessageCircle /> {t("واتساب")}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => openExternal(FACEBOOK_PAGE)}
+                >
+                  <Facebook /> {t("فيسبوك")}
+                </Button>
+              </div>
             </Section>
 
             <Section
