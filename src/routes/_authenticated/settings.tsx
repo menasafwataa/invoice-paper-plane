@@ -65,7 +65,7 @@ import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
 import { featureUnlocked } from "@/lib/license";
-import { publicOrderLink } from "@/lib/public-order";
+import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
@@ -317,7 +317,9 @@ function OrderLinkSection() {
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        {t("الطلب بيوصلك في شاشة الطلبيات، ومش بيأثر على المخزون ولا على رصيد العميل لحد ما تحوّله فاتورة.")}
+        {PUBLIC_ORDER_LIVE
+          ? t("الطلب بيوصلك في شاشة الطلبيات، ومش بيأثر على المخزون ولا على رصيد العميل لحد ما تحوّله فاتورة.")
+          : t("اللينك ده هيفتح للعملاء بعد ما ننشر الصفحة العامة — خطوة واحدة لسه، وبعدها يشتغل على طول.")}
       </p>
     </Section>
   );
