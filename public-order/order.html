@@ -94,6 +94,9 @@
 <script>
   // عنوان قاعدة البيانات والمفتاح العام نفسه اللي في البرنامج — القراءة والكتابة بتم عن طريق دالتين
   // على السيرفر، ومفيش أي وصول مباشر لجداول الشركة من هنا.
+  // إعداد جاهز للمستقبل: الصفحة العامة من غير أسعار. لو الشركة حبت توري الأسعار يوم من الأيام،
+  // بتتحوّل لـ true (والسيرفر كمان لازم يبعت الأسعار). الافتراضي: مفيش أي رقم فلوس في الصفحة.
+  var SHOW_PRICES = false;
   var API = "https://c--51f462b8-20b1-4225-b026-f5429f20d456-prod.lovable.cloud";
   var KEY = "sb_publishable_Vpcm-P29vT4T7oiGl0bxsQ_aiTKFeHM";
 
@@ -165,7 +168,7 @@
     list.innerHTML = shown.map(function (i) {
       var n = qty[i.id] || 0;
       // مفيش أسعار في الصفحة العامة: الاسم والوحدة وبس. لو الشركة فعّلت الأسعار يوم من الأيام، بتظهر هنا.
-      var price = Number(i.price) > 0 ? money(i.price) : "";
+      var price = SHOW_PRICES && Number(i.price) > 0 ? money(i.price) : "";
       return '<li class="item">' +
         '<div class="txt"><div class="name">' + esc(i.name) + '</div>' + (i.unit || price ? '<div class="sub">' +
         esc(i.unit || "") + (i.unit && price ? " · " : "") + price + '</div>' : '') + '</div>' +
@@ -206,7 +209,7 @@
     var total = l.reduce(function (n, x) { return n + x.price * x.qty; }, 0);
     $count.textContent = l.length ? l.length + " صنف" : "لسه مختارتش أصناف";
     // الإجمالي بيظهر بس لو الشركة بتوري أسعار؛ الأصل إن الصفحة من غير أي أرقام فلوس
-    $total.textContent = total > 0 ? money(total) : "";
+    $total.textContent = SHOW_PRICES && total > 0 ? money(total) : "";
     var name = (document.getElementById("name") || {}).value || "";
     $send.disabled = !l.length || !name.trim();
   }
