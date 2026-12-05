@@ -56,11 +56,11 @@ const FILTERS: Array<{ key: InvoiceType | "all"; label: string }> = [
 ];
 
 export const TYPE_BADGE: Record<InvoiceType, string> = {
-  cash_sale: "bg-tile-1",
-  credit_sale: "bg-destructive",
-  purchase: "bg-tile-2",
-  sale_return: "bg-tile-3",
-  purchase_return: "bg-tile-8",
+  cash_sale: "bg-badge-cash",
+  credit_sale: "bg-badge-credit",
+  purchase: "bg-badge-purchase",
+  sale_return: "bg-badge-sale-return",
+  purchase_return: "bg-badge-purchase-return",
 };
 
 /** Unpaid remainder; returns and fully-paid invoices have none. */

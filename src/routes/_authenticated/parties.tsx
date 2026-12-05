@@ -332,13 +332,17 @@ function PartiesPage() {
     <div>
       <PageHeader
         back
+        stackActions
         title={isSupplier ? t("الموردين") : t("العملاء")}
         actions={
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5">
+            <Button onClick={openNew} className="flex-1">
+              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </Button>
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("طباعة كشف الحسابات")}
               onClick={printSummary}
               disabled={list.length === 0}
@@ -348,7 +352,7 @@ function PartiesPage() {
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("مشاركة")}
               onClick={shareSummary}
               disabled={list.length === 0}
@@ -358,15 +362,12 @@ function PartiesPage() {
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("تصدير CSV")}
               onClick={exportCsv}
               disabled={list.length === 0}
             >
               <FileSpreadsheet className="size-5" />
-            </Button>
-            <Button onClick={openNew}>
-              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
             </Button>
           </div>
         }
