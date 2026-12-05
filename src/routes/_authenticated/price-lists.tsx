@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   deletePriceList,
+  ensureDefaultPriceList,
   priceListPricesQuery,
   priceListsQuery,
   productsQuery,
@@ -54,6 +55,17 @@ function PriceListsPage() {
   const [toDelete, setToDelete] = useState<PriceList | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // القايمة الافتراضية بتتعمل من هنا، مش من ملف SQL: الملف بيتشغّل من غير مستخدم مسجّل فمينفعش
+  // يعمل صفوف. أول فتحة للشاشة بتنادي الدالة، وبعدها القايمة «تجزئة» موجودة.
+  const ensured = useRef(false);
+  useEffect(() => {
+    if (ensured.current || lists.length > 0) return;
+    ensured.current = true;
+    void ensureDefaultPriceList()
+      .then(() => qc.invalidateQueries({ queryKey: ["price_lists"] }))
+      .catch(() => undefined);
+  }, [lists, qc]);
 
   const countOf = useMemo(() => {
     const map = new Map<string, number>();

@@ -61,20 +61,9 @@ create policy "company price prices update" on public.price_list_prices for upda
 create policy "company price prices delete" on public.price_list_prices for delete to authenticated
   using (company_id = public.my_company_id());
 
--- القايمة الافتراضية لكل شركة موجودة.
-insert into public.price_lists (company_id, name, is_default)
-select c.id, 'تجزئة', true from public.companies c
-where not exists (select 1 from public.price_lists l where l.company_id = c.id and l.is_default);
-
--- كل صنف: سعره الحالي يتحول سعرًا في القايمة الافتراضية، عشان الفاتورة ما تلاقيش فراغ.
-insert into public.price_list_prices (company_id, list_id, product_id, price)
-select l.company_id, l.id, p.id, coalesce(nullif(p.sale_price, 0), 0)
-from public.price_lists l
-join public.products p on p.company_id = l.company_id
-where l.is_default
-on conflict (list_id, product_id) do nothing;
-
--- القايمة الافتراضية مضمونة الوجود وقت الاستخدام (شركة جديدة، أو صف اتمسح).
+-- القايمة الافتراضية بتتعمل وقت الاستخدام من البرنامج نفسه (مش هنا): ملف SQL بيتشغّل من غير
+-- مستخدم مسجّل، ف auth.uid() بيكون فاضي وأي صف بيتعمل هنا بيقع على not-null. الجداول بس، ومفيش
+-- صف واحد في الملف. البرنامج بينادي ensure_default_price_list() أول ما يفتح شاشة القوايم.
 create or replace function public.ensure_default_price_list()
 returns uuid language plpgsql security definer set search_path = public as $$
 declare cid uuid := public.my_company_id(); lid uuid;
