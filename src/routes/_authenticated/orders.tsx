@@ -467,11 +467,12 @@ function OrderEditor({
       <DialogContent className="max-h-[85vh] w-[calc(100%-2rem)] max-w-[22rem] gap-3 overflow-y-auto rounded-2xl bg-orders p-4">
         <DialogHeader className="text-start sm:text-start"><DialogTitle>{order ? t("تعديل طلبية {n}", { n: invoiceNo(order.number) }) : t("طلبية جديدة")}</DialogTitle></DialogHeader>
         <div className="space-y-2.5">
-          <div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <div className="relative">
             <p className="lbl">{t("العميل")}</p>
-            <Input value={customerName} onChange={(e) => { setCustomerName(e.target.value); setCustomerId(null); }} placeholder={t("اسم العميل")} />
+            <Input className="h-11" value={customerName} onChange={(e) => { setCustomerName(e.target.value); setCustomerId(null); }} placeholder={t("اسم العميل")} />
             {customerName.trim() && !customerId ? (
-              <div className="mt-1 max-h-32 overflow-y-auto rounded-lg border border-border">
+              <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
                 {customers.filter((c) => c.name.toLowerCase().includes(customerName.trim().toLowerCase())).slice(0, 5).map((c) => (
                   <button key={c.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => { setCustomerId(c.id); setCustomerName(c.name); setCustomerPhone(c.phone ?? null); }}>
                     {c.name}
@@ -483,7 +484,7 @@ function OrderEditor({
           <div>
             <p className="lbl">{t("ميعاد التسليم")}</p>
             <Input
-              className="h-11 text-center tabular-nums"
+              className="h-11 w-36 text-center tabular-nums"
               dir="ltr"
               inputMode="numeric"
               value={due}
@@ -491,7 +492,8 @@ function OrderEditor({
               placeholder="2026-12-05"
               aria-label={t("ميعاد التسليم")}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم، زي باقي التواريخ في البرنامج")}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم")}</p>
+          </div>
           </div>
           <div>
             <p className="lbl">{t("إضافة صنف")}</p>
@@ -548,8 +550,8 @@ function OrderEditor({
             {items.length === 0 ? <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش أصناف لسه")}</p> : null}
           </div>
           <div>
-            <p className="lbl">{t("ملاحظة")}</p>
-            <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظة على الطلبية")} />
+            <p className="lbl">{t("ملاحظات")}</p>
+            <Textarea className="min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("ملاحظة على الطلبية")} />
           </div>
           <div className="flex items-center justify-between rounded-lg bg-secondary/50 px-3 py-2 text-sm font-bold">
             <span>{t("إجمالي الطلبية")}</span>
