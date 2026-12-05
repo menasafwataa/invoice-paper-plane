@@ -1,8 +1,47 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { AlertTriangle, BarChart3, CalendarClock, Bell, ClipboardList, CloudUpload, FileBadge, Gift, HandCoins, History, MapPinCheck, MoveHorizontal, Package, PackageSearch, Redo2, SearchCheck, ShoppingCart, Store, Tag, Truck, Undo2, UserCog, Users, Wallet, Warehouse as WarehouseIcon, Zap } from "lucide-react";
-import { chequesQuery, homeSummaryQuery, notificationsQuery, partiesQuery, partyBalancesQuery, productsQuery, recentInvoicesQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarClock,
+  Tags,
+  Bell,
+  ClipboardList,
+  CloudUpload,
+  FileBadge,
+  Gift,
+  HandCoins,
+  History,
+  MapPinCheck,
+  MoveHorizontal,
+  Package,
+  PackageSearch,
+  Redo2,
+  SearchCheck,
+  ShoppingCart,
+  Store,
+  Tag,
+  Truck,
+  Undo2,
+  UserCog,
+  Users,
+  Wallet,
+  Warehouse as WarehouseIcon,
+  Zap,
+} from "lucide-react";
+import {
+  chequesQuery,
+  homeSummaryQuery,
+  notificationsQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  productsQuery,
+  recentInvoicesQuery,
+  settingsQuery,
+  teamQuery,
+  warehousesQuery,
+} from "@/lib/data";
 import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
@@ -17,9 +56,15 @@ export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
     meta: [
       { title: "الرئيسية — المندوب" },
-      { name: "description", content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين مع الإجراءات السريعة." },
+      {
+        name: "description",
+        content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين مع الإجراءات السريعة.",
+      },
       { property: "og:title", content: "الرئيسية — المندوب" },
-      { property: "og:description", content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين." },
+      {
+        property: "og:description",
+        content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -42,27 +87,138 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 const ACTIONS = [
-  { title: "بيع سريع", sub: "بدون عميل (كاشير)", to: "/new-invoice", type: "sale", pos: "1", icon: Zap, tile: "bg-tile-1" },
-  { title: "فاتورة بيع", sub: "نقدي أو آجل", to: "/new-invoice", type: "sale", icon: ShoppingCart, tile: "bg-tile-2" },
-  { title: "فاتورة شراء", sub: "توريد من مورد", to: "/new-invoice", type: "purchase", icon: Truck, tile: "bg-tile-2" },
-  { title: "مرتجع بيع", sub: "استرجاع من عميل", to: "/new-invoice", type: "sale_return", icon: Undo2, tile: "bg-tile-3" },
-  { title: "مرتجع شراء", sub: "إرجاع لمورد", to: "/new-invoice", type: "purchase_return", icon: Redo2, tile: "bg-tile-8" },
-  { title: "عرض سعر", sub: "يتحول لفاتورة بضغطة", to: "/quotations", icon: FileBadge, tile: "bg-tile-5" },
-  { title: "طلبيات", sub: "طلبات العملاء بمواعيد التسليم", to: "/orders", icon: ClipboardList, tile: "bg-tile-4" },
-  { title: "زيارات اليوم", sub: "من اتزار ومن فاضل", to: "/visits", icon: MapPinCheck, tile: "bg-tile-9" },
-  { title: "حركة الصنف", sub: "حركات الأصناف", to: "/product-movement", icon: MoveHorizontal, tile: "bg-tile-4" },
+  {
+    title: "بيع سريع",
+    sub: "بدون عميل (كاشير)",
+    to: "/new-invoice",
+    type: "sale",
+    pos: "1",
+    icon: Zap,
+    tile: "bg-tile-1",
+  },
+  {
+    title: "فاتورة بيع",
+    sub: "نقدي أو آجل",
+    to: "/new-invoice",
+    type: "sale",
+    icon: ShoppingCart,
+    tile: "bg-tile-2",
+  },
+  {
+    title: "فاتورة شراء",
+    sub: "توريد من مورد",
+    to: "/new-invoice",
+    type: "purchase",
+    icon: Truck,
+    tile: "bg-tile-2",
+  },
+  {
+    title: "مرتجع بيع",
+    sub: "استرجاع من عميل",
+    to: "/new-invoice",
+    type: "sale_return",
+    icon: Undo2,
+    tile: "bg-tile-3",
+  },
+  {
+    title: "مرتجع شراء",
+    sub: "إرجاع لمورد",
+    to: "/new-invoice",
+    type: "purchase_return",
+    icon: Redo2,
+    tile: "bg-tile-8",
+  },
+  {
+    title: "عرض سعر",
+    sub: "يتحول لفاتورة بضغطة",
+    to: "/quotations",
+    icon: FileBadge,
+    tile: "bg-tile-5",
+  },
+  {
+    title: "طلبيات",
+    sub: "طلبات العملاء بمواعيد التسليم",
+    to: "/orders",
+    icon: ClipboardList,
+    tile: "bg-tile-4",
+  },
+  {
+    title: "زيارات اليوم",
+    sub: "من اتزار ومن فاضل",
+    to: "/visits",
+    icon: MapPinCheck,
+    tile: "bg-tile-9",
+  },
+  {
+    title: "حركة الصنف",
+    sub: "حركات الأصناف",
+    to: "/product-movement",
+    icon: MoveHorizontal,
+    tile: "bg-tile-4",
+  },
   { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
-  { title: "بحث الأصناف", sub: "صنف في فواتير العملاء والموردين", to: "/item-search", icon: SearchCheck, tile: "bg-tile-6" },
-  { title: "العملاء", sub: "حسابات العملاء", to: "/parties", kind: "customers", icon: Users, tile: "bg-tile-6" },
-  { title: "الموردين", sub: "حسابات الموردين", to: "/parties", kind: "suppliers", icon: UserCog, tile: "bg-tile-7" },
+  {
+    title: "بحث الأصناف",
+    sub: "صنف في فواتير العملاء والموردين",
+    to: "/item-search",
+    icon: SearchCheck,
+    tile: "bg-tile-6",
+  },
+  {
+    title: "العملاء",
+    sub: "حسابات العملاء",
+    to: "/parties",
+    kind: "customers",
+    icon: Users,
+    tile: "bg-tile-6",
+  },
+  {
+    title: "الموردين",
+    sub: "حسابات الموردين",
+    to: "/parties",
+    kind: "suppliers",
+    icon: UserCog,
+    tile: "bg-tile-7",
+  },
   { title: "السندات", sub: "قبض وصرف", to: "/payments", icon: HandCoins, tile: "bg-tile-8" },
   { title: "الشيكات", sub: "متأخر ومستحق", to: "/cheques", icon: CalendarClock, tile: "bg-tile-3" },
   { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
-  { title: "المخازن", sub: "الرئيسي والسيارات", to: "/warehouses", icon: WarehouseIcon, tile: "bg-tile-2" },
+  {
+    title: "المخازن",
+    sub: "الرئيسي والسيارات",
+    to: "/warehouses",
+    icon: WarehouseIcon,
+    tile: "bg-tile-2",
+  },
   { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
-  { title: "عروض الكميات", sub: "خصم أو بونص تلقائي", to: "/promotions", icon: Gift, tile: "bg-tile-1" },
-  { title: "ضبط سعر البيع", sub: "عام أو حسب التاجر", to: "/pricing", icon: Tag, tile: "bg-tile-4" },
-  { title: "النسخ الاحتياطي", sub: "على حسابك", to: "/backup", icon: CloudUpload, tile: "bg-tile-10" },
+  {
+    title: "عروض الكميات",
+    sub: "خصم أو بونص تلقائي",
+    to: "/promotions",
+    icon: Gift,
+    tile: "bg-tile-1",
+  },
+  {
+    title: "ضبط سعر البيع",
+    sub: "عام أو حسب التاجر",
+    to: "/pricing",
+    icon: Tag,
+    tile: "bg-tile-4",
+  },
+  {
+    title: "قوايم الأسعار",
+    sub: "سعر كل صنف لكل نوع عميل",
+    to: "/price-lists",
+    icon: Tags,
+    tile: "bg-tile-5",
+  },
+  {
+    title: "النسخ الاحتياطي",
+    sub: "على حسابك",
+    to: "/backup",
+    icon: CloudUpload,
+    tile: "bg-tile-10",
+  },
 ] as const;
 
 function Home() {
@@ -88,7 +244,9 @@ function Home() {
 
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
-  const unreadCount = isAdmin ? notifications.filter((n) => !n.read_by?.includes(me?.user_id ?? "")).length : 0;
+  const unreadCount = isAdmin
+    ? notifications.filter((n) => !n.read_by?.includes(me?.user_id ?? "")).length
+    : 0;
   // Cheques that need him today: overdue ones and the ones due within a week. A cheque that is not
   // followed up is money lost quietly, so it gets a line on the home screen, not only its own page.
   const chequeWatch = useMemo(() => {
@@ -102,7 +260,16 @@ function Home() {
     return { overdue, dueSoon };
   }, [cheques]);
   const actions = isAdmin
-    ? [...ACTIONS, { title: "سجل النشاط", sub: "من عمل إيه", to: "/activity", icon: History, tile: "bg-tile-7" } as const]
+    ? [
+        ...ACTIONS,
+        {
+          title: "سجل النشاط",
+          sub: "من عمل إيه",
+          to: "/activity",
+          icon: History,
+          tile: "bg-tile-7",
+        } as const,
+      ]
     : ACTIONS;
 
   // Sales come from the database (home_summary, on the company's local day). Queued (not yet
@@ -154,10 +321,11 @@ function Home() {
           <Store className="size-6" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-extrabold leading-tight">{settings.store_name || t("مبيعاتي")}</h1>
+          <h1 className="truncate text-2xl font-extrabold leading-tight">
+            {settings.store_name || t("مبيعاتي")}
+          </h1>
           {settings.rep_name ? (
             <p className="truncate text-sm font-semibold text-info">
-              
               {t("المندوب:")} {settings.rep_name}
               {settings.rep_phone ? ` — ${settings.rep_phone}` : ""}
             </p>
@@ -166,7 +334,11 @@ function Home() {
           )}
         </div>
         {isAdmin && (
-          <Link to="/notifications" className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card shadow-card" aria-label={t("التنبيهات")}>
+          <Link
+            to="/notifications"
+            className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card shadow-card"
+            aria-label={t("التنبيهات")}
+          >
             <Bell className="size-5 text-primary" />
             {unreadCount > 0 && (
               <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
@@ -178,24 +350,52 @@ function Home() {
       </header>
 
       <div className="grid grid-cols-2 gap-2.5">
-        <Link to="/invoices" search={{ types: saleTypes, from: todayKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card">
+        <Link
+          to="/invoices"
+          search={{ types: saleTypes, from: todayKey, to: todayKey }}
+          className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
+        >
           <Tile label={t("مبيعات اليوم")} value={summaryMissing ? "—" : today} />
         </Link>
-        <Link to="/invoices" search={{ types: saleTypes, from: monthStartKey, to: todayKey }} className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card">
+        <Link
+          to="/invoices"
+          search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
+          className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
+        >
           <Tile label={t("مبيعات الشهر")} value={summaryMissing ? "—" : month} />
         </Link>
-        <Link to="/parties" search={{ kind: "customers" }} className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card">
+        <Link
+          to="/parties"
+          search={{ kind: "customers" }}
+          className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card"
+        >
           <Tile
             label={t("مستحقات العملاء")}
             value={balancesMissing ? "—" : customerSide.owed}
-            note={balancesMissing ? "" : customerSide.credit > 0.004 ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) }) : ""}
+            note={
+              balancesMissing
+                ? ""
+                : customerSide.credit > 0.004
+                  ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) })
+                  : ""
+            }
           />
         </Link>
-        <Link to="/parties" search={{ kind: "suppliers" }} className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card">
+        <Link
+          to="/parties"
+          search={{ kind: "suppliers" }}
+          className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card"
+        >
           <Tile
             label={t("مستحقات الموردين")}
             value={balancesMissing ? "—" : supplierSide.owed}
-            note={balancesMissing ? "" : supplierSide.credit > 0.004 ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) }) : ""}
+            note={
+              balancesMissing
+                ? ""
+                : supplierSide.credit > 0.004
+                  ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) })
+                  : ""
+            }
           />
         </Link>
       </div>
@@ -213,19 +413,31 @@ function Home() {
       )}
 
       {lowStock > 0 && (
-        <Link to="/inventory" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
-          <AlertTriangle className="size-4 shrink-0" /> {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
+        <Link
+          to="/inventory"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+        >
+          <AlertTriangle className="size-4 shrink-0" />{" "}
+          {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
         </Link>
       )}
 
       {chequeWatch.overdue.length > 0 && (
-        <Link to="/cheques" className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
-          <CalendarClock className="size-4 shrink-0" /> {t("تنبيه: {n} شيك متأخر — عرض الشيكات", { n: chequeWatch.overdue.length })}
+        <Link
+          to="/cheques"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+        >
+          <CalendarClock className="size-4 shrink-0" />{" "}
+          {t("تنبيه: {n} شيك متأخر — عرض الشيكات", { n: chequeWatch.overdue.length })}
         </Link>
       )}
       {chequeWatch.overdue.length === 0 && chequeWatch.dueSoon.length > 0 && (
-        <Link to="/cheques" className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning">
-          <CalendarClock className="size-4 shrink-0" /> {t("{n} شيك مستحق خلال أسبوع", { n: chequeWatch.dueSoon.length })}
+        <Link
+          to="/cheques"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning"
+        >
+          <CalendarClock className="size-4 shrink-0" />{" "}
+          {t("{n} شيك مستحق خلال أسبوع", { n: chequeWatch.dueSoon.length })}
         </Link>
       )}
 
@@ -236,27 +448,58 @@ function Home() {
         {actions.map((a) => {
           const body = (
             <>
-              <span className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}>
+              <span
+                className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}
+              >
                 <a.icon className="size-5" />
               </span>
               <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
-              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{t(a.sub)}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+                {t(a.sub)}
+              </span>
             </>
           );
-          const cls = "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
-          if ("type" in a) return <Link key={a.title} to="/new-invoice" search={"pos" in a ? { type: a.type, pos: a.pos } : { type: a.type }} className={cls}>{body}</Link>;
-          if ("kind" in a) return <Link key={a.title} to="/parties" search={{ kind: a.kind }} className={cls}>{body}</Link>;
-          return <Link key={a.title} to={a.to} className={cls}>{body}</Link>;
+          const cls =
+            "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
+          if ("type" in a)
+            return (
+              <Link
+                key={a.title}
+                to="/new-invoice"
+                search={"pos" in a ? { type: a.type, pos: a.pos } : { type: a.type }}
+                className={cls}
+              >
+                {body}
+              </Link>
+            );
+          if ("kind" in a)
+            return (
+              <Link key={a.title} to="/parties" search={{ kind: a.kind }} className={cls}>
+                {body}
+              </Link>
+            );
+          return (
+            <Link key={a.title} to={a.to} className={cls}>
+              {body}
+            </Link>
+          );
         })}
       </div>
 
       <div className="mt-6 mb-2.5 flex items-center justify-between">
         <h2 className="text-base font-bold">{t("أحدث الفواتير")}</h2>
-        <Link to="/invoices" className="text-sm text-primary">{t("عرض الكل")}</Link>
+        <Link to="/invoices" className="text-sm text-primary">
+          {t("عرض الكل")}
+        </Link>
       </div>
       <div className="space-y-2">
         {invoices.slice(0, 5).map((inv) => (
-          <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+          <Link
+            key={inv.id}
+            to="/invoice/$id"
+            params={{ id: inv.id }}
+            className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+          >
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
                 {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
@@ -272,7 +515,9 @@ function Home() {
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}
+            </p>
           ))}
       </div>
     </div>
@@ -284,8 +529,12 @@ function Tile({ label, value, note }: { label: string; value: number | string; n
   return (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-xl font-bold">{typeof value === "string" ? value : formatMoney(value)}</p>
-      {note ? <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p> : null}
+      <p className="mt-1 text-xl font-bold">
+        {typeof value === "string" ? value : formatMoney(value)}
+      </p>
+      {note ? (
+        <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>
+      ) : null}
     </>
   );
 }

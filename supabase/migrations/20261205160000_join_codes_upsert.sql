@@ -2,6 +2,8 @@
 -- كان بيعمل UPDATE على صف مش موجود — يعني مفيش أكواد ولا طريقة تطلعها. بقى بيعمل upsert، فأول ما
 -- المالك يدوس الزر الصف بيتخلق والأكواد بتظهر.
 
+DROP FUNCTION IF EXISTS public.regenerate_join_codes();
+
 CREATE OR REPLACE FUNCTION public.regenerate_join_codes()
 RETURNS TABLE (rep_code uuid, manager_code uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -21,6 +23,8 @@ GRANT EXECUTE ON FUNCTION public.regenerate_join_codes() TO authenticated;
 
 -- الشركة اللي مالهاش صف: يتخلق لها صف بأكواد جديدة وترجع الأكواد. بتتنادى من شاشة الشركة والفريق
 -- لما الأكواد تكون ناقصة، فمش محتاج المالك يدوس حاجة.
+DROP FUNCTION IF EXISTS public.ensure_join_codes();
+
 CREATE OR REPLACE FUNCTION public.ensure_join_codes()
 RETURNS TABLE (rep_code uuid, manager_code uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$

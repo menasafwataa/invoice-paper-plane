@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 
-export type InvoiceType = "cash_sale" | "credit_sale" | "purchase" | "sale_return" | "purchase_return";
+export type InvoiceType =
+  "cash_sale" | "credit_sale" | "purchase" | "sale_return" | "purchase_return";
 export type PartyType = "customer" | "supplier";
 export type PartyKind = "customers" | "suppliers";
 
@@ -43,6 +44,8 @@ export function formatStockQty(p: Product): string {
 }
 
 export interface Party {
+  /** قايمة أسعار العميل؛ فاضية = القايمة الافتراضية للشركة. */
+  price_list_id?: string | null;
   id: string;
   /** Max allowed outstanding balance for a customer (0 = no limit). */
   credit_limit?: number | null;
@@ -83,7 +86,9 @@ export interface ExtraCharge {
 export const EXTRA_CHARGE_PRESETS = ["تحميل", "تعبئة", "توصيل"] as const;
 
 export function invoiceExtras(inv: { extra_charges?: ExtraCharge[] | null }): ExtraCharge[] {
-  return Array.isArray(inv.extra_charges) ? inv.extra_charges.filter((e) => Number(e.amount) > 0) : [];
+  return Array.isArray(inv.extra_charges)
+    ? inv.extra_charges.filter((e) => Number(e.amount) > 0)
+    : [];
 }
 
 export interface Invoice {
@@ -238,6 +243,22 @@ export interface Cheque {
   created_by?: string;
 }
 
+/** قايمة أسعار: مجموعة أسعار بيع للعميل، والقايمة الافتراضية هي اللي بتتطبق لو مالوش قايمة. */
+export interface PriceList {
+  id: string;
+  name: string;
+  is_default: boolean;
+  created_at: string;
+}
+
+/** سعر صنف في قايمة. القايمة اللي مالهاش صف للصنف بترجع لسعر الصنف نفسه. */
+export interface PriceListPrice {
+  id: string;
+  list_id: string;
+  product_id: string;
+  price: number;
+}
+
 export interface Expense {
   id: string;
   description: string;
@@ -301,7 +322,7 @@ export interface AppSettings {
   address: string | null;
   currency: string;
   whatsapp_country_code: string;
-  pricing_mode: "global" | "party";
+  pricing_mode: "global" | "party" | "list";
   app_pin_hash: string | null;
   invoice_footer: string | null;
   /** Company logo (path in the branding storage bucket), shown on printed/PDF invoices. */
