@@ -6,6 +6,9 @@
  */
 export const PUBLIC_ORDER_BASE = "https://menasafwataa.github.io/Almandoub-app";
 
+/** Flip to true once order.html is actually published, so the app never shows a dead link as ready. */
+export const PUBLIC_ORDER_LIVE = false;
+
 /** The link a customer opens: no account, no install. Null until the company has a token. */
 export function publicOrderLink(token: string | null | undefined): string | null {
   const clean = (token ?? "").trim();
