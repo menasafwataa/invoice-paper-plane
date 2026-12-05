@@ -181,8 +181,16 @@ function OrderEditor({
     setPick("");
   };
 
+  // The same gesture as the invoice: tap the line, then تعديل/حذف, and the price is his to change.
+  const [rowMenu, setRowMenu] = useState<number | null>(null);
+  const [rowEdit, setRowEdit] = useState(false);
+  const [rowQty, setRowQty] = useState("");
+  const [rowPrice, setRowPrice] = useState("");
+
   const setQty = (idx: number, qty: number) =>
     setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: qty * Number(it.price) } : it)));
+  const setPrice = (idx: number, price: number) =>
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: Number(it.qty) * price } : it)));
 
   /** The customer asked for something the shop does not have: it goes to the wanted list. */
   const markMissing = async () => {
@@ -284,14 +292,16 @@ function OrderEditor({
           </div>
           <div className="space-y-1">
             {items.map((it, idx) => (
-              <div key={`${it.product_id ?? it.product_name}-${idx}`} className="flex items-center gap-2 rounded-lg border border-border px-2 py-1.5">
+              <button
+                key={`${it.product_id ?? it.product_name}-${idx}`}
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg border border-border px-2 py-2 text-start"
+                onClick={() => { setRowMenu(idx); setRowEdit(false); }}
+              >
                 <span className="min-w-0 flex-1 truncate text-sm">{it.product_name}</span>
-                <Input className="h-8 w-14 text-center" inputMode="decimal" value={String(it.qty)} onChange={(e) => setQty(idx, Number(e.target.value.replace(/[^\d.]/g, "")) || 0)} aria-label={t("الكمية")} />
-                <span className="w-16 text-end text-sm tabular-nums">{formatMoney(Number(it.total) || 0)}</span>
-                <button type="button" className="text-destructive" onClick={() => setItems((l) => l.filter((_, i) => i !== idx))} aria-label={t("حذف")}>
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
+                <span className="text-xs text-muted-foreground tabular-nums">{formatMoney(Number(it.qty))} × {formatMoney(Number(it.price))}</span>
+                <span className="w-16 text-end text-sm font-semibold tabular-nums">{formatMoney(Number(it.total) || 0)}</span>
+              </button>
             ))}
             {items.length === 0 ? <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش أصناف لسه")}</p> : null}
           </div>
@@ -303,6 +313,77 @@ function OrderEditor({
             <span>{t("إجمالي الطلبية")}</span>
             <span className="tabular-nums">{formatMoney(items.reduce((sum, it) => sum + (Number(it.total) || 0), 0))}</span>
           </div>
+          <Dialog open={rowMenu !== null} onOpenChange={(v) => { if (!v) { setRowMenu(null); setRowEdit(false); } }}>
+            <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-xl p-4">
+              {rowMenu !== null && items[rowMenu] ? (
+                <>
+                  <DialogTitle className="text-center text-base font-bold">{items[rowMenu].product_name}</DialogTitle>
+                  <p className="text-center text-sm text-muted-foreground">
+                    {formatMoney(Number(items[rowMenu].qty))} {items[rowMenu].unit} — {formatMoney(Number(items[rowMenu].total) || 0)}
+                  </p>
+                  {rowEdit ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="lbl">{t("الكمية")}</p>
+                        <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowQty} onChange={(e) => setRowQty(e.target.value)} aria-label={t("الكمية")} />
+                      </div>
+                      <div>
+                        <p className="lbl">{t("السعر")}</p>
+                        <Input className="h-11 text-center tabular-nums" inputMode="decimal" dir="ltr" value={rowPrice} onChange={(e) => setRowPrice(e.target.value)} aria-label={t("السعر")} />
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center gap-2">
+                    {rowEdit ? (
+                      <>
+                        <Button
+                          className="gbtn h-11 flex-1"
+                          onClick={() => {
+                            const idx = rowMenu;
+                            if (idx === null) return;
+                            setQty(idx, Number(rowQty.replace(/[^\d.]/g, "")) || 0);
+                            setPrice(idx, Number(rowPrice.replace(/[^\d.]/g, "")) || 0);
+                            setRowEdit(false);
+                            setRowMenu(null);
+                          }}
+                        >
+                          {t("حفظ")}
+                        </Button>
+                        <Button variant="outline" className="h-11 flex-1" onClick={() => setRowEdit(false)}>{t("إلغاء")}</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          className="gbtn h-11 flex-1"
+                          onClick={() => {
+                            const it = rowMenu === null ? null : items[rowMenu];
+                            setRowQty(String(it?.qty ?? 0));
+                            setRowPrice(String(it?.price ?? 0));
+                            setRowEdit(true);
+                          }}
+                        >
+                          {t("تعديل")}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="h-11 flex-1 border-destructive text-destructive"
+                          onClick={() => {
+                            const idx = rowMenu;
+                            if (idx !== null) setItems((l) => l.filter((_, i) => i !== idx));
+                            setRowMenu(null);
+                            setRowEdit(false);
+                          }}
+                        >
+                          {t("حذف")}
+                        </Button>
+                        <Button variant="ghost" className="h-11 flex-1" onClick={() => setRowMenu(null)}>{t("إلغاء")}</Button>
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </DialogContent>
+          </Dialog>
           <div className="grid grid-cols-2 gap-2">
             <Button className="gbtn h-11" disabled={busy} onClick={() => void save()}>{busy ? t("...") : t("حفظ")}</Button>
             <Button variant="outline" className="h-11 rounded-xl" onClick={onClose}>{t("الغاء")}</Button>
