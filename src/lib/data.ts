@@ -1128,6 +1128,8 @@ export async function orderToInvoice(order: Order): Promise<Invoice> {
     total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
   }));
   const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  // The same default the sale screen starts with. نقدي or آجل is decided where it always is: when
+  // he taps دفع on the invoice that opens after this.
   const payload: NewInvoice = {
     invoice_type: "cash_sale",
     party_id: order.customer_id,
