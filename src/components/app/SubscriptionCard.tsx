@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import { BadgeCheck, Lock, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { t } from "@/lib/i18n";
+import { activeLicense, clearLicense, daysLeft, FEATURE_LABELS, PAID_FEATURES, saveLicense, verifyCode } from "@/lib/license";
+
+/**
+ * النسخة اللي على الجهاز: مجاني ولا مفعّلة، وإيه اللي فيها وإيه اللي مقفول.
+ *
+ * الميزات المدفوعة بتتعرض بالاسم وسبب القفل — مش بتتشال من الواجهة — لأن اللي مش شايفها مش هيعرف
+ * إنها موجودة أصلًا. الطباعة والنسخ الاحتياطي والشيكات والصوت وكل حاجة تانية مفتوحة في المجاني
+ * ومش مذكورة هنا خالص.
+ */
+export function SubscriptionCard() {
+  const [license, setLicense] = useState(() => activeLicense());
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const activate = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await verifyCode(code);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.reason);
+      return;
+    }
+    saveLicense(result.license);
+    setLicense(result.license);
+    setOpen(false);
+    setCode("");
+    toast.success(t("اتفعّلت النسخة المدفوعة لحد {d}", { d: result.license.expires }));
+  };
+
+  const left = license ? daysLeft(license) : 0;
+
+  return (
+    <>
+      <div className={`rounded-xl border p-3 ${license ? "border-success/40 bg-success/5" : "border-border bg-card"}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm font-bold">
+              {license ? <BadgeCheck className="size-4 text-success" /> : <Sparkles className="size-4 text-primary" />}
+              {license ? t("النسخة المدفوعة") : t("النسخة المجانية")}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {license
+                ? t("مفعّلة لحد {d} — فاضل {n} يوم", { d: license.expires, n: Math.max(0, left) })
+                : t("كل أساسيات الشغل مفتوحة: الفواتير والطباعة والشيكات والنسخ الاحتياطي.")}
+            </p>
+          </div>
+          <Button size="sm" variant={license ? "outline" : "default"} onClick={() => setOpen(true)}>
+            {license ? t("تجديد") : t("تفعيل")}
+          </Button>
+        </div>
+
+        <div className="mt-3 space-y-1.5">
+          {PAID_FEATURES.map((f) => (
+            <div key={f} className="flex items-start gap-2 text-xs">
+              <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${license ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>
+                {license ? <BadgeCheck className="size-3" /> : <Lock className="size-2.5" />}
+              </span>
+              <span className="min-w-0">
+                <span className={license ? "font-semibold" : "font-semibold text-muted-foreground"}>{t(FEATURE_LABELS[f].title)}</span>
+                <span className="block text-[11px] text-muted-foreground">{t(FEATURE_LABELS[f].sub)}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {license ? t("الإعلانات متشالة طالما التفعيل ساري.") : t("الميزات دي بتتفتح بكود تفعيل بعد الدفع، وباقي البرنامج شغال كامل.")}
+        </p>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("تفعيل النسخة المدفوعة")}</DialogTitle>
+            <DialogDescription>
+              {t("حوّل المبلغ (فودافون كاش أو إنستاباي) وابعتلنا رقم موبايلك، وهنبعتلك كود التفعيل. الكود بيشتغل على الجهاز ده أوفلاين.")}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div>
+            <Label htmlFor="license-code" className="text-xs font-bold">{t("كود التفعيل")}</Label>
+            <Input
+              id="license-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="2010XXXXXXX.2027-01-01.XXXXXXXXXXXX"
+              dir="ltr"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("الكود بيبدأ برقم موبايلك، وبعده تاريخ الانتهاء، وبعده حروف التوقيع.")}</p>
+          </div>
+
+          {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{error}</p>}
+
+          <Button disabled={busy} onClick={() => void activate()}>{busy ? t("بيتحقق…") : t("تفعيل")}</Button>
+
+          {license && (
+            <Button
+              variant="ghost"
+              className="text-destructive"
+              onClick={() => {
+                clearLicense();
+                setLicense(null);
+                setOpen(false);
+                toast.success(t("اتلغى التفعيل على الجهاز ده"));
+              }}
+            >
+              {t("إلغاء التفعيل على الجهاز ده")}
+            </Button>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
