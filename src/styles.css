@@ -91,7 +91,7 @@
 :root {
   --radius: 0.875rem;
   --background: oklch(0.975 0.008 85);
-  --orders: oklch(0.962 0.016 225);
+  --orders: oklch(0.96 0.025 180);
   --foreground: oklch(0.22 0.03 200);
   --card: oklch(0.995 0.003 85);
   --card-foreground: oklch(0.22 0.03 200);
@@ -157,7 +157,7 @@
 /* Dark palette: same ink/paper idea, flipped. Tiles keep their saturated colours. */
 .dark {
   --background: oklch(0.17 0.015 200);
-  --orders: oklch(0.2 0.022 225);
+  --orders: oklch(0.3 0.03 180);
   --foreground: oklch(0.94 0.008 85);
   --card: oklch(0.21 0.018 200);
   --card-foreground: oklch(0.94 0.008 85);

@@ -464,7 +464,7 @@ function OrderEditor({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-h-[85vh] max-w-sm overflow-y-auto bg-orders">
+      <DialogContent className="max-h-[85vh] w-[calc(100%-2rem)] max-w-[22rem] gap-3 overflow-y-auto rounded-2xl bg-orders p-4">
         <DialogHeader className="text-start sm:text-start"><DialogTitle>{order ? t("تعديل طلبية {n}", { n: invoiceNo(order.number) }) : t("طلبية جديدة")}</DialogTitle></DialogHeader>
         <div className="space-y-2.5">
           <div>
@@ -635,7 +635,7 @@ function OrderEditor({
               ) : null}
             </DialogContent>
           </Dialog>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-orders pt-2">
             <Button className="gbtn h-11" disabled={busy} onClick={() => void save()}>{busy ? t("...") : t("حفظ")}</Button>
             <Button variant="outline" className="h-11 rounded-xl" onClick={onClose}>{t("الغاء")}</Button>
           </div>
