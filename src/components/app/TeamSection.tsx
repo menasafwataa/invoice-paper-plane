@@ -6,6 +6,8 @@ import { Copy, RefreshCw, Users } from "lucide-react";
 import { ensureJoinCodes, joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, setMemberTarget, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
 import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
+import { LockedFeature } from "@/components/app/LockedFeature";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,6 +63,15 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   }, [me, company]);
 
   if (!me) return null;
+  // الفريق كله (أكواد الانضمام والأعضاء) هو ميزة «تعدد المستخدمين» المدفوعة. صاحب الحساب لوحده مش
+  // محتاجها، فالمجاني بيشوف شرحها وزر التفعيل بدل ما يفتح حاجة مقفولة.
+  if (!featureUnlocked("multiUser")) {
+    return (
+      <section className="space-y-3">
+        <LockedFeature feature="multiUser" />
+      </section>
+    );
+  }
   const isOwner = me.role === "owner";
   const isAdmin = isOwner || me.role === "manager";
   const alone = members.length <= 1;

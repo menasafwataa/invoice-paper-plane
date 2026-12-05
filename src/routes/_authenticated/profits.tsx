@@ -14,6 +14,8 @@ import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
+import { LockedFeature } from "@/components/app/LockedFeature";
 
 export const Route = createFileRoute("/_authenticated/profits")({
   head: () => ({
@@ -37,6 +39,20 @@ export const Route = createFileRoute("/_authenticated/profits")({
 const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
 function ProfitsPage() {
+  // الأرباح لكل صنف ولكل عميل هي «التقارير المتقدمة» — ميزة مدفوعة. الشاشة نفسها بتفضل موجودة
+  // ومكتوب فيها إيه اللي جواها، مش بتختفي.
+  if (!featureUnlocked("advancedReports")) {
+    return (
+      <div>
+        <PageHeader title={t("الأرباح")} back />
+        <LockedFeature feature="advancedReports" />
+      </div>
+    );
+  }
+  return <ProfitsLoaded />;
+}
+
+function ProfitsLoaded() {
   const [range, setRange] = useState<ReportRange>("month");
   // Only the period on screen, with its lines: no more downloading every line ever written.
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
