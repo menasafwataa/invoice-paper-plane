@@ -360,7 +360,7 @@ function AppLayout() {
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
-      <main className={showTabs ? "pb-24" : "pb-6"}>
+      <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
         <StaleDataBanner />
         <SyncChip />
         <WarmProgress />

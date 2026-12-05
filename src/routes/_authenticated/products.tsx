@@ -311,16 +311,17 @@ function ProductsPage() {
         trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
       />
       <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
-        {[{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
-          <button
-            key={c.id || "all"}
-            type="button"
-            onClick={() => setCat(c.id)}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
-          >
-            {c.name}
-          </button>
-        ))}
+        {cats.length > 0 &&
+          [{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
+            <button
+              key={c.id || "all"}
+              type="button"
+              onClick={() => setCat(c.id)}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
+            >
+              {c.name}
+            </button>
+          ))}
         <button
           type="button"
           onClick={() => setCatManager(true)}
