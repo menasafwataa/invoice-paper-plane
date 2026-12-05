@@ -1,1 +1,0 @@
-import{t as e}from"./RouteError-u5d-HAmk.js";var t=e;export{t as errorComponent};
