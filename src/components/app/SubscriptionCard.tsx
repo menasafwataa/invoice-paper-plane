@@ -52,7 +52,7 @@ export function SubscriptionCard() {
             <p className="mt-1 text-xs text-muted-foreground">
               {license
                 ? t("مفعّلة لحد {d} — فاضل {n} يوم", { d: license.expires, n: Math.max(0, left) })
-                : t("كل أساسيات الشغل مفتوحة: الفواتير والطباعة والشيكات والنسخ الاحتياطي.")}
+                : t("كل أساسيات الشغل مفتوحة: الفواتير والمرتجعات والمخزون والطباعة والنسخ الاحتياطي وقوايم الأسعار.")}
             </p>
           </div>
           <Button size="sm" variant={license ? "outline" : "default"} onClick={() => setOpen(true)}>
