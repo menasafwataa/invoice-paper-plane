@@ -136,6 +136,36 @@ export const partiesQuery = (kind: PartyKind) =>
  * every invoice's lines here made the initial download tens of MB. Screens that need
  * lines fetch them on demand (invoiceItemsQuery / invoicesFullQuery / partyItemsQuery).
  */
+export type InvoiceLookupRow = {
+  id: string;
+  number: string | null;
+  party_name: string | null;
+  total: number;
+  invoice_type: InvoiceType;
+  created_at: string;
+};
+
+/**
+ * بحث عن فاتورة قديمة برقمها على السيرفر مباشرة.
+ *
+ * قايمة الفواتير الكاملة (١٠ آلاف صف) ممكن تكون لسه ما وصلتش أو إن الكاش هو اللي رد، فالنافذة
+ * كانت بتقول «لا توجد فواتير سابقة» لفاتورة موجودة. ده بيسأل القاعدة نفسها بالرقم.
+ */
+export async function searchInvoicesByNumber(q: string, isPurchase: boolean): Promise<InvoiceLookupRow[]> {
+  const text = q.trim();
+  if (text.length < 2) return [];
+  const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
+  const { data, error } = await supabase
+    .from("invoices")
+    .select("id, number, party_name, total, invoice_type, created_at")
+    .in("invoice_type", wanted as never)
+    .ilike("number", `%${text}%`)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return (data ?? []) as unknown as InvoiceLookupRow[];
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
