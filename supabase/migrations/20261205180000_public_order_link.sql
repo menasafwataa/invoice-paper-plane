@@ -11,6 +11,10 @@
 alter table public.companies add column if not exists public_order_token uuid not null default gen_random_uuid();
 create unique index if not exists companies_public_order_token_key on public.companies (public_order_token);
 
+-- الصفحة العامة من غير أسعار افتراضيًا: اللينك مفتوح لأي حد معاه، والأسعار مش حاجة تتفرج على النت.
+-- لو حب يوري الأسعار للعملاء يوم من الأيام، بيتحوّل لـ true ويتغير في الدالة اللي تحت.
+alter table public.companies add column if not exists public_order_show_prices boolean not null default false;
+
 -- 2) ترقيم الطلبيات (لو الملف التاني اشتغل قبل كده، دي نفس الدالة ومش بتغيّر حاجة)
 create or replace function public._next_order_seq(p_company uuid)
 returns integer language plpgsql security definer set search_path = public as $$
@@ -39,11 +43,13 @@ BEGIN
   SELECT id INTO v_list FROM public.price_lists
    WHERE company_id = v_company.id AND is_default LIMIT 1;
 
+  -- السعر بيرجع بس لو الشركة فعّلت عرض الأسعار؛ غير كده الصفحة بتاخد الاسم والوحدة بس.
   SELECT coalesce(jsonb_agg(jsonb_build_object(
            'id', p.id,
            'name', p.name,
            'unit', p.unit,
-           'price', coalesce(plp.price, p.sale_price)) ORDER BY p.name), '[]'::jsonb)
+           'price', CASE WHEN v_company.public_order_show_prices THEN coalesce(plp.price, p.sale_price) ELSE NULL END)
+         ORDER BY p.name), '[]'::jsonb)
     INTO v_items
     FROM public.products p
     LEFT JOIN public.price_list_prices plp

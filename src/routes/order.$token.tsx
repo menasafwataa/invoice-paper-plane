@@ -137,10 +137,14 @@ function PublicOrderPage() {
                 <li key={i.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{i.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {i.unit ? `${i.unit} · ` : ""}
-                      {Number(i.price) > 0 ? formatMoney(Number(i.price)) : "السعر عند المراجعة"}
-                    </p>
+                    {/* الصفحة العامة من غير أسعار: الاسم والوحدة بس. السعر بيظهر لو الشركة فعّلت عرض الأسعار. */}
+                    {i.unit || Number(i.price) > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {i.unit ? i.unit : ""}
+                        {i.unit && Number(i.price) > 0 ? " · " : ""}
+                        {Number(i.price) > 0 ? formatMoney(Number(i.price)) : ""}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Button
@@ -200,6 +204,7 @@ function PublicOrderPage() {
           <span className="text-muted-foreground">{lines.length ? `${lines.length} صنف` : "لسه مختارتش أصناف"}</span>
           {total > 0 ? <span className="font-bold">{formatMoney(total)}</span> : null}
         </div>
+        <p className="mb-2 text-center text-xs text-muted-foreground">الأسعار هتتأكد مع المندوب</p>
         <Button
           className="w-full"
           disabled={!lines.length || !name.trim() || submit.isPending}

@@ -1,0 +1,2 @@
+function e(e){let t=e=>{let t=e==null?``:String(e);return`"${(/^[=+\-@]/.test(t)&&Number.isNaN(Number(t))?`'${t}`:t).replace(/"/g,`""`)}"`};return`﻿`+e.map(e=>e.map(t).join(`,`)).join(`\r
+`)}function t(t,n){let r=new Blob([e(n)],{type:`text/csv;charset=utf-8`}),i=URL.createObjectURL(r),a=document.createElement(`a`);a.href=i,a.download=t.endsWith(`.csv`)?t:`${t}.csv`,document.body.appendChild(a),a.click(),a.remove(),setTimeout(()=>URL.revokeObjectURL(i),2e3)}export{t};
