@@ -1,12 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BadgeCheck, Lock, Sparkles } from "lucide-react";
+import { BadgeCheck, Copy, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
-import { activeLicense, clearLicense, daysLeft, FEATURE_LABELS, PAID_FEATURES, saveLicense, verifyCode } from "@/lib/license";
+import { formatDateLong } from "@/lib/format";
+import {
+  activeLicense,
+  clearLicense,
+  daysLeft,
+  deviceFingerprint,
+  FEATURE_LABELS,
+  PAID_FEATURES,
+  saveLicense,
+  verifyCode,
+} from "@/lib/license";
 
 /**
  * النسخة اللي على الجهاز: مجاني ولا مفعّلة، وإيه اللي فيها وإيه اللي مقفول.
@@ -21,6 +37,7 @@ export function SubscriptionCard() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [device, setDevice] = useState<string | null>(null);
 
   const activate = async () => {
     setBusy(true);
@@ -35,24 +52,45 @@ export function SubscriptionCard() {
     setLicense(result.license);
     setOpen(false);
     setCode("");
-    toast.success(t("اتفعّلت النسخة المدفوعة لحد {d}", { d: result.license.expires }));
+    toast.success(
+      t("اتفعّلت النسخة المدفوعة لحد {d}", { d: formatDateLong(result.license.expires) }),
+    );
   };
+
+  // البصمة بتتحسب أول ما الشاشة تفتح — سواء فتحت من زر «تفعيل» أو «تجديد».
+  useEffect(() => {
+    if (!open) return;
+    void deviceFingerprint()
+      .then(setDevice)
+      .catch(() => setDevice(null));
+  }, [open]);
 
   const left = license ? daysLeft(license) : 0;
 
   return (
     <>
-      <div className={`rounded-xl border p-3 ${license ? "border-success/40 bg-success/5" : "border-border bg-card"}`}>
+      <div
+        className={`rounded-xl border p-3 ${license ? "border-success/40 bg-success/5" : "border-border bg-card"}`}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm font-bold">
-              {license ? <BadgeCheck className="size-4 text-success" /> : <Sparkles className="size-4 text-primary" />}
+              {license ? (
+                <BadgeCheck className="size-4 text-success" />
+              ) : (
+                <Sparkles className="size-4 text-primary" />
+              )}
               {license ? t("النسخة المدفوعة") : t("النسخة المجانية")}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {license
-                ? t("مفعّلة لحد {d} — فاضل {n} يوم", { d: license.expires, n: Math.max(0, left) })
-                : t("كل أساسيات الشغل مفتوحة: الفواتير والمرتجعات والمخزون والطباعة والنسخ الاحتياطي وقوايم الأسعار.")}
+                ? t("مفعّلة لحد {d} — فاضل {n} يوم", {
+                    d: formatDateLong(license.expires),
+                    n: Math.max(0, left),
+                  })
+                : t(
+                    "كل أساسيات الشغل مفتوحة: الفواتير والمرتجعات والمخزون والطباعة والنسخ الاحتياطي وقوايم الأسعار.",
+                  )}
             </p>
           </div>
           <Button size="sm" variant={license ? "outline" : "default"} onClick={() => setOpen(true)}>
@@ -63,18 +101,26 @@ export function SubscriptionCard() {
         <div className="mt-3 space-y-1.5">
           {PAID_FEATURES.map((f) => (
             <div key={f} className="flex items-start gap-2 text-xs">
-              <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${license ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>
+              <span
+                className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${license ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}
+              >
                 {license ? <BadgeCheck className="size-3" /> : <Lock className="size-2.5" />}
               </span>
               <span className="min-w-0">
-                <span className={license ? "font-semibold" : "font-semibold text-muted-foreground"}>{t(FEATURE_LABELS[f].title)}</span>
-                <span className="block text-[11px] text-muted-foreground">{t(FEATURE_LABELS[f].sub)}</span>
+                <span className={license ? "font-semibold" : "font-semibold text-muted-foreground"}>
+                  {t(FEATURE_LABELS[f].title)}
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {t(FEATURE_LABELS[f].sub)}
+                </span>
               </span>
             </div>
           ))}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {license ? t("الإعلانات متشالة طالما التفعيل ساري.") : t("الميزات دي بتتفتح بكود تفعيل بعد الدفع، وباقي البرنامج شغال كامل.")}
+          {license
+            ? t("الإعلانات متشالة طالما التفعيل ساري.")
+            : t("الميزات دي بتتفتح بكود تفعيل بعد الدفع، وباقي البرنامج شغال كامل.")}
         </p>
       </div>
 
@@ -83,12 +129,43 @@ export function SubscriptionCard() {
           <DialogHeader>
             <DialogTitle>{t("تفعيل النسخة المدفوعة")}</DialogTitle>
             <DialogDescription>
-              {t("حوّل المبلغ (فودافون كاش أو إنستاباي) وابعتلنا رقم موبايلك، وهنبعتلك كود التفعيل. الكود بيشتغل على الجهاز ده أوفلاين.")}
+              {t(
+                "حوّل المبلغ (فودافون كاش أو إنستاباي) وابعتلنا رقم موبايلك، وهنبعتلك كود التفعيل. الكود بيشتغل على الجهاز ده أوفلاين.",
+              )}
             </DialogDescription>
           </DialogHeader>
 
+          <div className="rounded-lg border border-border bg-secondary p-2">
+            <p className="text-[11px] font-bold">{t("بصمة الجهاز")}</p>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <b dir="ltr" className="select-all font-mono text-sm">
+                {device ?? "…"}
+              </b>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t("نسخ البصمة")}
+                disabled={!device}
+                onClick={() => {
+                  if (!device) return;
+                  void navigator.clipboard?.writeText(device);
+                  toast.success(t("اتنسخت البصمة"));
+                }}
+              >
+                <Copy className="size-4" />
+              </Button>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {t(
+                "ابعت البصمة دي مع رقم موبايلك عشان نطلعلك الكود. الكود بيشتغل على الجهاز ده بس، ولو عملت فورمات أو غيّرت الموبايل هتحتاج كود جديد.",
+              )}
+            </p>
+          </div>
+
           <div>
-            <Label htmlFor="license-code" className="text-xs font-bold">{t("كود التفعيل")}</Label>
+            <Label htmlFor="license-code" className="text-xs font-bold">
+              {t("كود التفعيل")}
+            </Label>
             <Input
               id="license-code"
               value={code}
@@ -99,12 +176,20 @@ export function SubscriptionCard() {
               autoCorrect="off"
               spellCheck={false}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t("الكود بيبدأ برقم موبايلك، وبعده تاريخ الانتهاء، وبعده حروف التوقيع.")}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("الكود بيبدأ برقم موبايلك، وبعده تاريخ الانتهاء، وبعده حروف التوقيع.")}
+            </p>
           </div>
 
-          {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{error}</p>}
+          {error && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+              {error}
+            </p>
+          )}
 
-          <Button disabled={busy} onClick={() => void activate()}>{busy ? t("بيتحقق…") : t("تفعيل")}</Button>
+          <Button disabled={busy} onClick={() => void activate()}>
+            {busy ? t("بيتحقق…") : t("تفعيل")}
+          </Button>
 
           {license && (
             <Button
