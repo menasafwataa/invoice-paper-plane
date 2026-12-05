@@ -31,6 +31,14 @@ export const Route = createFileRoute("/_authenticated/orders")({
   component: Orders,
 });
 
+/** A date typed the way every other date in the app is written: 2026-12-05, Latin digits, no widget. */
+function maskDate(text: string): string {
+  const d = text.replace(/[^\d]/g, "").slice(0, 8);
+  if (d.length <= 4) return d;
+  if (d.length <= 6) return `${d.slice(0, 4)}-${d.slice(4)}`;
+  return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`;
+}
+
 const statusLabel = (o: Order) => (o.status === "done" ? t("اتعملت فاتورة") : o.status === "canceled" ? t("ملغية") : t("مفتوحة"));
 
 function Orders() {
@@ -190,6 +198,10 @@ function OrderEditor({
   };
 
   const save = async () => {
+    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+      toast.error(t("ميعاد التسليم يكون بالشكل 2026-12-05"));
+      return;
+    }
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
@@ -238,7 +250,16 @@ function OrderEditor({
           </div>
           <div>
             <p className="lbl">{t("ميعاد التسليم")}</p>
-            <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+            <Input
+              className="h-11 text-center tabular-nums"
+              dir="ltr"
+              inputMode="numeric"
+              value={due}
+              onChange={(e) => setDue(maskDate(e.target.value))}
+              placeholder="2026-12-05"
+              aria-label={t("ميعاد التسليم")}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم، زي باقي التواريخ في البرنامج")}</p>
           </div>
           <div>
             <p className="lbl">{t("إضافة صنف")}</p>
