@@ -2,9 +2,10 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Check, PackageSearch, Plus, Trash2, Truck, X } from "lucide-react";
-import { addWantedItem, cancelOrder, deleteOrder, orderToInvoice, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import { CalendarDays, Check, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
+import { cancelOrder, deleteOrder, orderToInvoice, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
+import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -48,6 +49,7 @@ const ORDER_FILTERS = [
   { key: "open", label: "لسه" },
   { key: "done", label: "تمت" },
   { key: "canceled", label: "ملغية" },
+  { key: "purchase", label: "محتاج شراء" },
 ] as const;
 
 type OrderFilter = (typeof ORDER_FILTERS)[number]["key"];
@@ -55,6 +57,32 @@ type OrderFilter = (typeof ORDER_FILTERS)[number]["key"];
 /** Done is what conversion produces; cancelled is its own state, never counted as still waiting. */
 const orderState = (o: Order): "open" | "done" | "canceled" =>
   o.status === "canceled" ? "canceled" : o.invoice_id || o.status === "done" ? "done" : "open";
+
+/**
+ * Which warehouse item a line is. A line typed by hand has no product id yet, so it is found by its
+ * name - the same loose match the rest of the app uses, so «باميه بسمه» and «بامية بسمة» are one item.
+ */
+/** «١» and «1» are the same digit to him, so they are the same item here too. */
+const stockKey = (name: string) =>
+  nameKey(name.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 0xf)));
+
+function productForLine(it: InvoiceItem, byId: Map<string, Product>, byName: Map<string, Product>): Product | undefined {
+  return (it.product_id ? byId.get(it.product_id) : undefined) ?? byName.get(stockKey(it.product_name));
+}
+
+/** Still waiting on stock: the item is not in the warehouse, or the warehouse cannot cover the line. */
+function waitingOnStock(it: InvoiceItem, byId: Map<string, Product>, byName: Map<string, Product>): boolean {
+  const p = productForLine(it, byId, byName);
+  if (!p) return true;
+  return (Number(p.qty) || 0) < (Number(it.qty) || 0);
+}
+
+/** It was not there when he took the order and the purchase has landed since: the line is covered. */
+function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: Map<string, Product>): boolean {
+  if (it.product_id) return false;
+  const p = byName.get(stockKey(it.product_name));
+  return !!p && (Number(p.qty) || 0) >= (Number(it.qty) || 0);
+}
 
 function Orders() {
   const { data: orders } = useSuspenseQuery(ordersQuery());
@@ -71,12 +99,45 @@ function Orders() {
   const [filter, setFilter] = useState<OrderFilter>("all");
 
   const s = search.trim().toLowerCase();
-  const counts = { all: orders.length, open: 0, done: 0, canceled: 0 };
-  for (const o of orders) counts[orderState(o)] += 1;
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const productsByName = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    return m;
+  }, [products]);
+  /** One order still owes stock when any of its lines is waiting on it. */
+  const owesStock = (o: Order) => (o.items ?? []).some((it) => waitingOnStock(it, productsById, productsByName));
+
+  const counts = { all: orders.length, open: 0, done: 0, canceled: 0, purchase: 0 };
+  for (const o of orders) {
+    counts[orderState(o)] += 1;
+    if (orderState(o) === "open" && owesStock(o)) counts.purchase += 1;
+  }
   const list = orders.filter((o) => {
+    if (filter === "purchase") return false;
     if (filter !== "all" && orderState(o) !== filter) return false;
     return !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s);
   });
+
+  // What still has to be bought, gathered from every open order and grouped by item: one list to
+  // take to the supplier, with who asked for it and how much.
+  const shopping = useMemo(() => {
+    const byItem = new Map<string, { name: string; unit: string | null; qty: number; people: Array<{ name: string; qty: number }> }>();
+    for (const o of orders) {
+      if (orderState(o) !== "open") continue;
+      for (const it of o.items ?? []) {
+        if (!waitingOnStock(it, productsById, productsByName)) continue;
+        const key = stockKey(it.product_name);
+        const row = byItem.get(key) ?? { name: it.product_name, unit: it.unit ?? null, qty: 0, people: [] };
+        row.qty += Number(it.qty) || 0;
+        row.people.push({ name: o.customer_name || t("بدون عميل"), qty: Number(it.qty) || 0 });
+        byItem.set(key, row);
+      }
+    }
+    return [...byItem.values()]
+      .filter((r) => !s || `${r.name} ${r.people.map((x) => x.name).join(" ")}`.toLowerCase().includes(s))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [orders, productsById, productsByName, s]);
 
   const convert = async (o: Order) => {
     if (o.invoice_id) {
@@ -141,7 +202,32 @@ function Orders() {
             </Button>
           ))}
         </div>
-        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث برقم الطلبية أو الاسم")} />
+        <SearchBox value={search} onChange={setSearch} placeholder={filter === "purchase" ? t("بحث باسم الصنف أو العميل") : t("بحث برقم الطلبية أو الاسم")} />
+        {filter === "purchase" ? (
+          <div className="space-y-2">
+            {shopping.map((row) => (
+              <div key={stockKey(row.name)} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 text-sm font-bold">{row.name}</p>
+                  <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                    {formatMoney(row.qty)}{row.unit ? ` ${row.unit}` : ""}
+                  </span>
+                </div>
+                <div className="mt-1.5 space-y-0.5">
+                  {row.people.map((x, i) => (
+                    <p key={`${x.name}-${i}`} className="flex justify-between text-xs text-muted-foreground">
+                      <span>{x.name}</span>
+                      <span className="tabular-nums">{formatMoney(x.qty)}</span>
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {shopping.length === 0 ? (
+              <EmptyState>{t("مفيش حاجة محتاجة شراء — كل أصناف الطلبيات موجودة")}</EmptyState>
+            ) : null}
+          </div>
+        ) : null}
         {list.map((o) => {
           // An order that became an invoice is finished work: it stays in the list, faded, with a
           // tick on it, so he can tell at a glance what is still waiting and what already moved.
@@ -153,9 +239,14 @@ function Orders() {
               <div className="min-w-0">
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>{invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}</p>
                 <p className="text-xs text-muted-foreground">
-                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))}
+                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))} • {o.sale_type === "credit" ? t("آجل") : t("نقدي")}
                 </p>
               </div>
+              {!done && !canceled && owesStock(o) ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                  <ShoppingCart className="size-3" /> {t("محتاج شراء")}
+                </span>
+              ) : null}
               {done ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                   <Check className="size-3" /> {t("اتعملت فاتورة")}
@@ -193,7 +284,7 @@ function Orders() {
           </div>
           );
         })}
-        {list.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
+        {filter !== "purchase" && list.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
       </div>
       <OrderEditor
         key={editing?.id ?? "new"}
@@ -203,7 +294,7 @@ function Orders() {
         customers={customers}
         pricingMode={settings?.pricing_mode ?? "party"}
         onClose={() => setOpen(false)}
-        onSaved={() => { setOpen(false); void qc.invalidateQueries({ queryKey: ["orders"] }); void qc.invalidateQueries({ queryKey: ["wanted"] }); }}
+        onSaved={() => { setOpen(false); void qc.invalidateQueries({ queryKey: ["orders"] }); }}
       />
     </div>
   );
@@ -231,6 +322,7 @@ function OrderEditor({
   const [customerPhone, setCustomerPhone] = useState(order?.customer_phone ?? null);
   const [items, setItems] = useState<InvoiceItem[]>(order?.items ?? []);
   const [due, setDue] = useState(order?.delivery_date ?? "");
+  const [saleType, setSaleType] = useState<"cash" | "credit">(order?.sale_type === "credit" ? "credit" : "cash");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
@@ -243,6 +335,12 @@ function OrderEditor({
   // The same two things the invoice line carries: what the item cost (so a line at or below cost is
   // marked) and what this customer paid for it last time (so the price starts where it ended).
   const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const productsByName = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    return m;
+  }, [products]);
   const { data: partyInvoiceRows = [] } = useQuery({ ...partyInvoicesQuery(customerId ?? ""), enabled: !!customerId });
   const lastPrices = useMemo(
     () => (customerId && pricingMode === "party" ? lastPartyPrices(customerId, partyInvoiceRows, ["cash_sale", "credit_sale"]) : new Map<string, number>()),
@@ -267,20 +365,20 @@ function OrderEditor({
   const setPrice = (idx: number, price: number) =>
     setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: Number(it.qty) * price } : it)));
 
-  /** The customer asked for something the shop does not have: it goes to the wanted list. */
-  const markMissing = async () => {
+  /**
+   * Something the shop does not have yet. It goes on the order like any other line, flagged «مش متوفر»,
+   * and saving is never blocked on it: the order is what the customer asked for, stock is solved later.
+   * The line is found by name once the purchase lands.
+   */
+  const addMissing = () => {
     const name = pick.trim();
     if (!name) {
       toast.error(t("اكتب اسم الصنف المطلوب"));
       return;
     }
-    try {
-      await addWantedItem({ customer_id: customerId, customer_name: customerName || null, product_id: null, product_name: name, unit: null, qty: 1, order_id: order?.id ?? null });
-      toast.success(t("اتضاف لقائمة مطلوب من العملاء"));
-      setPick("");
-    } catch {
-      toast.error(t("تعذر التسجيل"));
-    }
+    setItems((list) => [...list, { product_id: null, product_name: name, unit: "", qty: 1, price: 0, discount: 0, unit_factor: 1, total: 0 }]);
+    setPick("");
+    toast.success(t("اتضاف للطلبية — مش متوفر في المخزن"));
   };
 
   const save = async () => {
@@ -305,6 +403,7 @@ function OrderEditor({
         customer_phone: customerPhone,
         items,
         delivery_date: due || null,
+        sale_type: saleType,
         notes: notes.trim() || null,
       });
       toast.success(order ? t("تم تعديل الطلبية") : t("تم حفظ الطلبية"));
@@ -348,6 +447,13 @@ function OrderEditor({
             <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم، زي باقي التواريخ في البرنامج")}</p>
           </div>
           <div>
+            <p className="lbl">{t("نوع البيع")}</p>
+            <div className="flex gap-1.5">
+              <Button size="chip" variant={saleType === "cash" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSaleType("cash")}>{t("نقدي")}</Button>
+              <Button size="chip" variant={saleType === "credit" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSaleType("credit")}>{t("آجل")}</Button>
+            </div>
+          </div>
+          <div>
             <p className="lbl">{t("إضافة صنف")}</p>
             <Input value={pick} onChange={(e) => setPick(e.target.value)} placeholder={t("اسم أو كود الصنف")} />
             {found.length > 0 ? (
@@ -361,8 +467,8 @@ function OrderEditor({
               </div>
             ) : null}
             {pick.trim() ? (
-              <Button size="sm" variant="outline" className="mt-1 h-8 gap-1" onClick={() => void markMissing()}>
-                <PackageSearch className="size-3.5" /> {t("مش موجود — سجّله في مطلوب من العملاء")}
+              <Button size="sm" variant="outline" className="mt-1 h-8 gap-1 border-destructive/50 text-destructive" onClick={addMissing}>
+                <PackageSearch className="size-3.5" /> {t("مش موجود في المخزن — ضيفه للطلبية")}
               </Button>
             ) : null}
           </div>
@@ -380,6 +486,11 @@ function OrderEditor({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{it.product_name}</span>
                   {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} {formatMoney(last)}</span> : null}
+                  {waitingOnStock(it, productsById, productsByName) ? (
+                    <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-[10px] font-semibold text-destructive">{t("مش متوفر")}</span>
+                  ) : arrivedSinceTyped(it, productsById, productsByName) ? (
+                    <span className="mt-0.5 inline-block rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-semibold text-success">{t("اتوفر")}</span>
+                  ) : null}
                 </span>
                 {warn ? (
                   <span

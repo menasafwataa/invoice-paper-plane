@@ -4,7 +4,7 @@ import { interstitialAtBreak } from "@/lib/ads";
 import { openExternal } from "@/lib/native-bridge";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Camera, FileDown, Paperclip, Pencil, Plus, Printer, Sheet, Trash2 } from "lucide-react";
 import { expensesQuery, settingsQuery, receiptUrl, uploadReceipt } from "@/lib/data";
@@ -29,6 +29,10 @@ import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
+  validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
+    // A tap in the activity log lands here with the expense it wants opened.
+    focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "المصروفات — المندوب" },
@@ -61,6 +65,14 @@ function ExpensesPage() {
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
   const s = search.trim().toLowerCase();
   const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
+
+  // Coming from the activity log: open that expense instead of dropping him on a list.
+  const { focus } = Route.useSearch();
+  useEffect(() => {
+    if (!focus) return;
+    const found = expenses.find((e) => e.id === focus);
+    if (found) setEditing(found);
+  }, [focus, expenses]);
   const shownTotal = shown.reduce((sum, e) => sum + Number(e.amount), 0);
   const doc = () =>
     reportHtml(

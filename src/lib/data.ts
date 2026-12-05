@@ -1108,6 +1108,7 @@ export async function saveOrder(o: {
   items: InvoiceItem[];
   delivery_date: string | null;
   status?: Order["status"];
+  sale_type?: Order["sale_type"];
   notes: string | null;
 }): Promise<Order | null> {
   const payload: Record<string, unknown> = {
@@ -1119,10 +1120,17 @@ export async function saveOrder(o: {
     notes: o.notes,
   };
   if (o.status) payload["status"] = o.status;
-  const q = o.id
-    ? fromAny("orders").update(payload).eq("id", o.id)
-    : fromAny("orders").insert(payload);
-  const { data, error } = await q.select("*").maybeSingle();
+  if (o.sale_type) payload["sale_type"] = o.sale_type;
+  const write = () => {
+    const q = o.id ? fromAny("orders").update(payload).eq("id", o.id) : fromAny("orders").insert(payload);
+    return q.select("*").maybeSingle();
+  };
+  let { data, error } = await write();
+  // The sale-type column arrives with a migration; until it is run the order still saves, without it.
+  if (error && /sale_type/.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+    delete payload["sale_type"];
+    ({ data, error } = await write());
+  }
   if (error) throw error;
   return (data ?? null) as unknown as Order | null;
 }
@@ -1155,16 +1163,17 @@ export async function orderToInvoice(order: Order): Promise<Invoice> {
     total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
   }));
   const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
-  // The same default the sale screen starts with. نقدي or آجل is decided where it always is: when
-  // he taps دفع on the invoice that opens after this.
+  // The type is the order's own choice now: آجل stays آجل, نقدي is paid in full when it becomes a
+  // sale. Anything else (an order saved before this existed) falls back to نقدي.
+  const credit = order.sale_type === "credit";
   const payload: NewInvoice = {
-    invoice_type: "cash_sale",
+    invoice_type: credit ? "credit_sale" : "cash_sale",
     party_id: order.customer_id,
     party_name: order.customer_name ?? "",
     subtotal: total,
     discount: 0,
     total,
-    paid_amount: total,
+    paid_amount: credit ? 0 : total,
     notes: order.number ? `طلبية ${invoiceNo(order.number)}` : null,
   };
   const key = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `o-${Date.now()}`;

@@ -48,7 +48,6 @@ const ACTIONS = [
   { title: "مرتجع شراء", sub: "إرجاع لمورد", to: "/new-invoice", type: "purchase_return", icon: Redo2, tile: "bg-tile-8" },
   { title: "عرض سعر", sub: "يتحول لفاتورة بضغطة", to: "/quotations", icon: FileBadge, tile: "bg-tile-5" },
   { title: "طلبيات", sub: "طلبات العملاء بمواعيد التسليم", to: "/orders", icon: ClipboardList, tile: "bg-tile-4" },
-  { title: "مطلوب من العملاء", sub: "أصناف مطلوبة ومش موجودة", to: "/wanted", icon: PackageSearch, tile: "bg-tile-7" },
   { title: "زيارات اليوم", sub: "من اتزار ومن فاضل", to: "/visits", icon: MapPinCheck, tile: "bg-tile-9" },
   { title: "حركة الصنف", sub: "حركات الأصناف", to: "/product-movement", icon: MoveHorizontal, tile: "bg-tile-4" },
   { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },

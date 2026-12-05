@@ -139,6 +139,8 @@ export interface Order {
   items: InvoiceItem[];
   delivery_date: string | null;
   status: "open" | "done" | "canceled";
+  /** نقدي or آجل, decided on the order and carried into the invoice it becomes. */
+  sale_type?: "cash" | "credit" | null;
   notes: string | null;
   invoice_id: string | null;
   created_by?: string;

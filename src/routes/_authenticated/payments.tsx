@@ -39,8 +39,10 @@ const SORTS: Array<[PaySort, string]> = [
 ];
 
 export const Route = createFileRoute("/_authenticated/payments")({
-  validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined } => ({
+  validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined; focus?: string | undefined } => ({
     side: s["side"] === "in" || s["side"] === "out" ? s["side"] : undefined,
+    // A tap in the activity log lands here with the voucher it wants opened.
+    focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
   }),
   head: () => ({
     meta: [
@@ -77,6 +79,14 @@ function PaymentsPage() {
   useEffect(() => {
     if (sideParam) setSide(sideParam);
   }, [sideParam]);
+
+  // Coming from the activity log: open that voucher, whatever period the screen is showing.
+  const { focus } = Route.useSearch();
+  useEffect(() => {
+    if (!focus) return;
+    const found = payments.find((p) => p.id === focus);
+    if (found) setEditing(found);
+  }, [focus, payments]);
 
   const s = search.trim().toLowerCase();
   const win = periodWindow(period);
