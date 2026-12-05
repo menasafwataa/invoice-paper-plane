@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -47,6 +47,7 @@ function Orders() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Order | null>(null);
   const [open, setOpen] = useState(false);
@@ -66,6 +67,8 @@ function Orders() {
       await qc.invalidateQueries({ queryKey: ["orders"] });
       await qc.invalidateQueries();
       toast.success(t("اتعملت فاتورة {n}", { n: invoiceNo(inv.number) }));
+      // Opens like any other invoice, and the payment is recorded there with «دفع».
+      navigate({ to: "/invoice/$id", params: { id: inv.id } });
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : t("تعذر تحويل الطلبية"));
     } finally {
