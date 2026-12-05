@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes } from "react";
+import { useRef, useState, type InputHTMLAttributes } from "react";
 import { parseNumber, round2 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +26,14 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  */
 export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, className, ...rest }: Props) {
   const [text, setText] = useState<string | null>(null);
+  // A number changed from somewhere else (the line menu, a copy, a promotion) must show here even
+  // while the box still holds what he typed: otherwise the row keeps the old price on screen while
+  // the totals below it have already moved.
+  const lastValue = useRef(value);
+  if (lastValue.current !== value) {
+    lastValue.current = value;
+    if (text !== null) setText(null);
+  }
   // The box shows money and quantities the way the paper does: two decimals. A stored unit price can
   // carry more (164 over 6 kilos is 27.3333), and the raw number ran out of the cell and read as a
   // different figure. The number itself is untouched: only what he sees is rounded.
