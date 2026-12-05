@@ -1,0 +1,1 @@
+function e(e){return e.normalize(`NFKC`).replace(/[\u064B-\u065F\u0670\u0640]/g,``).replace(/[أإآٱ]/g,`ا`).replace(/ة/g,`ه`).replace(/ى/g,`ي`).replace(/\s+/g,` `).trim().toLowerCase()}function t(t,n){let r=e(n);if(!r)return;let i=t.filter(t=>e(t.name)===r);return i.length===1?i[0]:void 0}export{t as n,e as t};
