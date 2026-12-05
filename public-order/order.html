@@ -173,10 +173,16 @@
     }).join("");
   }
 
+  // الضغط على + أو - بيعدل الحقل نفسه من غير ما يعيد رسم القايمة، عشان الضغط السريع ما يضيعش
   document.addEventListener("click", function (e) {
     var inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
-    if (inc) { var a = inc.getAttribute("data-inc"); qty[a] = Math.min(100000, (qty[a] || 0) + 1); renderList(document.getElementById("q").value.trim()); update(); }
-    if (dec) { var b = dec.getAttribute("data-dec"); qty[b] = Math.max(0, (qty[b] || 0) - 1); renderList(document.getElementById("q").value.trim()); update(); }
+    if (!inc && !dec) return;
+    var id = (inc || dec).getAttribute(inc ? "data-inc" : "data-dec");
+    var next = inc ? Math.min(100000, (qty[id] || 0) + 1) : Math.max(0, (qty[id] || 0) - 1);
+    qty[id] = next;
+    var field = document.querySelector('[data-qty="' + id + '"]');
+    if (field) field.value = next || "";
+    update();
   });
 
   document.addEventListener("input", function (e) {
