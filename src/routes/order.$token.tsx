@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, latinDigits } from "@/lib/format";
 
 /**
  * صفحة الطلب العامة: العميل يفتح لينك الشركة من أي موبايل، من غير حساب ومن غير ما ينزّل البرنامج.
@@ -68,6 +68,8 @@ function PublicOrderPage() {
   );
 
   const total = lines.reduce((n, l) => n + (Number(l.price) || 0) * l.qty, 0);
+  // A dead button tells him nothing: name the one thing still missing, in order.
+  const missing = !lines.length ? "اختار الأصناف الأول" : !name.trim() ? "اكتب اسمك" : phone.replace(/[^0-9]/g, "").length < 8 ? "اكتب رقم موبايل صح" : "";
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -122,6 +124,20 @@ function PublicOrderPage() {
       </header>
 
       <div className="space-y-3 p-4">
+        <div className="space-y-2 rounded-xl border border-border bg-card p-3 shadow-card">
+          <div>
+            <Label htmlFor="po-name" className="text-xs font-bold">اسمك *</Label>
+            <Input id="po-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم المحل أو الشخص" />
+          </div>
+          <div>
+            <Label htmlFor="po-phone" className="text-xs font-bold">رقم الموبايل *</Label>
+            <Input id="po-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" />
+          </div>
+          <div>
+            <Label htmlFor="po-note" className="text-xs font-bold">ملاحظات</Label>
+            <Textarea id="po-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="أي حاجة تحب تقولها للمندوب" rows={2} />
+          </div>
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="دوّر على صنف" className="pe-9" />
@@ -136,7 +152,7 @@ function PublicOrderPage() {
               return (
                 <li key={i.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold">{i.name}</p>
+                    <p className="truncate text-sm font-bold">{latinDigits(i.name)}</p>
                     {/* الصفحة العامة من غير أسعار: الاسم والوحدة بس. السعر بيظهر لو الشركة فعّلت عرض الأسعار. */}
                     {i.unit || Number(i.price) > 0 ? (
                       <p className="text-xs text-muted-foreground">
@@ -182,20 +198,6 @@ function PublicOrderPage() {
           </ul>
         )}
 
-        <div className="space-y-2 rounded-xl border border-border bg-card p-3 shadow-card">
-          <div>
-            <Label htmlFor="po-name" className="text-xs font-bold">اسمك *</Label>
-            <Input id="po-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم المحل أو الشخص" />
-          </div>
-          <div>
-            <Label htmlFor="po-phone" className="text-xs font-bold">رقم الموبايل</Label>
-            <Input id="po-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" />
-          </div>
-          <div>
-            <Label htmlFor="po-note" className="text-xs font-bold">ملاحظات</Label>
-            <Textarea id="po-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="أي حاجة تحب تقولها للمندوب" rows={2} />
-          </div>
-        </div>
       </div>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-border bg-card p-3 shadow-card">
@@ -207,11 +209,12 @@ function PublicOrderPage() {
         <p className="mb-2 text-center text-xs text-muted-foreground">الأسعار هتتأكد مع المندوب</p>
         <Button
           className="w-full"
-          disabled={!lines.length || !name.trim() || submit.isPending}
+          disabled={!!missing || submit.isPending}
           onClick={() => submit.mutate()}
         >
           <ShoppingCart className="size-4" /> {submit.isPending ? "بنبعت…" : "ابعت الطلب"}
         </Button>
+        {missing ? <p className="mt-1.5 text-center text-xs text-muted-foreground">{missing}</p> : null}
       </div>
     </div>
   );

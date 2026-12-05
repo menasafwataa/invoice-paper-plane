@@ -64,6 +64,7 @@
     background: var(--primary); color: var(--primary-fg);
   }
   button.send:disabled { opacity: .5; }
+  .why { margin: 6px 0 0; font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
   .note { margin: 0 0 8px; font-size: 12px; color: var(--muted); text-align: center; }
   .err { color: var(--danger); font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 8px; }
   .center { min-height: 80vh; display: grid; place-items: center; text-align: center; padding: 24px; font-size: 14px; }
@@ -89,6 +90,7 @@
   <p class="note">الأسعار هتتأكد مع المندوب</p>
   <div class="err" id="err" hidden></div>
   <button class="send" id="send" disabled>ابعت الطلب</button>
+  <p class="why" id="why"></p>
 </footer>
 
 <script>
@@ -111,6 +113,7 @@
   var $count = document.getElementById("count");
   var $total = document.getElementById("total");
   var $send = document.getElementById("send");
+  var $why = document.getElementById("why");
   var $err = document.getElementById("err");
 
   function rpc(name, body) {
@@ -129,6 +132,12 @@
     return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
   }
 
+  /** الأرقام في الصفحة كلها لاتينية، حتى لو الاسم نفسه متسجل بأرقام عربية. */
+  function latin(s) {
+    return String(s == null ? "" : s).replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -145,12 +154,13 @@
       $app.innerHTML = '<div class="center">الشركة لسه مضافتش أصناف.</div>';
       return;
     }
-    var html = '<div class="card"><input id="q" placeholder="دوّر على صنف" /></div><ul id="list"></ul>' +
-      '<div class="card">' +
+    // الاسم والرقم فوق الأصناف: مع ١١ صنف كانوا بينزلوا تحت القايمة كلها ومحدش يلاقيهم.
+    var html = '<div class="card">' +
       '<label for="name">اسمك *</label><input id="name" placeholder="اسم المحل أو الشخص" />' +
-      '<label for="phone">رقم الموبايل</label><input id="phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" />' +
+      '<label for="phone">رقم الموبايل *</label><input id="phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" />' +
       '<label for="note">ملاحظات</label><textarea id="note" placeholder="أي حاجة تحب تقولها للمندوب"></textarea>' +
-      '</div>';
+      '</div>' +
+      '<div class="card"><input id="q" placeholder="دوّر على صنف" /></div><ul id="list"></ul>';
     $app.innerHTML = html;
     renderList("");
     document.getElementById("q").addEventListener("input", function (e) { renderList(e.target.value.trim()); });
@@ -170,8 +180,8 @@
       // مفيش أسعار في الصفحة العامة: الاسم والوحدة وبس. لو الشركة فعّلت الأسعار يوم من الأيام، بتظهر هنا.
       var price = SHOW_PRICES && Number(i.price) > 0 ? money(i.price) : "";
       return '<li class="item">' +
-        '<div class="txt"><div class="name">' + esc(i.name) + '</div>' + (i.unit || price ? '<div class="sub">' +
-        esc(i.unit || "") + (i.unit && price ? " · " : "") + price + '</div>' : '') + '</div>' +
+        '<div class="txt"><div class="name">' + esc(latin(i.name)) + '</div>' + (i.unit || price ? '<div class="sub">' +
+        esc(latin(i.unit || "")) + (i.unit && price ? " · " : "") + price + '</div>' : '') + '</div>' +
         '<div class="step"><button type="button" data-dec="' + i.id + '" aria-label="أقل">−</button>' +
         '<input inputmode="numeric" data-qty="' + i.id + '" value="' + (n || "") + '" aria-label="كمية ' + esc(i.name) + '" />' +
         '<button type="button" data-inc="' + i.id + '" aria-label="أكتر">+</button></div>' +
@@ -211,13 +221,29 @@
     // الإجمالي بيظهر بس لو الشركة بتوري أسعار؛ الأصل إن الصفحة من غير أي أرقام فلوس
     $total.textContent = SHOW_PRICES && total > 0 ? money(total) : "";
     var name = (document.getElementById("name") || {}).value || "";
-    $send.disabled = !l.length || !name.trim();
+    var phone = (document.getElementById("phone") || {}).value || "";
+    var missing = !l.length
+      ? "اختار الأصناف الأول"
+      : !name.trim()
+        ? "اكتب اسمك"
+        : !goodPhone(phone)
+          ? "اكتب رقم موبايل صح"
+          : "";
+    $send.disabled = !!missing;
+    if ($why) $why.textContent = missing;
+  }
+
+  /** A phone he can actually be called on: digits only, at least 8 of them. */
+  function goodPhone(v) {
+    var digits = String(v || "").replace(/[^0-9]/g, "");
+    return digits.length >= 8;
   }
 
   $send.addEventListener("click", function () {
     var l = lines();
     var name = (document.getElementById("name").value || "").trim();
-    if (!l.length || !name) return;
+    var phone = (document.getElementById("phone").value || "").trim();
+    if (!l.length || !name || !goodPhone(phone)) { update(); return; }
     $send.disabled = true;
     $send.textContent = "بنبعت…";
     $err.hidden = true;
