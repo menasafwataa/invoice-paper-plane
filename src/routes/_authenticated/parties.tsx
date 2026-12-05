@@ -1,7 +1,7 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -104,6 +104,8 @@ function PartiesPage() {
   const isSupplier = kind === "suppliers";
   // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
   const notLoaded = useNotLoaded(kind);
+  // لسه بتجيب؟ ما تقولش «مفيش حسابات» والبيانات المحلية بتتحمّل.
+  const listBusy = useIsFetching({ queryKey: [kind] }) > 0;
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   // الأرصدة بتتحسب هنا من نفس الداتا اللي كشف الحساب بيحسب منها: الفواتير والسندات، واللي لسه على
@@ -472,7 +474,7 @@ function PartiesPage() {
           );
         })}
         {list.length === 0 &&
-          (notLoaded ? (
+          (notLoaded || listBusy ? (
             <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
           ) : (
             <EmptyState>

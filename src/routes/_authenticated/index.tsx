@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   AlertTriangle,
@@ -46,7 +46,7 @@ import { balanceFromMap, dayKey } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
-import { usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -223,8 +223,12 @@ const ACTIONS = [
 
 function Home() {
   const { data: summary } = useSuspenseQuery(homeSummaryQuery());
-  const { data: recent } = useSuspenseQuery(recentInvoicesQuery());
-  const pending = usePendingInvoices();
+  // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
+  // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
+  // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
+  const allInvoices = useInvoicesWithPending();
+  const pendingInvoices = usePendingInvoices();
+  const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
   // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
   const products = useProductsWithPending();
@@ -280,7 +284,7 @@ function Home() {
     const todayKey = now.toDateString();
     let today = Number(summary.today_sales) || 0;
     let month = Number(summary.month_sales) || 0;
-    for (const i of pending) {
+    for (const i of pendingInvoices) {
       if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
       const d = new Date(i.created_at);
       const total = Number(i.total) || 0;
@@ -288,7 +292,7 @@ function Home() {
       if (d.getTime() >= monthStart) month += total;
     }
     return { today, month };
-  }, [summary, pending]);
+  }, [summary, pendingInvoices]);
 
   // The tiles show what is actually owed, the same figure the التحصيلات header shows: a party
   // that owes us is a receivable even when another party overpaid. The old net sum (credits
@@ -306,7 +310,13 @@ function Home() {
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
 
-  const invoices = useMemo(() => [...pending, ...recent].slice(0, 5), [pending, recent]);
+  const invoices = useMemo(
+    () =>
+      [...allInvoices]
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 5),
+    [allInvoices],
+  );
   const lowStock = products.filter(isLowStock).length;
 
   // Every tile opens the list its number was built from, on the same days.
@@ -511,7 +521,7 @@ function Home() {
             <span className="font-bold text-primary">{formatMoney(inv.total)}</span>
           </Link>
         ))}
-        {invoices.length === 0 &&
+        {invoices.length === 0 && !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
           ) : (

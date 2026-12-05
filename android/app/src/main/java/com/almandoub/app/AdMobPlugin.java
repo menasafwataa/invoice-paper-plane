@@ -11,6 +11,9 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -56,6 +59,9 @@ public class AdMobPlugin extends Plugin {
     private volatile AdView banner;
     /** The page asked for the banner; the view may still be on its way. */
     private volatile boolean wantBanner = false;
+    /** سياسة الإعلانات جاية من الويب (ترخيص مدفوع = مقفولة)، وبتطبق على إعلان فتح التطبيق كمان. */
+    private volatile boolean adsEnabled = true;
+    private static final String KEY_ADS_ENABLED = "adsEnabled";
     private InterstitialAd interstitial;
     private boolean loadingInterstitial = false;
     private final java.util.concurrent.atomic.AtomicBoolean appOpenScheduled =
@@ -65,6 +71,11 @@ public class AdMobPlugin extends Plugin {
     @Override
     public void load() {
         if (AdMobIds.APP_ID.isEmpty() || AdMobIds.BANNER_UNIT.isEmpty()) return;
+        try {
+            adsEnabled = prefs().getBoolean(KEY_ADS_ENABLED, true);
+        } catch (Throwable ignored) {
+            // الافتراضي: مسموح
+        }
         // Each ad stands on its own: a banner that cannot be built is no reason for the app-open ad
         // not to run, and none of them is a reason for the app not to start.
         try {
@@ -111,6 +122,7 @@ public class AdMobPlugin extends Plugin {
      */
     private void scheduleAppOpen() {
         if (AdMobIds.APP_OPEN_UNIT.isEmpty()) return;
+        if (!adsEnabled) return;
         if (!appOpenScheduled.compareAndSet(false, true)) return;
         try {
             final long shownAt = prefs().getLong(KEY_APP_OPEN_AT, 0L);
@@ -123,6 +135,7 @@ public class AdMobPlugin extends Plugin {
 
     private void loadAppOpen() {
         if (AdMobIds.APP_OPEN_UNIT.isEmpty()) return;
+        if (!adsEnabled) return;
         try {
             AppOpenAd.load(
                 getContext(),
@@ -202,6 +215,13 @@ public class AdMobPlugin extends Plugin {
                     view.setAdSize(anchoredSize());
                     view.setVisibility(wantBanner ? View.VISIBLE : View.GONE);
                     view.setBackgroundColor(0x00000000);
+                    // على أجهزة الـgesture navigation الشريط في آخر الشاشة: يسيب مساحة شريط النظام تحته.
+                    ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
+                        final androidx.core.graphics.Insets bars =
+                            insets.getInsets(WindowInsetsCompat.Type.systemBars());
+                        v.setPadding(0, 0, 0, bars.bottom);
+                        return insets;
+                    });
 
                     final LinearLayout column = new LinearLayout(getActivity());
                     column.setOrientation(LinearLayout.VERTICAL);
@@ -280,6 +300,28 @@ public class AdMobPlugin extends Plugin {
         }
     }
 
+    /** سياسة الإعلانات من الويب: نفس شرط الترخيص اللي بيحكم الشريط. */
+    @PluginMethod
+    public void setAdsEnabled(PluginCall call) {
+        final boolean enabled = call.getBoolean("enabled", true);
+        adsEnabled = enabled;
+        try {
+            prefs().edit().putBoolean(KEY_ADS_ENABLED, enabled).apply();
+        } catch (Throwable ignored) {
+            // السياسة هتتقرأ من الويب تاني في التشغيل الجاي
+        }
+        if (!enabled) {
+            wantBanner = false;
+            try {
+                final AdView view = banner;
+                if (view != null) getActivity().runOnUiThread(() -> view.setVisibility(View.GONE));
+            } catch (Throwable ignored) {
+                // مفيش شريط أصلًا
+            }
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void showBanner(PluginCall call) {
         wantBanner = true;
@@ -292,7 +334,16 @@ public class AdMobPlugin extends Plugin {
         } catch (Throwable ignored) {
             // the screen simply has no banner
         }
-        call.resolve();
+        final JSObject out = new JSObject();
+        try {
+            final AdView view = banner;
+            final float density = getActivity().getResources().getDisplayMetrics().density;
+            final int px = view != null && view.getHeight() > 0 ? view.getHeight() : Math.round(50 * density);
+            out.put("height", Math.round(px / density));
+        } catch (Throwable ignored) {
+            out.put("height", 50);
+        }
+        call.resolve(out);
     }
 
     @PluginMethod

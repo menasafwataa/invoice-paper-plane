@@ -26,7 +26,7 @@ import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
-import { adsTrialOn, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -122,6 +122,24 @@ function AppLayout() {
   useEffect(() => {
     setBannerScreen(unlocked === false ? "" : pathname);
   }, [pathname, unlocked]);
+
+  // سياسة الإعلانات مرة واحدة عند الفتح: نفس شرط الترخيص بيوصل للـnative، فإعلان فتح التطبيق
+  // ما يظهرش على جهاز الترخيص فيه شغال والشريط مخفي.
+  useEffect(() => {
+    applyAdsPolicy();
+  }, []);
+
+  // الطباعة نافذة نظام فوق التطبيق: الشريط يختفي وهي مفتوحة ويرجع بعدها.
+  useEffect(() => {
+    const hide = () => setBannerBlocked(true);
+    const back = () => setBannerBlocked(false);
+    window.addEventListener("beforeprint", hide);
+    window.addEventListener("afterprint", back);
+    return () => {
+      window.removeEventListener("beforeprint", hide);
+      window.removeEventListener("afterprint", back);
+    };
+  }, []);
 
   useEffect(() => {
     // A dialog over the list, or the keyboard for a field, takes the bottom of the screen. The banner

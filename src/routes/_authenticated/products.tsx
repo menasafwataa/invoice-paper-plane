@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
@@ -67,6 +67,7 @@ function ProductsPage() {
   const products = useProductsWithPending();
   const { data: serverProducts } = useSuspenseQuery(productsQuery());
   const notLoaded = useNotLoaded("products");
+  const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: cats } = useSuspenseQuery(categoriesQuery());
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
@@ -371,7 +372,7 @@ function ProductsPage() {
             </div>
           );
         })}
-        {list.length === 0 && (notLoaded ? (
+        {list.length === 0 && !listBusy && (notLoaded ? (
           <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
         ) : (
           <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
