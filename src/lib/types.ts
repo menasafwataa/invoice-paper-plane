@@ -218,6 +218,26 @@ export interface Payment {
   created_by?: string;
 }
 
+/** A customer's cheque: money later, not money now. Only «محصل» reaches the customer's balance. */
+export type ChequeStatus = "pending" | "collected" | "returned";
+
+export interface Cheque {
+  id: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  amount: number;
+  cheque_number: string | null;
+  bank: string | null;
+  due_date: string;
+  status: ChequeStatus;
+  collected_at?: string | null;
+  returned_at?: string | null;
+  payment_id?: string | null;
+  notes?: string | null;
+  created_at: string;
+  created_by?: string;
+}
+
 export interface Expense {
   id: string;
   description: string;
