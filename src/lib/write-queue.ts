@@ -188,6 +188,18 @@ export function replaceQueuedProduct(userId: string, id: string, payload: Parame
   return hit;
 }
 
+/**
+ * Throws away one queued write. For a row the server keeps refusing: it will never go through, and
+ * while it waits it is counted in every balance on the device.
+ */
+export function dropWrite(userId: string, qid: string): boolean {
+  const q = readWrites(userId);
+  const next = q.filter((w) => w.qid !== qid);
+  if (next.length === q.length) return false;
+  writeAll(userId, next);
+  return true;
+}
+
 /** Drops a queued item that was never sent (deleted before it went). Returns false when none was queued. */
 export function dropQueuedProduct(userId: string, id: string): boolean {
   const q = readWrites(userId);

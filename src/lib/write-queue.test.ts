@@ -31,7 +31,7 @@ vi.mock("./offline-cache", async () => {
   return { ...actual, lastUserId: async () => "u1" };
 });
 
-import { dropQueuedProduct, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
+import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
 
@@ -41,6 +41,19 @@ describe("write queue", () => {
     calls.length = 0;
     behaviour = "ok";
     Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+  });
+
+  it("throws away a write the server keeps refusing, so it stops counting in the balances", async () => {
+    behaviour = "network";
+    expect(await writeOrQueue(pay)).toBe("queued");
+    behaviour = "refuse";
+    const r = await flushWrites("u1", () => true);
+    expect(r.remaining).toBe(1);
+    expect(readWrites("u1")[0]!.lastError).toBeTruthy();
+    expect(dropWrite("u1", readWrites("u1")[0]!.qid)).toBe(true);
+    expect(readWrites("u1")).toHaveLength(0);
+    // Dropping something that is already gone is not an error.
+    expect(dropWrite("u1", "W-nope")).toBe(false);
   });
 
   it("saves straight away when online", async () => {

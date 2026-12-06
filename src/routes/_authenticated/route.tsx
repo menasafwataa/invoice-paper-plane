@@ -10,6 +10,7 @@ import { WarmProgress } from "@/components/app/WarmProgress";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
+import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
@@ -87,6 +88,7 @@ function AppLayout() {
   // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
+  const [showPendingWrites, setShowPendingWrites] = useState(false);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -373,13 +375,23 @@ function AppLayout() {
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       {(pending > 0 || pendingMoves > 0) && online && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
-          <span className="rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card">
+          <button
+            type="button"
+            className="pointer-events-auto rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card"
+            onClick={() => setShowPendingWrites(true)}
+          >
             {pending > 0 ? t("{n} فاتورة بانتظار الإرسال", { n: pending }) : ""}
             {pending > 0 && pendingMoves > 0 ? " • " : ""}
-            {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال", { n: pendingMoves }) : ""}
-          </span>
+            {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
+          </button>
         </div>
       )}
+      <PendingWritesDialog
+        userId={user.id}
+        open={showPendingWrites}
+        onOpenChange={setShowPendingWrites}
+        onChanged={() => setPendingMoves(readWrites(user.id).length)}
+      />
       {!online && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
           <span className="rounded-full bg-warning px-4 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card">

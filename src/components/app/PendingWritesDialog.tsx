@@ -1,0 +1,147 @@
+import { useEffect, useState } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
+
+/**
+ * What is still waiting on the device, and why.
+ *
+ * A voucher that never reached the server is counted in every balance on every screen: the phone
+ * shows a customer owing money the server has no record of. Until now the app only showed how many
+ * were waiting, never what they were or what the server said about them, so there was no way to
+ * find the stuck one or to get rid of it.
+ */
+export function PendingWritesDialog({
+  userId,
+  open,
+  onOpenChange,
+  onChanged,
+}: {
+  userId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChanged: () => void;
+}) {
+  const [rows, setRows] = useState<QueuedWrite[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const read = () => setRows(readWrites(userId));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [open, userId]);
+
+  const sendNow = async () => {
+    setBusy(true);
+    try {
+      await flushWrites(userId);
+    } finally {
+      setRows(readWrites(userId));
+      setBusy(false);
+      onChanged();
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t("حركات لسه ما وصلتش للسيرفر")}</DialogTitle>
+        </DialogHeader>
+        <p className="text-xs text-muted-foreground">
+          {t("الحركات دي محفوظة على الجهاز وبتتحسب في الأرصدة. لو واحدة منها مرفوضة من السيرفر، امسحها أو صحّحها.")}
+        </p>
+        <div className="mt-2 space-y-2">
+          {rows.map((w) => {
+            const info = describe(w);
+            return (
+              <div key={w.qid} className="rounded-lg border border-border bg-card p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold">{info.label}</p>
+                  {info.amount !== undefined && (
+                    <p className="text-xs font-bold">{formatMoney(info.amount)}</p>
+                  )}
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  {formatDateTime(new Date(w.createdAt).toISOString())}
+                  {w.attempts > 0 ? ` · ${t("محاولات {n}", { n: w.attempts })}` : ""}
+                </p>
+                {w.lastError && (
+                  <p className="mt-1 break-words text-[10px] text-destructive">{w.lastError}</p>
+                )}
+                <div className="mt-1.5 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      dropWrite(userId, w.qid);
+                      setRows(readWrites(userId));
+                      onChanged();
+                    }}
+                  >
+                    {t("امسح")}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          {rows.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
+        </div>
+        <div className="mt-3 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t("قفل")}
+          </Button>
+          <Button disabled={busy || rows.length === 0} onClick={() => void sendNow()}>
+            {t("أرسل الكل دلوقتي")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** One line a person can read: what it is, and how much money it moves if it moves any. */
+function describe(w: QueuedWrite): { label: string; amount?: number | undefined } {
+  switch (w.op) {
+    case "payment":
+      return { label: `${t("سند")} — ${w.args.party_name ?? ""}`, amount: Number(w.args.amount) };
+    case "payment_update":
+      return { label: t("تعديل سند"), amount: w.args.patch.amount };
+    case "payment_delete":
+      return { label: t("حذف سند") };
+    case "expense":
+      return { label: `${t("مصروف")} — ${w.args.description ?? ""}`, amount: Number(w.args.amount) };
+    case "expense_update":
+      return { label: t("تعديل مصروف"), amount: w.args.patch.amount };
+    case "expense_delete":
+      return { label: t("حذف مصروف") };
+    case "advance":
+      return {
+        label: w.args.kind === "give" ? t("تسليم عهدة") : t("تسوية عهدة"),
+        amount: Number(w.args.amount),
+      };
+    case "quotation":
+      return { label: t("عرض سعر") };
+    case "product":
+      return { label: `${t("صنف")} — ${w.args.payload.name ?? ""}` };
+    case "product_delete":
+      return { label: t("حذف صنف") };
+    case "party":
+      return { label: `${t("طرف")} — ${w.args.payload.name ?? ""}` };
+    case "party_delete":
+      return { label: t("حذف طرف") };
+    case "visit":
+      return { label: t("زيارة") };
+    case "invoice_delete":
+      return { label: t("حذف فاتورة") };
+    case "stock_count":
+      return { label: t("جرد صنف") };
+    case "warehouse":
+      return { label: `${t("مخزن")} — ${w.args.name}` };
+  }
+}
