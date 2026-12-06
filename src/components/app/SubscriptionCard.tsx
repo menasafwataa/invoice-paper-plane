@@ -182,7 +182,9 @@ export function SubscriptionCard() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        {/* The card is taller than a phone screen and the dialog has no height of its own, so it ran off
+            both edges with the page scroll locked and the code field unreachable. Same as the other dialogs. */}
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t("تفعيل النسخة المدفوعة")}</DialogTitle>
             <DialogDescription>
