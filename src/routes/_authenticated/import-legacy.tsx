@@ -29,6 +29,18 @@ const STAGE_LABELS: Record<RunProgress["stage"], string> = {
   done: "تم",
 };
 
+/** Which list is going up, so a number on screen has a name next to it. */
+const TARGET_LABELS: Record<string, string> = {
+  products: "الأصناف",
+  customers: "العملاء",
+  suppliers: "الموردين",
+  invoices: "الفواتير",
+  invoice_items: "بنود الفواتير",
+  payments: "المدفوعات",
+  zero_customers: "عملاء بدون رصيد",
+  zero_suppliers: "موردين بدون رصيد",
+};
+
 type Phase = "pick" | "parsing" | "review" | "running" | "done";
 
 function ImportLegacyPage() {
@@ -285,7 +297,10 @@ function ImportLegacyPage() {
           {progress && (
             <>
               <div className="flex justify-between text-sm">
-                <span>{STAGE_LABELS[progress.stage]}</span>
+                <span>
+                  {STAGE_LABELS[progress.stage]}
+                  {progress.target ? ` — ${TARGET_LABELS[progress.target] ?? ""}` : ""}
+                </span>
                 <span className="text-muted-foreground">{progress.done} / {progress.total}</span>
               </div>
               <Progress value={progress.total ? (progress.done / progress.total) * 100 : 0} />
