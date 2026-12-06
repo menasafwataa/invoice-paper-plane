@@ -19,17 +19,36 @@ import {
   daysLeft,
   deviceFingerprint,
   FEATURE_LABELS,
-  PAID_FEATURES,
   saveLicense,
   verifyCode,
 } from "@/lib/license";
 
 /**
+ * الميزات اللي بتتعرض في الكارت، بالترتيب. كلها متقفولة فعلًا في البرنامج — مفيش حاجة معروضة
+ * ومش متنفذة. النسخة التلقائية مش في PAID_FEATURES لأن قفلها isPaid() زي باقي المدفوع.
+ */
+const CARD_FEATURES: Array<{ title: string; sub: string }> = [
+  FEATURE_LABELS.publicOrderLink,
+  FEATURE_LABELS.multiUser,
+  FEATURE_LABELS.advancedReports,
+  FEATURE_LABELS.cheques,
+  FEATURE_LABELS.voice,
+  FEATURE_LABELS.noAds,
+  {
+    title: "النسخة الاحتياطية التلقائية",
+    sub: "نسخة كل يوم لوحدها — على الموبايل وعلى درايف",
+  },
+];
+
+/**
  * النسخة اللي على الجهاز: مجاني ولا مفعّلة، وإيه اللي فيها وإيه اللي مقفول.
  *
  * الميزات المدفوعة بتتعرض بالاسم وسبب القفل — مش بتتشال من الواجهة — لأن اللي مش شايفها مش هيعرف
- * إنها موجودة أصلًا. الطباعة والنسخ الاحتياطي والشيكات والصوت وكل حاجة تانية مفتوحة في المجاني
- * ومش مذكورة هنا خالص.
+ * إنها موجودة أصلًا. الكارت بيعرض الميزات اللي البرنامج بيمنعها فعلًا، وبالترتيب المتفق عليه.
+ * «تعدد الشركات والفروع» مش في القائمة: مفيش حاجة في البرنامج بتقفله، فبيتباع على غير حقيقة.
+ * الطباعة والنسخ اليدوي والمخزون وكل حاجة تانية مفتوحة في المجاني ومش مذكورة هنا خالص.
+ *
+ * مفيش سعر ولا عملة ولا «اشترك الآن»: التفعيل بكود زي ما هو.
  */
 export function SubscriptionCard() {
   const [license, setLicense] = useState(() => activeLicense());
@@ -99,8 +118,8 @@ export function SubscriptionCard() {
         </div>
 
         <div className="mt-3 space-y-1.5">
-          {PAID_FEATURES.map((f) => (
-            <div key={f} className="flex items-start gap-2 text-xs">
+          {CARD_FEATURES.map((f) => (
+            <div key={f.title} className="flex items-start gap-2 text-xs">
               <span
                 className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${license ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}
               >
@@ -108,10 +127,10 @@ export function SubscriptionCard() {
               </span>
               <span className="min-w-0">
                 <span className={license ? "font-semibold" : "font-semibold text-muted-foreground"}>
-                  {t(FEATURE_LABELS[f].title)}
+                  {t(f.title)}
                 </span>
                 <span className="block text-[11px] text-muted-foreground">
-                  {t(FEATURE_LABELS[f].sub)}
+                  {t(f.sub)}
                 </span>
               </span>
             </div>
