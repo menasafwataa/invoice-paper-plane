@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -66,7 +66,13 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
     // The cache is an optimisation: it must never be the reason a screen cannot open.
-    await withDeadline(hydrateOfflineCache(context.queryClient, user.id), 3000).catch(() => undefined);
+    // Which data the company is on now. A copy saved under a different epoch is data about a
+    // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
+    const epoch = await withDeadline(
+      context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
+      2500,
+    ).catch(() => null);
+    await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
     return { user };
   },
   component: AppLayout,
