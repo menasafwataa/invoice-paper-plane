@@ -12,6 +12,8 @@ export interface RunProgress {
   stage: "upload" | "commit" | "done";
   done: number;
   total: number;
+  /** Which list is going up right now, so the screen can name it instead of only counting. */
+  target?: Target;
 }
 
 interface RunState {
@@ -58,8 +60,51 @@ function describeError(where: string, err: unknown): Error {
   return new Error(parts.join(" — "));
 }
 
-function readState(storageKey: string, fingerprint: string): RunState {
-  try {
+/**
+ * Whether sending the same chunk again could work.
+ *
+ * A request that never got an answer, a 5xx, a 429 and a dropped connection are all worth another
+ * try. A refusal — bad data, a constraint, no permission, a bad token — gives the same answer every
+ * time and retrying it only keeps him waiting.
+ */
+export function isRetryable(error: unknown): boolean {
+  const e = error as { code?: string | number; status?: number; message?: string; name?: string } | null;
+  const code = String(e?.code ?? "");
+  // 08* connection exception, 53* insufficient resources, 57P* shutdown, 57014 statement timeout
+  if (/^(08|53|57P|57014)/.test(code)) return true;
+  // 22* data exception, 23* integrity, 42* syntax/permission: the same body fails the same way
+  if (/^(22|23|42)/.test(code)) return false;
+  const status = Number(e?.status ?? 0);
+  if (status === 429 || status >= 500) return true;
+  if (status >= 400) return false;
+  const msg = String(e?.message ?? "");
+  if (/failed to fetch|networkerror|network error|load failed|timeout|timed out|econn|enotfound|socket|offline/i.test(msg)) return true;
+  return e?.name === "TypeError";
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const UPLOAD_ATTEMPTS = 4;
+
+/** One chunk into the staging table, retried a few times with a growing pause between tries. */
+async function upsertChunk(row: Record<string, unknown>): Promise<void> {
+  let last: unknown = null;
+  for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt++) {
+    try {
+      const { error } = await fromAny("import_staging").upsert([row], { onConflict: "batch_id,target,seq" });
+      if (!error) return;
+      last = error;
+    } catch (e) {
+      // A dropped connection rejects instead of answering with an error; both mean "send it again".
+      last = e;
+    }
+    if (attempt === UPLOAD_ATTEMPTS || !isRetryable(last)) break;
+    await sleep(Math.min(1000 * 2 ** (attempt - 1), 8000));
+  }
+  throw describeError("رفع البيانات", last);
+}
+
+function readState(storageKey: string, fingerprint: string): RunState {  try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as (RunState & { v?: number }) | null;
     if (raw && raw.v === STORAGE_VERSION && raw.batchId && raw.fingerprint === fingerprint) {
       return { batchId: raw.batchId, fingerprint, uploaded: raw.uploaded ?? {} };
@@ -135,13 +180,18 @@ export async function runImport(
   };
   // The staging rows carry no ids of their own beyond the (batch, target, seq) key, so a chunk that
   // was interrupted is simply sent again.
+  //
+  // Small on purpose. The upload runs over a phone connection: one request per chunk, no parallel
+  // requests, and a request that dies takes the whole run with it unless it is small enough to send
+  // again cheaply. A line is ~200 bytes, so 300 lines is ~60 KB — a size that survives a dropped
+  // bar of signal, where the old 1500-line chunk (~300 KB) did not.
   const chunkSize: Record<Target, number> = {
-    products: 400,
-    customers: 400,
-    suppliers: 400,
-    invoices: 400,
-    invoice_items: 1500,
-    payments: 800,
+    products: 200,
+    customers: 200,
+    suppliers: 200,
+    invoices: 200,
+    invoice_items: 300,
+    payments: 300,
     zero_customers: 500,
     zero_suppliers: 500,
   };
@@ -159,21 +209,25 @@ export async function runImport(
       const startBatch = Math.floor(already / chunkSize[target]);
       for (let b = startBatch; b < batches.length; b++) {
         const batch = batches[b]!;
-        const { error } = await fromAny("import_staging").upsert(
-          [{
+        try {
+          await upsertChunk({
             batch_id: state.batchId,
             company_id: companyId,
             target,
             seq: b,
             payload: batch,
-          }],
-          { onConflict: "batch_id,target,seq" },
-        );
-        if (error) throw describeError("رفع البيانات", error);
+          });
+        } catch (e) {
+          // Say how far it got: the next attempt continues from here, it does not start over.
+          const done = Math.min(uploadedRows, totalRows);
+          throw new Error(
+            `${(e as Error)?.message ?? String(e)} — اترفع ${done} من ${totalRows} صف. اضغط استيراد تاني على نفس الملف وهيكمل من نفس المكان.`,
+          );
+        }
         uploadedRows += batch.length;
         state.uploaded[target] = Math.min((b + 1) * chunkSize[target], rows.length);
         saveState(storageKey, state);
-        onProgress({ stage: "upload", done: Math.min(uploadedRows, totalRows), total: totalRows });
+        onProgress({ stage: "upload", done: Math.min(uploadedRows, totalRows), total: totalRows, target });
       }
     }
 
