@@ -511,8 +511,14 @@ describe("a balance that is allowed to be shown", () => {
     expect(balancesTrusted({ map, withOpening: false }, "suppliers")).toBe(true);
   });
 
-  it("refuses to show a balance built from a party list saved on the device", () => {
+  it("refuses a number that mixes a live figure with a party list saved on the device", () => {
     markServedFromDevice("customers", 1700000000000);
     expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(false);
+  });
+
+  it("still shows the figure offline, when both parts come from the saved copy", () => {
+    markServedFromDevice("customers", 1700000000000);
+    markServedFromDevice("party_balances", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(true);
   });
 });

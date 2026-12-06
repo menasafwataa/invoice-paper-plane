@@ -115,8 +115,15 @@ export function displayedBalance(
  * than a number made of one fresh part and one stale part.
  */
 export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boolean {
+  // One source: the server figure already carries the opening balance, so a saved copy of it is a
+  // whole saved figure and can always be shown (the banner says it is one).
   if (balances.withOpening) return true;
-  return servedSavedAt(kind) === undefined;
+  // Two sources. They may be shown together only when they are equally fresh: both from the
+  // server, or both from the saved copy - which is the normal offline case, and it is exactly what
+  // the screen did before. What is refused is one live part and one stale part in the same number.
+  const listIsCopy = servedSavedAt(kind) !== undefined;
+  const balanceIsCopy = servedSavedAt("party_balances") !== undefined;
+  return listIsCopy === balanceIsCopy;
 }
 
 export interface StatementRow {
