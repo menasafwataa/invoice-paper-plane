@@ -19,6 +19,7 @@ import {
 import { belowCostLines } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
+import { activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo } from "./format";
 import type {
   ActivityEntry,
@@ -1053,25 +1054,75 @@ export const invoiceQuery = (id: string) =>
     },
   });
 
+/**
+ * The fields that belong to the company rather than to the person: two companies on one account
+ * print two different store names, currencies and logos. Everything else (the app PIN, the rep's own
+ * name, the language, the lock timeout) stays with the user.
+ */
+const COMPANY_SETTING_FIELDS = [
+  "store_name",
+  "phone",
+  "address",
+  "currency",
+  "currency_code",
+  "whatsapp_country_code",
+  "pricing_mode",
+  "invoice_footer",
+  "logo_path",
+] as const;
+
+/** Company settings that always win when present, even when they are empty. */
+const COMPANY_ALWAYS_FIELDS = ["currency", "pricing_mode", "whatsapp_country_code"] as const;
+
 export const settingsQuery = () =>
   queryOptions({
-    queryKey: ["settings"],
+    // Keyed by company: switching company must never hand a screen the other company's currency.
+    queryKey: ["settings", activeCompanyId() ?? "none"],
     queryFn: () =>
       withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;
-        if (data) {
-          // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
-          void warmLogo((data as AppSettings).logo_path);
-          return data as AppSettings;
+        let mine = data as AppSettings | null;
+        if (!mine) {
+          const { data: created, error: insErr } = await supabase
+            .from("app_settings")
+            .insert({})
+            .select("*")
+            .single();
+          if (insErr) throw insErr;
+          mine = created as AppSettings;
         }
-        const { data: created, error: insErr } = await supabase
-          .from("app_settings")
-          .insert({})
+        const cid = activeCompanyId();
+        if (!cid) {
+          void warmLogo(mine.logo_path);
+          return mine;
+        }
+        const { data: co } = await fromAny("company_settings")
           .select("*")
-          .single();
-        if (insErr) throw insErr;
-        return created as AppSettings;
+          .eq("company_id", cid)
+          .maybeSingle();
+        let company = co as Record<string, unknown> | null;
+        if (!company) {
+          // A company created before this table existed: seed it from what the person already had,
+          // so the first open of a new company does not show an empty store name.
+          const { data: made } = await fromAny("company_settings")
+            .insert({ company_id: cid, store_name: mine.store_name ?? "" })
+            .select("*")
+            .maybeSingle();
+          company = (made as Record<string, unknown> | null) ?? null;
+        }
+        const merged = { ...mine } as AppSettings;
+        if (company) {
+          for (const k of COMPANY_SETTING_FIELDS) {
+            const v = company[k];
+            if (v === null || v === undefined) continue;
+            if (typeof v === "string" && v === "" && !(COMPANY_ALWAYS_FIELDS as readonly string[]).includes(k)) continue;
+            (merged as unknown as Record<string, unknown>)[k] = v;
+          }
+        }
+        // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
+        void warmLogo(merged.logo_path);
+        return merged;
       }),
   });
 
@@ -1081,9 +1132,28 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>)
   const { data: s } = await supabase.auth.getSession();
   const user = s.session?.user ?? (await supabase.auth.getUser()).data.user;
   if (!user) throw new Error("not signed in");
-  // fromAny: logo_path is newer than the generated Database types.
-  const { error } = await fromAny("app_settings").update(patch).eq("user_id", user.id);
-  if (error) throw error;
+
+  const companyPatch: Record<string, unknown> = {};
+  const userPatch: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if ((COMPANY_SETTING_FIELDS as readonly string[]).includes(k)) companyPatch[k] = v;
+    else userPatch[k] = v;
+  }
+
+  if (Object.keys(userPatch).length > 0) {
+    // fromAny: logo_path is newer than the generated Database types.
+    const { error } = await fromAny("app_settings").update(userPatch).eq("user_id", user.id);
+    if (error) throw error;
+  }
+
+  const cid = activeCompanyId();
+  if (cid && Object.keys(companyPatch).length > 0) {
+    const { error } = await fromAny("company_settings").upsert(
+      { company_id: cid, ...companyPatch },
+      { onConflict: "company_id" },
+    );
+    if (error) throw error;
+  }
 }
 
 export interface NewInvoice {
