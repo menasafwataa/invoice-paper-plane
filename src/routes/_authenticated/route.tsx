@@ -21,7 +21,7 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
+import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -73,6 +73,9 @@ export const Route = createFileRoute("/_authenticated")({
       2500,
     ).catch(() => null);
     await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
+    // What is on the device now was either just checked against the epoch or not: record which, so
+    // a screen showing a saved figure knows whether it can print it or has to show «—».
+    recordCopyFreshness(user.id, epoch ?? null);
     return { user };
   },
   component: AppLayout,

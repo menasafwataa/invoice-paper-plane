@@ -1,4 +1,4 @@
-import { servedSavedAt } from "./offline-cache";
+import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
 import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
@@ -145,11 +145,11 @@ export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boole
   if (balancesCopy !== listCopy) return false;
   // Both from the server: always show.
   if (!balancesCopy) return true;
-  // Both from the copy. Fine when the figure already carries the opening balance (one whole saved
-  // figure, and the banner says it is a copy). Not fine when the opening balance still has to be
-  // added from that same copy: a saved list can predate a reset that zeroed those opening balances,
-  // and adding them back is how a zero balance came back as -39,765.
-  return balances.withOpening;
+  // Both from the copy, and the figure carries its own opening balance: one whole saved figure. It
+  // may be printed only when the copy was proven this start to be about the company's current data.
+  // A copy written before the import carries the pre-import opening balances and looks exactly like
+  // a current one otherwise - that is the -2,099,287 on his screen.
+  return balances.withOpening && savedCopyProvablyCurrent();
 }
 
 export interface StatementRow {
