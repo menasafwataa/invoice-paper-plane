@@ -14,44 +14,66 @@ type CapacitorBridge = {
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
 };
 
-const TRIAL_KEY = "ads-trial";
+/**
+ * إعلانات للتجربة: مفتاح وقت البناء وبس (VITE_ADS_TRIAL=1). مفيش زرار للمستخدم يطفي بيه الإعلانات،
+ * ولا حاجة محفوظة على الجهاز تقدر تفتحها. النسخة اللي بتتوزّع بتتبني من غير المفتاح ده، فبتشوف الإعلانات
+ * الحقيقية دايمًا؛ ومطور بيبني نسخة تجربة لما يحتاج يتأكد إن الشريط بيظهر.
+ */
+const TRIAL = import.meta.env["VITE_ADS_TRIAL"] === "1";
 
-/** إظهار الإعلانات للتجربة: صاحب جهاز مفعّل يشوف الإعلانات زي أي جهاز تاني عشان يتأكد إنها شغالة. */
 export function adsTrialOn(): boolean {
-  try {
-    return localStorage.getItem(TRIAL_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return TRIAL;
 }
 
 /** تشغيل/قفل «إعلانات للتجربة». بيأثر في اللحظة، من غير ما يحتاج إعادة تشغيل. */
-export function setAdsTrial(on: boolean): void {
+/** سياسة الإعلانات للـnative: نفس شرط الترخيص اللي بيحكم الشريط، عشان إعلان فتح التطبيق ما يخالفوش. */
+export function applyAdsPolicy(): void {
+  const cap = bridge();
+  if (!cap?.nativePromise) return;
   try {
-    localStorage.setItem(TRIAL_KEY, on ? "1" : "0");
+    void cap.nativePromise("AdMob", "setAdsEnabled", { enabled: adsAllowed() }).catch(() => undefined);
   } catch {
-    /* مساحة مش متاحة: الإعداد بيرجع لحالته القديمة، ومفيش حاجة بتتعطل */
+    /* مش مشكلة: الإعلان مش سبب لفشل شاشة */
   }
-  shown = false;
-  sync();
 }
 
-function ads(): CapacitorBridge | undefined {
-  // A paid licence removes the ads: that is one of the things the subscription buys, so the whole
-  // ad path stops at the door rather than hiding a banner that was already loaded.
-  if (isPaid() && !adsTrialOn()) return undefined;
+/** الجسر لوحده، من غير أي شرط ترخيص: محتاجين نوصل للـnative عشان نقوله الإعلانات مقفولة كمان. */
+function bridge(): CapacitorBridge | undefined {
   if (!isNativeApp()) return undefined;
   const cap = (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
   return typeof cap?.nativePromise === "function" ? cap : undefined;
 }
 
-function call(method: string): void {
+/** الإعلانات مسموحة؟ الترخيص المدفوع بيقفلها، إلا لو صاحب الجهاز شغّل وضع التجربة. */
+function adsAllowed(): boolean {
+  return !(isPaid() && !adsTrialOn());
+}
+
+function ads(): CapacitorBridge | undefined {
+  // A paid licence removes the ads: that is one of the things the subscription buys, so the whole
+  // ad path stops at the door rather than hiding a banner that was already loaded.
+  if (!adsAllowed()) return undefined;
+  return bridge();
+}
+
+function call(method: string, then?: (value: unknown) => void): void {
   const cap = ads();
   if (!cap?.nativePromise) return;
   try {
-    void cap.nativePromise("AdMob", method, {}).catch(() => undefined);
+    void cap.nativePromise("AdMob", method, {}).then((v) => then?.(v)).catch(() => undefined);
   } catch {
     /* an ad is never a reason to fail the screen that asked for it */
+  }
+}
+
+/** الشريط بيقول طوله بالسنتيمتر المنطقي، فالويب يعرف يسيب نفس المسافة لو احتاجها. */
+function applyBannerHeight(value: unknown): void {
+  try {
+    const height = Number((value as { height?: number } | null)?.height ?? 0);
+    if (!Number.isFinite(height) || height <= 0) return;
+    document.documentElement.style.setProperty("--banner-h", `${Math.round(height)}px`);
+  } catch {
+    /* القياس مش ضروري: الشريط محجوز في الـnative على أي حال */
   }
 }
 
@@ -67,19 +89,20 @@ let shown = false;
  * which screen it is, but what is open on it. The empty path is the lock screen, which has nothing
  * to sell against.
  */
-/** الشاشات اللي ممنوع يظهر فيها إعلان: كتابة فاتورة، فاتورة محفوظة، كشف حساب، صفحة طلب. */
-const NEVER_ON = ["/new-invoice", "/invoice/", "/statement/", "/order/"];
-
+/**
+ * الإعلان بيظهر على كل الشاشات (قرار صاحب الحساب)، ما عدا شاشة القفل: "" معناها التطبيق مقفول
+ * ومفيش حاجة تتعلن جنبها. الشريط نفسه مش فوق المحتوى أصلًا، لأنه بيتحط تحت الـWebView فالويب بيفضل
+ * أقصر بمقداره.
+ */
 function onBannerScreen(pathname: string): boolean {
-  if (pathname === "") return false;
-  return !NEVER_ON.some((p) => pathname.startsWith(p));
+  return pathname !== "";
 }
 
 function sync(): void {
   const want = onBannerScreen(screen) && !blocked;
   if (want === shown) return;
   shown = want;
-  call(want ? "showBanner" : "hideBanner");
+  call(want ? "showBanner" : "hideBanner", want ? applyBannerHeight : undefined);
   // The strip sits outside the page: this class is what keeps the last row of buttons a finger's
   // width away from it, so a tap meant for "دفع" cannot land on the ad.
   document.body.classList.toggle("banner-on", want);

@@ -26,7 +26,7 @@ import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
-import { adsTrialOn, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -123,6 +123,24 @@ function AppLayout() {
   useEffect(() => {
     setBannerScreen(unlocked === false ? "" : pathname);
   }, [pathname, unlocked]);
+
+  // سياسة الإعلانات مرة واحدة عند الفتح: نفس شرط الترخيص بيوصل للـnative، فإعلان فتح التطبيق
+  // ما يظهرش على جهاز الترخيص فيه شغال والشريط مخفي.
+  useEffect(() => {
+    applyAdsPolicy();
+  }, []);
+
+  // الطباعة نافذة نظام فوق التطبيق: الشريط يختفي وهي مفتوحة ويرجع بعدها.
+  useEffect(() => {
+    const hide = () => setBannerBlocked(true);
+    const back = () => setBannerBlocked(false);
+    window.addEventListener("beforeprint", hide);
+    window.addEventListener("afterprint", back);
+    return () => {
+      window.removeEventListener("beforeprint", hide);
+      window.removeEventListener("afterprint", back);
+    };
+  }, []);
 
   useEffect(() => {
     // A dialog over the list, or the keyboard for a field, takes the bottom of the screen. The banner
@@ -339,12 +357,12 @@ function AppLayout() {
     <div className="mx-auto min-h-screen max-w-lg px-4">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="sticky top-0 z-30 bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
       <ActiveSessionGuard />
-      <main className={showTabs ? "pb-24" : "pb-6"}>
+      <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
         <StaleDataBanner />
         <SyncChip />
         <WarmProgress />

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Building2,
@@ -10,6 +10,7 @@ import {
   Headset,
   Info,
   MessageCircle,
+  Facebook,
   SlidersHorizontal,
   ClipboardList,
   Lock,
@@ -35,6 +36,7 @@ import {
   logoUrl,
   saveSettings,
   setNotifyThresholds,
+  installStatsQuery,
   settingsQuery,
   teamQuery,
   uploadLogo,
@@ -60,25 +62,28 @@ import {
 import { rawbtSupported } from "@/lib/rawbt";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
 import { openWhatsapp } from "@/lib/share";
+import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
 import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
+// صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
+const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatDateLong } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
-import { adsTrialOn, setAdsTrial } from "@/lib/ads";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -259,73 +264,6 @@ function NotifySection() {
 }
 
 
-/** الأجهزة: كارت واضح مش سطر مخفي — الأرقام اللي بقت في قاعدة البيانات بعد ملف install-stats. */
-function DevicesSection() {
-  const { data } = useQuery(teamQuery());
-  const me = data?.me ?? null;
-  if (!me || (me.role !== "owner" && me.role !== "manager")) return null;
-  return (
-    <Link to="/install-stats" className="block">
-      <Section
-        icon={<MonitorSmartphone className="size-5 text-info" />}
-        title={t("الأجهزة")}
-        hint={t("الأجهزة اللي فتحت البرنامج، إصدار كل واحد، وآخر مرة فتح")}
-      >
-        <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
-          {t("افتح شاشة الأجهزة")} <ChevronLeft className="size-4" />
-        </span>
-      </Section>
-    </Link>
-  );
-}
-
-/** لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب. */
-function OrderLinkSection() {
-  const { data } = useQuery(teamQuery());
-  const token = data?.company?.public_order_token ?? null;
-  const link = publicOrderLink(token);
-  const [copied, setCopied] = useState(false);
-  if (!link || !featureUnlocked("publicOrderLink")) return null;
-
-  const message = `${t("اطلب من")} ${data?.company?.name ?? ""}: ${link}`;
-
-  return (
-    <Section
-      icon={<Link2 className="size-5 text-primary" />}
-      title={t("لينك الطلب للعميل")}
-      hint={t("العميل يفتحه من أي موبايل، يختار الأصناف ويبعت طلبه — من غير حساب ومن غير ما ينزّل البرنامج")}
-    >
-      <p className="select-all break-all rounded-lg border border-border bg-muted/40 p-2 text-xs" dir="ltr">
-        {link}
-      </p>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <Button
-          variant="outline"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(link);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            } catch {
-              toast.error(t("مقدرتش أنسخ — اضغط على اللينك وانسخه بإيدك"));
-            }
-          }}
-        >
-          {copied ? t("اتنسخ") : t("انسخ اللينك")}
-        </Button>
-        <Button variant="outline" onClick={() => openWhatsapp("", message)}>
-          {t("ابعته واتساب")}
-        </Button>
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {PUBLIC_ORDER_LIVE
-          ? t("الطلب بيوصلك في شاشة الطلبيات، ومش بيأثر على المخزون ولا على رصيد العميل لحد ما تحوّله فاتورة.")
-          : t("اللينك ده هيفتح للعملاء بعد ما ننشر الصفحة العامة — خطوة واحدة لسه، وبعدها يشتغل على طول.")}
-      </p>
-    </Section>
-  );
-}
-
 function SettingsPage() {
   const { data: s } = useSuspenseQuery(settingsQuery());
   const { user } = Route.useRouteContext();
@@ -334,8 +272,6 @@ function SettingsPage() {
   const signOut = useSignOut();
   // Every field read from the row has a fallback: a row written by an older version, or one the
   // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
-  // إعلانات للتجربة: على جهاز مفعّل الإعلانات مقفولة، والزرار ده بيوريها عشان يتأكد إنها شغالة.
-  const [adsTrial, setAdsTrialState] = useState(() => adsTrialOn());
   const { data: adsTeam } = useQuery(teamQuery());
   const isOwner = adsTeam?.me?.role === "owner";
   const [storeName, setStoreName] = useState(s.store_name ?? "");
@@ -373,6 +309,25 @@ function SettingsPage() {
   const build = buildInfo();
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
+  // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
+  // الحساب على device_id مختلف، مش على عدد الصفوف، عشان الجهاز اللي اتحدّث ما يتعدّش مرتين.
+  // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
+  const canSeeDevices = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
+  const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
+  // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
+  // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.
+  const deviceStats = useMemo(() => {
+    if (!installRows || installRows.length === 0) return null;
+    const devices = new Set<string>();
+    const versions = new Set<string>();
+    let lastOpen = "";
+    for (const r of installRows) {
+      devices.add(r.device_id);
+      versions.add(r.app_version || "—");
+      if (r.last_seen_at > lastOpen) lastOpen = r.last_seen_at;
+    }
+    return { devices: devices.size, versions: versions.size, lastOpen: lastOpen || null };
+  }, [installRows]);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
@@ -608,27 +563,6 @@ function SettingsPage() {
             hint={t("إيه المتاح في المجاني وإيه اللي بيتفتح بالدفع")}
           >
             <SubscriptionCard />
-            {isOwner && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border p-3">
-              <div className="min-w-0">
-                <p className="text-sm font-bold">{t("إظهار الإعلانات للتجربة")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("تشغيلها بيوري الإعلانات على جهاز مفعّل، عشان تتأكد بعينك إنها شغالة")}
-                </p>
-              </div>
-              <Button
-                variant={adsTrial ? "default" : "outline"}
-                onClick={() => {
-                  const next = !adsTrial;
-                  setAdsTrial(next);
-                  setAdsTrialState(next);
-                  toast.success(next ? t("الإعلانات شغالة دلوقتي") : t("الإعلانات مقفولة"));
-                }}
-              >
-                {adsTrial ? t("شغالة") : t("مقفولة")}
-              </Button>
-            </div>
-            )}
           </Section>
         )}
 
@@ -793,9 +727,8 @@ function SettingsPage() {
               </Link>
             </Section>
 
-            <DevicesSection />
 
-            <OrderLinkSection />
+            <OrderLinkCard />
 
             <TeamSection />
 
@@ -1028,17 +961,26 @@ function SettingsPage() {
             <Section
               icon={<Headset className="size-5 text-primary" />}
               title={t("الدعم الفني")}
-              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا واتساب")}
+              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا على واتساب أو فيسبوك")}
             >
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() =>
-                  openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
-                }
-              >
-                <MessageCircle /> {t("تواصل واتساب")}
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
+                  }
+                >
+                  <MessageCircle /> {t("واتساب")}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => openExternal(FACEBOOK_PAGE)}
+                >
+                  <Facebook /> {t("فيسبوك")}
+                </Button>
+              </div>
             </Section>
 
             <Section
@@ -1090,6 +1032,28 @@ function SettingsPage() {
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
                 </div>
+                {deviceStats && (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{t("الأجهزة")}</span>
+                      <span className="text-xs tabular-nums" dir="ltr">
+                        {deviceStats.devices}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{t("الإصدارات")}</span>
+                      <span className="text-xs tabular-nums" dir="ltr">
+                        {deviceStats.versions}
+                      </span>
+                    </div>
+                    {deviceStats.lastOpen && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground">{t("آخر فتح")}</span>
+                        <span className="text-xs">{formatDateLong(deviceStats.lastOpen)}</span>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </Section>
           </>

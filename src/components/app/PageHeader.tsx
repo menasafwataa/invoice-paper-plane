@@ -3,10 +3,26 @@ import { useRouter } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { t } from "@/lib/i18n";
 
-export function PageHeader({ title, back, actions, subtitle }: { title: string; back?: boolean; actions?: ReactNode; subtitle?: ReactNode }) {
+export function PageHeader({
+  title,
+  back,
+  actions,
+  subtitle,
+  stackActions,
+}: {
+  title: string;
+  back?: boolean;
+  actions?: ReactNode;
+  subtitle?: ReactNode;
+  /**
+   * الأزرار تنزل سطر تحت العنوان. بيتستخدم في الشاشات اللي فيها رجوع + أزرار كتير + زرار بكلام:
+   * على عرض الموبايل مفيش مكان للاتنين في سطر واحد، والعنوان كان بيتقص لـ«ال...».
+   */
+  stackActions?: boolean;
+}) {
   const router = useRouter();
   return (
-    <header className="sticky top-0 z-20 -mx-4 mb-3 flex items-center gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
+    <header className="sticky top-0 z-20 -mx-4 mb-3 flex flex-wrap items-center gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
       {back && (
         <button
           type="button"
@@ -21,7 +37,10 @@ export function PageHeader({ title, back, actions, subtitle }: { title: string; 
         <h1 className="truncate text-xl font-bold leading-tight">{title}</h1>
         {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
       </div>
-      {actions}
+      {actions && !stackActions && actions}
+      {actions && stackActions && (
+        <div className="flex w-full flex-wrap items-center gap-1.5 pt-0.5">{actions}</div>
+      )}
     </header>
   );
 }

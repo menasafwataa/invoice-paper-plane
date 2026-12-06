@@ -84,6 +84,18 @@ function Reports() {
   // counts only the invoices themselves.
   const r = buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, new Date(), payments, win);
   const netSales = r.sales - r.returns;
+  // المشتريات بتتحسب من كل الفواتير، مش من المفلتر: تاب المبيعات بيعرض البلاطة، ولازم تقول الرقم
+  // الحقيقي بدل صفر دايمًا (فاتورة الشراء مش من عالم تاب المبيعات).
+  const allPurchases = useMemo(
+    () =>
+      allInvoices.reduce((sum, i) => {
+        if (i.invoice_type === "purchase") return sum + (Number(i.total) || 0);
+        if (i.invoice_type === "purchase_return") return sum - (Number(i.total) || 0);
+        return sum;
+      }, 0),
+    [allInvoices],
+  );
+  const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase").length;
   const purchaseReturns = invoices.filter((i) => i.invoice_type === "purchase_return").reduce((sum, i) => sum + Number(i.total), 0);
 
@@ -133,7 +145,7 @@ function Reports() {
         [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
-        [t("عدد الفواتير"), String(r.count)],
+        [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
       ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
@@ -164,7 +176,7 @@ function Reports() {
       t("المبيعات: {v0}\nالمرتجعات: {v1}\nصافي المبيعات: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
       t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
       t("تحصيلات من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
-      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد الفواتير: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
+      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
       (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
     );
@@ -186,7 +198,7 @@ function Reports() {
     { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
     { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
-    { label: t("المشتريات"), value: r.purchases, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
+    { label: t("المشتريات"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
     { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
     { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
     { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" } },

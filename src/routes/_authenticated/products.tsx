@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
@@ -67,6 +67,7 @@ function ProductsPage() {
   const products = useProductsWithPending();
   const { data: serverProducts } = useSuspenseQuery(productsQuery());
   const notLoaded = useNotLoaded("products");
+  const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: cats } = useSuspenseQuery(categoriesQuery());
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
@@ -285,21 +286,22 @@ function ProductsPage() {
       <PageHeader
         back
         title={t("الأصناف")}
+        stackActions
         actions={
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5">
+            <Button onClick={() => openNew()} className="flex-1"><Plus />  {t("صنف جديد")}</Button>
             <Button
               size="icon"
               variant={picking ? "default" : "outline"}
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("تحديد أصناف")}
               onClick={() => { setPicking((v) => !v); setSelected([]); }}
             >
               <CheckSquare className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button onClick={() => openNew()}><Plus />  {t("صنف جديد")}</Button>
           </div>
         }
       />
@@ -310,16 +312,17 @@ function ProductsPage() {
         trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
       />
       <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
-        {[{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
-          <button
-            key={c.id || "all"}
-            type="button"
-            onClick={() => setCat(c.id)}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
-          >
-            {c.name}
-          </button>
-        ))}
+        {cats.length > 0 &&
+          [{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
+            <button
+              key={c.id || "all"}
+              type="button"
+              onClick={() => setCat(c.id)}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
+            >
+              {c.name}
+            </button>
+          ))}
         <button
           type="button"
           onClick={() => setCatManager(true)}
@@ -371,7 +374,7 @@ function ProductsPage() {
             </div>
           );
         })}
-        {list.length === 0 && (notLoaded ? (
+        {list.length === 0 && !listBusy && (notLoaded ? (
           <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
         ) : (
           <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>

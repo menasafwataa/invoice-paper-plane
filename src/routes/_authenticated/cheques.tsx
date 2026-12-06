@@ -58,6 +58,13 @@ function dayLabel(key: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** لون شارة حالة الشيك: نفس عيلة ألوان شارات الفواتير، والأبيض فوقهم كلهم. */
+const CHEQUE_BADGE: Record<Cheque["status"], string> = {
+  pending: "bg-badge-cheque-pending",
+  collected: "bg-badge-cheque-collected",
+  returned: "bg-badge-cheque-returned",
+};
+
 type Filter = "all" | "pending" | "collected" | "returned";
 
 const FILTERS: Array<{ key: Filter; label: string }> = [
@@ -214,12 +221,17 @@ function ChequesLoaded() {
               {c.cheque_number ? `${t("شيك")} ${c.cheque_number}` : t("بدون رقم")}
               {c.bank ? ` · ${c.bank}` : ""}
             </p>
+            <span className={`mt-1 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${CHEQUE_BADGE[c.status]}`}>
+              {c.status === "pending" ? t("تحت التحصيل") : c.status === "collected" ? t("محصل") : t("مرتجع")}
+            </span>
           </div>
           <div className="text-end">
             <p className="text-sm font-bold tabular-nums">{formatMoney(Number(c.amount))}</p>
-            <p className={`mt-0.5 text-[11px] ${late > 0 ? "font-bold text-destructive" : "text-muted-foreground"}`}>
-              {c.status === "pending" ? (late > 0 ? t("متأخر {n} يوم", { n: late }) : dayLabel(c.due_date)) : c.status === "collected" ? t("اتحصل") : t("مرتجع")}
-            </p>
+            {late > 0 ? (
+              <p className="mt-0.5 text-[11px] font-bold text-destructive">{t("متأخر {n} يوم", { n: late })}</p>
+            ) : c.status === "pending" ? (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{dayLabel(c.due_date)}</p>
+            ) : null}
           </div>
         </div>
       </button>

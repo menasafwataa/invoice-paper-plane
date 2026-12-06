@@ -2,6 +2,9 @@ package com.almandoub.app;
 
 import android.os.Bundle;
 import android.webkit.CookieManager;
+import android.webkit.WebView;
+
+import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -24,5 +27,22 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {
             // a WebView that refuses the setting still runs; the request path is unchanged
         }
+
+        // زر الرجوع في أندرويد (والسحب من الحرف) كان بيقفل البرنامج من أي شاشة داخلية، لأن مفيش
+        // حاجة بتسمع للزر. الشاشات في التطبيق بتتسجّل في تاريخ الويب فيو، فالرجوع خطوة خطوة هو
+        // الصح؛ ولو مفيش تاريخ خالص (أول شاشة) بنسيب السلوك الافتراضي يقفل البرنامج.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
     }
 }

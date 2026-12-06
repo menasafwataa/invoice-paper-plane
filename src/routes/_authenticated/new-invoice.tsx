@@ -80,6 +80,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import type { VoiceOrder } from "@/lib/voice-order";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
@@ -193,102 +194,6 @@ const METHODS = [
 ] as const;
 type Method = (typeof METHODS)[number]["key"];
 
-/** Old invoices of the same side (sale/purchase), newest first, for the import picker. */
-function ImportInvoiceList({
-  search,
-  invoices,
-  isPurchase,
-  onPick,
-}: {
-  search: string;
-  invoices: Invoice[];
-  isPurchase: boolean;
-  onPick: (inv: { id: string }) => void;
-}) {
-  const invoicesMissing = useNotLoaded("invoices");
-  const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
-  const q = search.trim().toLowerCase();
-  // Headers only, newest first, a page at a time: his file is ten thousand invoices and the screen
-  // must open at once. The lines of the one he picks are read after he taps it, never before.
-  const [pages, setPages] = useState(1);
-  // الرقم اللي بيكتبه بيسأل القاعدة نفسها كمان: القايمة اللي على الجهاز ممكن تكون قديمة أو لسه
-  // بتحمّل، والنافذة كانت بتقول «لا توجد فواتير سابقة» لفاتورة موجودة فعلًا.
-  const remote = useQuery({
-    queryKey: ["invoice_lookup", q, isPurchase],
-    queryFn: () => searchInvoicesByNumber(q, isPurchase),
-    enabled: q.length >= 2,
-    staleTime: 30_000,
-  });
-  const localMatches = invoices
-    .filter((i) => wanted.includes(i.invoice_type))
-    .filter(
-      (i) =>
-        !q ||
-        `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q),
-    )
-    .map((i) => ({ id: i.id, number: i.number, party_name: i.party_name, total: i.total, created_at: i.created_at }));
-  const remoteRows = (remote.data ?? []).map((r) => ({
-    id: r.id,
-    number: r.number,
-    party_name: r.party_name,
-    total: r.total,
-    created_at: r.created_at,
-  }));
-  const seenIds = new Set(remoteRows.map((r) => r.id));
-  const matches =
-    q.length >= 2 ? [...remoteRows, ...localMatches.filter((m) => !seenIds.has(m.id))] : localMatches;
-  const pageSize = 20;
-  const list = matches.slice(0, pageSize * pages);
-  if (list.length === 0) {
-    if (q.length >= 2 && remote.isFetching) {
-      return <p className="py-4 text-center text-sm text-muted-foreground">{t("بندوّر في كل الفواتير…")}</p>;
-    }
-    if (q.length >= 2) {
-      return (
-        <p className="py-4 text-center text-sm text-muted-foreground">
-          {t("مفيش فاتورة بالرقم ده في {kind}", { kind: isPurchase ? t("فواتير الشراء") : t("فواتير البيع") })}
-        </p>
-      );
-    }
-    return invoicesMissing ? (
-      <NotLoadedState what={t("الفواتير السابقة")} queryKey={["invoices"]} />
-    ) : (
-      <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير سابقة")}</p>
-    );
-  }
-  return (
-    <div className="mt-2 space-y-1.5">
-      {list.map((inv) => (
-        <button
-          key={inv.id}
-          type="button"
-          onClick={() => onPick(inv)}
-          className="flex w-full items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-start"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">
-              {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {inv.created_at ? `${formatDate(inv.created_at)} • ` : ""}
-              {formatMoney(inv.total)}
-            </p>
-          </div>
-          <FileInput className="size-4 shrink-0 text-primary" />
-        </button>
-      ))}
-      {matches.length > list.length ? (
-        <button
-          type="button"
-          onClick={() => setPages((n) => n + 1)}
-          className="w-full rounded-lg border border-dashed border-border py-2 text-sm font-semibold text-primary"
-        >
-          {t("عرض المزيد")} ({matches.length - list.length})
-        </button>
-      ) : null}
-    </div>
-  );
-}
 
 /**
  * A copy or a return is one invoice, and the form is built from it the moment it is in hand: the
@@ -1557,27 +1462,21 @@ function NewInvoice() {
   return (
     <div className="nv pb-44">
       <style>{`
-        .nv input:not([type=checkbox]),.nv select,.nv textarea{border:2px solid #5b8c2a;border-radius:12px;background:#fff}
-        .nv .gbtn{background:#5b8c2a;color:#fff;border-radius:12px;font-weight:700}
+        .nv input:not([type=checkbox]),.nv select,.nv textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
+        .nv .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}
         .nv table.items{width:100%;border-collapse:collapse;font-size:14px}
-        .nv table.items th{background:#b0bec5;border:2px solid #5b8c2a;padding:6px;font-weight:700}
-        .nv table.items td{border:2px solid #5b8c2a;padding:4px;text-align:center;background:#fff;vertical-align:middle}
+        .nv table.items th{background:var(--secondary);border:2px solid var(--primary);padding:6px;font-weight:700}
+        .nv table.items td{border:2px solid var(--primary);padding:4px;text-align:center;background:var(--card);vertical-align:middle}
         .nv table.items td.nm{text-align:start}
         .nv table.items td input{height:34px;width:100%;min-width:0;text-align:center;border-width:1px}
-        /* The table on the screen, not on the paper. Fixed columns, so the quantity and price boxes
-           are the same width every time and wide enough for 99999 and 999999.99; the item name takes
-           what is left. The printed invoice keeps its own rules above. */
-        .nv table.items.screen{table-layout:fixed;border:1px solid #d7e3c9}
-        .nv table.items.screen th{padding:5px 2px;font-size:11px;font-weight:700;color:#33691e;background:#eef4e6;border:1px solid #d7e3c9}
-        .nv table.items.screen td{padding:4px 2px;font-size:13px;vertical-align:middle;border:1px solid #d7e3c9;background:transparent}
+        .nv table.items.screen{table-layout:fixed;border:1px solid var(--border)}
+        .nv table.items.screen th{padding:5px 2px;font-size:11px;font-weight:700;color:var(--muted-foreground);background:var(--secondary);border:1px solid var(--border)}
+        .nv table.items.screen td{padding:4px 2px;font-size:13px;vertical-align:middle;border:1px solid var(--border);background:transparent}
         .nv table.items.screen td.nm{padding:5px 6px;text-align:start}
-        /* The number boxes are drawn as plain text inside their cell: no border, no radius, no white
-           fill. A field inside a cell made every row read as a row of separate inputs instead of one
-           table. Tapping the cell still edits it, and focus marks the cell it is editing. */
         .nv table.items.screen td input{height:26px;padding:0;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;font-size:13px;font-weight:600;text-align:center;color:inherit}
         .nv table.items.screen td input.disc{width:2.25rem !important;font-size:12px}
-        .nv table.items.screen td input:focus{outline:none;box-shadow:inset 0 -2px 0 #5b8c2a !important}
-        .nv .tot td{background:#b0bec5;font-weight:700;border:2px solid #5b8c2a;text-align:center;padding:8px}
+        .nv table.items.screen td input:focus{outline:none;box-shadow:inset 0 -2px 0 var(--primary) !important}
+        .nv .tot td{background:var(--secondary);font-weight:700;border:2px solid var(--primary);text-align:center;padding:8px}
         .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
       `}</style>
       <PageHeader
@@ -2181,7 +2080,7 @@ function NewInvoice() {
           }
         }}
       >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-xl border-2 border-[#5b8c2a] p-4">
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-xl border-2 border-primary p-4">
           <DialogTitle className="text-center text-sm font-bold text-blue-700">
             {t("الاستعلام عن سعر شراء صنف (من فواتير الموردين)")}
           </DialogTitle>
@@ -2405,7 +2304,7 @@ function NewInvoice() {
       </Dialog>
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-[#5b8c2a]">
+        <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-primary">
           <DialogHeader className="text-start sm:text-start">
             <DialogTitle>{t("دفع")}</DialogTitle>
           </DialogHeader>
