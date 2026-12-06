@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link2 } from "lucide-react";
+import { ChevronLeft, Link2, Lock } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { teamQuery } from "@/lib/data";
 import { featureUnlocked } from "@/lib/license";
@@ -12,15 +13,35 @@ import { t } from "@/lib/i18n";
 /**
  * لينك الطلب للعميل: لينك واحد للشركة، العميل يفتحه من غير حساب.
  *
- * ميزة مدفوعة: الكارت مش بيظهر خالص لو التفعيل مش شغال — ولا حتى تلميح مقفول. نفس الشرط في كل
- * مكان بيستخدم الكارت (الإعدادات وشاشة الطلبيات)، عشان يبقى فيه مكان واحد للحقيقة.
+ * ميزة مدفوعة: الكارت بيظهر للكل، والمجاني بيشوف اسمه وسطر عنه، والضغط عليه بيوديه للتفعيل.
+ * اللينك نفسه مش بيتولد ولا بيظهر غير لما التفعيل يبقى شغال.
  */
 export function OrderLinkCard() {
   const { data } = useQuery(teamQuery());
   const token = data?.company?.public_order_token ?? null;
   const link = publicOrderLink(token);
   const [copied, setCopied] = useState(false);
-  if (!link || !featureUnlocked("publicOrderLink")) return null;
+  if (!link) return null;
+  if (!featureUnlocked("publicOrderLink")) {
+    // مقفول مش مخفي: يشوف إن الميزة موجودة وإيه اللي بتعمله، والضغط بيوديه للتفعيل.
+    return (
+      <Link to="/settings" search={{ sec: "general" }} className="block">
+        <section className="rounded-xl border border-dashed border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-2 font-bold">
+            <Lock className="size-5 text-muted-foreground" />
+            {t("لينك الطلب للعميل")}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("العميل يفتحه من أي موبايل، يختار الأصناف ويبعت طلبه — من غير حساب ومن غير ما ينزّل البرنامج")}
+          </p>
+          <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-primary">
+            {t("بتفتح بالتفعيل — اضغط هنا")}
+            <ChevronLeft className="size-3.5" />
+          </p>
+        </section>
+      </Link>
+    );
+  }
 
   // الرسالة لوحدها من غير رقم: واتساب بيفتح على اختيار العميل. قبل كده كان الرسالة بتتبعت
   // مكان رقم الموبايل، فالزرار كان بيفتح على رقم غلط ومن غير كلام.
