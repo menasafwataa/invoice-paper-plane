@@ -50,7 +50,8 @@ vi.mock("@/integrations/supabase/client", () => {
     rpc(this: unknown, fn: string, args: Record<string, unknown>) {
       if (this !== client) throw new Error("rpc called detached");
       rpcs.push({ fn, args });
-      return Promise.resolve({ data: fn === "restore_backup" ? 3 : { incoming: { products: 1 }, current: {} }, error: null });
+      const n = fn === "restore_backup" ? 3 : fn === "restore_extra" ? 2 : null;
+      return Promise.resolve({ data: n ?? { incoming: { products: 1 }, current: {} }, error: null });
     },
   };
   return { supabase: client };
@@ -66,9 +67,12 @@ describe("backup in the app", () => {
 
   it("builds the file with every table and the settings, and never uploads it", async () => {
     const backup = await buildBackup();
-    expect(Object.keys(backup).sort()).toEqual(
-      ["_meta", "app_settings", "customers", "expenses", "invoice_items", "invoices", "payments", "products", "suppliers"].sort(),
-    );
+    // The seven core tables are always there; the extras are read too, one table at a time.
+    for (const t of ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses", "cheques", "quotations"]) {
+      expect(Object.keys(backup)).toContain(t);
+    }
+    expect(Object.keys(backup)).toContain("app_settings");
+    expect((backup["_meta"] as { version: number }).version).toBe(3);
     expect((backup["products"] as unknown[])[0]).toEqual({ id: "p1", name: "صنف" });
 
     const file = await backupFile();
@@ -93,8 +97,10 @@ describe("backup in the app", () => {
     expect(p.incoming["products"]).toBe(1);
     expect(rpcs[0]!.fn).toBe("restore_backup_preview");
     expect((rpcs[0]!.args["p_data"] as { products: unknown[] }).products).toEqual([{ id: "p1" }]);
-    expect((await restoreBackup({ products: [] })).restored).toBe(3);
+    expect((await restoreBackup({ products: [] })).restored).toBe(5);
     expect(rpcs[1]!.fn).toBe("restore_backup");
+    // restore_extra is asked for too; the mock answers, so the counts add up.
+    expect(rpcs.map((r) => r.fn)).toContain("restore_extra");
   });
 
   it("still lists the copies made before, marked as on the account", async () => {

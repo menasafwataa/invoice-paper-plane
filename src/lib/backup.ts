@@ -13,6 +13,24 @@ import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 const BUCKET = "backups";
 const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"] as const;
 
+/**
+ * Everything else a rep would hate to lose. Read one table at a time: a table that is missing on an
+ * older account is skipped and named in `_meta.skipped`, instead of breaking the whole backup.
+ */
+const EXTRA_TABLES = [
+  "quotations",
+  "customer_visits",
+  "cheques",
+  "price_lists",
+  "price_list_prices",
+  "product_categories",
+  "rep_advances",
+  "promotions",
+  "warehouses",
+  "product_stock",
+  "stock_transfers",
+] as const;
+
 /** Copies kept on the device. Small enough to never crowd the phone. */
 export const KEEP_LOCAL = 2;
 
@@ -37,13 +55,20 @@ async function currentUserId(): Promise<string> {
 /** Reads everything the app owns into one object. No upload, no network beyond the reads. */
 export async function buildBackup(): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
-  for (const t of TABLES) {
+  const skipped: string[] = [];
+  for (const t of [...TABLES, ...EXTRA_TABLES]) {
     const rows: unknown[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from(t).select("*").order("id").range(from, from + 999);
-      if (error) throw new Error(error.message);
-      rows.push(...(data ?? []));
-      if ((data ?? []).length < 1000) break;
+    try {
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from(t as never).select("*").order("id").range(from, from + 999);
+        if (error) throw new Error(error.message);
+        rows.push(...(data ?? []));
+        if ((data ?? []).length < 1000) break;
+      }
+    } catch {
+      // A table this account does not have (an older database) must not cost him the whole backup.
+      skipped.push(t);
+      continue;
     }
     backup[t] = rows;
   }
@@ -53,7 +78,7 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
     .maybeSingle();
   if (sErr) throw new Error(sErr.message);
   backup["app_settings"] = settings ? [settings] : [];
-  backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
+  backup["_meta"] = { exported_at: new Date().toISOString(), version: 3, skipped };
   return backup;
 }
 
@@ -193,11 +218,23 @@ export async function previewRestore(parsed: object) {
   return preview as { incoming: Record<string, number>; current: Record<string, number> };
 }
 
-/** Step two: the actual restore, run only after the preview was shown and confirmed. */
+/**
+ * Step two: the actual restore, run only after the preview was shown and confirmed.
+ * The core tables go through restore_backup, the rest through restore_extra; if the database has not
+ * had the restore_extra migration yet, the core restore still counts and `extra` stays 0.
+ */
 export async function restoreBackup(parsed: object) {
-  const { data: restored, error } = await (supabase as unknown as RpcClient).rpc("restore_backup", { p_data: parsed });
+  const client = supabase as unknown as RpcClient;
+  const { data: restored, error } = await client.rpc("restore_backup", { p_data: parsed });
   if (error) throw new Error(error.message ?? "restore failed");
-  return { restored: Number(restored ?? 0) };
+  let extra = 0;
+  try {
+    const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: parsed });
+    if (!extraError) extra = Number(more ?? 0);
+  } catch {
+    extra = 0;
+  }
+  return { restored: Number(restored ?? 0) + extra, extra };
 }
 
 /* ---------- bytes ---------- */
