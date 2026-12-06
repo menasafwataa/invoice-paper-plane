@@ -1,6 +1,11 @@
-import { balancesTrusted, displayedBalance } from "./accounting";
-import { markServedFromDevice } from "./offline-cache";
-import { describe, expect, it } from "vitest";
+import { balancesFromCopy, balancesTrusted, displayedBalance } from "./accounting";
+import {
+  markServedFromDevice,
+  offlineEpochStorageKey,
+  recordCopyFreshness,
+  resetServedCopies,
+} from "./offline-cache";
+import { beforeEach, describe, expect, it } from "vitest";
 import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
@@ -499,10 +504,14 @@ describe("small stock movement fixes", () => {
 
 describe("a balance that is allowed to be shown", () => {
   const map = new Map([["customer:c1", 120]]);
+  beforeEach(() => {
+    resetServedCopies();
+    localStorage.clear();
+    recordCopyFreshness("u1", "2026-12-06T00:00:00Z"); // no stamp on the device: nothing proven
+  });
 
   it("uses the server figure as it is when the server already added the opening balance", () => {
     expect(displayedBalance({ map, withOpening: true }, "customer", "c1", 500)).toBe(120);
-    markServedFromDevice("customers", 1700000000000);
     expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(true);
   });
 
@@ -524,9 +533,36 @@ describe("a balance that is allowed to be shown", () => {
     expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(false);
   });
 
-  it("shows the saved copy once the server figure carries the opening balance", () => {
+  it("shows the saved copy once both halves are copies, the opening balance is inside it, and the copy is provably current", () => {
     markServedFromDevice("customers", 1700000000000);
     markServedFromDevice("party_balances", 1700000000000);
+    // Offline this start, but the device stamped an epoch on an earlier one and the copy is on it.
+    localStorage.setItem(offlineEpochStorageKey("u1"), "2026-12-01T00:00:00Z");
+    recordCopyFreshness("u1", null);
     expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(true);
+  });
+
+  it("refuses that same saved figure when the copy cannot be proven current", () => {
+    // The copy on his phone was written before the epoch existed, so nothing ties it to the data the
+    // company has now: it looks like a whole current figure and carries pre-import opening balances.
+    markServedFromDevice("customers", 1700000000000);
+    markServedFromDevice("party_balances", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(false);
+  });
+
+  it("refuses a live balance figure totalled over a saved party list, even with the opening balance inside it", () => {
+    // The total walks the list, so a party that exists now and not in the saved list is missing from
+    // it: one live half and one cached half make a sum about two different companies.
+    markServedFromDevice("customers", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(false);
+  });
+
+  it("says the figure is a copy even when the cached answer claims it is complete", () => {
+    // `withOpening` travels inside the cached answer: one good read ever and it stays true for
+    // good, while the server has not answered for the figure in this session at all.
+    expect(balancesFromCopy()).toBe(false);
+    markServedFromDevice("party_balances", 1700000000000);
+    expect(balancesFromCopy()).toBe(true);
+    expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(false);
   });
 });

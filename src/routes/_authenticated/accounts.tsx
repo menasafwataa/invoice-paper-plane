@@ -3,7 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
-import { displayedBalance } from "@/lib/accounting";
+import { balancesTrusted, displayedBalance } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -35,8 +35,14 @@ function Accounts() {
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const summary = () => {
+    // Nothing rather than a wrong number: the printed sheet leaves the section out when the figure
+    // and the party list are not equally fresh, instead of printing a mixed total.
     const rows = (list: typeof customers, type: "customer" | "supplier") =>
-      list.map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance)) })).filter((r) => Math.abs(r.balance) > 0.004);
+      !balancesTrusted(balMap, type === "customer" ? "customers" : "suppliers")
+        ? []
+        : list
+            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance)) }))
+            .filter((r) => Math.abs(r.balance) > 0.004);
     const store = settings.store_name || t("مبيعاتي");
     const sections = [
       { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },

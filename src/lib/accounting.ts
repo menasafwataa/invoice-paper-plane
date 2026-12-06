@@ -1,4 +1,4 @@
-import { servedSavedAt } from "./offline-cache";
+import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
 import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
@@ -104,7 +104,28 @@ export function displayedBalance(
 ): number {
   const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
   if (balances.withOpening) return stored;
+  // The opening balance may only be added from a list the server answered for. When the party list
+  // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
+  // that brought back a pre-import opening balance as a current figure. Callers must ask
+  // balancesTrusted() first and print «—»; this branch exists only for the trusted case.
+  if (servedSavedAt(partyListKey(partyType)) !== undefined) return stored;
   return stored + (Number(opening) || 0);
+}
+
+/** The offline key a party list is mirrored under. */
+const partyListKey = (partyType: PartyType): PartyKind =>
+  partyType === "supplier" ? "suppliers" : "customers";
+
+/**
+ * Whether the figure on screen came from the copy saved on the device rather than the server.
+ *
+ * Read from the mirror record, not from `withOpening`: that flag is stored inside the cached
+ * answer, so one successful read ever makes every later session believe the figure is complete
+ * while the server has not answered for it at all. The banner is the thing that has to stay honest,
+ * so it asks what the screen is actually showing.
+ */
+export function balancesFromCopy(): boolean {
+  return servedSavedAt("party_balances") !== undefined;
 }
 
 /**
@@ -115,14 +136,20 @@ export function displayedBalance(
  * than a number made of one fresh part and one stale part.
  */
 export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boolean {
-  // One source: the server figure already carries the opening balance, so a saved copy of it is a
-  // whole saved figure and can always be shown (the banner says it is one).
-  if (balances.withOpening) return true;
-  // Two sources are never shown together. Until the server adds the opening balance itself, the
-  // figure is only trustworthy when both halves are the server's: a saved party list can predate a
-  // reset (the import zeroed the opening balances), and adding its numbers back reproduces exactly
-  // the wrong balance this is meant to remove. «—» is the honest answer there, not a stale one.
-  return servedSavedAt(kind) === undefined && servedSavedAt("party_balances") === undefined;
+  const balancesCopy = servedSavedAt("party_balances") !== undefined;
+  const listCopy = servedSavedAt(kind) !== undefined;
+  // The sum is built by walking the party list and reading a figure per party, so the two halves
+  // have to be equally fresh or the total is about two different companies at once: a party that
+  // exists now and not in the saved list is silently missing from it, and one that was deleted
+  // still is. Either both came from the server or both came from the copy - never one of each.
+  if (balancesCopy !== listCopy) return false;
+  // Both from the server: always show.
+  if (!balancesCopy) return true;
+  // Both from the copy, and the figure carries its own opening balance: one whole saved figure. It
+  // may be printed only when the copy was proven this start to be about the company's current data.
+  // A copy written before the import carries the pre-import opening balances and looks exactly like
+  // a current one otherwise - that is the -2,099,287 on his screen.
+  return balances.withOpening && savedCopyProvablyCurrent();
 }
 
 export interface StatementRow {

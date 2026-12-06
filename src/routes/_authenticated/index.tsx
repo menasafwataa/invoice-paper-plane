@@ -42,7 +42,7 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { dayKey, displayedBalance } from "@/lib/accounting";
+import { balancesTrusted, dayKey, displayedBalance } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
@@ -243,7 +243,12 @@ function Home() {
   const balMap = usePartyBalanceMap();
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
   const summaryMissing = useNotLoaded("home_summary");
-  const balancesMissing = useNotLoaded("party_balances");
+  // «—» when the balance figure and the party list behind the tiles are not both the server's:
+  // a tile that adds one to the other is the mixing this whole change removes.
+  const balancesMissing =
+    useNotLoaded("party_balances") ||
+    !balancesTrusted(balMap, "customers") ||
+    !balancesTrusted(balMap, "suppliers");
   const recentMissing = useNotLoaded("invoices_recent");
 
   const me = team?.me ?? null;

@@ -2,6 +2,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { warmLogo } from "./share";
 import {
+  FIGURE_WAIT_MS,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -235,6 +236,7 @@ export const homeSummaryQuery = () =>
           };
         },
         EMPTY_SUMMARY,
+        FIGURE_WAIT_MS,
       ),
     staleTime: 30_000,
   });
@@ -275,6 +277,7 @@ export const partyBalancesQuery = () =>  queryOptions({
           return { rows: rowsOf(data as PartyBalanceRow[] | null), withOpening: false };
         },
         { rows: [], withOpening: false },
+        FIGURE_WAIT_MS,
       ),
     staleTime: 30_000,
   });
@@ -378,6 +381,7 @@ export const partyAgingQuery = () =>
           return { rows: (data ?? []) as PartyAgingRow[], unavailable: false };
         },
         { rows: [] as PartyAgingRow[], unavailable: false },
+        FIGURE_WAIT_MS,
       ),
     staleTime: 30_000,
   });

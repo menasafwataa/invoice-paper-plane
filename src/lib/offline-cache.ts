@@ -20,6 +20,9 @@ const DB_NAME = "mandoob-offline";
 const DB_STORE = "snapshots";
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
+/** Deadline for the server figures (balances, home totals, aging): small answers, slow link. */
+export const FIGURE_WAIT_MS = 15_000;
+
 export const OFFLINE_KEYS = [
   "orders",
   "wanted",
@@ -264,6 +267,9 @@ async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
 
 const EPOCH_KEY = (userId: string) => `${VERSION}:epoch:${userId}`;
 
+/** Storage key of the epoch stamp. Exported for tests. */
+export const offlineEpochStorageKey = (userId: string) => EPOCH_KEY(userId);
+
 export function storedDataEpoch(userId: string): string | null {
   try {
     return localStorage.getItem(EPOCH_KEY(userId));
@@ -305,6 +311,7 @@ export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): bo
   // thrown it away, and then get stamped with the new epoch and live on as current.
   return storedDataEpoch(userId) !== epoch;
 }
+
 
 export async function hydrateOfflineCache(
   qc: QueryClient,
@@ -584,6 +591,12 @@ export function markServedFromDevice(key: string, savedAt: number): void {
   markServed(key, savedAt);
 }
 
+/** Forgets every copy marked as served. For tests: the record is process-wide on purpose. */
+export function resetServedCopies(): void {
+  servedCopies.clear();
+  notifyServed();
+}
+
 /**
  * When the copy on screen for this list was saved, or undefined when the answer was live.
  *
@@ -719,6 +732,8 @@ export async function withOfflineFallback<T>(
   key: OfflineKey,
   fn: (signal: AbortSignal) => Promise<T>,
   empty?: T,
+  /** Deadline for this read only; the shared one is too short for a figure on a slow link. */
+  waitMs: number = NETWORK_WAIT_MS,
 ): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
     const copy = await readCopy<T>(key);
@@ -745,7 +760,7 @@ export async function withOfflineFallback<T>(
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
     // read gets a deadline and the saved copy answers when it passes. The request is cancelled as
     // it is abandoned: nobody is waiting for those pages any more.
-    const live = await withDeadlineAbort(fn, NETWORK_WAIT_MS, controller);
+    const live = await withDeadlineAbort(fn, waitMs, controller);
     if (live === null) {
       const copy = await saved();
       if (copy !== undefined) return copy;
@@ -772,4 +787,28 @@ export async function withOfflineFallback<T>(
   } finally {
     if (liveAttempts.get(key) === controller) liveAttempts.delete(key);
   }
+}
+
+/**
+ * Whether what the device holds was proven this start to be about the data the company has now.
+ *
+ * Recorded once, right after the cache is hydrated, because that is the only place that has both
+ * the epoch the server is on and the stamp the device carries. Screens ask this before printing a
+ * figure that came from the device.
+ *
+ * Proof is one of two things: the epoch was read and the device's stamp is that same epoch, or the
+ * epoch could not be read and the device knew one from an earlier start (the copy survived the
+ * check then). A copy that was never stamped, or a start that could not read the epoch on a device
+ * that has never stamped one, proves nothing - the figures in it may describe a company that no
+ * longer exists, and a wrong number believed to be right is worse than a dash.
+ */
+export function recordCopyFreshness(userId: string, epoch: string | null): void {
+  const stored = storedDataEpoch(userId);
+  copyProvablyCurrent = epoch ? stored === epoch : stored !== null;
+}
+
+let copyProvablyCurrent = false;
+
+export function savedCopyProvablyCurrent(): boolean {
+  return copyProvablyCurrent;
 }
