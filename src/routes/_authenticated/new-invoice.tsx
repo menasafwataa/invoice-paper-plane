@@ -56,7 +56,6 @@ import {
   lastPartyNetPrices,
   lastPartyPrices,
   lineCost,
-  partyBalanceMap,
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -94,6 +93,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 import {
   useInvoicesWithPending,
+  usePartyBalanceMap,
   useProductsWithPending,
   useWarehousesWithPending,
 } from "@/lib/pending";
@@ -254,7 +254,6 @@ function NewInvoice() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const invoices = useInvoicesWithPending();
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: quotations } = useSuspenseQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.
@@ -490,7 +489,12 @@ function NewInvoice() {
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
-  const balMap = useMemo(() => partyBalanceMap(invoices, payments), [invoices, payments]);
+  // الأرصدة بتيجي من السيرفر (party_balances) مش من تحميل كل فواتير الشركة على الجهاز.
+  // تحميل كل الفواتير (١١ طلب ورا بعض) كان بيعدّي الـ٤ ثواني على شبكة بطيئة، والشاشة كانت بترجع
+  // لنسخة قديمة محفوظة على الجهاز: عميل رصيده صفر كان بيظهر سالب بقيمة إجمالي سنداته.
+  const balMap = usePartyBalanceMap();
+  // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
+  const balancesMissing = useNotLoaded("party_balances");
   const balance = selected
     ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
@@ -1552,8 +1556,14 @@ function NewInvoice() {
                     >
                       <p className="text-sm font-semibold">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {p.phone || t("بدون هاتف")} {t("• رصيد:")}{" "}
-                        {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
+                        {p.phone || t("بدون هاتف")}
+                        {!balancesMissing && (
+                          <>
+                            {" "}
+                            {t("• رصيد:")}{" "}
+                            {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
+                          </>
+                        )}
                       </p>
                     </button>
                   </li>
@@ -1584,7 +1594,7 @@ function NewInvoice() {
           )}
         </div>
       </div>
-      {!noParty && selected && (
+      {!noParty && selected && !balancesMissing && (
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
           <b
