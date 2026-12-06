@@ -516,9 +516,17 @@ describe("a balance that is allowed to be shown", () => {
     expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(false);
   });
 
-  it("still shows the figure offline, when both parts come from the saved copy", () => {
+  it("never shows a two-part figure once either part is a saved copy", () => {
+    // A saved party list can predate a reset, so its opening balances cannot be trusted even when
+    // the balances beside it came from the device too: that is the -2,099,287 total.
     markServedFromDevice("customers", 1700000000000);
     markServedFromDevice("party_balances", 1700000000000);
-    expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(true);
+    expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(false);
+  });
+
+  it("shows the saved copy once the server figure carries the opening balance", () => {
+    markServedFromDevice("customers", 1700000000000);
+    markServedFromDevice("party_balances", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(true);
   });
 });

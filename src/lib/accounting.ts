@@ -118,12 +118,11 @@ export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boole
   // One source: the server figure already carries the opening balance, so a saved copy of it is a
   // whole saved figure and can always be shown (the banner says it is one).
   if (balances.withOpening) return true;
-  // Two sources. They may be shown together only when they are equally fresh: both from the
-  // server, or both from the saved copy - which is the normal offline case, and it is exactly what
-  // the screen did before. What is refused is one live part and one stale part in the same number.
-  const listIsCopy = servedSavedAt(kind) !== undefined;
-  const balanceIsCopy = servedSavedAt("party_balances") !== undefined;
-  return listIsCopy === balanceIsCopy;
+  // Two sources are never shown together. Until the server adds the opening balance itself, the
+  // figure is only trustworthy when both halves are the server's: a saved party list can predate a
+  // reset (the import zeroed the opening balances), and adding its numbers back reproduces exactly
+  // the wrong balance this is meant to remove. «—» is the honest answer there, not a stale one.
+  return servedSavedAt(kind) === undefined && servedSavedAt("party_balances") === undefined;
 }
 
 export interface StatementRow {
