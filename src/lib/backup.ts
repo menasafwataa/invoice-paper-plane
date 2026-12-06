@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
+import { withoutSecrets } from "@/lib/backup-secrets";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -29,7 +30,23 @@ const EXTRA_TABLES = [
   "warehouses",
   "product_stock",
   "stock_transfers",
+  // Everything else he would hate to lose: orders taken through the public link, the shortage list,
+  // the team targets, who did what, memberships, and his own activation requests.
+  "orders",
+  "wanted_items",
+  "member_targets",
+  "activity_log",
+  "memberships",
+  "activation_requests",
 ] as const;
+
+/**
+ * Read into the file for reference only, never applied on restore: the team and its join codes.
+ * A backup file travels through WhatsApp; a file that grants roles, or that carries the codes that
+ * let anyone join the company, is a way in, not a safety net. The codes can be regenerated from the
+ * app; the members are managed by the join flow.
+ */
+const REFERENCE_TABLES = ["companies", "company_members"] as const;
 
 /** Copies kept on the device. Small enough to never crowd the phone. */
 export const KEEP_LOCAL = 2;
@@ -72,13 +89,23 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
     }
     backup[t] = rows;
   }
-  const { data: settings, error: sErr } = await supabase
-    .from("app_settings")
-    .select("store_name, phone, address, currency, whatsapp_country_code, pricing_mode, invoice_footer, rep_name, rep_phone")
-    .maybeSingle();
+  // Every column, so a setting added later is not silently left out of his only backup. The PIN
+  // hash is stripped: it is a way into the app, not data.
+  const { data: settings, error: sErr } = await supabase.from("app_settings").select("*").maybeSingle();
   if (sErr) throw new Error(sErr.message);
-  backup["app_settings"] = settings ? [settings] : [];
-  backup["_meta"] = { exported_at: new Date().toISOString(), version: 3, skipped };
+  backup["app_settings"] = settings ? [withoutSecrets(settings as Record<string, unknown>)] : [];
+
+  for (const t of REFERENCE_TABLES) {
+    try {
+      const { data, error } = await supabase.from(t as never).select("*").limit(1000);
+      if (error) throw new Error(error.message);
+      backup[t] = (data ?? []).map((r) => withoutSecrets(r as Record<string, unknown>));
+    } catch {
+      skipped.push(t);
+    }
+  }
+
+  backup["_meta"] = { exported_at: new Date().toISOString(), version: 4, skipped };
   return backup;
 }
 
