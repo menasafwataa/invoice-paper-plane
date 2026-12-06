@@ -57,16 +57,21 @@ async function fetchAllRows<T>(
   select: string,
   order: string,
   ascending: boolean,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const pageSize = 1000;
   const out: T[] = [];
   for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+    // The screen gave up on this read, so the pages it has not asked for yet are not asked for.
+    if (signal?.aborted) throw new NeedsConnectionError();
+    let page = supabase
       .from(table)
       .select(select)
       .order(order, { ascending })
       .order("id", { ascending: true })
       .range(from, from + pageSize - 1);
+    if (signal) page = page.abortSignal(signal);
+    const { data, error } = await page;
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
     out.push(...rows);
@@ -81,7 +86,7 @@ export const productsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "products",
-        () => fetchAllRows<Product>("products", "*", "name", true),
+        (signal) => fetchAllRows<Product>("products", "*", "name", true, signal),
         [] as Product[],
       ),
   });
@@ -113,8 +118,8 @@ export const partiesQuery = (kind: PartyKind) =>
     queryFn: () =>
       withOfflineFallback(
         kind,
-        async () => {
-          const rows = await fetchAllRows<Party>(kind, "*", "name", true);
+        async (signal) => {
+          const rows = await fetchAllRows<Party>(kind, "*", "name", true, signal);
           // A rep's balances come from his own invoices and vouchers only, so the company-wide
           // opening balance is hidden from him (it is one number on the shared customer row).
           const { data: u } = await supabase.auth.getUser();
@@ -172,7 +177,7 @@ export const invoicesQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "invoices",
-        () => fetchAllRows<Invoice>("invoices", "*", "created_at", false),
+        (signal) => fetchAllRows<Invoice>("invoices", "*", "created_at", false, signal),
         [] as Invoice[],
       ),
   });
@@ -666,14 +671,18 @@ export const LINES_MIRROR_DAYS = 90;
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
  * and the uncosted screen open with no connection. A rep's own invoices are a small slice of this.
  */
+/**
+ * Saves the last N days of invoices with their lines. Answers whether anything was saved: a run
+ * that saved nothing is a step that did not fill the phone, and the caller has to know.
+ */
 export async function warmLinesMirror(
   userId: string,
   days = LINES_MIRROR_DAYS,
   force = false,
-): Promise<void> {
-  if (!userId || isOfflineNow()) return;
+): Promise<boolean> {
+  if (!userId || isOfflineNow()) return false;
   const existing = await readLinesMirror(userId);
-  if (!force && existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return;
+  if (!force && existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return true;
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
   for (const d of [days, 30, 7]) {
@@ -681,11 +690,12 @@ export async function warmLinesMirror(
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
       const rows = await fetchInvoicesWithLines(from);
       await saveLinesFromQuery(rows, from, userId);
-      return;
+      return true;
     } catch {
       /* try a shorter window */
     }
   }
+  return false;
 }
 
 /** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
@@ -744,7 +754,7 @@ export const paymentsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "payments",
-        () => fetchAllRows<Payment>("payments", "*", "created_at", false),
+        (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal),
         [] as Payment[],
       ),
   });
@@ -991,7 +1001,7 @@ export const expensesQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "expenses",
-        () => fetchAllRows<Expense>("expenses", "*", "created_at", false),
+        (signal) => fetchAllRows<Expense>("expenses", "*", "created_at", false, signal),
         [] as Expense[],
       ),
   });
@@ -1770,7 +1780,7 @@ export const quotationsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "quotations",
-        () => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false),
+        (signal) => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false, signal),
         [],
       ),
   });
@@ -1834,7 +1844,7 @@ export const ordersQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "orders",
-        () => fetchAllRows<Order>("orders" as never, "*", "created_at", false),
+        (signal) => fetchAllRows<Order>("orders" as never, "*", "created_at", false, signal),
         [] as Order[],
       ),
   });
@@ -1899,7 +1909,7 @@ export const wantedQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "wanted",
-        () => fetchAllRows<WantedItem>("wanted_items" as never, "*", "created_at", false),
+        (signal) => fetchAllRows<WantedItem>("wanted_items" as never, "*", "created_at", false, signal),
         [] as WantedItem[],
       ),
   });
@@ -1938,7 +1948,7 @@ export const visitsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "visits",
-        () => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false),
+        (signal) => fetchAllRows<Visit>("customer_visits" as never, "*", "visited_at", false, signal),
         [],
       ),
   });
@@ -1959,7 +1969,7 @@ export const promotionsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "promotions",
-        () => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false),
+        (signal) => fetchAllRows<Promotion>("promotions" as never, "*", "created_at", false, signal),
         [],
       ),
   });
@@ -1982,7 +1992,7 @@ export const advancesQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "advances",
-        () => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false),
+        (signal) => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false, signal),
         [],
       ),
   });

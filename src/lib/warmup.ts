@@ -25,6 +25,7 @@ import {
   warmLinesMirror,
 } from "./data";
 import type { OfflineKey } from "./offline-cache";
+import { isNotLoaded, servedCopiesSnapshot } from "./offline-cache";
 import { t } from "./i18n";
 
 /**
@@ -43,6 +44,11 @@ export interface WarmStep {
   /** Arabic key, translated where it is shown. */
   label: string;
   ensure: (qc: QueryClient, userId: string) => Promise<unknown>;
+  /**
+   * The lists this step is responsible for, checked after it runs. Empty for a step that saves
+   * something other than a list (the 90-day invoice lines), which reports for itself.
+   */
+  covers?: OfflineKey[];
 }
 
 export const WARM_STEPS: WarmStep[] = [
@@ -92,7 +98,10 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
   // The last 90 days of invoices with their items, so an invoice opens offline without having been
   // opened online first. The whole history (tens of thousands of lines) is too heavy for a phone.
-  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", ensure: (_qc, userId) => warmLinesMirror(userId, undefined, true) },
+  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", ensure: async (_qc, userId) => {
+    const saved = await warmLinesMirror(userId, undefined, true);
+    if (!saved) throw new Error("lines mirror not saved");
+  }, covers: [] },
   { key: "invoices", label: "كل الفواتير", ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
@@ -171,6 +180,14 @@ export async function startWarmUp(qc: QueryClient, userId: string): Promise<void
     setState({ ...state, label: step.label });
     try {
       await step.ensure(qc, userId);
+      // A step that answered from the device copy, or with a substituted empty list, did not put
+      // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
+      // it, and how the next start never tries again: it has to count as a miss.
+      const fromDevice = new Set(servedCopiesSnapshot().map((copy) => copy.key));
+      const missed = (step.covers ?? [step.key]).some(
+        (key) => isNotLoaded(key) || fromDevice.has(key),
+      );
+      if (missed) failed += 1;
     } catch {
       failed += 1;
     }

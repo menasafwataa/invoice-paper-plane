@@ -9,7 +9,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 // stubbed here: this test is about the walk, not about that download.
 vi.mock("./data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./data")>();
-  return { ...actual, warmLinesMirror: vi.fn(async () => undefined) };
+  return { ...actual, warmLinesMirror: vi.fn(async () => true) };
 });
 
 describe("filling the device", () => {

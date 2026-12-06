@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
-import { NeedsConnectionError, withDeadline } from "./offline-errors";
+import { NeedsConnectionError, NETWORK_WAIT_MS, withDeadlineAbort } from "./offline-errors";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -412,11 +412,19 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
                 .slice(1)
                 .map((part) => String(part))
                 .join(":")}`;
+        // The stamp has to be the moment this data really came from the server. Stamping the
+        // moment it was written said "just now" about a copy the server never answered for, so the
+        // banner and the "last updated" line both claimed a freshness the device did not have.
+        const served = servedSavedAt(base);
         const data =
           base === "invoices" && Array.isArray(q.state.data)
             ? slimInvoices(q.state.data as Invoice[])
             : q.state.data;
-        snap[name] = { data, savedAt: Date.now(), queryKey: k.map((part) => String(part)) };
+        snap[name] = {
+          data,
+          savedAt: served ?? (q.state.dataUpdatedAt || Date.now()),
+          queryKey: k.map((part) => String(part)),
+        };
       }
       // Lines of invoices that were opened (their detail query is ["invoice", id]).
       for (const q of qc.getQueryCache().getAll()) {
@@ -429,7 +437,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
           q.state.status === "success" &&
           q.state.data
         ) {
-          snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: Date.now() };
+          snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: q.state.dataUpdatedAt || Date.now() };
         }
       }
       mirrorCache = { userId, snap };
@@ -490,6 +498,16 @@ export function servedCopiesSnapshot(): ServedCopy[] {
 
 export function markServedFromDevice(key: string, savedAt: number): void {
   markServed(key, savedAt);
+}
+
+/**
+ * When the copy on screen for this list was saved, or undefined when the answer was live.
+ *
+ * The saved copy has to keep its own time when it is written back to the device. Writing it with
+ * the current time is how yesterday's figures came back labelled as today's.
+ */
+export function servedSavedAt(key: string): number | undefined {
+  return servedCopies.get(key);
 }
 
 function markServed(key: string, savedAt: number): void {
@@ -598,12 +616,24 @@ async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number 
 }
 
 /**
+ * The one live attempt per list.
+ *
+ * A second read of the same list cancels the first. Two downloads of one list at once, on a phone
+ * that cannot carry one, is how every list stayed on the device copy: each attempt was restarted
+ * before the previous one could finish, and the abandoned ones kept asking for pages nobody wanted.
+ */
+const liveAttempts = new Map<string, AbortController>();
+
+/**
  * Runs fn; when the network cannot answer, falls back to the mirrored value for key and marks it
  * as a copy, so the screens can say the figures are old instead of showing them as live.
+ *
+ * fn is given an abort signal and must pass it into the request: a read that loses the deadline is
+ * cancelled, not left running.
  */
 export async function withOfflineFallback<T>(
   key: OfflineKey,
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   empty?: T,
 ): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
@@ -624,10 +654,14 @@ export async function withOfflineFallback<T>(
       return empty;
     }
   }
+  const controller = new AbortController();
+  liveAttempts.get(key)?.abort();
+  liveAttempts.set(key, controller);
   try {
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
-    // read gets a deadline and the saved copy answers when it passes.
-    const live = await withDeadline(fn());
+    // read gets a deadline and the saved copy answers when it passes. The request is cancelled as
+    // it is abandoned: nobody is waiting for those pages any more.
+    const live = await withDeadlineAbort(fn, NETWORK_WAIT_MS, controller);
     if (live === null) {
       const copy = await saved();
       if (copy !== undefined) return copy;
@@ -651,5 +685,7 @@ export async function withOfflineFallback<T>(
       return empty;
     }
     throw e;
+  } finally {
+    if (liveAttempts.get(key) === controller) liveAttempts.delete(key);
   }
 }

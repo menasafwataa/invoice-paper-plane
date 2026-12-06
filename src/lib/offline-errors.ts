@@ -64,7 +64,12 @@ export const NEEDS_CONNECTION_PAGE = "الصفحة دي محتاجة نت";
  */
 export const NETWORK_WAIT_MS = 4000;
 
-/** Runs `p`, or gives up after `ms` and answers null. A losing request is left to finish alone. */
+/**
+ * Runs `p`, or gives up after `ms` and answers null.
+ *
+ * A promise cannot be recalled, so a losing request here is left to finish alone: use
+ * `withDeadlineAbort` for anything that can be cancelled.
+ */
 export async function withDeadline<T>(p: Promise<T>, ms = NETWORK_WAIT_MS): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -72,6 +77,35 @@ export async function withDeadline<T>(p: Promise<T>, ms = NETWORK_WAIT_MS): Prom
       p,
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Runs `start(signal)` and answers null after `ms`, cancelling the request as it gives up.
+ *
+ * Giving up used to only stop the waiting: the abandoned download kept asking the server for page
+ * after page on a connection that was already too slow to answer the first one, and every screen
+ * that timed out left another one running. On a weak link that is what kept every list on the
+ * device copy. The signal is passed into the request, so giving up really stops it.
+ */
+export async function withDeadlineAbort<T>(
+  start: (signal: AbortSignal) => Promise<T>,
+  ms = NETWORK_WAIT_MS,
+  controller: AbortController = new AbortController(),
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      start(controller.signal),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, ms);
       }),
     ]);
   } finally {
