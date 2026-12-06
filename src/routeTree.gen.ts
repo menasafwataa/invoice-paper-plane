@@ -15,6 +15,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedAccountsRouteImport } from './routes/_authenticated/accounts'
+import { Route as AuthenticatedActivationRequestsRouteImport } from './routes/_authenticated/activation-requests'
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedBackupRouteImport } from './routes/_authenticated/backup'
 import { Route as AuthenticatedChequesRouteImport } from './routes/_authenticated/cheques'
@@ -77,6 +78,12 @@ const AuthenticatedAccountsRoute = AuthenticatedAccountsRouteImport.update({
   path: '/accounts',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedActivationRequestsRoute =
+  AuthenticatedActivationRequestsRouteImport.update({
+    id: '/activation-requests',
+    path: '/activation-requests',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedActivityRoute = AuthenticatedActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
@@ -250,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/accounts': typeof AuthenticatedAccountsRoute
+  '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/cheques': typeof AuthenticatedChequesRoute
@@ -288,6 +296,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/accounts': typeof AuthenticatedAccountsRoute
+  '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/cheques': typeof AuthenticatedChequesRoute
@@ -329,6 +338,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/accounts': typeof AuthenticatedAccountsRoute
+  '/_authenticated/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/backup': typeof AuthenticatedBackupRoute
   '/_authenticated/cheques': typeof AuthenticatedChequesRoute
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/accounts'
+    | '/activation-requests'
     | '/activity'
     | '/backup'
     | '/cheques'
@@ -409,6 +420,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/accounts'
+    | '/activation-requests'
     | '/activity'
     | '/backup'
     | '/cheques'
@@ -449,6 +461,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/_authenticated/accounts'
+    | '/_authenticated/activation-requests'
     | '/_authenticated/activity'
     | '/_authenticated/backup'
     | '/_authenticated/cheques'
@@ -534,6 +547,13 @@ declare module '@tanstack/react-router' {
       path: '/accounts'
       fullPath: '/accounts'
       preLoaderRoute: typeof AuthenticatedAccountsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/activation-requests': {
+      id: '/_authenticated/activation-requests'
+      path: '/activation-requests'
+      fullPath: '/activation-requests'
+      preLoaderRoute: typeof AuthenticatedActivationRequestsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/activity': {
@@ -765,6 +785,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountsRoute: typeof AuthenticatedAccountsRoute
+  AuthenticatedActivationRequestsRoute: typeof AuthenticatedActivationRequestsRoute
   AuthenticatedActivityRoute: typeof AuthenticatedActivityRoute
   AuthenticatedBackupRoute: typeof AuthenticatedBackupRoute
   AuthenticatedChequesRoute: typeof AuthenticatedChequesRoute
@@ -801,6 +822,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountsRoute: AuthenticatedAccountsRoute,
+  AuthenticatedActivationRequestsRoute: AuthenticatedActivationRequestsRoute,
   AuthenticatedActivityRoute: AuthenticatedActivityRoute,
   AuthenticatedBackupRoute: AuthenticatedBackupRoute,
   AuthenticatedChequesRoute: AuthenticatedChequesRoute,
