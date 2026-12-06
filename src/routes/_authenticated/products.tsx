@@ -234,7 +234,13 @@ function ProductsPage() {
       await qc.invalidateQueries({ queryKey: ["product_categories"] });
       toast.success(t("تمت إضافة القسم"));
     } catch (e) {
-      toast.error(e instanceof DuplicateNameError ? t("الاسم موجود بالفعل — اختار اسم تاني") : t("تعذر الحفظ"));
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : isNetworkFailure(e)
+            ? t(NEEDS_CONNECTION)
+            : (e as Error)?.message || t("تعذر الحفظ"),
+      );
     }
   };
 
@@ -245,8 +251,14 @@ function ProductsPage() {
       await upsertCategory(c.id, name);
       await qc.invalidateQueries({ queryKey: ["product_categories"] });
       toast.success(t("اتحفظ"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : isNetworkFailure(e)
+            ? t(NEEDS_CONNECTION)
+            : (e as Error)?.message || t("تعذر الحفظ"),
+      );
     }
   };
 
@@ -257,8 +269,8 @@ function ProductsPage() {
       await qc.invalidateQueries({ queryKey: ["products"] });
       if (cat === c.id) setCat("");
       toast.success(t("تم حذف القسم — أصنافه بقت «بدون قسم»"));
-    } catch {
-      toast.error(t("تعذر الحذف"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحذف"));
     }
   };
 
@@ -270,8 +282,8 @@ function ProductsPage() {
       setPicking(false);
       setSelected([]);
       toast.success(t("اتحفظ القسم"));
-    } catch {
-      toast.error(t("تعذر الحفظ"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
     }
   };
 

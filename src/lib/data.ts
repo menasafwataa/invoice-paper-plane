@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { warmLogo } from "./share";
 import {
   FIGURE_WAIT_MS,
@@ -1340,8 +1341,10 @@ export class NotAllowedError extends Error {}
 
 /** Turns a database error into the two cases the screens can explain to him. */
 function explain(error: { code?: string | null; message?: string | null }): Error {
-  if (error.code === "23505") return new DuplicateNameError(error.message ?? "duplicate");
-  return new Error(error.message ?? "error");
+  const kind = saveErrorKind(error.code);
+  if (kind === "duplicate") return new DuplicateNameError(error.message ?? "duplicate");
+  // The server's English text is not what a shop owner can act on; the kind of refusal is.
+  return new Error(saveErrorMessage(kind, error.code));
 }
 
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {
@@ -1504,8 +1507,21 @@ export async function createProducts(
 }
 
 /** قسم جديد أو تعديل اسم قسم. بيرجع المعرّف. */
+/** The company this session works in. One company per account today; RLS scopes everything else. */
+async function myCompanyId(): Promise<string | null> {
+  const { data, error } = await fromAny("memberships").select("company_id").limit(1);
+  if (error) return null;
+  return ((data ?? []) as Array<{ company_id: string }>)[0]?.company_id ?? null;
+}
+
 export async function upsertCategory(id: string | null, name: string) {
-  const payload = { name: name.trim() };
+  // company_id is required on the table, and the insert used to leave it to the database. Sending it
+  // here means a category saves even where that column has no default yet.
+  const payload: { name: string; company_id?: string } = { name: name.trim() };
+  if (!id) {
+    const companyId = await myCompanyId();
+    if (companyId) payload.company_id = companyId;
+  }
   const { data, error } = id
     ? await fromAny("product_categories").update(payload).eq("id", id).select("id")
     : await fromAny("product_categories").insert(payload).select("id");

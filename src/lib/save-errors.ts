@@ -1,0 +1,59 @@
+/**
+ * What the server's refusal means, in the user's words.
+ *
+ * Every save in the app ends in a toast, and a toast that says only «تعذر الحفظ» tells nobody
+ * anything: a missing table, a missing value and a refused permission all looked the same, and
+ * the one thing that would have named the cause was thrown away. So the code decides the words,
+ * and a code nobody has met yet still shows itself, so a screenshot is enough to diagnose it.
+ */
+
+export type SaveErrorKind =
+  | "duplicate"
+  | "missingValue"
+  | "refused"
+  | "noTable"
+  | "noFunction"
+  | "badReference"
+  | "unknown";
+
+/** PostgREST/Postgres error code -> the kind of refusal it is. */
+export function saveErrorKind(code: string | null | undefined): SaveErrorKind {
+  switch ((code ?? "").toUpperCase()) {
+    case "23505":
+      return "duplicate";
+    case "23502":
+      return "missingValue";
+    case "42501":
+      return "refused";
+    case "42P01":
+    case "PGRST205":
+      return "noTable";
+    case "42883":
+    case "PGRST202":
+      return "noFunction";
+    case "23503":
+      return "badReference";
+    default:
+      return "unknown";
+  }
+}
+
+/** The Arabic line for a refusal. A duplicate is left to the caller, which has its own message. */
+export function saveErrorMessage(kind: SaveErrorKind, code?: string | null): string {
+  switch (kind) {
+    case "missingValue":
+      return "السجل ناقصه قيمة مطلوبة (زي الشركة) — الحفظ ما تمش.";
+    case "refused":
+      return "مش مسموح بالحفظ ده على حسابك — كلّم صاحب الحساب.";
+    case "noTable":
+      return "الجدول ده لسه مش موجود على السيرفر — محتاج ملف الـ SQL بتاعه يتشغّل.";
+    case "noFunction":
+      return "الدالة دي لسه مش موجودة على السيرفر — محتاج ملف الـ SQL بتاعها يتشغّل.";
+    case "badReference":
+      return "السجل مربوط بحاجة مش موجودة على السيرفر.";
+    case "duplicate":
+      return "الاسم موجود بالفعل — اختار اسم تاني.";
+    default:
+      return code ? `تعذر الحفظ (${code})` : "تعذر الحفظ";
+  }
+}
