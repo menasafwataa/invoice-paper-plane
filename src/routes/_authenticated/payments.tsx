@@ -4,14 +4,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
+import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { usePaymentsWithPending } from "@/lib/pending";
 import { dayStart, statementRows } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import { printDoc, printDocPages } from "@/lib/print-doc";
-import { openWhatsapp, reportHtml, voucherHtml, logoSrc } from "@/lib/share";
+import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/share";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
@@ -75,6 +75,7 @@ function PaymentsPage() {
   const [side, setSide] = useState<Side>(sideParam ?? "all");
   const [sort, setSort] = useState<PaySort>("newest");
   const [search, setSearch] = useState("");
+  const [sharing, setSharing] = useState<string | null>(null);
   // A link from a report names the side it counted.
   useEffect(() => {
     if (sideParam) setSide(sideParam);
@@ -134,6 +135,31 @@ function PaymentsPage() {
     }
   };
 
+  // One voucher as a PDF through the phone's own share sheet: WhatsApp or any app, any contact.
+  // The paper is the same voucherHtml the printer gets, so the file matches what he already sends.
+  const shareVoucher = async (p: Payment) => {
+    const parties = p.party_type === "customer" ? customers : suppliers;
+    const party = parties.find((x) => x.id === p.party_id);
+    const name = p.party_name || party?.name || "";
+    setSharing(p.id);
+    try {
+      const cachedInvoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey);
+      let balanceAfter: number | null = null;
+      if (party && cachedInvoices) {
+        balanceAfter = statementRows(party.id, party.opening_balance, cachedInvoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
+      }
+      const { result } = await sharePdf(
+        voucherHtml(settings, p, name, balanceAfter),
+        `${p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
+      );
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة"));
+    } finally {
+      setSharing(null);
+    }
+  };
+
   const removePayment = async (p: Payment) => {
     try {
       const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
@@ -184,6 +210,15 @@ function PaymentsPage() {
     const actions = (
       <div className="-mt-1 flex items-center justify-end gap-3 px-3.5 pb-2.5">
         <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(p)}><Printer className="size-4" /></button>
+        <button
+          type="button"
+          aria-label={t("مشاركة السند")}
+          className="p-1 text-primary disabled:opacity-50"
+          disabled={sharing === p.id}
+          onClick={() => void shareVoucher(p)}
+        >
+          <Share2 className="size-4" />
+        </button>
         <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
         <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
       </div>

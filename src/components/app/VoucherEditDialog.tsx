@@ -12,9 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
+import { PAY_METHODS } from "@/lib/pay-methods";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
-const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
 const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
 const dayOf = (iso: string) => {
   const d = new Date(iso);

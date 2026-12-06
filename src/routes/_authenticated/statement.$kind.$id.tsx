@@ -6,7 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
+import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
@@ -27,9 +27,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
+import { PAY_METHODS } from "@/lib/pay-methods";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
-const PAY_METHODS = ["نقدي", "تحويل بنكي", "محفظة إلكترونية", "شيك"];
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
 const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
 
@@ -130,6 +130,19 @@ function Statement() {
   };
 
   // Nothing is sent silently: this opens the customer's own chat, or the phone's share sheet.
+  // One voucher as a PDF through the phone's share sheet, same paper the printer gets.
+  const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
+    try {
+      const { result } = await sharePdf(
+        voucherHtml(settings, payment, party.name, balanceAfter),
+        `${payment.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
+      );
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة"));
+    }
+  };
+
   const whatsappPdf = async () => {
     if (!party.phone) {
       toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }));
@@ -354,6 +367,9 @@ function Statement() {
                     </button>
                     <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}>
                       <Printer className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
+                      <Share2 className="size-4" />
                     </button>
                   </div>
                 )}
