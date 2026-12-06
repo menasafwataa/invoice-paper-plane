@@ -21,6 +21,7 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache } from "@/lib/offline-cache";
+import { ensureScope } from "@/lib/scope";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -64,6 +65,9 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
+    // Which company this device works in, before anything is read from the device: the copy and the
+    // queue are keyed by it, and the server's answers depend on it too.
+    await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
     // The cache is an optimisation: it must never be the reason a screen cannot open.
     await withDeadline(hydrateOfflineCache(context.queryClient, user.id), 3000).catch(() => undefined);
     return { user };
