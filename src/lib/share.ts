@@ -221,8 +221,8 @@ const A4_INVOICE_CSS = `<style>
   .inv2 .hd .c{text-align:center}.inv2 .hd .l{text-align:end}
   .inv2 .hd img{max-height:44px;max-width:140px;vertical-align:middle}
   .inv2 table.items th{background:#f1f1f1;color:#000;border:1px solid #bbb;padding:6px;font-weight:600}
-  .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center}
-  .inv2 table.items td.name{text-align:start}
+  .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center;white-space:nowrap}
+  .inv2 table.items td.name{text-align:start;white-space:normal}
   .inv2 table.items tr.tot td{background:#f1f1f1;font-weight:700}
   .inv2 .note{display:block;font-size:11px;color:#555}
   .inv2 table.acc{margin-top:0;width:100%;border-top:1px solid #000}
@@ -301,12 +301,12 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc .kv .v{width:46%;padding:3px 5px;text-align:center;border-inline-start:1px solid #000;word-break:break-word;overflow-wrap:anywhere}
   .rc table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:-1px}
   .rc th,.rc td{border:1px solid #000;padding:3px 2px;font-size:12px;vertical-align:middle;overflow-wrap:anywhere}
-  .rc th{font-weight:700;text-align:center;background:#fff;color:#000}
+  .rc th{font-weight:700;text-align:center;background:#fff;color:#000;white-space:nowrap}
   .rc td{text-align:center}
   .rc td.name{text-align:start;font-weight:600;word-break:break-word}
-  .rc td.money{text-align:right;font-weight:700}
+  .rc td.money{text-align:right;font-weight:700;white-space:nowrap}
   .rc tr.tot td{font-weight:800}
-  .rc .note{display:block;font-size:10px;font-weight:400}
+  .rc .note{display:block;font-size:10px;font-weight:400;white-space:nowrap}
   .rc .acc{margin-top:-1px}
   .rc .kv .v.money{text-align:right;font-weight:700}
   .rc .acc .k,.rc .acc .v{font-weight:700}
@@ -484,7 +484,7 @@ export function statementHtml(
   // The same three columns the screen shows: what moved, and where the balance landed after it.
   const cur = escapeHtml(currency);
   const body = docTable(
-    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }],
+    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }],
     rows.map((r) => [
       `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
       r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
@@ -521,7 +521,7 @@ export function statementPagesHtml(
   const id = identityOf(settings);
   const cur = escapeHtml(currency);
   const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
-  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 60 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 64 }];
+  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
     const slice = rows.slice(i * perPage, (i + 1) * perPage);
@@ -635,7 +635,7 @@ export interface AccountsSection {
 export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
-  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:112px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
     .map((section) => {
       const total = section.rows.reduce((sum, r) => sum + r.balance, 0);
       const rows = section.rows
@@ -1113,7 +1113,7 @@ export function orderHtml(
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="nm">${escapeHtml(it.product_name)}</td><td>${qty(it.qty)}</td><td>${money(it.price)}</td><td class="m">${money(it.total)}</td></tr>`,
+        `<tr><td class="n">${i + 1}</td><td class="nm">${escapeHtml(it.product_name)}</td><td class="n">${qty(it.qty)}</td><td class="n">${money(it.price)}</td><td class="m">${money(it.total)}</td></tr>`,
     )
     .join("");
   const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
@@ -1125,16 +1125,17 @@ export function orderHtml(
   th{background:#1d7471;color:#fff;padding:6px;border:1px solid #d9dede}
   td{padding:6px;border:1px solid #d9dede;text-align:center}
   td.nm{text-align:start}
-  td.m{font-weight:700}
+  td.m{font-weight:700;white-space:nowrap}
+  td.n{white-space:nowrap}
   tr.tot td{background:#f1f1f1;font-weight:700}
   .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
   </style></head><body>
   <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
   <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${latinDigits(info.deliveryDate)}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
-  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:44px">${t("الكمية")}</th><th style="width:56px">${t("السعر")}</th><th style="width:64px">${t("الاجمالي")}</th></tr></thead>
+  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الاجمالي")}</th></tr></thead>
   <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-  <tr class="tot"><td></td><td class="nm">${t("الاجمالي")}</td><td>${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
+  <tr class="tot"><td></td><td class="nm">${t("الاجمالي")}</td><td class="n">${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
   ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
   <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
   </body></html>`;
