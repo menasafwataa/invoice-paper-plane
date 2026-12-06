@@ -381,6 +381,13 @@ function PartiesPage() {
           </div>
         }
       />
+      {!balMap.withOpening && (
+        // Which path produced the numbers on this screen. The new server figure carries the opening
+        // balance itself; the old one leaves it to the device, which is where a stale number came from.
+        <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
+          {t("الأرصدة بالطريقة القديمة — شغّل ملف party_balances_full عشان تبقى من السيرفر بالكامل")}
+        </p>
+      )}
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
