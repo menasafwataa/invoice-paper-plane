@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -130,6 +130,15 @@ function ImportLegacyPage() {
           <p className="text-xs text-muted-foreground">
             {t("يدعم حالياً نسخ برنامج المبيعات على أندرويد (SQLite). لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ولا يُرفع قبل موافقتك.")}
           </p>
+          <div className="rounded-lg border border-border/70 bg-background p-3 text-xs leading-relaxed">
+            <p className="font-semibold">{t("عندك ملف Excel أو CSV؟")}</p>
+            <p className="mt-0.5 text-muted-foreground">
+              {t("العملاء والموردين والأصناف بس، من أي ملف Excel — من غير فواتير.")}
+            </p>
+            <Link to="/import-sheet" className="mt-1 block font-semibold text-primary">
+              {t("استيراد عملاء وأصناف من Excel")}
+            </Link>
+          </div>
           {savedProgress && (
             <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
               <UploadCloud className="size-4" /> {t("فيه استيراد سابق متوقف — اختار نفس الملف وهيكمل من حيث توقف.")}
