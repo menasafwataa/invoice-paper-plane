@@ -160,8 +160,14 @@ function ImportSheetPage() {
       setPhase("done");
       toast.success(t("تم الاستيراد"));
     } catch (e) {
-      setLastError(e instanceof Error ? e.message : String(e));
-      toast.error(t("تعذر الاستيراد — مفيش حاجة اتسجلت"));
+      const reason = e instanceof Error ? e.message : String(e);
+      setLastError(reason);
+      // السبب الحقيقي بيتقال في التنبيه نفسه كمان: الكارت اللي تحت الزرار ممكن يكون بره الشاشة،
+      // وأول حاجة المستخدم بيشوفها هي التنبيه.
+      toast.error(t("تعذر الاستيراد — مفيش حاجة اتسجلت"), {
+        description: reason.length > 180 ? `${reason.slice(0, 180)}…` : reason,
+        duration: 12000,
+      });
       setPhase("map");
     }
   };
@@ -330,19 +336,19 @@ function ImportSheetPage() {
             )}
           </section>
 
+          {lastError && (
+            <div className="rounded-lg border-2 border-destructive bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
+              <p className="font-bold">{t("آخر محاولة فشلت — مفيش حاجة اتسجلت. السبب:")}</p>
+              <p className="mt-1 select-all break-words">{lastError}</p>
+            </div>
+          )}
+
           <Button size="xl" className="w-full" disabled={blocked || !online || phase === "importing"} onClick={run}>
             {phase === "importing" ? <Loader2 className="animate-spin" /> : <UploadCloud />}
             {phase === "importing"
               ? t("بيستورد...")
               : t("استورد {n} صف", { n: toWrite.length })}
           </Button>
-
-          {lastError && (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
-              <p className="font-bold">{t("آخر محاولة فشلت — مفيش حاجة اتسجلت:")}</p>
-              <p className="mt-1 select-all break-words">{lastError}</p>
-            </div>
-          )}
 
           <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
             {t("كل الصفوف بتتسجل مرة واحدة: يا كله يا ولا صف. لو حصل أي خطأ، مفيش حاجة بتتسجل.")}
