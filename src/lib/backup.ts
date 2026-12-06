@@ -29,6 +29,11 @@ const EXTRA_TABLES = [
   "warehouses",
   "product_stock",
   "stock_transfers",
+  // The companies and branches themselves, and each company's store settings: a backup that lost
+  // them would bring the invoices back with no company to belong to.
+  "branches",
+  "company_settings",
+  "companies",
 ] as const;
 
 /** Copies kept on the device. Small enough to never crowd the phone. */
