@@ -286,7 +286,7 @@ function ImportLegacyPage() {
             <>
               <div className="flex justify-between text-sm">
                 <span>{STAGE_LABELS[progress.stage]}</span>
-                <span className="text-muted-foreground">{progress.done} / {progress.total}</span>
+                <span dir="ltr" className="text-muted-foreground">{progress.done} / {progress.total}{progress.stage === "commit" ? ` ${t("دفعة")}` : ""}</span>
               </div>
               <Progress value={progress.total ? (progress.done / progress.total) * 100 : 0} />
             </>
