@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BadgeCheck, Copy, Lock, Sparkles } from "lucide-react";
+import { BadgeCheck, Copy, ExternalLink, Lock, MessageCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
+import { openExternal } from "@/lib/native-bridge";
+import { openWhatsapp } from "@/lib/share";
 import { formatDateLong } from "@/lib/format";
 import {
   activeLicense,
@@ -41,6 +43,15 @@ const CARD_FEATURES: Array<{ title: string; sub: string }> = [
 ];
 
 /**
+ * السعر وعنوان الدفع في مكان واحد: أي تعديل في السعر أو رقم إنستاباي بيتعمل هنا بس.
+ */
+const SUB_PRICE = "50 جنيه في الشهر";
+const INSTAPAY_ADDRESS = "mina111mina@instapay";
+const INSTAPAY_LINK = "https://ipn.eg/S/mina111mina/instapay/5iBMwp";
+/** نفس رقم الدعم اللي زر واتساب في الإعدادات بيفتحه. */
+const SUPPORT_WHATSAPP = "+201227525066";
+
+/**
  * النسخة اللي على الجهاز: مجاني ولا مفعّلة، وإيه اللي فيها وإيه اللي مقفول.
  *
  * الميزات المدفوعة بتتعرض بالاسم وسبب القفل — مش بتتشال من الواجهة — لأن اللي مش شايفها مش هيعرف
@@ -48,7 +59,8 @@ const CARD_FEATURES: Array<{ title: string; sub: string }> = [
  * «تعدد الشركات والفروع» مش في القائمة: مفيش حاجة في البرنامج بتقفله، فبيتباع على غير حقيقة.
  * الطباعة والنسخ اليدوي والمخزون وكل حاجة تانية مفتوحة في المجاني ومش مذكورة هنا خالص.
  *
- * مفيش سعر ولا عملة ولا «اشترك الآن»: التفعيل بكود زي ما هو.
+ * مفيش سعر ولا عملة ولا «اشترك الآن» على الكارت نفسه: التفعيل بكود زي ما هو. السعر وعنوان الدفع
+ * بيلاقيهم اللي بيفتح نافذة التفعيل جوّاها.
  */
 export function SubscriptionCard() {
   const [license, setLicense] = useState(() => activeLicense());
@@ -149,10 +161,75 @@ export function SubscriptionCard() {
             <DialogTitle>{t("تفعيل النسخة المدفوعة")}</DialogTitle>
             <DialogDescription>
               {t(
-                "حوّل المبلغ (فودافون كاش أو إنستاباي) وابعتلنا رقم موبايلك، وهنبعتلك كود التفعيل. الكود بيشتغل على الجهاز ده أوفلاين.",
+                "فعّل النسخة المدفوعة بكود التفعيل. الكود بيشتغل على الجهاز ده أوفلاين.",
               )}
             </DialogDescription>
           </DialogHeader>
+
+          {/* السعر وطريقة الدفع أول حاجة في النافذة: لازم يبانوا من غير ما ينزل تحت لزرار التفعيل. */}
+          <div className="rounded-lg border border-primary/40 bg-primary/5 p-2.5">
+            <p className="text-sm font-bold">{t(SUB_PRICE)}</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              {t("١) ادفع بإنستاباي على العنوان ده.")}
+            </p>
+            <div className="mt-2 flex items-center justify-between gap-1 rounded-md bg-card px-2 py-1.5">
+              <b dir="ltr" className="select-all font-mono text-[11px]">
+                {INSTAPAY_ADDRESS}
+              </b>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t("نسخ عنوان إنستاباي")}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(INSTAPAY_ADDRESS);
+                  toast.success(t("اتنسخ العنوان"));
+                }}
+              >
+                <Copy className="size-4" />
+              </Button>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <img
+                src="/instapay-qr.png"
+                alt={t("كود QR للدفع بإنستاباي")}
+                width={96}
+                height={96}
+                className="size-24 shrink-0 rounded-md border border-border bg-card p-1"
+              />
+              <Button
+                variant="outline"
+                className="h-auto min-h-11 flex-1 py-3"
+                onClick={() => openExternal(INSTAPAY_LINK)}
+              >
+                <ExternalLink className="size-4" /> {t("ادفع بإنستاباي")}
+              </Button>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("الكود ده بيتقرأ بكاميرا موبايل تاني.")}
+            </p>
+          </div>
+
+          {/* الخطوة اللي بعد الدفع: البصمة ورقم الموبايل على واتساب — الرسالة جاهزة بالبصمة، وفاضي بس للرقم. */}
+          <div className="rounded-lg border border-border bg-secondary p-2.5">
+            <p className="text-[11px] font-bold">{t("٢) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
+            <Button
+              variant="outline"
+              className="mt-2 w-full"
+              onClick={() =>
+                openWhatsapp(
+                  t("عايز أفعّل النسخة المدفوعة.\nبصمة الجهاز: {d}\nرقم الموبايل: ", {
+                    d: device ?? "…",
+                  }),
+                  SUPPORT_WHATSAPP,
+                )
+              }
+            >
+              <MessageCircle className="size-4" /> {t("ابعت على واتساب")}
+            </Button>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {t("الرسالة بتفتح جاهزة بالبصمة — اكتب رقم موبايلك بعد آخر سطر وابعت، وكود التفعيل هيجيلك على نفس المحادثة.")}
+            </p>
+          </div>
 
           <div className="rounded-lg border border-border bg-secondary p-2">
             <p className="text-[11px] font-bold">{t("بصمة الجهاز")}</p>
@@ -195,9 +272,6 @@ export function SubscriptionCard() {
               autoCorrect="off"
               spellCheck={false}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {t("الكود بيبدأ برقم موبايلك، وبعده تاريخ الانتهاء، وبعده حروف التوقيع.")}
-            </p>
           </div>
 
           {error && (
