@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { partiesQuery, productsQuery, teamQuery } from "@/lib/data";
 import { parseBackup } from "@/lib/legacy/parse";
-import { buildPlan, normalizeName, reconPassed, type ExistingData, type ImportPlan } from "@/lib/legacy/plan";
-import { runImport, type RunProgress } from "@/lib/legacy/run";
+import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
+import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
 
@@ -24,12 +24,8 @@ export const Route = createFileRoute("/_authenticated/import-legacy")({
 });
 
 const STAGE_LABELS: Record<RunProgress["stage"], string> = {
-  products: "الأصناف",
-  customers: "العملاء",
-  suppliers: "الموردين",
-  invoices: "الفواتير",
-  items: "أصناف الفواتير",
-  payments: "السندات",
+  upload: "بترفع البيانات",
+  commit: "بتثبت الاستيراد",
   done: "تم",
 };
 
@@ -62,12 +58,19 @@ function ImportLegacyPage() {
     }
   })();
 
+  const existingParties = new Map<string, ExistingParty[]>();
+  const addExisting = (p: { id: string; name: string; opening_balance?: number | null }, kind: "customer" | "supplier") => {
+    const key = matchKey(p.name);
+    const list = existingParties.get(key) ?? [];
+    list.push({ id: p.id, kind, opening_balance: Number(p.opening_balance) || 0 });
+    existingParties.set(key, list);
+  };
+  customers.forEach((p) => addExisting(p, "customer"));
+  suppliers.forEach((p) => addExisting(p, "supplier"));
+
   const existing: ExistingData = {
     products: new Map(products.map((p) => [normalizeName(p.name), p.id] as const)),
-    parties: new Map<string, { id: string; kind: "customer" | "supplier" }>([
-      ...customers.map((p) => [normalizeName(p.name), { id: p.id, kind: "customer" as const }] as const),
-      ...suppliers.map((p) => [normalizeName(p.name), { id: p.id, kind: "supplier" as const }] as const),
-    ]),
+    parties: existingParties,
   };
 
   const onFile = async (file: File) => {
@@ -154,7 +157,7 @@ function ImportLegacyPage() {
             <p className="text-xs text-muted-foreground">{plan.formatLabel}</p>
             <div className="grid grid-cols-2 gap-2 text-sm">
               <Stat label={t("أصناف جديدة")} value={plan.stats.productsNew} extra={plan.stats.productsReused ? t("ومتطابق مع الموجود: ") + plan.stats.productsReused : undefined} />
-              <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesReused ? t("ومتطابق مع الموجود: ") + plan.stats.partiesReused : undefined} />
+              <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesMatched ? `${t("ومتطابق مع الموجود:")} ${plan.stats.partiesMatched}` : undefined} />
               <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
               <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />
               <Stat label={t("إجمالي المبيعات")} value={formatMoney(plan.stats.salesTotal)} />
@@ -164,6 +167,37 @@ function ImportLegacyPage() {
               <p className="text-xs text-muted-foreground">
                 {t("الفترة:")} {formatDate(plan.stats.dateFrom)} — {formatDate(plan.stats.dateTo)}
               </p>
+            )}
+          </section>
+
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4 shadow-card">
+            <div className="font-bold">{t("مطابقة العملاء والموردين")}</div>
+            <div className="grid grid-cols-3 gap-2 text-sm">
+              <Stat label={t("متطابق مع الموجود")} value={plan.stats.partiesMatched} />
+              <Stat label={t("جديد")} value={plan.stats.partiesNew} />
+              <Stat label={t("محتاج مراجعة")} value={plan.stats.partiesConflicts} />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("اللي متطابق بيتحط عليه فواتيره وسنداته بدل ما يتكرر. ولو عليه رصيد قديم من استيراد سابق، بيتبدل بالسجل الجاي عشان مايتحسبش مرتين.")}
+            </p>
+            {plan.stats.balancesCleared > 0 && (
+              <p className="text-xs font-semibold text-info">
+                {t("هيتظبط رصيد افتتاحي لـ")} {plan.stats.balancesCleared} {t("عميل/مورد — السجل الجاي بيغطيه بالكامل.")}
+              </p>
+            )}
+            {plan.stats.partiesConflicts > 0 && (
+              <details className="text-xs" open>
+                <summary className="cursor-pointer font-semibold text-warning">
+                  {t("محتاج مراجعة")} ({plan.stats.partiesConflicts})
+                </summary>
+                <div className="mt-1 max-h-40 space-y-1 overflow-auto text-muted-foreground">
+                  {plan.partyMatches.filter((m) => m.state === "conflict").slice(0, 40).map((m) => (
+                    <div key={`${m.kind}:${m.name}`} className="border-b border-border/60 py-0.5">
+                      <span className="font-semibold text-foreground">{m.name}</span> — {m.reason}
+                    </div>
+                  ))}
+                </div>
+              </details>
             )}
           </section>
 
@@ -209,7 +243,8 @@ function ImportLegacyPage() {
               <li>{t("الفواتير القديمة بتتسجل بتاريخها الأصلي ومن غير ما تأثر على المخزون.")}</li>
               <li>{t("أرقام الفواتير المستوردة تبدأ بـ ق- وبعدها ترقيم فواتيرك الجديدة يكمل بعد آخر رقم مستورد.")}</li>
               <li>{t("الأصناف بسعر آخر بيع، وسعر الشراء والمخزون صفر — تكملهم براحتك بعدين.")}</li>
-              <li>{t("العملية آمنة للتكرار: لو اتقطعت، كمّل من نفس الملف ومش هيتكرر أي صف.")}</li>
+              <li>{t("مفيش حاجة بتظهر في التطبيق غير لما كل الصفوف تتسجل مرة واحدة: يا كلها يا ولا حاجة.")}</li>
+              <li>{t("لو اتقطع النت في النص، كمّل من نفس الملف — بيكمل من مكانه ومش هيتكرر أي صف.")}</li>
             </ul>
             {savedProgress && <p className="font-semibold text-info">{t("هيكمل من حيث توقف الاستيراد السابق.")}</p>}
           </section>
@@ -217,6 +252,20 @@ function ImportLegacyPage() {
           <Button size="xl" className="w-full" disabled={!reconPassed(plan)} onClick={run}>
             <UploadCloud /> {t("ابدأ الاستيراد")}
           </Button>
+          {savedProgress && (
+            <Button
+              variant="ghost"
+              className="w-full text-xs text-muted-foreground"
+              onClick={async () => {
+                await discardImport(storageKey);
+                toast.success(t("اتلغى الاستيراد المتوقف — مفيش حاجة اتسجلت"));
+                setPlan(null);
+                setPhase("pick");
+              }}
+            >
+              {t("الغي الاستيراد المتوقف وابدأ من الأول")}
+            </Button>
+          )}
           {lastError && (
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
               <p className="font-bold">{t("آخر خطأ — صوّر الشاشة دي وابعتها لنا:")}</p>
@@ -232,7 +281,7 @@ function ImportLegacyPage() {
       {phase === "running" && (
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="font-bold">{t("جارٍ الاستيراد...")}</div>
-          <p className="text-xs text-muted-foreground">{t("خلي الشاشة شغالة لحد ما يخلص. لو اتقطع، افتح الصفحة وكمّل بنفس الملف.")}</p>
+          <p className="text-xs text-muted-foreground">{t("خلي الشاشة شغالة لحد ما يخلص. البيانات مش بتظهر في التطبيق غير في الآخر مرة واحدة. لو اتقطع، افتح الصفحة وكمّل بنفس الملف.")}</p>
           {progress && (
             <>
               <div className="flex justify-between text-sm">

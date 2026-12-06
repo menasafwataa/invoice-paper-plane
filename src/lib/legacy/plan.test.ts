@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlan, normalizeName, reconPassed, type PlanContext } from "./plan";
+import { buildPlan, matchKey, normalizeName, reconPassed, type PlanContext } from "./plan";
 import type { NormalizedImport } from "./model";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -109,7 +109,7 @@ describe("buildPlan", () => {
   it("reuses existing products and parties by normalized name", () => {
     const existing = {
       products: new Map([[normalizeName("فراخ"), "prod-existing"]]),
-      parties: new Map([[normalizeName("محمود"), { id: "party-existing", kind: "customer" as const }]]),
+      parties: new Map([[matchKey("محمود"), [{ id: "party-existing", kind: "customer" as const, opening_balance: 0 }]]]),
     };
     const plan = buildPlan(fixture(), ctx(existing));
     expect(plan.stats.productsReused).toBe(1);
@@ -132,5 +132,66 @@ describe("buildPlan", () => {
     const plan = buildPlan(fixture(), ctx());
     expect(plan.invoices.every((i) => i.stock_applied === false)).toBe(true);
     expect(plan.invoices[0]!.created_at).toBe(new Date(T0).toISOString());
+  });
+});
+
+describe("matching against parties that already exist", () => {
+  const data = (): NormalizedImport => ({
+    formatLabel: "t",
+    items: [{ ref: "i1", name: "صنف" }],
+    parties: [
+      { ref: "p1", name: "احمد سيد", kind: "customer", balance: 50 },
+      { ref: "p2", name: "محمود على", kind: "customer", balance: 0 },
+      { ref: "p3", name: "شركة النور", kind: "supplier", balance: 20 },
+    ],
+    invoices: [
+      { ref: "b1", kind: "credit", partyRef: "p1", partyName: "احمد سيد", dateMs: T0, subtotal: 100, discount: 0, paid: 50, notes: null },
+      { ref: "b2", kind: "credit", partyRef: "p2", partyName: "محمود على", dateMs: T0, subtotal: 10, discount: 0, paid: 10, notes: null },
+      { ref: "b3", kind: "credit", partyRef: "p3", partyName: "شركة النور", dateMs: T0, subtotal: 20, discount: 0, paid: 0, notes: null },
+    ],
+    lines: [],
+    vouchers: [],
+    skipped: [],
+    warnings: [],
+  });
+
+  it("matches by the SQL name key, not the raw string", () => {
+    // "أحمد سيد" typed with a hamza matches the source's "احمد سيد"
+    const existing = { parties: new Map([[matchKey("أحمد سيد"), [{ id: "cust-1", kind: "customer" as const, opening_balance: 0 }]]]) };
+    const plan = buildPlan(data(), ctx(existing));
+    expect(plan.stats.partiesMatched).toBe(1);
+    expect(plan.invoices.find((i) => i.party_name === "احمد سيد")!.party_id).toBe("cust-1");
+  });
+
+  it("zeroes an opening balance already on a matched party so it is not counted twice", () => {
+    const existing = { parties: new Map([[matchKey("احمد سيد"), [{ id: "cust-1", kind: "customer" as const, opening_balance: 320 }]]]) };
+    const plan = buildPlan(data(), ctx(existing));
+    expect(plan.stats.balancesCleared).toBe(1);
+    expect(plan.zeroCustomers).toEqual(["cust-1"]);
+    expect(plan.partyMatches.find((m) => m.name === "احمد سيد")!.clearsBalance).toBe(320);
+  });
+
+  it("lists a same-name row of the other kind instead of merging it", () => {
+    const existing = { parties: new Map([[matchKey("شركة النور"), [{ id: "cust-9", kind: "customer" as const, opening_balance: 0 }]]]) };
+    const plan = buildPlan(data(), ctx(existing));
+    const m = plan.partyMatches.find((x) => x.name === "شركة النور")!;
+    expect(m.state).toBe("conflict");
+    expect(m.reason).toContain("عميل");
+    expect(plan.stats.partiesNew).toBe(3); // all three created fresh, none merged
+  });
+
+  it("skips the invoices of a name that exists twice rather than guessing", () => {
+    const existing = {
+      parties: new Map([[matchKey("محمود على"), [
+        { id: "a", kind: "customer" as const, opening_balance: 0 },
+        { id: "b", kind: "customer" as const, opening_balance: 0 },
+      ]]]),
+    };
+    const plan = buildPlan(data(), ctx(existing));
+    expect(plan.invoices.some((i) => i.party_name === "محمود على")).toBe(false);
+    expect(plan.partyMatches.find((m) => m.name === "محمود على")!.state).toBe("conflict");
+    expect(plan.warnings.join(" ")).toContain("اتخطت");
+    // the other parties still import and still reconcile
+    expect(plan.recon.every((r) => r.ok)).toBe(true);
   });
 });

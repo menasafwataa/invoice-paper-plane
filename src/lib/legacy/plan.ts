@@ -12,11 +12,44 @@ export function normalizeName(name: string): string {
     .toLowerCase();
 }
 
+export interface ExistingParty {
+  id: string;
+  kind: "customer" | "supplier";
+  /** what the row already carries as an opening balance (may come from an earlier Excel import) */
+  opening_balance: number;
+}
+
 export interface ExistingData {
   /** normalized product name -> product id */
   products: Map<string, string>;
-  /** normalized party name -> { id, kind } */
-  parties: Map<string, { id: string; kind: "customer" | "supplier" }>;
+  /**
+   * match key -> every existing row with that name. More than one row of the same kind means the
+   * name is ambiguous and nothing may be attached to a guess.
+   */
+  parties: Map<string, ExistingParty[]>;
+}
+
+/** Same normalization the SQL import uses (public.import_norm): no hamza forms, no taa marbuta. */
+export function matchKey(name: string): string {
+  return name
+    .trim()
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export interface PartyMatch {
+  name: string;
+  kind: "customer" | "supplier";
+  state: "matched" | "new" | "conflict";
+  /** why it could not be matched cleanly, when state is "conflict" */
+  reason?: string;
+  /** the existing row this party was matched to */
+  existingId?: string;
+  /** a balance already on the matched row that the imported ledger replaces */
+  clearsBalance?: number;
 }
 
 export interface PlanContext {
@@ -126,6 +159,11 @@ export interface ImportPlan {
   items: PlannedItemRow[];
   payments: PlannedPaymentRow[];
   recon: ReconRow[];
+  /** how each source party landed: matched to an existing row, new, or a listed conflict */
+  partyMatches: PartyMatch[];
+  /** matched rows whose old opening balance the imported ledger replaces (zeroed in the commit) */
+  zeroCustomers: string[];
+  zeroSuppliers: string[];
   warnings: string[];
   skipped: { ref: string; reason: string }[];
   stats: {
@@ -133,6 +171,9 @@ export interface ImportPlan {
     productsReused: number;
     partiesNew: number;
     partiesReused: number;
+    partiesMatched: number;
+    partiesConflicts: number;
+    balancesCleared: number;
     invoices: number;
     cashInvoices: number;
     creditInvoices: number;
@@ -158,14 +199,48 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const partyIdByRef = new Map<string, { id: string; kind: "customer" | "supplier"; name: string }>();
   const customers: PlannedParty[] = [];
   const suppliers: PlannedParty[] = [];
+  const partyMatches: PartyMatch[] = [];
+  const zeroCustomers: string[] = [];
+  const zeroSuppliers: string[] = [];
+  // Parties whose name matches more than one row of the same kind in the app: their invoices and
+  // vouchers are left out rather than attached to a guess.
+  const ambiguousRefs = new Set<string>();
   let partiesReused = 0;
+  let partiesConflicts = 0;
+  let balancesCleared = 0;
+  const kindAr = (k: "customer" | "supplier") => (k === "supplier" ? "مورد" : "عميل");
+
   for (const p of data.parties) {
-    const hit = existing.parties.get(normalizeName(p.name));
-    if (hit) {
+    const rows = existing.parties.get(matchKey(p.name)) ?? [];
+    const sameKind = rows.filter((r) => r.kind === p.kind);
+
+    if (sameKind.length === 1) {
+      const hit = sameKind[0]!;
       partyIdByRef.set(p.ref, { id: hit.id, kind: hit.kind, name: p.name });
       partiesReused++;
+      const stale = round2(hit.opening_balance);
+      if (Math.abs(stale) > 0.004) {
+        // The ledger being imported is the whole history of this account, so a balance typed in
+        // earlier (from the Excel import) would be counted twice. The commit zeroes it.
+        (hit.kind === "supplier" ? zeroSuppliers : zeroCustomers).push(hit.id);
+        balancesCleared++;
+      }
+      partyMatches.push({ name: p.name, kind: p.kind, state: "matched", existingId: hit.id, clearsBalance: stale });
       continue;
     }
+
+    if (sameKind.length > 1) {
+      ambiguousRefs.add(p.ref);
+      partiesConflicts++;
+      partyMatches.push({
+        name: p.name,
+        kind: p.kind,
+        state: "conflict",
+        reason: `الاسم متكرر ${sameKind.length} مرات في ${kindAr(p.kind) === "عميل" ? "العملاء" : "الموردين"} — فواتيره اتخطت لحد ما تتأكد مين الصح`,
+      });
+      continue;
+    }
+
     const row: PlannedParty = {
       id: legacyUuid(`party:${p.ref}`),
       user_id: userId,
@@ -177,6 +252,21 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     };
     (p.kind === "supplier" ? suppliers : customers).push(row);
     partyIdByRef.set(p.ref, { id: row.id, kind: p.kind, name: p.name });
+
+    if (rows.length > 0) {
+      // Same name exists, but as the other kind: a customer and a supplier account are two
+      // different ledgers, so it is created as new and listed for him to check.
+      partiesConflicts++;
+      partyMatches.push({
+        name: p.name,
+        kind: p.kind,
+        state: "conflict",
+        reason: `الاسم موجود في التطبيق كـ${rows[0]!.kind === "supplier" ? "مورد" : "عميل"} — هيتسجل هنا كـ${kindAr(p.kind)} جديد`,
+      });
+      continue;
+    }
+
+    partyMatches.push({ name: p.name, kind: p.kind, state: "new" });
   }
 
   // --- Latest sale price per item name (by invoice date).
@@ -242,7 +332,13 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
 
   const sorted = [...data.invoices].sort((a, b) => a.dateMs - b.dateMs || a.ref.localeCompare(b.ref));
   let seq = 0;
+  let skippedAmbiguous = 0;
   for (const inv of sorted) {
+    // A merchant whose name exists twice in the app: nothing is attached to a guess.
+    if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
+      skippedAmbiguous++;
+      continue;
+    }
     seq++;
     const number = `${PREFIX}${String(seq).padStart(5, "0")}`;
     const party = inv.partyRef ? partyIdByRef.get(inv.partyRef) : null;
@@ -326,6 +422,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   let collectedTotal = 0;
   let paidOutTotal = 0;
   for (const v of data.vouchers) {
+    if (v.partyRef && ambiguousRefs.has(v.partyRef)) {
+      skippedAmbiguous++;
+      continue;
+    }
     const party = v.partyRef ? partyIdByRef.get(v.partyRef) : null;
     if (!party) {
       warnings.push(`سند بدون طرف معروف اتخطى (${Math.abs(v.amount)} ج)`);
@@ -350,19 +450,26 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   // --- Balance reconciliation per party against the source balances.
   const computed = new Map<string, number>();
   for (const inv of sorted) {
-    if (!inv.partyRef) continue;
+    if (!inv.partyRef || ambiguousRefs.has(inv.partyRef)) continue;
     const net = round2(inv.subtotal - inv.discount);
     computed.set(inv.partyRef, round2((computed.get(inv.partyRef) ?? 0) + net - inv.paid));
   }
   for (const v of data.vouchers) {
-    if (!v.partyRef) continue;
+    if (!v.partyRef || ambiguousRefs.has(v.partyRef)) continue;
     computed.set(v.partyRef, round2((computed.get(v.partyRef) ?? 0) - v.amount));
   }
-  const recon: ReconRow[] = data.parties.map((p) => {
-    const c = round2(computed.get(p.ref) ?? 0);
-    const expected = round2(p.balance);
-    return { name: p.name, kind: p.kind, expected, computed: c, ok: Math.abs(c - expected) <= RECON_TOLERANCE };
-  });
+  // Parties left out for an ambiguous name are listed separately and none of their rows are
+  // imported, so they are not reconciled here either.
+  const recon: ReconRow[] = data.parties
+    .filter((p) => !ambiguousRefs.has(p.ref))
+    .map((p) => {
+      const c = round2(computed.get(p.ref) ?? 0);
+      const expected = round2(p.balance);
+      return { name: p.name, kind: p.kind, expected, computed: c, ok: Math.abs(c - expected) <= RECON_TOLERANCE };
+    });
+  if (skippedAmbiguous > 0) {
+    warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
+  }
   const failed = recon.filter((r) => !r.ok);
 
   const dates = sorted.map((i) => i.dateMs).concat(data.vouchers.map((v) => v.dateMs)).filter(Boolean);
@@ -375,6 +482,9 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     items,
     payments,
     recon,
+    partyMatches,
+    zeroCustomers,
+    zeroSuppliers,
     warnings,
     skipped: data.skipped,
     stats: {
@@ -382,6 +492,9 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       productsReused,
       partiesNew: customers.length + suppliers.length,
       partiesReused,
+      partiesMatched: partiesReused,
+      partiesConflicts,
+      balancesCleared,
       invoices: invoices.length,
       cashInvoices: cashCount,
       creditInvoices: invoices.length - cashCount,
