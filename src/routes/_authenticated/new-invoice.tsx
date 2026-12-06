@@ -382,6 +382,8 @@ function NewInvoice() {
         price: Number(i.price),
         discount: Number(i.discount) || 0,
         unit_factor: Number(i.unit_factor) || 1,
+        // The cost this line was saved with: editing it must not re-price an old month.
+        unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : null,
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
     if (source) {
@@ -400,6 +402,8 @@ function NewInvoice() {
             price: Number(i.price),
             discount: Number(i.discount) || 0,
             unit_factor: factor,
+            // The cost the sale was saved with, so the return takes back exactly the profit it made.
+            unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : null,
             total: 0,
           };
         })

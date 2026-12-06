@@ -1115,6 +1115,9 @@ function invoiceLines(items: InvoiceItem[]) {
     price: i.price,
     discount: Number(i.discount) || 0,
     unit_factor: Number(i.unit_factor) || 1,
+    // The cost frozen on the line, when the phone has one: a return carries the cost of the sale it
+    // returns, and an edit keeps the line's own cost. Without it the database snapshots today's price.
+    unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : null,
     promo_id: i.promo_id ?? null,
     promo_name: i.promo_name ?? null,
     promo_kind: i.promo_kind ?? null,
