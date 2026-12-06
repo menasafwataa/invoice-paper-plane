@@ -195,9 +195,6 @@ export function SubscriptionCard() {
               autoCorrect="off"
               spellCheck={false}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {t("الكود بيبدأ برقم موبايلك، وبعده تاريخ الانتهاء، وبعده حروف التوقيع.")}
-            </p>
           </div>
 
           {error && (
