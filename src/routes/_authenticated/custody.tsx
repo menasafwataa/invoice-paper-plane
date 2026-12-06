@@ -2,12 +2,12 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
-import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
+import { advancesQuery, memberCashQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
-import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
+import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -33,7 +33,9 @@ export const Route = createFileRoute("/_authenticated/custody")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(advancesQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(expensesQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+    // The cash figures come from the server, so opening this screen no longer starts a download of
+    // every invoice, voucher and expense in the company.
+    Promise.all([qc.ensureQueryData(advancesQuery()), qc.ensureQueryData(memberCashQuery(null)), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
   component: Custody,
 });
 
@@ -47,13 +49,19 @@ function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
   // A list the device has nothing for must not read as "nothing recorded".
   const advancesMissing = useNotLoaded("advances");
-  const paymentsMissing = useNotLoaded("payments");
-  const expensesMissing = useNotLoaded("expenses");
-  const invoices = useInvoicesWithPending();
-  // Vouchers still on the device are vouchers: the list and every balance read them too.
-  const payments = usePaymentsWithPending();
-  const expenses = useExpensesWithPending();
   const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
+  // Cash per rep, added up on the server (member_cash). The screen used to download every invoice,
+  // every voucher and every expense in the company to add up one number per rep.
+  const cashAll = useSuspenseQuery(memberCashQuery(null)).data;
+  const cashDay = useSuspenseQuery(memberCashQuery(closeDate)).data;
+  const cashMissing = useNotLoaded("member_cash");
+  // The SQL that adds it up has not been run on this database yet: say so instead of showing a
+  // number the app cannot stand behind.
+  const cashReady = !cashMissing && !cashAll.unavailable && !cashDay.unavailable;
+  // Money made on this phone and not sent yet is still this rep's money.
+  const queuedInvoices = usePendingInvoices();
+  const queuedPayments = usePendingPayments();
+  const queuedExpenses = usePendingExpenses();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -77,13 +85,44 @@ function Custody() {
   // receipts), minus what he spent (expenses), minus the custody he already handed over
   // (تسليم net of تسوية). A sale return hands cash back, so it counts against the sales.
   const dayKey = localDay;
+  // What is still queued on the device, worked out exactly the way the server works it out.
+  const queuedCash = useMemo(
+    () =>
+      [
+        ...queuedInvoices.map((i) => ({
+          at: i.created_at,
+          cashSales:
+            i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale"
+              ? Number(i.paid_amount)
+              : i.invoice_type === "sale_return"
+                ? -Number(i.total)
+                : 0,
+          collected: 0,
+          spent: 0,
+        })),
+        ...queuedPayments
+          .filter((x) => x.party_type === "customer")
+          .map((x) => ({ at: x.created_at, cashSales: 0, collected: Number(x.amount), spent: 0 })),
+        ...queuedExpenses.map((x) => ({ at: x.created_at, cashSales: 0, collected: 0, spent: Number(x.amount) })),
+      ],
+    [queuedInvoices, queuedPayments, queuedExpenses],
+  );
+  /** Null when the server figure is not there: the screen says "—" rather than a made-up number. */
   const cashOf = (id: string, day?: string) => {
-    const inDay = (iso: string) => !day || dayKey(iso) === day;
-    const sales = invoices.filter((i) => i.created_by === id && inDay(i.created_at));
-    const cashSales = sales.reduce((sum, i) => sum + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.paid_amount) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
-    const collected = payments.filter((x) => x.created_by === id && x.party_type === "customer" && inDay(x.created_at)).reduce((sum, x) => sum + Number(x.amount), 0);
-    const spent = expenses.filter((x) => x.created_by === id && inDay(x.created_at)).reduce((sum, x) => sum + Number(x.amount), 0);
-    const handed = advances.filter((a) => a.member_id === id && inDay(a.created_at)).reduce((sum, a) => sum + (a.kind === "give" ? Number(a.amount) : -Number(a.amount)), 0);
+    if (!cashReady) return null;
+    const row = (day ? cashDay.rows : cashAll.rows).find((r) => r.member_id === id);
+    let cashSales = Number(row?.cash_sales ?? 0);
+    let collected = Number(row?.collected ?? 0);
+    let spent = Number(row?.spent ?? 0);
+    const handed = Number(row?.handed ?? 0);
+    if (me?.user_id === id) {
+      for (const q of queuedCash) {
+        if (day && dayKey(q.at) !== day) continue;
+        cashSales += q.cashSales;
+        collected += q.collected;
+        spent += q.spent;
+      }
+    }
     return { cashSales, collected, spent, handed, inHand: cashSales + collected - spent - handed };
   };
   const whoList = members.filter((m) => isAdmin || m.user_id === me?.user_id);
@@ -157,10 +196,12 @@ function Custody() {
             <div key={m.user_id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
-                <p className={`text-lg font-bold ${c.inHand >= 0 ? "text-primary" : "text-destructive"}`}>{formatMoney(c.inHand)} {settings.currency}</p>
+                <p className={`text-lg font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-primary"}`}>{c ? `${formatMoney(c.inHand)} ${settings.currency}` : "—"}</p>
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })}
+                {c
+                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })
+                  : t("كاش العهدة محتاج تحديث قاعدة البيانات — شغّل ملف member_cash")}
               </p>
             </div>
           );
@@ -181,16 +222,18 @@ function Custody() {
                 <div>
                   <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
                   <p className="text-[10px] text-muted-foreground">
-                    {t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })}
+                    {c
+                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })
+                      : t("مش محسوب")}
                   </p>
                 </div>
-                <p className={`text-sm font-bold ${c.inHand >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(c.inHand)}</p>
+                <p className={`text-sm font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-success"}`}>{c ? formatMoney(c.inHand) : "—"}</p>
               </div>
             );
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("إجمالي كاش اليوم: {v} {cur}", { v: advancesMissing || paymentsMissing || expensesMissing ? "—" : formatMoney(whoList.reduce((sum, m) => sum + cashOf(m.user_id, closeDate).inHand, 0)), cur: settings.currency })}
+          {t("إجمالي كاش اليوم: {v} {cur}", { v: cashReady ? formatMoney(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0)) : "—", cur: settings.currency })}
         </p>
       </div>
 
