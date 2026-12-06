@@ -184,7 +184,9 @@ export function orderWhatsappText(order: Order, settings: AppSettings | null): s
 }
 
 const PRINT_CSS = `
-  *{box-sizing:border-box} body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
+  /* text-size-adjust: a phone's WebView inflates text inside a wide off-screen block, and a document
+     drawn bigger than the sheet overflows it. The sheet is the paper; the text follows it. */
+  *{box-sizing:border-box;-webkit-text-size-adjust:100%;text-size-adjust:100%} body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
   .doc{max-width:720px;margin:0 auto}
   .head{text-align:center;border-bottom:2px solid #1d7471;padding-bottom:10px;margin-bottom:10px}
   .head h2{margin:0;color:#1d7471;font-family:"Cairo",sans-serif}
@@ -287,18 +289,18 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
 
 const RECEIPT_TABLE_CSS = `<style>
   /* Boxed table, like the shop's old program: nothing floats, every value sits in a cell. */
-  .rc{font-size:12px;line-height:1.3;color:#000;padding:0;margin:0}
+  .rc{font-size:12px;line-height:1.3;color:#000;padding:0;margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .rc .id{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px 4px}
   .rc .id .logo{max-height:44px;max-width:40mm}
   .rc .who{text-align:start;min-width:0}
-  .rc .store{font-size:15px;font-weight:800;line-height:1.2}
+  .rc .store{font-size:15px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
   .rc .sub{font-size:11px;margin-top:1px}
   .rc .title{border:1px solid #000;text-align:center;font-size:13px;font-weight:700;padding:4px 3px}
   .rc .kv{display:flex;border:1px solid #000;margin-top:-1px}
   .rc .kv .k{flex:1;padding:3px 5px;text-align:start;white-space:nowrap}
-  .rc .kv .v{width:46%;padding:3px 5px;text-align:center;border-inline-start:1px solid #000;word-break:break-word}
+  .rc .kv .v{width:46%;padding:3px 5px;text-align:center;border-inline-start:1px solid #000;word-break:break-word;overflow-wrap:anywhere}
   .rc table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:-1px}
-  .rc th,.rc td{border:1px solid #000;padding:3px 2px;font-size:12px;vertical-align:middle}
+  .rc th,.rc td{border:1px solid #000;padding:3px 2px;font-size:12px;vertical-align:middle;overflow-wrap:anywhere}
   .rc th{font-weight:700;text-align:center;background:#fff;color:#000}
   .rc td{text-align:center}
   .rc td.name{text-align:start;font-weight:600;word-break:break-word}
@@ -913,6 +915,30 @@ function waitForImages(root: ParentNode, capMs = 5000): Promise<void> {
  * Renders the document to a PNG data URL. The off-screen position lives on an outer
  * wrapper only; the captured node sits at 0,0 so the snapshot is not blank.
  */
+/**
+ * Widens the off-screen sheet until everything drawn on it fits inside it, and returns the width to
+ * capture. A document is never cut off at the edge of the frame, whatever size the phone draws it at.
+ */
+function fitToContent(page: HTMLElement, base: number): number {
+  let width = base;
+  for (let pass = 0; pass < 2; pass++) {
+    const box = page.getBoundingClientRect();
+    let left = box.left;
+    let right = box.right;
+    page.querySelectorAll<HTMLElement>("*").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) return; // <style> and other boxes that draw nothing
+      if (r.left < left) left = r.left;
+      if (r.right > right) right = r.right;
+    });
+    const extra = Math.ceil(box.left - left) + Math.ceil(right - box.right);
+    if (extra <= 0) break;
+    width += extra;
+    page.style.width = `${width}px`;
+  }
+  return width;
+}
+
 export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number }> {
   const { toJpeg } = await import("html-to-image");
   const wrapper = document.createElement("div");
@@ -927,7 +953,11 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   try {
     await document.fonts?.ready;
     await waitForImages(page);
-    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width: paperWidthPx(getPaper()), height: page.scrollHeight };
+    // The sheet is the paper: if the drawing still needs more room than the paper gives it, the paper
+    // grows for the shot. In RTL an overflow runs off the LEFT edge, outside the captured frame, so
+    // the sheet itself has to widen — a wider crop would not bring it back.
+    const width = fitToContent(page, paperWidthPx(getPaper()));
+    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width, height: page.scrollHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toJpeg(page, opts).catch(() => undefined);
     const dataUrl = await toJpeg(page, opts);
