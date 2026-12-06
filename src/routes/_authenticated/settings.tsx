@@ -993,6 +993,9 @@ function SettingsPage() {
               <Link to="/import-legacy" className="block text-sm font-semibold text-primary">
                 {t("استيراد بيانات من برنامج تاني")}
               </Link>
+              <Link to="/import-sheet" className="block text-sm font-semibold text-primary">
+                {t("استيراد عملاء وأصناف من Excel")}
+              </Link>
               <Button
                 variant="outline"
                 className="w-full text-destructive"
