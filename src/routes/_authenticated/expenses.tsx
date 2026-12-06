@@ -16,7 +16,7 @@ import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { Label } from "@/components/ui/label";
 import type { Expense } from "@/lib/types";
-import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { PageHeader } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { downloadCsv } from "@/lib/csv";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
@@ -266,7 +266,8 @@ function ExpensesPage() {
             <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}
-        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <EmptyState>{t("لا توجد مصروفات")}</EmptyState>)}
+        {/* فاضي = سطر واحد تحت الفورم على طول، مش مساحة ميتة تحت الشاشة */}
+        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <p className="py-2 text-center text-sm text-muted-foreground">{t("لا توجد مصروفات")}</p>)}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

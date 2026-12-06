@@ -357,7 +357,7 @@ function AppLayout() {
     <div className="mx-auto min-h-screen max-w-lg px-4">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="sticky top-0 z-30 bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
