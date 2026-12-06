@@ -82,7 +82,16 @@ mkdir -p node_modules
 cp -rn android-apk/node_modules/. node_modules/ || true
 
 echo "== wrapping it =="
-npx --no-install cap add android
+# The android/ platform is committed in this repository (its manifest, res and native sources are part
+# of the build), so `cap add` has to be skipped when it is already there: it refuses to add a platform
+# that exists ("android platform already exists, remove the ./android directory first") and that
+# refusal is what failed run #19 before gradle ever started. Nothing here deletes android/: the steps
+# below patch files inside it. `cap sync` runs either way and refreshes the copy of www inside it.
+if [ -d android ]; then
+  echo "android/ is already in the repository: skipping cap add, running cap sync"
+else
+  npx --no-install cap add android
+fi
 npx --no-install cap sync android
 
 echo "== native print and share =="
