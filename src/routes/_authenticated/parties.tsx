@@ -28,7 +28,7 @@ import {
 } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balancesTrusted, displayedBalance } from "@/lib/accounting";
+import { balancesFromCopy, balancesTrusted, displayedBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -381,9 +381,12 @@ function PartiesPage() {
           </div>
         }
       />
-      {!balMap.withOpening && (
+      {(!balMap.withOpening || balancesFromCopy()) && (
         // Which path produced the numbers on this screen. The new server figure carries the opening
-        // balance itself; the old one leaves it to the device, which is where a stale number came from.
+        // balance itself; the old one leaves it to the device, which is where a stale number came
+        // from. `balancesFromCopy()` is checked too because `withOpening` is stored inside the
+        // cached answer: one good read ever and the marker would stay off while every later read
+        // failed and the copy answered.
         <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
           {t("الأرصدة بالطريقة القديمة — شغّل ملف party_balances_full عشان تبقى من السيرفر بالكامل")}
         </p>

@@ -20,6 +20,9 @@ const DB_NAME = "mandoob-offline";
 const DB_STORE = "snapshots";
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
+/** Deadline for the server figures (balances, home totals, aging): small answers, slow link. */
+export const FIGURE_WAIT_MS = 15_000;
+
 export const OFFLINE_KEYS = [
   "orders",
   "wanted",
@@ -584,6 +587,12 @@ export function markServedFromDevice(key: string, savedAt: number): void {
   markServed(key, savedAt);
 }
 
+/** Forgets every copy marked as served. For tests: the record is process-wide on purpose. */
+export function resetServedCopies(): void {
+  servedCopies.clear();
+  notifyServed();
+}
+
 /**
  * When the copy on screen for this list was saved, or undefined when the answer was live.
  *
@@ -719,6 +728,8 @@ export async function withOfflineFallback<T>(
   key: OfflineKey,
   fn: (signal: AbortSignal) => Promise<T>,
   empty?: T,
+  /** Deadline for this read only; the shared one is too short for a figure on a slow link. */
+  waitMs: number = NETWORK_WAIT_MS,
 ): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
     const copy = await readCopy<T>(key);
@@ -745,7 +756,7 @@ export async function withOfflineFallback<T>(
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
     // read gets a deadline and the saved copy answers when it passes. The request is cancelled as
     // it is abandoned: nobody is waiting for those pages any more.
-    const live = await withDeadlineAbort(fn, NETWORK_WAIT_MS, controller);
+    const live = await withDeadlineAbort(fn, waitMs, controller);
     if (live === null) {
       const copy = await saved();
       if (copy !== undefined) return copy;
