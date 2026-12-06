@@ -16,7 +16,7 @@ import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { Label } from "@/components/ui/label";
 import type { Expense } from "@/lib/types";
-import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { PageHeader } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { downloadCsv } from "@/lib/csv";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
@@ -67,11 +67,17 @@ function ExpensesPage() {
   const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
 
   // Coming from the activity log: open that expense instead of dropping him on a list.
+  // Once only: بعد الحفظ أو الإلغاء القائمة بتتحدّث، وكان الإفكت بيفتح نفس المصروف تاني
+  // فالفورم يفضل مفتوح على التعديل مهما عملت.
   const { focus } = Route.useSearch();
+  const focusHandled = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus) return;
+    if (!focus || focusHandled.current === focus) return;
     const found = expenses.find((e) => e.id === focus);
-    if (found) setEditing(found);
+    if (found) {
+      focusHandled.current = focus;
+      setEditing(found);
+    }
   }, [focus, expenses]);
   const shownTotal = shown.reduce((sum, e) => sum + Number(e.amount), 0);
   const doc = () =>
@@ -200,16 +206,24 @@ function ExpensesPage() {
 
   return (
     <div>
-      <PageHeader back title={t("المصروفات")} />
+      <PageHeader
+        back
+        stackActions
+        title={t("المصروفات")}
+        actions={
+          <div className="flex w-full items-center gap-1.5">
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+          </div>
+        }
+      />
       <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
         <p className="font-display text-3xl font-extrabold">{expensesMissing ? "—" : formatMoney(total)}</p>
       </div>
-      <div className="mt-3 flex gap-2">
-        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} /></div>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+      <div className="mt-3">
+        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} />
       </div>
       <div className="mt-3 space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
         {/* One row per field, each label next to its own box: side-by-side boxes left him typing the
@@ -252,7 +266,8 @@ function ExpensesPage() {
             <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
           </div>
         ))}
-        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <EmptyState>{t("لا توجد مصروفات")}</EmptyState>)}
+        {/* فاضي = سطر واحد تحت الفورم على طول، مش مساحة ميتة تحت الشاشة */}
+        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <p className="py-2 text-center text-sm text-muted-foreground">{t("لا توجد مصروفات")}</p>)}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

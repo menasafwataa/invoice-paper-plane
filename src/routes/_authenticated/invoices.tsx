@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
@@ -56,11 +56,11 @@ const FILTERS: Array<{ key: InvoiceType | "all"; label: string }> = [
 ];
 
 export const TYPE_BADGE: Record<InvoiceType, string> = {
-  cash_sale: "bg-tile-1",
-  credit_sale: "bg-destructive",
-  purchase: "bg-tile-2",
-  sale_return: "bg-tile-3",
-  purchase_return: "bg-tile-8",
+  cash_sale: "bg-badge-cash",
+  credit_sale: "bg-badge-credit",
+  purchase: "bg-badge-purchase",
+  sale_return: "bg-badge-sale-return",
+  purchase_return: "bg-badge-purchase-return",
 };
 
 /** Unpaid remainder; returns and fully-paid invoices have none. */
@@ -79,6 +79,7 @@ export function localDay(iso: string | Date): string {
 const FIRST_PAGE = 300;
 
 function InvoicesPage() {
+  const navigate = useNavigate();
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
@@ -212,16 +213,23 @@ function InvoicesPage() {
     <div>
       <PageHeader
         title={t("الفواتير")}
+        stackActions
         actions={
-          <div className="flex items-center gap-1.5">
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
+          <div className="flex w-full items-center gap-1.5">
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
               <SearchCheck className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
+            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
             </Button>
-            <Button asChild size="icon" className="rounded-xl" aria-label={t("فاتورة بيع جديدة")}>
-              <Link to="/new-invoice" search={{ type: "sale" }}><Plus className="size-5" /></Link>
+            {/* زرار حقيقي بينادي التنقل، مش لينك جوه زرار. */}
+            <Button
+              size="icon"
+              className="shrink-0 rounded-xl"
+              aria-label={t("فاتورة بيع جديدة")}
+              onClick={() => void navigate({ to: "/new-invoice", search: { type: "sale" } as never })}
+            >
+              <Plus className="size-5" />
             </Button>
           </div>
         }

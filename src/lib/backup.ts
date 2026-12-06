@@ -3,15 +3,29 @@ import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
- * works in the browser and inside the Android app (which has no hosted server to call). Only the
- * old Google Drive copies still need the server, because their keys live there.
+ * works in the browser and inside the Android app (which has no hosted server to call).
+ *
+ * A backup is a gzipped JSON file of the user's data. It leaves the app through the phone's own
+ * share sheet, and an automatic copy is kept in the app's storage on the device, so nothing here
+ * writes to the cloud any more: the bucket only holds copies made before this change, and those
+ * stay readable and restorable.
  */
 const BUCKET = "backups";
-/** Copies kept per user; older ones are removed after each upload. */
-const KEEP = 15;
 const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"] as const;
 
-export interface BackupFile { id: string; name: string; createdTime: string; size: number }
+/** Copies kept on the device. Small enough to never crowd the phone. */
+export const KEEP_LOCAL = 2;
+
+export type BackupWhere = "phone" | "account";
+
+export interface BackupCopy {
+  /** Local: the snapshot id. Cloud: the storage object name (or a `drive:` id from the old copies). */
+  id: string;
+  name: string;
+  createdTime: string;
+  size: number;
+  where: BackupWhere;
+}
 
 async function currentUserId(): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
@@ -20,8 +34,8 @@ async function currentUserId(): Promise<string> {
   return id;
 }
 
-export async function uploadBackup(): Promise<BackupFile> {
-  const userId = await currentUserId();
+/** Reads everything the app owns into one object. No upload, no network beyond the reads. */
+export async function buildBackup(): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
   for (const t of TABLES) {
     const rows: unknown[] = [];
@@ -40,33 +54,113 @@ export async function uploadBackup(): Promise<BackupFile> {
   if (sErr) throw new Error(sErr.message);
   backup["app_settings"] = settings ? [settings] : [];
   backup["_meta"] = { exported_at: new Date().toISOString(), version: 2 };
-
-  const fileName = `sales-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json.gz`;
-  const bytes = await gzip(JSON.stringify(backup));
-  // The copy lives in the user's own folder of a private bucket; the database's storage rules let a
-  // user read and write only that folder, so one account can never see another's backup.
-  const { error: upErr } = await supabase.storage.from(BUCKET).upload(`${userId}/${fileName}`, bytes, { contentType: "application/gzip", upsert: false });
-  if (upErr) throw new Error(upErr.message);
-  // Keep the newest copies only, so a daily auto-backup does not fill the storage.
-  const { data: all } = await supabase.storage.from(BUCKET).list(userId, { limit: 200, sortBy: { column: "name", order: "desc" } });
-  const old = (all ?? []).map((f) => f.name).filter((n) => n.startsWith("sales-backup-")).slice(KEEP);
-  if (old.length) await supabase.storage.from(BUCKET).remove(old.map((n) => `${userId}/${n}`));
-  return { id: fileName, name: fileName, size: bytes.length, createdTime: new Date().toISOString() };
+  return backup;
 }
 
-export async function listBackups(): Promise<BackupFile[]> {
+function backupName(when = new Date()): string {
+  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}.json.gz`;
+}
+
+/** The same file the app has always produced, ready to be shared or stored. */
+export async function backupFile(): Promise<File> {
+  const backup = await buildBackup();
+  const bytes = await gzip(JSON.stringify(backup));
+  return new File([bytes as unknown as BlobPart], backupName(), { type: "application/gzip" });
+}
+
+/** Reads a backup the user picked from the phone, compressed or plain. */
+export async function readBackupFile(file: File): Promise<object> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const gzipped = bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const text = gzipped ? await gunzip(bytes) : new TextDecoder().decode(bytes);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Invalid backup file");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  return parsed as object;
+}
+
+/* ---------- copies on the device ---------- */
+
+const DB_NAME = "almandoub-backups";
+const STORE = "snapshots";
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("cannot open storage"));
+  });
+}
+
+function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const t = db.transaction(STORE, mode);
+        const req = run(t.objectStore(STORE));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error ?? new Error("storage error"));
+        t.oncomplete = () => db.close();
+      }),
+  );
+}
+
+interface StoredSnapshot { id: string; name: string; createdTime: string; size: number; blob: Blob }
+
+export async function listLocalBackups(): Promise<BackupCopy[]> {
+  const all = await tx<StoredSnapshot[]>("readonly", (s) => s.getAll() as IDBRequest<StoredSnapshot[]>);
+  return all
+    .map((r) => ({ id: r.id, name: r.name, createdTime: r.createdTime, size: r.size, where: "phone" as const }))
+    .sort((a, b) => b.createdTime.localeCompare(a.createdTime));
+}
+
+/** Saves the file on the device and keeps only the newest copies. */
+export async function saveLocalBackup(file: File): Promise<BackupCopy> {
+  const now = new Date().toISOString();
+  const row: StoredSnapshot = { id: file.name, name: file.name, createdTime: now, size: file.size, blob: file };
+  await tx("readwrite", (s) => s.put(row));
+  const all = await listLocalBackups();
+  for (const old of all.slice(KEEP_LOCAL)) {
+    await tx("readwrite", (s) => s.delete(old.id));
+  }
+  return { id: row.id, name: row.name, createdTime: now, size: file.size, where: "phone" };
+}
+
+export async function readLocalBackup(id: string): Promise<File> {
+  const row = await tx<StoredSnapshot | undefined>("readonly", (s) => s.get(id) as IDBRequest<StoredSnapshot | undefined>);
+  if (!row) throw new Error("Backup not found");
+  return new File([row.blob], row.name, { type: "application/gzip" });
+}
+
+/* ---------- copies made before this change, still on the account ---------- */
+
+export async function listCloudBackups(): Promise<BackupCopy[]> {
   const userId = await currentUserId();
   const { data, error } = await supabase.storage.from(BUCKET).list(userId, { limit: 200, sortBy: { column: "name", order: "desc" } });
   if (error) throw new Error(error.message);
-  const own: BackupFile[] = (data ?? [])
+  const own: BackupCopy[] = (data ?? [])
     .filter((f) => f.name.startsWith("sales-backup-"))
-    .map((f) => ({ id: f.name, name: f.name, createdTime: f.created_at ?? f.updated_at ?? new Date(0).toISOString(), size: Number((f.metadata as { size?: number } | null)?.size ?? 0) }));
-  // Copies made before backups moved here are still in the shared Drive. Only the hosted site can
-  // reach it; where it cannot (the Android app), this simply adds nothing.
-  let legacy: BackupFile[] = [];
+    .map((f) => ({
+      id: f.name,
+      name: f.name,
+      createdTime: f.created_at ?? f.updated_at ?? new Date(0).toISOString(),
+      size: Number((f.metadata as { size?: number } | null)?.size ?? 0),
+      where: "account" as const,
+    }));
+  // Copies made before backups moved to the bucket are still in the shared Drive. Only the hosted
+  // site can reach it; where it cannot (the Android app), this simply adds nothing.
+  let legacy: BackupCopy[] = [];
   try {
     const res = await listLegacyBackups();
-    if (Array.isArray(res)) legacy = res;
+    if (Array.isArray(res)) legacy = res.map((f) => ({ ...f, where: "account" as const }));
   } catch {
     legacy = [];
   }
@@ -75,7 +169,7 @@ export async function listBackups(): Promise<BackupFile[]> {
 
 const FILE_ID = /^(drive:[\w-]{5,200}|sales-backup-[\w.-]{5,120}\.json\.gz)$/;
 
-async function loadBackupFile(fileId: string): Promise<object> {
+export async function readCloudBackup(fileId: string): Promise<object> {
   if (!FILE_ID.test(fileId)) throw new Error("Invalid backup id");
   if (fileId.startsWith("drive:")) return JSON.parse(await loadLegacyBackup({ data: { fileId } })) as object;
   const userId = await currentUserId();
@@ -87,11 +181,12 @@ async function loadBackupFile(fileId: string): Promise<object> {
   return parsed as object;
 }
 
+/* ---------- restore ---------- */
+
 type RpcClient = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }> };
 
 /** Step one of a restore: what the backup holds against what is there now. Changes nothing. */
-export async function previewRestore({ data }: { data: { fileId: string } }) {
-  const parsed = await loadBackupFile(data.fileId);
+export async function previewRestore(parsed: object) {
   // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
   const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
   if (error) throw new Error(error.message ?? "preview failed");
@@ -99,12 +194,13 @@ export async function previewRestore({ data }: { data: { fileId: string } }) {
 }
 
 /** Step two: the actual restore, run only after the preview was shown and confirmed. */
-export async function restoreBackup({ data }: { data: { fileId: string } }) {
-  const parsed = await loadBackupFile(data.fileId);
+export async function restoreBackup(parsed: object) {
   const { data: restored, error } = await (supabase as unknown as RpcClient).rpc("restore_backup", { p_data: parsed });
   if (error) throw new Error(error.message ?? "restore failed");
   return { restored: Number(restored ?? 0) };
 }
+
+/* ---------- bytes ---------- */
 
 async function gzip(text: string): Promise<Uint8Array> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));

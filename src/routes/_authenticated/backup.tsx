@@ -2,8 +2,22 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CloudDownload, CloudUpload, Loader2, RefreshCw } from "lucide-react";
-import { listBackups, previewRestore, restoreBackup, uploadBackup } from "@/lib/backup";
+import { CloudDownload, FileUp, HardDriveDownload, Loader2, RefreshCw, Share2, Smartphone } from "lucide-react";
+import {
+  backupFile,
+  listCloudBackups,
+  listLocalBackups,
+  previewRestore,
+  readBackupFile,
+  readCloudBackup,
+  readLocalBackup,
+  restoreBackup,
+  saveLocalBackup,
+  type BackupCopy,
+} from "@/lib/backup";
+import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
+import { shareOrDownloadFile } from "@/lib/share";
+import { isPaid } from "@/lib/license";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -16,9 +30,9 @@ export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
       { title: "النسخ الاحتياطي — المندوب" },
-      { name: "description", content: "نسخة احتياطية من بياناتك على حسابك واسترجاعها في أي وقت." },
+      { name: "description", content: "نسخة احتياطية من بياناتك على جهازك أو درايف، واسترجاعها في أي وقت." },
       { property: "og:title", content: "النسخ الاحتياطي — المندوب" },
-      { property: "og:description", content: "نسخ احتياطي واسترجاع على حسابك." },
+      { property: "og:description", content: "نسخ احتياطي على جهازك أو درايف واسترجاع في أي وقت." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -26,159 +40,395 @@ export const Route = createFileRoute("/_authenticated/backup")({
   component: BackupPage,
 });
 
-interface BackupFile { id: string; name: string; createdTime: string; size: number }
 const DAY = 24 * 60 * 60 * 1000;
+
+function formatSize(bytes: number): string {
+  if (!bytes) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} ${t("ميجا")}` : `${Math.max(1, Math.round(bytes / 1024))} ${t("كيلو")}`;
+}
 
 function BackupPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
-  const upload = uploadBackup;
-  const list = listBackups;
-  const restore = restoreBackup;
-  const preview = previewRestore;
-  const [previewing, setPreviewing] = useState<string | null>(null);
-  const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
   const autoKey = `auto-backup:${user.id}`;
-  const lastKey = `last-backup:${user.id}`;
+  const driveKey = `last-drive-backup:${user.id}`;
+  const paid = isPaid();
   const [auto, setAuto] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
-  const [files, setFiles] = useState<BackupFile[] | null>(null);
-  const [busy, setBusy] = useState<"upload" | "list" | null>(null);
-  const [restoringId, setRestoringId] = useState<string | null>(null);
-  const [confirmFile, setConfirmFile] = useState<BackupFile | null>(null);
+  const [drive, setDrive] = useState<DriveStatus | null>(null);
+  const [lastDrive, setLastDrive] = useState<string | null>(null);
+  const [local, setLocal] = useState<BackupCopy[]>([]);
+  const [cloud, setCloud] = useState<BackupCopy[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ parsed: object; label: string } | null>(null);
+  const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
+  const [saving, setSaving] = useState(false);
   const autoRan = useRef(false);
+  const pickRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async (quiet = false) => {
     setBusy("list");
     try {
-      const f = await list();
-      setFiles(f);
-      if (!quiet && f.length === 0) toast(t("لا توجد نسخ احتياطية على حسابك بعد"));
+      const mine = await listLocalBackups();
+      setLocal(mine);
+      // Old copies on the account are read-only now; when they cannot be reached, the list is just the phone's.
+      let theirs: BackupCopy[] = [];
+      try {
+        theirs = await listCloudBackups();
+      } catch {
+        theirs = [];
+      }
+      setCloud(theirs);
+      setLoaded(true);
     } catch {
-      if (!quiet) toast.error(t("تعذر جلب قائمة النسخ. تأكد من الاتصال."));
+      if (!quiet) toast.error(t("تعذر قراءة النسخ المحفوظة على الجهاز."));
     } finally {
       setBusy(null);
     }
-  }, [list]);
+  }, []);
 
-  const runBackup = useCallback(async (silent: boolean) => {
-    setBusy("upload");
+  /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
+  const makeAndShare = useCallback(async () => {
+    setBusy("share");
     try {
-      await upload();
-      const now = new Date().toISOString();
-      localStorage.setItem(lastKey, now);
-      setLast(now);
-      if (!silent) toast.success(t("تم حفظ نسخة احتياطية على حسابك"));
+      const file = await backupFile();
+      await saveLocalBackup(file);
       await refresh(true);
-      return true;
+      setSaving(true);
+      const res = await shareOrDownloadFile(file);
+      setSaving(false);
+      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
     } catch {
-      if (!silent) toast.error(t("تعذر إنشاء النسخة الاحتياطية. تحقق من الاتصال."));
-      return false;
+      setSaving(false);
+      toast.error(t("تعذر تجهيز النسخة الاحتياطية. تأكد من الاتصال."));
     } finally {
       setBusy(null);
     }
-  }, [upload, lastKey, refresh]);
+  }, [refresh]);
+
+  /**
+   * The paid automatic copy: once a day, on the device, and in Drive when the account is linked.
+   * Runs when the screen opens, because the app has no background job.
+   */
+  const runDaily = useCallback(async () => {
+    if (!isPaid()) return;
+    setBusy("auto");
+    try {
+      const mine = await listLocalBackups();
+      const newest = mine[0]?.createdTime;
+      const needLocal = !newest || Date.now() - new Date(newest).getTime() > DAY;
+      const st = await driveStatus();
+      const lastAt = localStorage.getItem(driveKey);
+      const needDrive = st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
+      if (!needLocal && !needDrive) return;
+      const file = await backupFile();
+      if (needLocal) await saveLocalBackup(file);
+      if (needDrive) {
+        await uploadToDrive(file);
+        const now = new Date().toISOString();
+        localStorage.setItem(driveKey, now);
+        setLastDrive(now);
+      }
+      await refresh(true);
+    } catch {
+      // Quiet: a failed automatic copy must not nag; the buttons are still there.
+    } finally {
+      setBusy(null);
+    }
+  }, [driveKey, refresh]);
 
   useEffect(() => {
-    const isAuto = localStorage.getItem(autoKey) === "1";
-    const lastAt = localStorage.getItem(lastKey);
+    const isAuto = isPaid() && localStorage.getItem(autoKey) === "1";
     setAuto(isAuto);
-    setLast(lastAt);
+    setLastDrive(localStorage.getItem(driveKey));
     void refresh(true);
-    if (isAuto && !autoRan.current && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY)) {
+    void driveStatus().then(setDrive);
+    if (isPaid() && !autoRan.current) {
       autoRan.current = true;
-      void runBackup(true);
+      void runDaily();
     }
-  }, [autoKey, lastKey, refresh, runBackup]);
+  }, [autoKey, driveKey, refresh, runDaily]);
 
-  const toggleAuto = async (v: boolean) => {
+  const toggleAuto = (v: boolean) => {
     setAuto(v);
     localStorage.setItem(autoKey, v ? "1" : "0");
-    if (v && (await runBackup(true))) toast.success(t("سيتم رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة"));
-  };
-
-  // Step one: read the copy and show what it holds against what is there now. Nothing is changed.
-  const startRestore = async (file: BackupFile) => {
-    setPreviewing(file.id);
-    try {
-      setCounts(await preview({ data: { fileId: file.id } }));
-      setConfirmFile(file);
-    } catch {
-      toast.error(t("تعذر قراءة النسخة. تأكد من الاتصال وصحة ملف النسخة."));
-    } finally {
-      setPreviewing(null);
+    if (v) {
+      toast.success(t("هتتحفظ نسخة على الجهاز كل يوم لما تفتح الشاشة"));
+      void runDaily();
     }
   };
 
-  const doRestore = async (file: BackupFile) => {
-    setRestoringId(file.id);
+  const connectDrive = async () => {
+    setBusy("drive");
     try {
-      const r = await restore({ data: { fileId: file.id } });
+      const st = await driveConnect();
+      setDrive(st);
+      if (st.connected) toast.success(t("تم ربط درايف"));
+    } catch {
+      toast.error(t("تعذر ربط درايف. جرّب تاني."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disconnectDrive = async () => {
+    await driveDisconnect();
+    setDrive({ connected: false, email: "" });
+  };
+
+  const sendToDriveNow = async () => {
+    setBusy("drive");
+    try {
+      const file = await backupFile();
+      await saveLocalBackup(file);
+      await uploadToDrive(file);
+      const now = new Date().toISOString();
+      localStorage.setItem(driveKey, now);
+      setLastDrive(now);
+      await refresh(true);
+      toast.success(t("تم رفع النسخة على درايف"));
+    } catch {
+      toast.error(t("تعذر الرفع على درايف. اتأكد من النت ومن ربط الحساب."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Step one: read the copy and show what it holds against what is there now. Nothing is changed. */
+  const startRestore = async (id: string, read: () => Promise<object>, label: string) => {
+    setRestoring(id);
+    try {
+      const parsed = await read();
+      setCounts(await previewRestore(parsed));
+      setConfirm({ parsed, label });
+    } catch {
+      toast.error(t("تعذر قراءة النسخة. تأكد إن الملف نسخة صحيحة."));
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setRestoring("file");
+    try {
+      const parsed = await readBackupFile(file);
+      setCounts(await previewRestore(parsed));
+      setConfirm({ parsed, label: file.name });
+    } catch {
+      toast.error(t("الملف ده مش نسخة احتياطية صحيحة."));
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  const doRestore = async () => {
+    if (!confirm) return;
+    try {
+      const r = await restoreBackup(confirm.parsed);
       await qc.invalidateQueries();
+      await refresh(true);
       toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
     } catch {
-      toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة ملف النسخة."));
+      toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة الملف."));
     } finally {
-      setRestoringId(null);
+      setConfirm(null);
+      setCounts(null);
     }
   };
+
+  const rows: Array<[string, string]> = [
+    ["products", "الأصناف"],
+    ["customers", "العملاء"],
+    ["suppliers", "الموردين"],
+    ["invoices", "الفواتير"],
+    ["payments", "السندات"],
+    ["expenses", "المصروفات"],
+  ];
+
+  const newest = local[0];
+  const driveOn = !!drive?.connected;
 
   return (
     <div>
-      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على حسابك")} />
-      <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <p className="font-bold">{t("نسخ احتياطي تلقائي")}</p>
-            <p className="text-xs text-muted-foreground">{t("رفع نسخة تلقائية مرة يومياً عند فتح هذه الشاشة")}</p>
-          </div>
-          <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخ احتياطي تلقائي")} />
-        </div>
-        {last && <p className="mt-2 text-xs text-muted-foreground">{t("آخر نسخة من هذا الجهاز:")} {formatDateTime(new Date(last).toISOString())}</p>}
-      </div>
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
 
-      <Button size="xl" className="mt-3 w-full" onClick={() => runBackup(false)} disabled={busy !== null}>
-        {busy === "upload" ? <Loader2 className="animate-spin" /> : <CloudUpload />}  {t("رفع نسخة الآن")}
+      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
+        {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
-      <Button variant="outline" className="mt-2 w-full" onClick={() => refresh(false)} disabled={busy !== null}>
-        <RefreshCw className={busy === "list" ? "animate-spin" : ""} />  {t("تحديث قائمة النسخ")}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك.")}
+      </p>
+
+      {paid && (
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
+              <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+            </div>
+            <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
+          </div>
+          {newest && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
+            </p>
+          )}
+        </div>
+      )}
+
+      {paid && (
+        <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("نسخة تلقائية على درايف")}</p>
+              <p className="truncate text-xs text-muted-foreground" dir={driveOn ? "ltr" : "rtl"}>
+                {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، والنسخة تروح لوحدها")}
+              </p>
+            </div>
+            {driveOn ? (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void disconnectDrive()}>
+                {t("فصل")}
+              </Button>
+            ) : (
+              <Button size="sm" className="shrink-0" onClick={() => void connectDrive()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : null}  {t("اربط درايف")}
+              </Button>
+            )}
+          </div>
+          {driveOn && (
+            <>
+              {lastDrive && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t("آخر نسخة على درايف:")} {formatDateTime(lastDrive)}
+                </p>
+              )}
+              <Button variant="outline" className="mt-2 w-full" onClick={() => void sendToDriveNow()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة على درايف الآن")}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      <Button variant="outline" className="mt-2 w-full" onClick={() => pickRef.current?.click()} disabled={busy !== null || restoring !== null}>
+        {restoring === "file" ? <Loader2 className="animate-spin" /> : <FileUp />}  {t("استرجاع من ملف")}
       </Button>
+      <input
+        ref={pickRef}
+        type="file"
+        accept=".gz,.json,application/gzip,application/json"
+        className="hidden"
+        onChange={(e) => void onPick(e)}
+      />
+      <p className="mt-2 text-xs text-muted-foreground">{t("اختار نسخة من ملفات الموبايل أو من درايف.")}</p>
 
       <p className="mt-3 rounded-xl bg-warning-soft p-3 text-xs text-accent-foreground">
-        
         {t("نصيحة: ارفع نسخة جديدة قبل استرجاع نسخة قديمة حتى لا تفقد بياناتك الأخيرة.")}
       </p>
 
-      <h2 className="mt-4 mb-2 font-bold">{t("النسخ المتاحة للاسترجاع")}</h2>
+      <div className="mt-4 mb-2 flex items-center justify-between">
+        <h2 className="font-bold">{t("النسخ المتاحة للاسترجاع")}</h2>
+        <Button variant="ghost" size="sm" onClick={() => void refresh(false)} disabled={busy !== null}>
+          <RefreshCw className={busy === "list" ? "animate-spin" : ""} />
+        </Button>
+      </div>
+
       <div className="space-y-2">
-        {files?.map((f) => (
-          <div key={f.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+        {local.map((c) => (
+          <div key={c.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{formatDateTime(f.createdTime)}</p>
-              <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{f.name}</p>
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <Smartphone className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{formatDateTime(c.createdTime)}</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("على الموبايل")} {c.size ? `· ${formatSize(c.size)}` : ""}
+              </p>
             </div>
-            <Button variant="info" size="sm" onClick={() => void startRestore(f)} disabled={restoringId !== null || previewing !== null}>
-              {restoringId === f.id || previewing === f.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void readLocalBackup(c.id).then((f) => shareOrDownloadFile(f))}
+              aria-label={t("مشاركة")}
+            >
+              <Share2 />
+            </Button>
+            <Button
+              variant="info"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void startRestore(c.id, () => readLocalBackup(c.id).then(readBackupFile), c.name)}
+              disabled={restoring !== null}
+            >
+              {restoring === c.id ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}  {t("استرجاع")}
             </Button>
           </div>
         ))}
-        {files && files.length === 0 && <EmptyState>{t("لا توجد نسخ بعد — اضغط «رفع نسخة الآن»")}</EmptyState>}
-        {!files && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
+
+        {cloud.map((c) => (
+          <div key={c.id} className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-card p-3.5">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <CloudDownload className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{formatDateTime(c.createdTime)}</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("على الحساب — نسخة قديمة، مش بتتحدث")} {c.size ? `· ${formatSize(c.size)}` : ""}
+              </p>
+            </div>
+            <Button
+              variant="info"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void startRestore(c.id, () => readCloudBackup(c.id), c.name)}
+              disabled={restoring !== null}
+            >
+              {restoring === c.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
+            </Button>
+          </div>
+        ))}
+
+        {loaded && local.length === 0 && cloud.length === 0 && (
+          <EmptyState>{t("لا توجد نسخ بعد — اضغط «نسخة احتياطية»")}</EmptyState>
+        )}
+        {!loaded && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
       </div>
 
       <ConfirmDialog
-        open={!!confirmFile}
-        onOpenChange={(o) => { if (!o) { setConfirmFile(null); setCounts(null); } }}
+        open={!!confirm}
+        onOpenChange={(o) => {
+          if (!o) {
+            setConfirm(null);
+            setCounts(null);
+          }
+        }}
         title={t("استرجاع نسخة")}
         description={
           <div className="space-y-2 text-start">
-            <p>{t("هيضيف من نسخة {date} اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء.", { date: confirmFile ? formatDateTime(confirmFile.createdTime) : "" })}</p>
+            <p>{t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء. محتاج نت عشان يرجع البيانات على حسابك.")}</p>
+            <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{confirm?.label}</p>
             {counts && (
               <table className="w-full text-xs">
-                <thead><tr className="text-muted-foreground"><th className="text-start font-normal"></th><th className="font-normal">{t("الآن")}</th><th className="font-normal">{t("في النسخة")}</th></tr></thead>
+                <thead>
+                  <tr className="text-muted-foreground">
+                    <th className="text-start font-normal"></th>
+                    <th className="font-normal">{t("الآن")}</th>
+                    <th className="font-normal">{t("في النسخة")}</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {([["products", "الأصناف"], ["customers", "العملاء"], ["suppliers", "الموردين"], ["invoices", "الفواتير"], ["payments", "السندات"], ["expenses", "المصروفات"]] as const).map(([k, label]) => (
-                    <tr key={k}><td className="text-start">{t(label)}</td><td className="text-center">{counts.current[k] ?? 0}</td><td className="text-center font-bold">{counts.incoming[k] ?? 0}</td></tr>
+                  {rows.map(([k, label]) => (
+                    <tr key={k}>
+                      <td className="text-start">{t(label)}</td>
+                      <td className="text-center">{counts.current[k] ?? 0}</td>
+                      <td className="text-center font-bold">{counts.incoming[k] ?? 0}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -187,7 +437,7 @@ function BackupPage() {
           </div>
         }
         confirmLabel={t("استرجاع")}
-        onConfirm={() => confirmFile && doRestore(confirmFile)}
+        onConfirm={() => void doRestore()}
       />
     </div>
   );

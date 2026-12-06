@@ -1,7 +1,7 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -89,7 +89,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
   component: PartiesPage,
 });
 
-const EMPTY = { name: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
+const EMPTY = { name: "", code: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
 
 type PartySort = "name" | "recent" | "owedDesc" | "owedAsc";
 const SORTS: Array<[PartySort, string]> = [
@@ -104,6 +104,8 @@ function PartiesPage() {
   const isSupplier = kind === "suppliers";
   // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
   const notLoaded = useNotLoaded(kind);
+  // لسه بتجيب؟ ما تقولش «مفيش حسابات» والبيانات المحلية بتتحمّل.
+  const listBusy = useIsFetching({ queryKey: [kind] }) > 0;
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
   // الأرصدة بتتحسب هنا من نفس الداتا اللي كشف الحساب بيحسب منها: الفواتير والسندات، واللي لسه على
@@ -137,6 +139,7 @@ function PartiesPage() {
     setEditing(p);
     setForm({
       name: p.name,
+      code: p.code ?? "",
       phone: p.phone ?? "",
       address: p.address ?? "",
       opening: Number(p.opening_balance),
@@ -156,6 +159,7 @@ function PartiesPage() {
       // A rep cannot set the opening balance or credit limit: leave them out so a save never overwrites them.
       const payload = {
         name: form.name.trim(),
+        code: form.code.trim() || null,
         phone: form.phone.trim() || null,
         address: form.address.trim() || null,
         ...(isAdmin ? { opening_balance: form.opening } : {}),
@@ -166,10 +170,23 @@ function PartiesPage() {
             }
           : {}),
       } as never;
-      const outcome = await writeOrQueue({
-        op: "party",
-        args: { kind, id: editing?.id ?? null, payload },
-      });
+      let outcome: Awaited<ReturnType<typeof writeOrQueue>>;
+      try {
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload },
+        });
+      } catch (e) {
+        // The code column only exists after its migration is applied: never let a missing
+        // column block saving the account itself.
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!/code/i.test(msg) || !/(schema cache|PGRST204|column)/i.test(msg)) throw e;
+        const { code: _dropped, ...rest } = payload as Record<string, unknown>;
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload: rest as never },
+        });
+      }
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
@@ -315,13 +332,17 @@ function PartiesPage() {
     <div>
       <PageHeader
         back
+        stackActions
         title={isSupplier ? t("الموردين") : t("العملاء")}
         actions={
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5">
+            <Button onClick={openNew} className="flex-1">
+              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </Button>
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("طباعة كشف الحسابات")}
               onClick={printSummary}
               disabled={list.length === 0}
@@ -331,7 +352,7 @@ function PartiesPage() {
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("مشاركة")}
               onClick={shareSummary}
               disabled={list.length === 0}
@@ -341,15 +362,12 @@ function PartiesPage() {
             <Button
               size="icon"
               variant="outline"
-              className="rounded-xl"
+              className="shrink-0 rounded-xl"
               aria-label={t("تصدير CSV")}
               onClick={exportCsv}
               disabled={list.length === 0}
             >
               <FileSpreadsheet className="size-5" />
-            </Button>
-            <Button onClick={openNew}>
-              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
             </Button>
           </div>
         }
@@ -472,7 +490,7 @@ function PartiesPage() {
           );
         })}
         {list.length === 0 &&
-          (notLoaded ? (
+          (notLoaded || listBusy ? (
             <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
           ) : (
             <EmptyState>
@@ -512,6 +530,13 @@ function PartiesPage() {
               placeholder={t("الاسم *")}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <Input
+              placeholder={t("الكود (اختياري)")}
+              inputMode="numeric"
+              dir="ltr"
+              value={form.code}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
             />
             <Input
               placeholder={t("رقم الهاتف")}

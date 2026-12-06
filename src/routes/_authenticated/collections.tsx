@@ -141,7 +141,7 @@ function CollectionsLoaded() {
   return (
     <div>
       <PageHeader back title={t("التحصيلات وأعمار الديون")} />
-      <div className="flex gap-1.5">
+      <div className="flex min-w-0 gap-1.5">
         <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("customers"); setBucket(null); }}>
           {t("العملاء")}
         </Button>
@@ -150,47 +150,47 @@ function CollectionsLoaded() {
         </Button>
       </div>
 
-      <div className="mt-3 rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+      <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
-        <p className="mt-1 font-display text-3xl font-extrabold">
+        <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
           {notLoaded ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
-        <p className="mt-1 text-[11px] opacity-75">
+        <p className="mt-1 break-words text-[11px] opacity-75">
           {isCustomer
             ? t("منها أرصدة دائنة للعملاء {credit} — صافي حساب العملاء {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })
             : t("منها مدفوع مقدماً للموردين {credit} — صافي حساب الموردين {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })}
         </p>
       </div>
 
-      <div className="mt-3 grid grid-cols-4 gap-2">
+      <div className="mt-3 grid min-w-0 grid-cols-4 gap-2">
         {bucketTotals.map((b) => (
           <button
             key={b.key}
             type="button"
             onClick={() => setBucket(bucket === b.key ? null : b.key)}
             aria-pressed={bucket === b.key}
-            className={`rounded-xl border p-2 text-center shadow-card ${bucket === b.key ? "border-primary bg-primary-soft" : "border-border bg-card"}`}
+            className={`min-w-0 overflow-hidden rounded-xl border p-2 text-center shadow-card ${bucket === b.key ? "border-primary bg-primary-soft" : "border-border bg-card"}`}
           >
-            <p className="text-[10px] text-muted-foreground">{t(b.label)}</p>
-            <p className={`mt-0.5 text-sm font-bold ${b.cls}`}>{formatMoney(b.value)}</p>
+            <p className="truncate text-[10px] text-muted-foreground">{t(b.label)}</p>
+            <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${b.cls}`}>{formatMoney(b.value)}</p>
           </button>
         ))}
       </div>
       {bucket && (
-        <div className="mt-2 flex items-center justify-between rounded-xl border border-primary/40 bg-primary-soft p-2.5">
-          <p className="text-xs font-bold text-primary">
+        <div className="mt-2 flex min-w-0 items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5">
+          <p className="min-w-0 truncate text-xs font-bold text-primary">
             {bucketLabel} — {list.length} {isCustomer ? t("عميل") : t("مورد")}
           </p>
           <Button size="chip" variant="chip" onClick={() => setBucket(null)}>{t("كل المتأخرين")}</Button>
         </div>
       )}
 
-      <div className="mt-3 flex gap-2">
-        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0}><Printer className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0}><Sheet className="size-5" /></Button>
+      <div className="mt-3 flex min-w-0 gap-2">
+        <div className="min-w-0 flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0}><Printer className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0}><Sheet className="size-5" /></Button>
       </div>
 
       <div className="mt-3 space-y-2">
@@ -214,13 +214,13 @@ function CollectionsLoaded() {
                   <MessageCircle className="size-5" />
                 </Button>
               )}
-              <span className="text-lg font-bold text-destructive">{formatMoney(aging.owed)}</span>
+              <span className="shrink-0 truncate text-base font-bold tabular-nums text-destructive">{formatMoney(aging.owed)}</span>
             </div>
             <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
               {BUCKETS.map(([key, label, cls]) => (
-                <span key={key} className="flex-1 rounded-lg bg-secondary px-1 py-1 text-center">
+                <span key={key} className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-1 py-1 text-center">
                   <span className="block text-[9px] text-muted-foreground">{t(label)}</span>
-                  <span className={`block text-[11px] font-bold ${cls}`}>{formatMoney(aging[key])}</span>
+                  <span className={`block truncate text-[11px] font-bold tabular-nums ${cls}`}>{formatMoney(aging[key])}</span>
                 </span>
               ))}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />

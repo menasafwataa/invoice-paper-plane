@@ -1067,3 +1067,45 @@ export async function sharePdf(inner: string, fileName: string, paper?: Paper): 
   }
   return { result: await shareOrDownloadFile(file), file };
 }
+
+/**
+ * ورقة الطلبية: نفس فكرة ورقة الفاتورة، بس بعنوان «طلبية» وبتاريخ التسليم وبلا خانات فلوس مدفوعة،
+ * لأن الطلبية مش فاتورة. بتتطبع وبتتصدّر PDF من شاشة الطلبية بنفس مسار الطباعة بتاع البرنامج.
+ */
+export function orderHtml(
+  info: { customerName: string; customerPhone?: string | null; deliveryDate?: string | null; notes?: string | null },
+  items: InvoiceItem[],
+  settings: AppSettings | null,
+): string {
+  const cur = settings?.currency || "";
+  const money = (n: number | string) => `${latinDigits((Number(n) || 0).toFixed(2))}${cur ? ` ${cur}` : ""}`;
+  const qty = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : latinDigits(String(n)));
+  const rows = items
+    .map(
+      (it, i) =>
+        `<tr><td>${i + 1}</td><td class="nm">${escapeHtml(it.product_name)}</td><td>${qty(it.qty)}</td><td>${money(it.price)}</td><td class="m">${money(it.total)}</td></tr>`,
+    )
+    .join("");
+  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${t("طلبية")}</title><style>
+  *{box-sizing:border-box}body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
+  h2{margin:0 0 4px;color:#1d7471;font-size:20px}
+  .muted{color:#5d6b6b;margin:2px 0;font-size:13px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  th{background:#1d7471;color:#fff;padding:6px;border:1px solid #d9dede}
+  td{padding:6px;border:1px solid #d9dede;text-align:center}
+  td.nm{text-align:start}
+  td.m{font-weight:700}
+  tr.tot td{background:#f1f1f1;font-weight:700}
+  .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
+  </style></head><body>
+  <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
+  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${latinDigits(info.deliveryDate)}` : ""}</p>
+  <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
+  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:44px">${t("الكمية")}</th><th style="width:56px">${t("السعر")}</th><th style="width:64px">${t("الاجمالي")}</th></tr></thead>
+  <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+  <tr class="tot"><td></td><td class="nm">${t("الاجمالي")}</td><td>${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
+  ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
+  <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
+  </body></html>`;
+}

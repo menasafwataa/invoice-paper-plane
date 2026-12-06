@@ -22,11 +22,11 @@ import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedCustodyRouteImport } from './routes/_authenticated/custody'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
 import { Route as AuthenticatedImportLegacyRouteImport } from './routes/_authenticated/import-legacy'
-import { Route as AuthenticatedInstallStatsRouteImport } from './routes/_authenticated/install-stats'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
 import { Route as AuthenticatedNewInvoiceRouteImport } from './routes/_authenticated/new-invoice'
+import { Route as AuthenticatedNewOrderRouteImport } from './routes/_authenticated/new-order'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
@@ -113,12 +113,6 @@ const AuthenticatedImportLegacyRoute =
     path: '/import-legacy',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedInstallStatsRoute =
-  AuthenticatedInstallStatsRouteImport.update({
-    id: '/install-stats',
-    path: '/install-stats',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
   id: '/inventory',
   path: '/inventory',
@@ -137,6 +131,11 @@ const AuthenticatedItemSearchRoute = AuthenticatedItemSearchRouteImport.update({
 const AuthenticatedNewInvoiceRoute = AuthenticatedNewInvoiceRouteImport.update({
   id: '/new-invoice',
   path: '/new-invoice',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedNewOrderRoute = AuthenticatedNewOrderRouteImport.update({
+  id: '/new-order',
+  path: '/new-order',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedNotificationsRoute =
@@ -251,11 +250,11 @@ export interface FileRoutesByFullPath {
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
-  '/install-stats': typeof AuthenticatedInstallStatsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/new-order': typeof AuthenticatedNewOrderRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
@@ -288,11 +287,11 @@ export interface FileRoutesByTo {
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
-  '/install-stats': typeof AuthenticatedInstallStatsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
   '/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/new-order': typeof AuthenticatedNewOrderRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
@@ -328,11 +327,11 @@ export interface FileRoutesById {
   '/_authenticated/custody': typeof AuthenticatedCustodyRoute
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
   '/_authenticated/import-legacy': typeof AuthenticatedImportLegacyRoute
-  '/_authenticated/install-stats': typeof AuthenticatedInstallStatsRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
   '/_authenticated/new-invoice': typeof AuthenticatedNewInvoiceRoute
+  '/_authenticated/new-order': typeof AuthenticatedNewOrderRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
@@ -369,11 +368,11 @@ export interface FileRouteTypes {
     | '/custody'
     | '/expenses'
     | '/import-legacy'
-    | '/install-stats'
     | '/inventory'
     | '/invoices'
     | '/item-search'
     | '/new-invoice'
+    | '/new-order'
     | '/notifications'
     | '/orders'
     | '/parties'
@@ -406,11 +405,11 @@ export interface FileRouteTypes {
     | '/custody'
     | '/expenses'
     | '/import-legacy'
-    | '/install-stats'
     | '/inventory'
     | '/invoices'
     | '/item-search'
     | '/new-invoice'
+    | '/new-order'
     | '/notifications'
     | '/orders'
     | '/parties'
@@ -445,11 +444,11 @@ export interface FileRouteTypes {
     | '/_authenticated/custody'
     | '/_authenticated/expenses'
     | '/_authenticated/import-legacy'
-    | '/_authenticated/install-stats'
     | '/_authenticated/inventory'
     | '/_authenticated/invoices'
     | '/_authenticated/item-search'
     | '/_authenticated/new-invoice'
+    | '/_authenticated/new-order'
     | '/_authenticated/notifications'
     | '/_authenticated/orders'
     | '/_authenticated/parties'
@@ -573,13 +572,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedImportLegacyRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/install-stats': {
-      id: '/_authenticated/install-stats'
-      path: '/install-stats'
-      fullPath: '/install-stats'
-      preLoaderRoute: typeof AuthenticatedInstallStatsRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/inventory': {
       id: '/_authenticated/inventory'
       path: '/inventory'
@@ -606,6 +598,13 @@ declare module '@tanstack/react-router' {
       path: '/new-invoice'
       fullPath: '/new-invoice'
       preLoaderRoute: typeof AuthenticatedNewInvoiceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/new-order': {
+      id: '/_authenticated/new-order'
+      path: '/new-order'
+      fullPath: '/new-order'
+      preLoaderRoute: typeof AuthenticatedNewOrderRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/notifications': {
@@ -753,11 +752,11 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCustodyRoute: typeof AuthenticatedCustodyRoute
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
   AuthenticatedImportLegacyRoute: typeof AuthenticatedImportLegacyRoute
-  AuthenticatedInstallStatsRoute: typeof AuthenticatedInstallStatsRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
   AuthenticatedNewInvoiceRoute: typeof AuthenticatedNewInvoiceRoute
+  AuthenticatedNewOrderRoute: typeof AuthenticatedNewOrderRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
@@ -788,11 +787,11 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCustodyRoute: AuthenticatedCustodyRoute,
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,
   AuthenticatedImportLegacyRoute: AuthenticatedImportLegacyRoute,
-  AuthenticatedInstallStatsRoute: AuthenticatedInstallStatsRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,
   AuthenticatedNewInvoiceRoute: AuthenticatedNewInvoiceRoute,
+  AuthenticatedNewOrderRoute: AuthenticatedNewOrderRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
