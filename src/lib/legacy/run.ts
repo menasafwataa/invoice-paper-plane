@@ -20,6 +20,8 @@ interface RunState {
   fingerprint: string;
   /** rows already uploaded per target */
   uploaded: Partial<Record<Target, number>>;
+  /** staging chunks already written into the company's tables, per target (the next one to send is this number) */
+  committed: Partial<Record<Target, number>>;
 }
 
 const STORAGE_VERSION = 2;
@@ -58,16 +60,25 @@ function describeError(where: string, err: unknown): Error {
   return new Error(parts.join(" — "));
 }
 
+/** Like describeError, but names the cause the user can act on when the new SQL file was never run. */
+function commitError(where: string, err: unknown): Error {
+  const e = err as { code?: string; message?: string };
+  if (e?.code === "PGRST202" || e?.code === "42883" || /could not find the function|does not exist/i.test(e?.message ?? "")) {
+    return new Error("لازم تشغّل ملف الـ SQL الجديد (commit_legacy_chunk) في محرر Supabase الأول، وبعدها كمّل الاستيراد.");
+  }
+  return describeError(where, err);
+}
+
 function readState(storageKey: string, fingerprint: string): RunState {
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as (RunState & { v?: number }) | null;
     if (raw && raw.v === STORAGE_VERSION && raw.batchId && raw.fingerprint === fingerprint) {
-      return { batchId: raw.batchId, fingerprint, uploaded: raw.uploaded ?? {} };
+      return { batchId: raw.batchId, fingerprint, uploaded: raw.uploaded ?? {}, committed: raw.committed ?? {} };
     }
   } catch {
     // fall through to a fresh batch
   }
-  return { batchId: newBatchId(), fingerprint, uploaded: {} };
+  return { batchId: newBatchId(), fingerprint, uploaded: {}, committed: {} };
 }
 
 function saveState(storageKey: string, state: RunState) {
@@ -156,7 +167,9 @@ export async function runImport(
       const already = state.uploaded[target] ?? 0;
       uploadedRows += Math.min(already, rows.length);
       const batches = chunk(rows, chunkSize[target]);
-      const startBatch = Math.floor(already / chunkSize[target]);
+      // `already` counts rows of chunks that were fully sent, so the next chunk is the one after them.
+      // (Rounding down used to send the last, shorter chunk of a finished target again.)
+      const startBatch = Math.ceil(already / chunkSize[target]);
       for (let b = startBatch; b < batches.length; b++) {
         const batch = batches[b]!;
         const { error } = await fromAny("import_staging").upsert(
@@ -177,19 +190,43 @@ export async function runImport(
       }
     }
 
-    onProgress({ stage: "commit", done: 0, total: 1 });
-    const { data, error } = await callRpc("commit_legacy_import", { p_batch: state.batchId });
-    if (error) throw describeError("تثبيت الاستيراد", error);
+    // The commit goes in one small server call per staged chunk, in the upload order. One call for all
+    // 82k rows ran past the database's 8 s limit for signed-in users (it surfaced as error 522). A chunk
+    // writes its own rows with "on conflict do nothing" and deletes its staging row, so repeating a call
+    // is harmless, and the position saved after each one lets a retry carry on from there.
+    const chunksOf = (t: Target) => Math.ceil(rowsByTarget[t].length / chunkSize[t]);
+    const totalChunks = TARGETS.reduce((n, t) => n + chunksOf(t), 0);
+    let doneChunks = TARGETS.reduce((n, t) => n + Math.min(state.committed[t] ?? 0, chunksOf(t)), 0);
+    onProgress({ stage: "commit", done: doneChunks, total: totalChunks });
+    for (const target of TARGETS) {
+      const n = chunksOf(target);
+      for (let b = Math.min(state.committed[target] ?? 0, n); b < n; b++) {
+        const { error } = await callRpc("commit_legacy_chunk", { p_batch: state.batchId, p_target: target, p_seq: b });
+        if (error) throw commitError("تثبيت الاستيراد", error);
+        state.committed[target] = b + 1;
+        saveState(storageKey, state);
+        doneChunks++;
+        onProgress({ stage: "commit", done: doneChunks, total: totalChunks });
+      }
+    }
+    const { data, error } = await callRpc("commit_legacy_finalize", { p_batch: state.batchId });
+    if (error) throw commitError("إنهاء الاستيراد", error);
     // The company is on different data from this moment: every copy saved on a phone before now
     // is about figures that no longer exist. Stamped here rather than inside the import function,
     // so the function on the server stays exactly the version that is already running.
     await stampDataEpoch();
     const counts = (data ?? {}) as Record<string, number>;
-    // The commit reports what the company holds now: a re-run that inserted nothing is fine, but a
-    // commit that left fewer invoices than the plan promised means the write did not land.
-    if (plan.invoices.length > 0 && Number(counts['company_invoices'] ?? 0) < plan.invoices.length) {
+    // The server reports what the company holds now. Fewer invoices than the plan promised means the
+    // staged rows were gone before they were written (cleared on the server, or a different batch):
+    // the saved position is then worthless, so it is dropped and the next try uploads the file again.
+    if (plan.invoices.length > 0 && Number(counts["company_invoices"] ?? 0) < plan.invoices.length) {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        // nothing to clear
+      }
       throw new Error(
-        `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts['company_invoices'] ?? 0)} من ${plan.invoices.length}). البيانات زي ما هي — جرّب تاني.`,
+        `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts["company_invoices"] ?? 0)} من ${plan.invoices.length}). الصفوف المرفوعة اتمسحت من السيرفر قبل ما تتسجل. البيانات زي ما هي، والمرة الجاية هيرفع الملف من الأول — جرّب تاني.`,
       );
     }
 
