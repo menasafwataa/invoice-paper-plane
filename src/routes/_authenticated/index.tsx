@@ -299,9 +299,10 @@ function Home() {
     return { today, month };
   }, [summary, pendingInvoices]);
 
-  // The tiles show what is actually owed, the same figure the التحصيلات header shows: a party
-  // that owes us is a receivable even when another party overpaid. The old net sum (credits
-  // subtracted) printed a different number under the same label on the two screens.
+  // The tiles show the same figure the accounts screen prints: the balances added up as they are,
+  // so a customer in credit brings the total down by that credit. Showing only the positive side
+  // made this card read 1,147 higher than the accounts screen under the same label. The credit is
+  // still named under the figure, so the money owed back to those customers is not invisible.
   const side = (list: typeof customers, kind: "customer" | "supplier") => {
     let owed = 0;
     let credit = 0;
@@ -310,7 +311,7 @@ function Home() {
       if (bal > 0) owed += bal;
       else credit -= bal;
     }
-    return { owed: round2(owed), credit: round2(credit) };
+    return { owed: round2(owed), credit: round2(credit), net: round2(owed - credit) };
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
@@ -386,12 +387,12 @@ function Home() {
         >
           <Tile
             label={t("مستحقات العملاء")}
-            value={balancesMissing ? "—" : customerSide.owed}
+            value={balancesMissing ? "—" : customerSide.net}
             note={
               balancesMissing
                 ? ""
                 : customerSide.credit > 0.004
-                  ? t("منها أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) })
+                  ? t("بعد خصم أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) })
                   : ""
             }
           />
@@ -403,12 +404,12 @@ function Home() {
         >
           <Tile
             label={t("مستحقات الموردين")}
-            value={balancesMissing ? "—" : supplierSide.owed}
+            value={balancesMissing ? "—" : supplierSide.net}
             note={
               balancesMissing
                 ? ""
                 : supplierSide.credit > 0.004
-                  ? t("منها مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) })
+                  ? t("بعد خصم مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) })
                   : ""
             }
           />
