@@ -28,7 +28,7 @@ import {
 } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balanceFromMap, partyBalanceMap } from "@/lib/accounting";
+import { balanceFromMap } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -57,7 +57,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -108,12 +108,17 @@ function PartiesPage() {
   const listBusy = useIsFetching({ queryKey: [kind] }) > 0;
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
-  // الأرصدة بتتحسب هنا من نفس الداتا اللي كشف الحساب بيحسب منها: الفواتير والسندات، واللي لسه على
-  // الجهاز كمان. قبل كده كانت بتيجي رقم جاهز من السيرفر (RPC party_balances) والكشف بيحسب محليًا،
-  // فأي فرق بين الاتنين كان بيطلّع رقمين مختلفين لنفس العميل. دلوقتي مصدر واحد، وكمان بتفضل صح من غير نت.
+  // الرصيد بييجي من السيرفر (party_balances) زي الرئيسية و«كل الحسابات»، وكشف الحساب بيحسب نفس
+  // المعادلة من حركات الطرف نفسه. قبل كده الاتنين كانوا بيقروا تحميل كامل لكل فواتير الشركة،
+  // والتحميل ده بيعدّي الـ٤ ثواني على شبكة بطيئة فبيرجع لنسخة قديمة محفوظة على الجهاز من قبل
+  // الاستيراد — قايمة العملاء تقول رقم والكشف يقول حاجة تانية. دلوقتي الاتنين بيقروا داتا كاملة.
+  // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
+  const balMap = usePartyBalanceMap();
+  // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
+  const balancesMissing = useNotLoaded("party_balances");
+  // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
-  const balMap = useMemo(() => partyBalanceMap(allInvoices, allPayments), [allInvoices, allPayments]);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
@@ -345,7 +350,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("طباعة كشف الحسابات")}
               onClick={printSummary}
-              disabled={list.length === 0}
+              disabled={list.length === 0 || balancesMissing}
             >
               <Printer className="size-5" />
             </Button>
@@ -355,7 +360,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("مشاركة")}
               onClick={shareSummary}
-              disabled={list.length === 0}
+              disabled={list.length === 0 || balancesMissing}
             >
               <MessageCircle className="size-5" />
             </Button>
@@ -365,7 +370,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("تصدير CSV")}
               onClick={exportCsv}
-              disabled={list.length === 0}
+              disabled={list.length === 0 || balancesMissing}
             >
               <FileSpreadsheet className="size-5" />
             </Button>
@@ -428,7 +433,7 @@ function PartiesPage() {
                 <p
                   className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}
                 >
-                  {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {formatMoney(bal)}
+                  {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {balancesMissing ? "—" : formatMoney(bal)}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}`
                     : ""}
@@ -438,6 +443,7 @@ function PartiesPage() {
                 variant="ghost"
                 size="icon"
                 aria-label={t("واتساب")}
+                disabled={balancesMissing}
                 onClick={() =>
                   p.phone
                     ? openWhatsapp(

@@ -473,7 +473,40 @@ async function fetchPartyInvoices(partyId: string): Promise<Invoice[]> {
 export const partyInvoicesQuery = (partyId: string) =>
   queryOptions({
     queryKey: ["party_invoices", partyId],
-    queryFn: () => withOfflineFallback("invoices", () => fetchPartyInvoices(partyId)),
+    // With nothing saved for "invoices" this comes back empty and marked not-loaded, instead of
+    // throwing: a statement that cannot read its rows has to say so, not fall over.
+    queryFn: () => withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[]),
+    staleTime: 30_000,
+  });
+
+/** One party's receipts and payment vouchers: a statement needs its own, not the whole company's. */
+async function fetchPartyPayments(partyId: string): Promise<Payment[]> {
+  const pageSize = 1000;
+  const out: Payment[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("payments")
+      .select("*")
+      .eq("party_id", partyId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as unknown as Payment[];
+    out.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  return out;
+}
+
+/**
+ * One party's vouchers. The statement used to filter them out of every payment in the company,
+ * which on a phone meant waiting for a download that never finished and then reading an old copy.
+ */
+export const partyPaymentsQuery = (partyId: string) =>
+  queryOptions({
+    queryKey: ["party_payments", partyId],
+    queryFn: () => withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[]),
     staleTime: 30_000,
   });
 
