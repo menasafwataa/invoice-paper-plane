@@ -264,13 +264,6 @@ async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
 
 const EPOCH_KEY = (userId: string) => `${VERSION}:epoch:${userId}`;
 
-/** The epoch the server is on now, set once per start before anything is read from the device. */
-let currentEpoch: string | null = null;
-
-export function setDataEpoch(epoch: string | null): void {
-  currentEpoch = epoch;
-}
-
 export function storedDataEpoch(userId: string): string | null {
   try {
     return localStorage.getItem(EPOCH_KEY(userId));
@@ -279,9 +272,17 @@ export function storedDataEpoch(userId: string): string | null {
   }
 }
 
-function stampDataEpoch(userId: string): void {
+/**
+ * Records the epoch this device's copy is on.
+ *
+ * Written with the epoch that was actually read this start, passed in, never with a value kept in a
+ * module: a stamp that is only written when some other code happened to set that value is a stamp
+ * that is never written at all, and then nothing can ever disagree with it.
+ */
+function stampEpoch(userId: string, epoch: string | null): void {
+  if (!epoch) return;
   try {
-    if (currentEpoch) localStorage.setItem(EPOCH_KEY(userId), currentEpoch);
+    localStorage.setItem(EPOCH_KEY(userId), epoch);
   } catch {
     // Storage full or disabled: the copy simply cannot be checked next start.
   }
@@ -295,9 +296,14 @@ function stampDataEpoch(userId: string): void {
  * how a zero balance came back as a credit of 39,765.
  */
 export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): boolean {
+  // No epoch read this start (no connection): there is nothing to compare against, so the copy is
+  // kept and shown as a copy, exactly as before.
   if (!epoch) return false;
-  const stored = storedDataEpoch(userId);
-  return stored !== null && stored !== epoch;
+  // A copy with NO stamp is not a copy from "the same epoch". It was written before this device ever
+  // recorded an epoch - which means under data the company has since replaced. Reading absent as
+  // "unknown, so keep it" is what let the pre-import copy survive the one start that could have
+  // thrown it away, and then get stamped with the new epoch and live on as current.
+  return storedDataEpoch(userId) !== epoch;
 }
 
 export async function hydrateOfflineCache(
@@ -308,10 +314,14 @@ export async function hydrateOfflineCache(
 ): Promise<void> {
   if (copyIsFromAnotherEpoch(userId, epoch)) {
     clearOfflineMirror(userId);
+    // The device is on the current epoch from now on. Without this the old stamp stays behind and
+    // the copy this session writes from the server is thrown away on the next start - and the one
+    // after that - so a device that discards once keeps discarding good data every time it opens.
+    stampEpoch(userId, epoch);
     return;
   }
   await hydrateSnapshot(qc, userId);
-  stampDataEpoch(userId);
+  stampEpoch(userId, epoch);
 }
 
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
