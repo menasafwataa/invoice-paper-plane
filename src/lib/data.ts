@@ -25,6 +25,7 @@ import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
+import { activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo } from "./format";
 import type {
   ActivityEntry,
@@ -1382,67 +1383,129 @@ async function companyLogoRow(): Promise<{ available: boolean; path: string | nu
 
 /** Sets the company logo. Only the owner and a manager may: the row policy refuses everyone else. */
 export async function saveCompanyLogo(path: string | null): Promise<void> {
-  const { data: member, error: memberError } = await fromAny("company_members")
-    .select("company_id")
-    .limit(1)
-    .maybeSingle();
-  if (memberError) throw memberError;
-  const companyId = (member as { company_id?: string } | null)?.company_id;
-  if (companyId) {
-    const { error } = await fromAny("companies").update({ logo_path: path }).eq("id", companyId);
-    if (error) throw error;
-    return;
-  }
-  // No company (a one-man account): the logo stays on the account, which is where it printed from before.
+  // Phase 2 keeps the logo with the company's settings; saveSettings sends it there.
   await saveSettings({ logo_path: path });
+  const { data: member } = await fromAny("company_members").select("company_id").limit(1).maybeSingle();
+  const companyId = (member as { company_id?: string } | null)?.company_id;
+  if (!companyId) return;
+  // The column added for the first version of this move: kept in step, and read as a fallback.
+  const { error } = await fromAny("companies").update({ logo_path: path }).eq("id", companyId);
+  if (error && path === null) throw error;
 }
+
+/**
+ * The fields that belong to the company rather than to the person: two companies on one account
+ * print two different store names, currencies and logos. Everything else (the app PIN, the rep's own
+ * name, the language, the lock timeout) stays with the user.
+ */
+const COMPANY_SETTING_FIELDS = [
+  "store_name",
+  "phone",
+  "address",
+  "currency",
+  "currency_code",
+  "whatsapp_country_code",
+  "pricing_mode",
+  "invoice_footer",
+  "logo_path",
+] as const;
+
+/** Company settings that always win when present, even when they are empty. */
+const COMPANY_ALWAYS_FIELDS = ["currency", "pricing_mode", "whatsapp_country_code"] as const;
 
 export const settingsQuery = () =>
   queryOptions({
-    queryKey: ["settings"],
+    // Keyed by company: switching company must never hand a screen the other company's currency.
+    queryKey: ["settings", activeCompanyId() ?? "none"],
     queryFn: () =>
       withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;
-        if (data) {
-          // The logo on a printed page is the company's, so a rep printing in the street gets it
-          // without setting anything up. The account's own value is only the fallback while the
-          // company has none — and the source it is carried over from, once.
-          const own = (data as AppSettings).logo_path ?? null;
-          const company = await companyLogoRow();
-          const logo = effectiveLogoPath(company.path, own);
-          if (company.available && shouldCarryOverLogo(company.path, own)) {
-            void saveCompanyLogo(own).catch(() => undefined);
-          }
-          // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
-          void warmLogo(logo);
-          return { ...(data as AppSettings), logo_path: logo };
+        let mine = data as AppSettings | null;
+        if (!mine) {
+          const { data: created, error: insErr } = await supabase
+            .from("app_settings")
+            .insert({})
+            .select("*")
+            .single();
+          if (insErr) throw insErr;
+          mine = created as AppSettings;
         }
-        const { data: created, error: insErr } = await supabase
-          .from("app_settings")
-          .insert({})
+        const cid = activeCompanyId();
+        if (!cid) {
+          void warmLogo(mine.logo_path);
+          return mine;
+        }
+        const { data: co } = await fromAny("company_settings")
           .select("*")
-          .single();
-        if (insErr) throw insErr;
-        return created as AppSettings;
+          .eq("company_id", cid)
+          .maybeSingle();
+        let company = co as Record<string, unknown> | null;
+        if (!company) {
+          // A company created before this table existed: seed it from what the person already had,
+          // so the first open of a new company does not show an empty store name.
+          const { data: made } = await fromAny("company_settings")
+            .insert({ company_id: cid, store_name: mine.store_name ?? "" })
+            .select("*")
+            .maybeSingle();
+          company = (made as Record<string, unknown> | null) ?? null;
+        }
+        const merged = { ...mine } as AppSettings;
+        if (company) {
+          for (const k of COMPANY_SETTING_FIELDS) {
+            const v = company[k];
+            if (v === null || v === undefined) continue;
+            if (typeof v === "string" && v === "" && !(COMPANY_ALWAYS_FIELDS as readonly string[]).includes(k)) continue;
+            (merged as unknown as Record<string, unknown>)[k] = v;
+          }
+        }
+        // The logo on a printed page is the company's: the company's settings first, then the logo
+        // column on the company, then the account's own as the last fallback (carried over once).
+        if (!company || !(company["logo_path"] as string | null)) {
+          const row = await companyLogoRow();
+          const own = mine.logo_path ?? null;
+          merged.logo_path = effectiveLogoPath(row.path, own) ?? null;
+          if (row.available && shouldCarryOverLogo(row.path, own)) void saveCompanyLogo(own).catch(() => undefined);
+        }
+        // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
+        void warmLogo(merged.logo_path);
+        return merged;
       }),
   });
 
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
-  // Who is signed in is read from the device. Asking the auth API for it was a network round trip in
-  // the middle of saving a local preference, and on a phone that says it is online while nothing goes
-  // through that call is what held the save.
+  // Who is signed in is read from the device: asking the auth API is a network round trip in the
+  // middle of saving a local preference.
   let uid = storedUserId();
   if (!uid) {
     const { data: s } = await supabase.auth.getSession();
     uid = s.session?.user.id ?? (await supabase.auth.getUser()).data.user?.id ?? null;
   }
   if (!uid) throw new Error("not signed in");
-  // fromAny: logo_path is newer than the generated Database types.
-  const { error } = await fromAny("app_settings").update(patch).eq("user_id", uid);
-  if (error) throw error;
+
+  const companyPatch: Record<string, unknown> = {};
+  const userPatch: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if ((COMPANY_SETTING_FIELDS as readonly string[]).includes(k)) companyPatch[k] = v;
+    else userPatch[k] = v;
+  }
+
+  if (Object.keys(userPatch).length > 0) {
+    // fromAny: logo_path is newer than the generated Database types.
+    const { error } = await fromAny("app_settings").update(userPatch).eq("user_id", uid);
+    if (error) throw error;
+  }
+
+  const cid = activeCompanyId();
+  if (cid && Object.keys(companyPatch).length > 0) {
+    const { error } = await fromAny("company_settings").upsert(
+      { company_id: cid, ...companyPatch },
+      { onConflict: "company_id" },
+    );
+    if (error) throw error;
+  }
 }
 
 export interface NewInvoice {
