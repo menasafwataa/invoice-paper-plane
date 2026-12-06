@@ -52,7 +52,8 @@ import {
 } from "@/lib/data";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
-  balanceFromMap,
+  balancesTrusted,
+  displayedBalance,
   lastPartyNetPrices,
   lastPartyPrices,
   lineCost,
@@ -494,9 +495,12 @@ function NewInvoice() {
   // لنسخة قديمة محفوظة على الجهاز: عميل رصيده صفر كان بيظهر سالب بقيمة إجمالي سنداته.
   const balMap = usePartyBalanceMap();
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
-  const balancesMissing = useNotLoaded("party_balances");
+  // الأرصدة مش موثوقة لو الخدمة لسه ما اشتغلتش والنسخة اللي على الجهاز قديمة: السطر ما يظهرش.
+  const balancesMissing =
+    useNotLoaded("party_balances") ||
+    !balancesTrusted(balMap, partyType === "customer" ? "customers" : "suppliers");
   const balance = selected
-    ? balanceFromMap(balMap, partyType, selected.id, selected.opening_balance)
+    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
@@ -1561,7 +1565,7 @@ function NewInvoice() {
                           <>
                             {" "}
                             {t("• رصيد:")}{" "}
-                            {formatMoney(balanceFromMap(balMap, partyType, p.id, p.opening_balance))}
+                            {formatMoney(displayedBalance(balMap, partyType, p.id, p.opening_balance))}
                           </>
                         )}
                       </p>

@@ -5,6 +5,7 @@ import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
+import type { PartyBalances } from "./accounting";
 import type { Expense, Invoice, Payment, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
@@ -183,13 +184,13 @@ export function useExpensesWithPending(): Expense[] {
 }
 
 /** Server party balances plus the effect of invoices still queued on the device. */
-export function usePartyBalanceMap(): Map<string, number> {
-  const { data: rows } = useSuspenseQuery(partyBalancesQuery());
+export function usePartyBalanceMap(): PartyBalances {
+  const { data: server } = useSuspenseQuery(partyBalancesQuery());
   const pending = usePendingInvoices();
   const pendingPayments = usePendingPayments();
   return useMemo(() => {
     const map = new Map<string, number>();
-    for (const r of rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
+    for (const r of server.rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
     const add = (type: "customer" | "supplier", partyId: string, delta: number) => {
       const key = `${type}:${partyId}`;
       map.set(key, (map.get(key) ?? 0) + delta);
@@ -207,8 +208,8 @@ export function usePartyBalanceMap(): Map<string, number> {
       if (!pay.party_id) continue;
       add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, -Number(pay.amount));
     }
-    return map;
-  }, [rows, pending, pendingPayments]);
+    return { map, withOpening: server.withOpening };
+  }, [server, pending, pendingPayments]);
 }
 
 /** Products with queued invoices' stock effect applied. */

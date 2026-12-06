@@ -1,3 +1,5 @@
+import { balancesTrusted, displayedBalance } from "./accounting";
+import { markServedFromDevice } from "./offline-cache";
 import { describe, expect, it } from "vitest";
 import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
 import { whatsappUrl } from "./share";
@@ -492,5 +494,31 @@ describe("small stock movement fixes", () => {
       { name: "شاي", price: 8, cost: 10, diff: 2 },
       { name: "شاي", price: 10, cost: 10, diff: 0 },
     ]);
+  });
+});
+
+describe("a balance that is allowed to be shown", () => {
+  const map = new Map([["customer:c1", 120]]);
+
+  it("uses the server figure as it is when the server already added the opening balance", () => {
+    expect(displayedBalance({ map, withOpening: true }, "customer", "c1", 500)).toBe(120);
+    markServedFromDevice("customers", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(true);
+  });
+
+  it("adds the opening balance only while the party list is the server's", () => {
+    expect(displayedBalance({ map, withOpening: false }, "customer", "c1", 500)).toBe(620);
+    expect(balancesTrusted({ map, withOpening: false }, "suppliers")).toBe(true);
+  });
+
+  it("refuses a number that mixes a live figure with a party list saved on the device", () => {
+    markServedFromDevice("customers", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(false);
+  });
+
+  it("still shows the figure offline, when both parts come from the saved copy", () => {
+    markServedFromDevice("customers", 1700000000000);
+    markServedFromDevice("party_balances", 1700000000000);
+    expect(balancesTrusted({ map, withOpening: false }, "customers")).toBe(true);
   });
 });

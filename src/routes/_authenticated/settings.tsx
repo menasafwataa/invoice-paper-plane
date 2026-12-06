@@ -29,6 +29,7 @@ import {
   UserCog,
   Link2,
   ChevronLeft,
+  RefreshCw,
 } from "lucide-react";
 import {
   deleteMyAccount,
@@ -66,6 +67,9 @@ import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
+import { clearOfflineMirror } from "@/lib/offline-cache";
+import { readQueue } from "@/lib/offline-queue";
+import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp } from "@/lib/share";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
@@ -996,6 +1000,26 @@ function SettingsPage() {
               <Link to="/import-sheet" className="block text-sm font-semibold text-primary">
                 {t("استيراد عملاء وأصناف من Excel")}
               </Link>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  // Never while something exists only here: queued invoices, queued vouchers or
+                  // their photos would go with the copy.
+                  if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
+                    toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول وبعدين امسح النسخة"));
+                    return;
+                  }
+                  clearOfflineMirror(user.id);
+                  toast.success(t("اتمسحت النسخة المحفوظة — جاري إعادة التحميل"));
+                  setTimeout(() => window.location.reload(), 600);
+                }}
+              >
+                <RefreshCw /> {t("مسح النسخة المحفوظة وإعادة التحميل")}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {t("بيمسح الأرقام واللستات المحفوظة على الجهاز وينزّلها تاني من السيرفر. بياناتك على السيرفر ما تتأثرش.")}
+              </p>
               <Button
                 variant="outline"
                 className="w-full text-destructive"

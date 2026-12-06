@@ -42,7 +42,7 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { balanceFromMap, dayKey } from "@/lib/accounting";
+import { dayKey, displayedBalance } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 
@@ -301,7 +301,7 @@ function Home() {
     let owed = 0;
     let credit = 0;
     for (const p of list) {
-      const bal = balanceFromMap(balMap, kind, p.id, p.opening_balance);
+      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance);
       if (bal > 0) owed += bal;
       else credit -= bal;
     }

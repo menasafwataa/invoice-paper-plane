@@ -17,6 +17,7 @@ import {
   withDeadline,
 } from "./offline-errors";
 import { belowCostLines } from "./accounting";
+import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { formatMoney, invoiceNo } from "./format";
@@ -47,6 +48,15 @@ import type {
   Product,
   Warehouse,
 } from "./types";
+
+/** True when the database does not have a function yet (its SQL has not been run). */
+function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
+  return (
+    e?.code === "PGRST202" ||
+    e?.code === "42883" ||
+    /could not find the function|does not exist/i.test(e?.message ?? "")
+  );
+}
 
 type TableName =
   "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
@@ -236,21 +246,35 @@ export interface PartyBalanceRow {
   balance: number;
 }
 
+/**
+ * Every party's balance from the server, opening balance included when the database can do it.
+ *
+ * `party_balances_full()` adds the party's opening balance into the same figure. Until it is run on
+ * the database the older `party_balances()` answers and the opening balance still has to come from
+ * the party row on the device - which is how a stale copy turned a zero balance into -39,765.
+ */
 export const partyBalancesQuery = () =>  queryOptions({
     queryKey: ["party_balances"],
     queryFn: () =>
       withOfflineFallback(
         "party_balances",
-        async () => {
+        async (): Promise<PartyBalancesRows> => {
+          const rowsOf = (rows: PartyBalanceRow[] | null): PartyBalanceRow[] =>
+            (rows ?? []).map((r) => ({
+              party_type: r.party_type,
+              party_id: r.party_id,
+              balance: Number(r.balance) || 0,
+            }));
+          const full = await supabase.rpc("party_balances_full" as never);
+          if (!full.error) return { rows: rowsOf(full.data as PartyBalanceRow[] | null), withOpening: true };
+          // Not on this database yet: answer from the older function, which leaves the opening
+          // balance to the client.
+          if (!missingFunction(full.error)) throw full.error;
           const { data, error } = await supabase.rpc("party_balances" as never);
           if (error) throw error;
-          return ((data ?? []) as PartyBalanceRow[]).map((r) => ({
-            party_type: r.party_type,
-            party_id: r.party_id,
-            balance: Number(r.balance) || 0,
-          }));
+          return { rows: rowsOf(data as PartyBalanceRow[] | null), withOpening: false };
         },
-        [] as PartyBalanceRow[],
+        { rows: [], withOpening: false },
       ),
     staleTime: 30_000,
   });
@@ -329,13 +353,7 @@ export const partyAgingQuery = () =>
         async (): Promise<{ rows: PartyAgingRow[]; unavailable: boolean }> => {
           const { data, error } = await supabase.rpc("party_aging" as never);
           if (error) {
-            if (
-              error.code === "PGRST202" ||
-              error.code === "42883" ||
-              /could not find the function|does not exist/i.test(error.message ?? "")
-            ) {
-              return { rows: [], unavailable: true };
-            }
+            if (missingFunction(error)) return { rows: [], unavailable: true };
             throw error;
           }
           return { rows: (data ?? []) as PartyAgingRow[], unavailable: false };
