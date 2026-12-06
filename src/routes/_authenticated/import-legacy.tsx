@@ -61,10 +61,16 @@ function ImportLegacyPage() {
   const [fileName, setFileName] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // The runner saves the batch and how many rows went up per list. This used to look for a `stage`
+  // field the runner no longer writes, so the resume hint never appeared even when a resume was
+  // waiting.
   const savedProgress = (() => {
     try {
-      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-      return s && s.stage > 0 && s.stage < 6 ? s : null;
+      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null") as
+        | { batchId?: string; uploaded?: Record<string, number> }
+        | null;
+      const rows = Object.values(s?.uploaded ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
+      return s?.batchId && rows > 0 ? rows : null;
     } catch {
       return null;
     }
@@ -156,7 +162,7 @@ function ImportLegacyPage() {
           </div>
           {savedProgress && (
             <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
-              <UploadCloud className="size-4" /> {t("فيه استيراد سابق متوقف — اختار نفس الملف وهيكمل من حيث توقف.")}
+              <UploadCloud className="size-4" /> {t("فيه استيراد سابق متوقف — اترفع {n} صف. اختار نفس الملف وهيكمل من حيث توقف.", { n: String(savedProgress) })}
             </p>
           )}
         </section>
@@ -294,14 +300,22 @@ function ImportLegacyPage() {
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="font-bold">{t("جارٍ الاستيراد...")}</div>
           <p className="text-xs text-muted-foreground">{t("خلي الشاشة شغالة لحد ما يخلص. البيانات مش بتظهر في التطبيق غير في الآخر مرة واحدة. لو اتقطع، افتح الصفحة وكمّل بنفس الملف.")}</p>
-          {progress && (
+          {progress && progress.stage === "commit" && (
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Loader2 className="size-4 animate-spin" />
+              {t("بيثبت كل الصفوف مرة واحدة — ثواني، ومتقفلش الشاشة")}
+            </p>
+          )}
+          {progress && progress.stage !== "commit" && (
             <>
               <div className="flex justify-between text-sm">
                 <span>
                   {STAGE_LABELS[progress.stage]}
                   {progress.target ? ` — ${TARGET_LABELS[progress.target] ?? ""}` : ""}
                 </span>
-                <span className="text-muted-foreground">{progress.done} / {progress.total}</span>
+                <span className="text-muted-foreground">
+                  {t("اترفع {a} من {b} صف", { a: String(progress.done), b: String(progress.total) })}
+                </span>
               </div>
               <Progress value={progress.total ? (progress.done / progress.total) * 100 : 0} />
             </>
