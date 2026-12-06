@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BadgeCheck, Copy, ExternalLink, Lock, MessageCircle, Sparkles } from "lucide-react";
+import { BadgeCheck, Copy, ExternalLink, Lock, MessageCircle, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +16,8 @@ import { t } from "@/lib/i18n";
 import { openExternal } from "@/lib/native-bridge";
 import { openWhatsapp } from "@/lib/share";
 import { formatDateLong } from "@/lib/format";
+import { settingsQuery } from "@/lib/data";
+import { myPendingRequest, sendActivationRequest, type ActivationRequest } from "@/lib/activation-requests";
 import {
   activeLicense,
   clearLicense,
@@ -69,6 +72,9 @@ export function SubscriptionCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [device, setDevice] = useState<string | null>(null);
+  const [request, setRequest] = useState<ActivationRequest | null>(null);
+  const [sending, setSending] = useState(false);
+  const { data: settings } = useQuery(settingsQuery());
 
   const activate = async () => {
     setBusy(true);
@@ -94,7 +100,27 @@ export function SubscriptionCard() {
     void deviceFingerprint()
       .then(setDevice)
       .catch(() => setDevice(null));
+    void myPendingRequest()
+      .then(setRequest)
+      .catch(() => setRequest(null));
   }, [open]);
+
+  // «اطلب التفعيل»: بيبعت الشركة والموبايل والبصمة والوقت، والداتابيز بترجّع كود قصير بيتقري بالتليفون.
+  const askForActivation = async () => {
+    setSending(true);
+    try {
+      const sent = await sendActivationRequest({
+        companyName: settings?.store_name || "",
+        phone: settings?.phone || "",
+      });
+      setRequest(sent);
+      toast.success(t("الطلب اتبعت — كود الطلب {c}", { c: sent.request_code }));
+    } catch (e) {
+      toast.error((e as Error)?.message || t("ماحصلش إرسال الطلب. اتأكد من النت وجرب تاني."));
+    } finally {
+      setSending(false);
+    }
+  };
 
   const left = license ? daysLeft(license) : 0;
 
@@ -256,6 +282,48 @@ export function SubscriptionCard() {
                 "ابعت البصمة دي مع رقم موبايلك عشان نطلعلك الكود. الكود بيشتغل على الجهاز ده بس، ولو عملت فورمات أو غيّرت الموبايل هتحتاج كود جديد.",
               )}
             </p>
+          </div>
+
+          <div className="rounded-lg border border-border p-2">
+            <p className="text-[11px] font-bold">{t("اطلب التفعيل من هنا")}</p>
+            {request ? (
+              <>
+                <div className="mt-1 flex items-center justify-between gap-2 rounded-md bg-secondary p-2">
+                  <span className="text-[11px]">{t("كود الطلب")}</span>
+                  <b dir="ltr" className="select-all font-mono text-base tracking-widest">
+                    {request.request_code}
+                  </b>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("نسخ كود الطلب")}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(request.request_code);
+                      toast.success(t("اتنسخ كود الطلب"));
+                    }}
+                  >
+                    <Copy className="size-4" />
+                  </Button>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  {t(
+                    "الطلب وصل. حوّل المبلغ وابعت كود الطلب ده مع اسم الشركة، وهنبعتلك كود التفعيل على نفس الرقم.",
+                  )}
+                </p>
+              </>
+            ) : (
+              <>
+                <Button size="sm" className="mt-1 w-full" disabled={sending} onClick={() => void askForActivation()}>
+                  <Send className="size-4" />
+                  {sending ? t("بيبعت…") : t("اطلب التفعيل")}
+                </Button>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  {t(
+                    "الطلب بيبعت اسم الشركة ورقم موبايلك وبصمة الجهاز والوقت، وبيطلعلك كود قصير تقدر تقراه في التليفون.",
+                  )}
+                </p>
+              </>
+            )}
           </div>
 
           <div>
