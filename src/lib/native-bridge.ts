@@ -19,13 +19,26 @@ export function isNativeApp(): boolean {
   return !!cap?.isNativePlatform?.() && typeof cap.nativePromise === "function";
 }
 
-export async function nativeCall(
-  method: "printHtml" | "sharePdf" | "openUrl",
-  options: Record<string, unknown>,
-): Promise<void> {
+export type NativeMethod =
+  | "printHtml"
+  | "sharePdf"
+  | "openUrl"
+  | "driveStatus"
+  | "driveConnect"
+  | "driveDisconnect"
+  | "driveUpload";
+
+export async function nativeCall(method: NativeMethod, options: Record<string, unknown>): Promise<void> {
   const cap = bridge();
   if (!cap?.nativePromise) throw new Error("not in the app");
   await cap.nativePromise("NativePrint", method, options);
+}
+
+/** The same call, for the few methods that answer with something. */
+export async function nativeCallJson<T>(method: NativeMethod, options: Record<string, unknown> = {}): Promise<T> {
+  const cap = bridge();
+  if (!cap?.nativePromise) throw new Error("not in the app");
+  return (await cap.nativePromise("NativePrint", method, options)) as T;
 }
 
 /** Opens a link in whatever app handles it. In a browser that is a new tab, as before. */

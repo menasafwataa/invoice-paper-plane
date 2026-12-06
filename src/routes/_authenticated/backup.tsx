@@ -15,6 +15,7 @@ import {
   saveLocalBackup,
   type BackupCopy,
 } from "@/lib/backup";
+import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -29,9 +30,9 @@ export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
       { title: "النسخ الاحتياطي — المندوب" },
-      { name: "description", content: "نسخة احتياطية من بياناتك على جهازك، ترسلها لواتساب أو درايف، وتسترجعها في أي وقت." },
+      { name: "description", content: "نسخة احتياطية من بياناتك على جهازك أو درايف، واسترجاعها في أي وقت." },
       { property: "og:title", content: "النسخ الاحتياطي — المندوب" },
-      { property: "og:description", content: "نسخ احتياطي على جهازك واسترجاع في أي وقت." },
+      { property: "og:description", content: "نسخ احتياطي على جهازك أو درايف واسترجاع في أي وقت." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -51,12 +52,15 @@ function BackupPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
   const autoKey = `auto-backup:${user.id}`;
+  const driveKey = `last-drive-backup:${user.id}`;
   const paid = isPaid();
   const [auto, setAuto] = useState(false);
+  const [drive, setDrive] = useState<DriveStatus | null>(null);
+  const [lastDrive, setLastDrive] = useState<string | null>(null);
   const [local, setLocal] = useState<BackupCopy[]>([]);
   const [cloud, setCloud] = useState<BackupCopy[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState<"share" | "auto" | "list" | null>(null);
+  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string } | null>(null);
   const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
@@ -104,40 +108,91 @@ function BackupPage() {
     }
   }, [refresh]);
 
-  /** Daily snapshot inside the app: no network, no account usage. Paid only. */
-  const autoSnapshot = useCallback(async () => {
+  /**
+   * The paid automatic copy: once a day, on the device, and in Drive when the account is linked.
+   * Runs when the screen opens, because the app has no background job.
+   */
+  const runDaily = useCallback(async () => {
     if (!isPaid()) return;
     setBusy("auto");
     try {
       const mine = await listLocalBackups();
       const newest = mine[0]?.createdTime;
-      if (!newest || Date.now() - new Date(newest).getTime() > DAY) {
-        await saveLocalBackup(await backupFile());
-        await refresh(true);
+      const needLocal = !newest || Date.now() - new Date(newest).getTime() > DAY;
+      const st = await driveStatus();
+      const lastAt = localStorage.getItem(driveKey);
+      const needDrive = st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
+      if (!needLocal && !needDrive) return;
+      const file = await backupFile();
+      if (needLocal) await saveLocalBackup(file);
+      if (needDrive) {
+        await uploadToDrive(file);
+        const now = new Date().toISOString();
+        localStorage.setItem(driveKey, now);
+        setLastDrive(now);
       }
+      await refresh(true);
     } catch {
-      // Quiet: the button is still there, and a failed automatic copy must not nag.
+      // Quiet: a failed automatic copy must not nag; the buttons are still there.
     } finally {
       setBusy(null);
     }
-  }, [refresh]);
+  }, [driveKey, refresh]);
 
   useEffect(() => {
     const isAuto = isPaid() && localStorage.getItem(autoKey) === "1";
     setAuto(isAuto);
+    setLastDrive(localStorage.getItem(driveKey));
     void refresh(true);
-    if (isAuto && !autoRan.current) {
+    void driveStatus().then(setDrive);
+    if (isPaid() && !autoRan.current) {
       autoRan.current = true;
-      void autoSnapshot();
+      void runDaily();
     }
-  }, [autoKey, refresh, autoSnapshot]);
+  }, [autoKey, driveKey, refresh, runDaily]);
 
   const toggleAuto = (v: boolean) => {
     setAuto(v);
     localStorage.setItem(autoKey, v ? "1" : "0");
     if (v) {
       toast.success(t("هتتحفظ نسخة على الجهاز كل يوم لما تفتح الشاشة"));
-      void autoSnapshot();
+      void runDaily();
+    }
+  };
+
+  const connectDrive = async () => {
+    setBusy("drive");
+    try {
+      const st = await driveConnect();
+      setDrive(st);
+      if (st.connected) toast.success(t("تم ربط درايف"));
+    } catch {
+      toast.error(t("تعذر ربط درايف. جرّب تاني."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disconnectDrive = async () => {
+    await driveDisconnect();
+    setDrive({ connected: false, email: "" });
+  };
+
+  const sendToDriveNow = async () => {
+    setBusy("drive");
+    try {
+      const file = await backupFile();
+      await saveLocalBackup(file);
+      await uploadToDrive(file);
+      const now = new Date().toISOString();
+      localStorage.setItem(driveKey, now);
+      setLastDrive(now);
+      await refresh(true);
+      toast.success(t("تم رفع النسخة على درايف"));
+    } catch {
+      toast.error(t("تعذر الرفع على درايف. اتأكد من النت ومن ربط الحساب."));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -196,33 +251,68 @@ function BackupPage() {
   ];
 
   const newest = local[0];
+  const driveOn = !!drive?.connected;
 
   return (
     <div>
-      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك")} />
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
 
       <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">
-        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك ولا بتستهلك من حسابك.")}
+        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك.")}
       </p>
 
       {paid && (
-      <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
-            <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
+              <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+            </div>
+            <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
           </div>
-          <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
+          {newest && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
+            </p>
+          )}
         </div>
-        {newest && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
-          </p>
-        )}
-      </div>
+      )}
+
+      {paid && (
+        <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("نسخة تلقائية على درايف")}</p>
+              <p className="truncate text-xs text-muted-foreground" dir={driveOn ? "ltr" : "rtl"}>
+                {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، والنسخة تروح لوحدها")}
+              </p>
+            </div>
+            {driveOn ? (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void disconnectDrive()}>
+                {t("فصل")}
+              </Button>
+            ) : (
+              <Button size="sm" className="shrink-0" onClick={() => void connectDrive()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : null}  {t("اربط درايف")}
+              </Button>
+            )}
+          </div>
+          {driveOn && (
+            <>
+              {lastDrive && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t("آخر نسخة على درايف:")} {formatDateTime(lastDrive)}
+                </p>
+              )}
+              <Button variant="outline" className="mt-2 w-full" onClick={() => void sendToDriveNow()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة على درايف الآن")}
+              </Button>
+            </>
+          )}
+        </div>
       )}
 
       <Button variant="outline" className="mt-2 w-full" onClick={() => pickRef.current?.click()} disabled={busy !== null || restoring !== null}>
