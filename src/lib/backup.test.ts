@@ -30,7 +30,8 @@ vi.mock("@/integrations/supabase/client", () => {
     from: (t: string) => ({
       select: () => ({
         order: () => ({ range: async () => ({ data: rows(t), error: null }) }),
-        maybeSingle: async () => ({ data: { store_name: "x" }, error: null }),
+        limit: async () => ({ data: rows(t), error: null }),
+        maybeSingle: async () => ({ data: { store_name: "x", currency_code: "EGP", app_pin_hash: "hash" }, error: null }),
       }),
     }),
     storage: {
@@ -68,11 +69,17 @@ describe("backup in the app", () => {
   it("builds the file with every table and the settings, and never uploads it", async () => {
     const backup = await buildBackup();
     // The seven core tables are always there; the extras are read too, one table at a time.
-    for (const t of ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses", "cheques", "quotations"]) {
+    for (const t of [
+      "products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses",
+      "cheques", "quotations", "orders", "wanted_items", "member_targets", "activity_log",
+      "memberships", "activation_requests", "companies", "company_members",
+    ]) {
       expect(Object.keys(backup)).toContain(t);
     }
     expect(Object.keys(backup)).toContain("app_settings");
-    expect((backup["_meta"] as { version: number }).version).toBe(3);
+    // The PIN hash never travels, even though the settings row carries it.
+    expect((backup["app_settings"] as Record<string, unknown>[])[0]).toEqual({ store_name: "x", currency_code: "EGP" });
+    expect((backup["_meta"] as { version: number }).version).toBe(4);
     expect((backup["products"] as unknown[])[0]).toEqual({ id: "p1", name: "صنف" });
 
     const file = await backupFile();
