@@ -33,8 +33,8 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
   },
   multiUser: { title: "تعدد المستخدمين والمناديب", sub: "أكتر من مندوب على نفس الشركة بصلاحيات" },
   advancedReports: {
-    title: "التقارير المتقدمة",
-    sub: "تحليل الأرباح والأصناف والمديونيات بالتفصيل",
+    title: "تقرير الأرباح",
+    sub: "ربح كل صنف وكل عميل في الفترة اللي تختارها",
   },
   multiCompany: { title: "تعدد الشركات والفروع", sub: "أكتر من شركة أو فرع على نفس الحساب" },
   noAds: { title: "إزالة الإعلانات", sub: "البرنامج يشتغل من غير إعلانات" },

@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CloudDownload, FileUp, HardDriveDownload, Loader2, RefreshCw, Share2, Smartphone } from "lucide-react";
+import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
   listCloudBackups,
@@ -264,7 +264,7 @@ function BackupPage() {
         {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك.")}
       </p>
 
-      {paid && (
+      {paid ? (
         <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -279,9 +279,23 @@ function BackupPage() {
             </p>
           )}
         </div>
+      ) : (
+        <Link to="/settings" search={{ sec: "general" }} className="mt-3 block">
+          <div className="rounded-xl border border-dashed border-border bg-card p-4 shadow-card">
+            <p className="flex items-center gap-2 font-bold">
+              <Lock className="size-4 shrink-0 text-muted-foreground" />
+              {t("نسخة تلقائية على الجهاز")}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+            <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
+              {t("بتفتح بالتفعيل — اضغط هنا")}
+              <ChevronLeft className="size-3.5" />
+            </p>
+          </div>
+        </Link>
       )}
 
-      {paid && (
+      {paid ? (
         <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -313,6 +327,20 @@ function BackupPage() {
             </>
           )}
         </div>
+      ) : (
+        <Link to="/settings" search={{ sec: "general" }} className="mt-2 block">
+          <div className="rounded-xl border border-dashed border-border bg-card p-4 shadow-card">
+            <p className="flex items-center gap-2 font-bold">
+              <Lock className="size-4 shrink-0 text-muted-foreground" />
+              {t("نسخة تلقائية على درايف")}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("اربط حساب جوجل مرة واحدة، والنسخة تروح لوحدها")}</p>
+            <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
+              {t("بتفتح بالتفعيل — اضغط هنا")}
+              <ChevronLeft className="size-3.5" />
+            </p>
+          </div>
+        </Link>
       )}
 
       <Button variant="outline" className="mt-2 w-full" onClick={() => pickRef.current?.click()} disabled={busy !== null || restoring !== null}>
