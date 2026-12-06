@@ -290,6 +290,45 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
   await writeRaw(userId, serializeSnapshot(snap));
 }
 
+/**
+ * Drops the device copy of the app's lists for one user.
+ *
+ * Called after «حذف بياناتي»: the wipe happens on the server, and without this the next read that
+ * misses its deadline answers from the copy taken before the wipe, so every screen keeps showing
+ * totals and lists that no longer exist anywhere. Clearing the copy here makes a read that cannot
+ * reach the server fail (or say the list is not on the device) instead of lying with old numbers.
+ */
+export async function clearOfflineCache(userId: string): Promise<void> {
+  if (!userId) return;
+  // The merge in persistOfflineCache starts from this, so an empty snapshot has to be what it
+  // sees; otherwise the next flush writes the pre-wipe data straight back.
+  mirrorCache = { userId, snap: {} };
+  const db = await openDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(DB_STORE, "readwrite");
+        tx.objectStore(DB_STORE).delete(userKey(userId));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  try {
+    localStore()?.removeItem(userKey(userId));
+  } catch {
+    /* storage blocked: there is no copy to drop */
+  }
+  // Nothing on screen is a device copy any more, so the stale banner goes with it.
+  if (servedCopies.size > 0) {
+    servedCopies.clear();
+    notifyServed();
+  }
+}
+
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
 /** The user the device last saved data for. Answers with no connection, unlike the auth API. */
 export async function lastUserId(): Promise<string | null> {

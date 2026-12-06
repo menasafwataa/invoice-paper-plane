@@ -197,6 +197,22 @@ export function dropQueuedProduct(userId: string, id: string): boolean {
   return true;
 }
 
+/**
+ * Throws away every movement waiting on the device for this user.
+ *
+ * Only for a wipe. The queue exists so a payment or a product saved with no connection still
+ * reaches the server; after «حذف بياناتي» replaying one would put a row back into an account that
+ * was just emptied.
+ */
+export function clearWrites(userId: string): void {
+  try {
+    store()?.removeItem(KEY(userId));
+  } catch {
+    /* storage blocked: nothing to drop */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+}
+
 /** How long a save waits for the server before it waits on the device instead. */
 export const WRITE_WAIT_MS = 8000;
 

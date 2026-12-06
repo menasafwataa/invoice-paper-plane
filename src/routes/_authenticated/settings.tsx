@@ -42,6 +42,10 @@ import {
   uploadLogo,
 } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
+import { clearQueue } from "@/lib/offline-queue";
+import { clearWrites } from "@/lib/write-queue";
+import { clearOfflineCache } from "@/lib/offline-cache";
+import { currentUserId } from "@/lib/session";
 import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import {
@@ -1102,10 +1106,22 @@ function SettingsPage() {
         onConfirm={async () => {
           try {
             await deleteMyData();
-            await qc.invalidateQueries();
+            // The server is empty now; the device is not. Drop the copy of the lists it keeps for
+            // offline reading and both queues of writes that have not been sent, or the next read
+            // that misses its deadline answers from before the wipe and the screens keep showing
+            // numbers that no longer exist — and a queued invoice replays into the empty account.
+            const uid = await currentUserId();
+            if (uid) {
+              clearQueue(uid);
+              clearWrites(uid);
+              await clearOfflineCache(uid);
+            }
+            qc.clear();
             toast.success(t("تم حذف بياناتك"));
-          } catch {
-            toast.error(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
+          } catch (e) {
+            // Say what the database said. The generic line hid the real reason (a missing function,
+            // a foreign key, a role check) behind «تأكد من الاتصال» on every failure.
+            toast.error((e as Error)?.message || t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
           }
         }}
       />

@@ -174,3 +174,19 @@ export async function flushQueue(
 export function removeQueued(userId: string, localId: string) {
   write(userId, readQueue(userId).filter((q) => q.localId !== localId));
 }
+
+/**
+ * Throws away every invoice waiting to be sent for this user.
+ *
+ * Only for a wipe: the queue is the promise that what he saved without a connection reaches the
+ * server, so dropping it loses those invoices. After «حذف بياناتي» that is the point — a queued
+ * invoice replayed later would put a row back into an account he just emptied.
+ */
+export function clearQueue(userId: string): void {
+  try {
+    storage()?.removeItem(KEY(userId));
+  } catch {
+    /* storage blocked: nothing to drop */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+}
