@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  clearOfflineCache,
   hydrateOfflineCache,
   isNotLoaded,
   lastLiveAtSnapshot,
+  markServedFromDevice,
   offlineLastUserStorageKey,
   offlineStorageKey,
   persistOfflineCache,
   readOfflineEntry,
   serializeSnapshot,
+  servedCopiesSnapshot,
   withOfflineFallback,
 } from "./offline-cache";
 
@@ -16,6 +19,26 @@ const USER = "u-1";
 
 describe("offline mirror freshness", () => {
   beforeEach(() => localStorage.clear());
+
+  it("drops the saved copy and the stale marker when the account is wiped", async () => {
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({ invoices: { data: [{ id: "a" }], savedAt: Date.now() } }),
+    );
+    // A screen is showing the device copy right now, so the stale banner is up.
+    markServedFromDevice("invoices", Date.now());
+    expect(servedCopiesSnapshot()).toHaveLength(1);
+
+    await clearOfflineCache(USER);
+
+    // The next read cannot answer with pre-wipe rows: there is nothing saved to answer with.
+    expect(localStorage.getItem(offlineStorageKey(USER))).toBeNull();
+    expect(await readOfflineEntry("invoices", USER)).toBeUndefined();
+    expect(servedCopiesSnapshot()).toEqual([]);
+    const qc = new QueryClient();
+    await hydrateOfflineCache(qc, USER);
+    expect(qc.getQueryState(["invoices"])).toBeUndefined();
+  });
 
   it("hydrates the saved snapshot as old, so the screen refetches it", async () => {
     const savedAt = Date.now() - 5 * 60_000;

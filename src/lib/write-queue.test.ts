@@ -31,7 +31,7 @@ vi.mock("./offline-cache", async () => {
   return { ...actual, lastUserId: async () => "u1" };
 });
 
-import { dropQueuedProduct, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
+import { clearWrites, dropQueuedProduct, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
 
@@ -151,6 +151,15 @@ describe("write queue", () => {
     await writeOrQueue({ op: "product", args: { id: null, payload: { name: "شاي" } as never } });
     const id = readWrites("u1")[0]!.clientId;
     expect(dropQueuedProduct("u1", id)).toBe(true);
+    expect(readWrites("u1")).toHaveLength(0);
+  });
+
+  it("throws away waiting movements when the account is wiped", async () => {
+    behaviour = "network";
+    await writeOrQueue(pay);
+    expect(readWrites("u1")).toHaveLength(1);
+    clearWrites("u1");
+    // A replay would put a payment back into the account that was just emptied.
     expect(readWrites("u1")).toHaveLength(0);
   });
 

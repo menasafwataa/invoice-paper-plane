@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
+import { clearQueue, enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
 import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
@@ -8,6 +8,14 @@ const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_i
 
 describe("offline queue", () => {
   beforeEach(() => localStorage.clear());
+
+  it("throws away queued invoices when the account is wiped", () => {
+    enqueueInvoice("u1", inv(7), [], 1000);
+    expect(readQueue("u1")).toHaveLength(1);
+    clearQueue("u1");
+    // Nothing left to replay into the account that was just emptied.
+    expect(readQueue("u1")).toHaveLength(0);
+  });
 
   it("keeps entries per user and in order", () => {
     enqueueInvoice("u1", inv(1), [], 1000);
