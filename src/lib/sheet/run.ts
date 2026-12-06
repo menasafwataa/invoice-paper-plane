@@ -28,7 +28,9 @@ export async function runSheetImport(
   rows: Array<{ row: number; values: SheetValues }>,
 ): Promise<ImportOutcome> {
   if (rows.length === 0) return { created: 0, updated: 0, rows: 0, dropped: [] };
-  const rpc = supabase.rpc as unknown as Rpc;
+  // لازم ننده عليها كـ method بتاعة العميل: نسخة مفصولة من rpc بتفقد this وبترجع
+  // "Cannot read properties of undefined (reading 'rest')" من غير ما توصل للسيرفر أصلاً.
+  const rpc = supabase.rpc.bind(supabase) as unknown as Rpc;
   const { data, error } = await rpc("import_master_data", { p_kind: kind, p_rows: rows });
   if (error) {
     const message = String(error.message ?? "");
@@ -48,7 +50,7 @@ export async function runSheetImport(
 
 /** هل دالة الاستيراد موجودة على القاعدة؟ الشاشة بتسأل قبل ما تسمح بالضغط. */
 export async function importFunctionReady(): Promise<boolean> {
-  const rpc = supabase.rpc as unknown as Rpc;
+  const rpc = supabase.rpc.bind(supabase) as unknown as Rpc;
   const { error } = await rpc("import_master_data", { p_kind: "customers", p_rows: [] });
   if (!error) return true;
   const message = String(error.message ?? "");
