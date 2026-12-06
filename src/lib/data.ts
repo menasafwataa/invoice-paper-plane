@@ -255,6 +255,49 @@ export const partyBalancesQuery = () =>  queryOptions({
     staleTime: 30_000,
   });
 
+/**
+ * Cash each rep should be holding, added up by the database (member_cash() RPC).
+ *
+ * The custody screen used to download every invoice, every voucher and every expense in the company
+ * to work out one number per rep, which on a slow link never finished. `unavailable` says the SQL
+ * has not been run on this database yet, so the screen can keep its old on-phone calculation.
+ */
+export interface MemberCashRow {
+  member_id: string;
+  cash_sales: number;
+  collected: number;
+  spent: number;
+  handed: number;
+}
+
+export const memberCashQuery = (day: string | null) =>
+  queryOptions({
+    queryKey: ["member_cash", day ?? "all"],
+    queryFn: () =>
+      withOfflineFallback(
+        "member_cash",
+        async (): Promise<{ rows: MemberCashRow[]; unavailable: boolean }> => {
+          const { data, error } = await supabase.rpc(
+            "member_cash" as never,
+            (day ? { p_day: day } : {}) as never,
+          );
+          if (error) {
+            if (
+              error.code === "PGRST202" ||
+              error.code === "42883" ||
+              /could not find the function|does not exist/i.test(error.message ?? "")
+            ) {
+              return { rows: [], unavailable: true };
+            }
+            throw error;
+          }
+          return { rows: (data ?? []) as MemberCashRow[], unavailable: false };
+        },
+        { rows: [], unavailable: false } as { rows: MemberCashRow[]; unavailable: boolean },
+      ),
+    staleTime: 30_000,
+  });
+
 /** One row per party with its age buckets, added up by the database (party_aging() RPC). */
 export interface PartyAgingRow {
   party_type: "customer" | "supplier";
