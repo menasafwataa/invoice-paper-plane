@@ -358,7 +358,8 @@ export const INVOICE_TYPE_LABELS = new Proxy(INVOICE_TYPE_AR, {
  * is read from what was paid: paid in full is نقدي, nothing paid is آجل, part of it says so.
  */
 export function invoiceTypeLabel(inv: Invoice): string {
-  const base = INVOICE_TYPE_LABELS[inv.invoice_type];
+  // A type the app does not know still has to print a word, not "undefined", on a customer's paper.
+  const base = INVOICE_TYPE_LABELS[inv.invoice_type] || t("فاتورة");
   if (inv.invoice_type !== "purchase") return base;
   const total = Number(inv.total) || 0;
   const paid = Number(inv.paid_amount) || 0;
