@@ -4,10 +4,10 @@ import { interstitialAtBreak } from "@/lib/ads";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
-import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment } from "@/lib/types";
@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
+import { usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
   loader: ({ context: { queryClient: qc }, params }) => {
     const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
-    return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(settingsQuery())]);
+    return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(settingsQuery())]);
   },
   component: Statement,
 });
@@ -59,11 +59,23 @@ function Statement() {
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
   const { data: parties } = useSuspenseQuery(partiesQuery(kind));
-  const invoices = useInvoicesWithPending();
-  // Vouchers still on the device are vouchers: the list and every balance read them too.
-  const payments = usePaymentsWithPending();
+  // كشف الحساب بيقرا حركات الطرف نفسه من السيرفر: عدد محدود من الصفوف بدل تحميل كل فواتير الشركة
+  // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
+  const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
+  const ownPayments = useSuspenseQuery(partyPaymentsQuery(params.id));
+  const pendingInvoices = usePendingInvoices();
+  const pendingPayments = usePendingPayments();
+  const invoices = useMemo(
+    () => [...pendingInvoices.filter((i) => i.party_id === params.id), ...(ownInvoices.data ?? [])],
+    [pendingInvoices, ownInvoices.data, params.id],
+  );
+  // Vouchers still on the device are vouchers: the statement reads them too.
+  const payments = useMemo(
+    () => [...pendingPayments.filter((p) => p.party_id === params.id), ...(ownPayments.data ?? [])],
+    [pendingPayments, ownPayments.data, params.id],
+  );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
-  const invoicesMissing = useNotLoaded("invoices");
+  const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const { pay: openPay } = Route.useSearch();

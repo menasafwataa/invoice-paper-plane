@@ -8,6 +8,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { InvoiceOfflineError, isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
+import { useNotLoaded } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, lineCost, priceVsCost } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
@@ -158,10 +159,13 @@ function InvoiceDetail() {
   };
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
+  const partyInvoicesMissing = useNotLoaded("invoices");
   const balanceReady =
     paymentsRead.data !== undefined &&
     customersRead.data !== undefined &&
     suppliersRead.data !== undefined &&
+    // No saved copy of this party's invoices: the line stays off rather than reading as 0.
+    !partyInvoicesMissing &&
     (!invoice.party_id || partyInvoicesRead.data !== undefined);
   const bal = balanceReady
     ? invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer")

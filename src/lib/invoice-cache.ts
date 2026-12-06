@@ -52,6 +52,8 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
 export function refreshAfterInvoiceChange(qc: QueryClient): void {
   const keys = [
     "party_balances",
+    "party_invoices",
+    "party_payments",
     "home_summary",
     "products",
     "product_stock",
@@ -72,5 +74,5 @@ export function refreshAfterInvoiceChange(qc: QueryClient): void {
  * and the home screen keep showing the old number. Never awaited.
  */
 export function refreshAfterMoneyChange(qc: QueryClient): void {
-  for (const key of ["payments", "party_balances", "home_summary", "activity_log", "notifications"]) void qc.invalidateQueries({ queryKey: [key] });
+  for (const key of ["payments", "party_payments", "party_balances", "home_summary", "activity_log", "notifications"]) void qc.invalidateQueries({ queryKey: [key] });
 }
