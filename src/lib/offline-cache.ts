@@ -31,6 +31,7 @@ export const OFFLINE_KEYS = [
   "invoices_page",
   "home_summary",
   "party_balances",
+  "party_aging",
   "payments",
   "cheques",
   "price_lists",

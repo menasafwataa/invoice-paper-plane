@@ -231,8 +231,7 @@ export interface PartyBalanceRow {
   balance: number;
 }
 
-export const partyBalancesQuery = () =>
-  queryOptions({
+export const partyBalancesQuery = () =>  queryOptions({
     queryKey: ["party_balances"],
     queryFn: () =>
       withOfflineFallback(
@@ -247,6 +246,53 @@ export const partyBalancesQuery = () =>
           }));
         },
         [] as PartyBalanceRow[],
+      ),
+    staleTime: 30_000,
+  });
+
+/** One row per party with its age buckets, added up by the database (party_aging() RPC). */
+export interface PartyAgingRow {
+  party_type: "customer" | "supplier";
+  party_id: string;
+  d0_30: number;
+  d31_60: number;
+  d61_90: number;
+  over90: number;
+  owed: number;
+  credit: number;
+  oldest_days: number;
+}
+
+/**
+ * The age buckets for every party, computed on the server. Working them out on the phone meant
+ * downloading every invoice and payment in the company first, which on a slow connection never
+ * finished and fell back to a copy saved before the import - so imported customers read as owing
+ * nothing at all.
+ *
+ * `unavailable` says the SQL behind it has not been run on this database yet, so the screen can
+ * keep its old local calculation instead of showing an empty list.
+ */
+export const partyAgingQuery = () =>
+  queryOptions({
+    queryKey: ["party_aging"],
+    queryFn: () =>
+      withOfflineFallback(
+        "party_aging",
+        async (): Promise<{ rows: PartyAgingRow[]; unavailable: boolean }> => {
+          const { data, error } = await supabase.rpc("party_aging" as never);
+          if (error) {
+            if (
+              error.code === "PGRST202" ||
+              error.code === "42883" ||
+              /could not find the function|does not exist/i.test(error.message ?? "")
+            ) {
+              return { rows: [], unavailable: true };
+            }
+            throw error;
+          }
+          return { rows: (data ?? []) as PartyAgingRow[], unavailable: false };
+        },
+        { rows: [] as PartyAgingRow[], unavailable: false },
       ),
     staleTime: 30_000,
   });

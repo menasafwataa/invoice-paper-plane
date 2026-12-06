@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
-import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, partyBalance, type Aging } from "@/lib/accounting";
+import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { agingBuckets, balanceFromMap, type Aging } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
@@ -17,7 +17,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { useInvoicesWithPending, usePaymentsWithPending, useExpensesWithPending} from "@/lib/pending";
+import { usePartyBalanceMap, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -35,8 +35,6 @@ export const Route = createFileRoute("/_authenticated/collections")({
     Promise.all([
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(invoicesQuery()),
-      qc.ensureQueryData(paymentsQuery()),
       // Settings carry the currency: they cannot be invented, so a device without them shows the
       // not-loaded state instead of the generic error page.
       qc.ensureQueryData(settingsQuery()).catch(() => null),
@@ -58,9 +56,45 @@ function CollectionsLoaded() {
   const [bucket, setBucket] = useState<BucketKey | null>(null);
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const invoices = useInvoicesWithPending();
-  // Vouchers still on the device are vouchers: the list and every balance read them too.
-  const payments = usePaymentsWithPending();
+  // أعمار الديون بتيجي من السيرفر (party_aging) — كل الأطراف في طلب واحد صغير، بدل ما الشاشة
+  // تنزّل كل فواتير الشركة وسنداتها على الموبايل وتحسبها. التحميل الكامل كان بيعدّي الـ٤ ثواني
+  // على شبكة بطيئة فيرجع لنسخة قديمة محفوظة على الجهاز، والعملاء الجايين من الاستيراد ما كانوش
+  // بيظهروا في القايمة خالص لأن مفيش فواتير في النسخة القديمة.
+  const agingRead = useSuspenseQuery(partyAgingQuery());
+  // لسه مفيش إجابة من السيرفر ولا نسخة محفوظة: ما نعرضش قايمة فاضية كأنها الحقيقة.
+  const agingMissing = useNotLoaded("party_aging");
+  // الدالة لسه ما اتعملتش على القاعدة (الملف ما اتشغّلش): نرجع للحساب على الجهاز زي الأول.
+  const localAging = agingRead.data.unavailable || agingMissing;
+  const agingMap = useMemo(() => {
+    const map = new Map<string, Aging>();
+    for (const r of agingRead.data.rows) {
+      map.set(`${r.party_type}:${r.party_id}`, {
+        d0_30: Number(r.d0_30) || 0,
+        d31_60: Number(r.d31_60) || 0,
+        d61_90: Number(r.d61_90) || 0,
+        over90: Number(r.over90) || 0,
+        owed: Number(r.owed) || 0,
+        credit: Number(r.credit) || 0,
+        oldestDays: Number(r.oldest_days) || 0,
+      });
+    }
+    return map;
+  }, [agingRead.data]);
+  // الأرصدة من السيرفر كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
+  const balMap = usePartyBalanceMap();
+  // القوائم دي بتتقرا بس لو الدالة مش موجودة (أو مش متحمّلة) — غير كده مفيش داعي لتنزيلها.
+  const invoicesRead = useQuery({ ...invoicesQuery(), enabled: localAging });
+  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: localAging });
+  const pendingInvoices = usePendingInvoices();
+  const pendingPayments = usePendingPayments();
+  const invoices = useMemo(
+    () => (localAging ? [...pendingInvoices, ...(invoicesRead.data ?? [])] : []),
+    [localAging, pendingInvoices, invoicesRead.data],
+  );
+  const payments = useMemo(
+    () => (localAging ? [...pendingPayments, ...(paymentsRead.data ?? [])] : []),
+    [localAging, pendingPayments, paymentsRead.data],
+  );
   // Balances not on the device must not read as "nothing owed — great!".
   const notLoaded = useNotLoaded("party_balances");
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -76,8 +110,10 @@ function CollectionsLoaded() {
   // letting one quietly stand in for the other.
   const rows = parties.map((p) => ({
     party: p,
-    balance: round2(partyBalance(p.id, p.opening_balance, invoices, payments, partyType)),
-    aging: agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),
+    balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+    aging:
+      agingMap.get(`${partyType}:${p.id}`) ??
+      agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),
   }));
   const owing = rows.filter((r) => r.aging.owed > 0.004).sort((a, b) => b.aging.owed - a.aging.owed);
 
@@ -153,7 +189,7 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {notLoaded ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
+          {notLoaded || agingMissing ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         <p className="mt-1 break-words text-[11px] opacity-75">
@@ -228,8 +264,8 @@ function CollectionsLoaded() {
           </div>
         ))}
         {list.length === 0 &&
-          (notLoaded ? (
-            <NotLoadedState what={t("التحصيلات")} queryKey={["party_balances"]} />
+          (notLoaded || agingMissing ? (
+            <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
             <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
           ))}
