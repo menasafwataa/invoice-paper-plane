@@ -149,21 +149,33 @@ function ProductsPage() {
         interstitialAtBreak();
         return;
       }
-      await qc.invalidateQueries({ queryKey: ["products"] });
-      // A cost entered now makes the old lines that had none costed too, from the item's last
-      // purchase invoice. Lines that already had a cost are never touched.
+      // The save is done the moment the row is written. Everything after it — refetching 384 items,
+      // and sweeping every invoice line for a cost that was never recorded — used to be awaited
+      // before the dialog closed, so a save looked slow on a slow link even though nothing on
+      // screen was waiting for it. It all runs in the background now, and says so when it lands.
+      const wasNew = !editing;
       const cost = parseNumber(form.cost_price);
-      if (cost > 0) {
-        const fixed = await fillMissingLineCosts().catch(() => 0);
-        if (fixed > 0) {
-          await qc.invalidateQueries({ queryKey: ["invoices"] });
-          await qc.invalidateQueries({ queryKey: ["profits"] });
-          toast.success(t("اتصلح {n} بند قديم كان من غير تكلفة", { n: String(fixed) }));
-        }
-      }
       setOpen(false);
       toast.success(t("تم حفظ الصنف"));
       interstitialAtBreak();
+      void qc.invalidateQueries({ queryKey: ["products"] });
+      // A cost entered now makes the old lines that had none costed too, from the item's last
+      // purchase invoice. Lines that already had a cost are never touched, and a brand-new item
+      // has no old lines to fill.
+      if (cost > 0 && !wasNew) {
+        void fillMissingLineCosts()
+          .then(async (fixed) => {
+            if (fixed <= 0) return;
+            await qc.invalidateQueries({ queryKey: ["invoices"] });
+            await qc.invalidateQueries({ queryKey: ["profits"] });
+            toast.success(t("اتصلح {n} بند قديم كان من غير تكلفة", { n: String(fixed) }));
+          })
+          .catch(() => {
+            // Silence here is what made the sweep invisible: it can time out on a big invoice
+            // history, and he should know the item saved but the old lines were not costed.
+            toast.error(t("الصنف اتحفظ، بس البنود القديمة ما اتظبطتش — السيرفر ماردّش في الوقت. جرّب تحفظ التكلفة تاني بعد شوية."));
+          });
+      }
     } catch (e) {
       toast.error(
         e instanceof DuplicateNameError
