@@ -26,6 +26,31 @@ describe("filling the device", () => {
     for (const step of WARM_STEPS) expect(OFFLINE_KEYS).toContain(step.key);
   });
 
+  it("leaves the heavy downloads for a better connection, and does not call the device filled by mistake", async () => {
+    Object.defineProperty(navigator, "connection", { value: { effectiveType: "2g" }, configurable: true });
+    try {
+      const seen: string[] = [];
+      const qc = {
+        ensureQueryData: async (opts: { queryKey: unknown[] }) => {
+          seen.push(String(opts.queryKey[0]));
+          return [];
+        },
+      } as unknown as QueryClient;
+
+      await startWarmUp(qc, "u-1");
+
+      const heavy = WARM_STEPS.filter((s) => s.heavy).length;
+      expect(heavy).toBeGreaterThan(0);
+      // One heavy step works on the device rather than through the query client, so it never appears.
+      expect(seen).toHaveLength(WARM_STEPS.length - 1 - (heavy - 1));
+      expect(warmStateSnapshot()).toMatchObject({ running: false, failed: 0, deferred: heavy });
+      // The light pass finished, so it is not walked again on every start.
+      expect(needsWarmUp("u-1")).toBe(false);
+    } finally {
+      Object.defineProperty(navigator, "connection", { value: undefined, configurable: true });
+    }
+  });
+
   it("walks every step, keeps going after one fails, and marks the device filled", async () => {
     const seen: string[] = [];
     const qc = {

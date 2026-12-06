@@ -45,6 +45,12 @@ export interface WarmStep {
   label: string;
   ensure: (qc: QueryClient, userId: string) => Promise<unknown>;
   /**
+   * A step that downloads a lot. On a weak connection it is left for later instead of running while
+   * the app is in use: the phone cannot carry it and the screen he is on at the same time, and the
+   * heavy run is what kept every list on the device copy.
+   */
+  heavy?: boolean;
+  /**
    * The lists this step is responsible for, checked after it runs. Empty for a step that saves
    * something other than a list (the 90-day invoice lines), which reports for itself.
    */
@@ -98,14 +104,32 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
   // The last 90 days of invoices with their items, so an invoice opens offline without having been
   // opened online first. The whole history (tens of thousands of lines) is too heavy for a phone.
-  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", ensure: async (_qc, userId) => {
+  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", heavy: true, ensure: async (_qc, userId) => {
     const saved = await warmLinesMirror(userId, undefined, true);
     if (!saved) throw new Error("lines mirror not saved");
   }, covers: [] },
-  { key: "invoices", label: "كل الفواتير", ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+  { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
 const WARMED_KEY = "mandoob-warm:v1";
+
+/**
+ * A connection the phone should not be asked to carry a big download over.
+ *
+ * His link runs at about 6 KB/s. The Network Information API says so on Android; where it is not
+ * available, or where it is optimistically wrong, the heavy steps are still kept off the startup
+ * run and wait for a better moment instead of competing with the screen he is on.
+ */
+export function isSlowLink(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const c = (navigator as unknown as {
+    connection?: { effectiveType?: string; saveData?: boolean; downlink?: number };
+  }).connection;
+  if (!c) return false;
+  if (c.saveData) return true;
+  if (c.effectiveType === "slow-2g" || c.effectiveType === "2g") return true;
+  return typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.5;
+}
 
 export interface WarmState {
   running: boolean;
@@ -114,6 +138,8 @@ export interface WarmState {
   /** Arabic key of the step running now. */
   label: string;
   failed: number;
+  /** Heavy steps left for a better connection, not failures. */
+  deferred: number;
   finishedAt: number;
 }
 
@@ -123,6 +149,7 @@ const IDLE: WarmState = {
   total: WARM_STEPS.length,
   label: "",
   failed: 0,
+  deferred: 0,
   finishedAt: 0,
 };
 
@@ -170,13 +197,27 @@ export function markWarmed(userId: string): void {
  * Fetches every list once, one at a time so the phone is not asked for ten requests at once.
  * A step that fails does not stop the rest: half the data on the device is worth more than none.
  */
-export async function startWarmUp(qc: QueryClient, userId: string): Promise<void> {
+export async function startWarmUp(
+  qc: QueryClient,
+  userId: string,
+  /** He asked for it: run the heavy steps even on a weak link. */
+  opts: { force?: boolean } = {},
+): Promise<void> {
   if (state.running) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   setState({ ...IDLE, running: true });
   let failed = 0;
+  let deferred = 0;
+  const slow = isSlowLink() && !opts.force;
   for (let i = 0; i < WARM_STEPS.length; i += 1) {
     const step = WARM_STEPS[i]!;
+    // A big download on a weak link does not run while he is using the app: it never finishes, and
+    // it takes the bandwidth of the screen he is on with it.
+    if (slow && step.heavy) {
+      deferred += 1;
+      setState({ ...state, done: i + 1 });
+      continue;
+    }
     setState({ ...state, label: step.label });
     try {
       await step.ensure(qc, userId);
@@ -196,7 +237,7 @@ export async function startWarmUp(qc: QueryClient, userId: string): Promise<void
   // A run that lost a list is not a finished run. Remembering it as one is how a phone ends up
   // with an empty app and a fresh "last updated" line: the next start would never try again.
   if (failed === 0) markWarmed(userId);
-  setState({ ...state, running: false, label: "", failed, finishedAt: Date.now() });
-  if (failed === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
-  else toast(t("نزّل معظم البيانات — الباقي هيكمل لما الشبكة تبقى أحسن."));
+  setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
+  if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
 }

@@ -68,7 +68,7 @@ export function OfflineReadyCard() {
             variant="outline"
             className="shrink-0 gap-1"
             disabled={!online}
-            onClick={() => void startWarmUp(qc, user.id)}
+            onClick={() => void startWarmUp(qc, user.id, { force: true })}
           >
             <RefreshCw className="size-3.5" />
             {never ? t("حمّل الكل") : t("تحديث")}
