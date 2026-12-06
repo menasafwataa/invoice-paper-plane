@@ -26,6 +26,7 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
+import { ensureScope } from "@/lib/scope";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
@@ -71,6 +72,9 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
+    // Which company this device works in, before anything is read from the device: the copy and the
+    // queue are keyed by it, and the server's answers depend on it too.
+    await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
     // The cache is an optimisation: it must never be the reason a screen cannot open.
     // Which data the company is on now. A copy saved under a different epoch is data about a
     // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.

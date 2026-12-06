@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
+import { cacheScope } from "./scope";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -70,7 +71,8 @@ export interface OfflineEntry {
 /** Keyed by list name, plus `invoice:<id>` for the lines of invoices that were opened. */
 export type OfflineSnapshot = Partial<Record<string, OfflineEntry>>;
 
-const userKey = (userId: string) => `${VERSION}:u:${userId}`;
+// Keyed by company as well: switching company must never paint the previous company's lists.
+const userKey = (userId: string) => `${VERSION}:u:${userId}:${cacheScope(userId)}`;
 
 export function parseSnapshot(text: string | null): OfflineSnapshot {
   if (!text) return {};

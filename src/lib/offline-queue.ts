@@ -4,6 +4,7 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
+import { cacheScope } from "./scope";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -65,7 +66,11 @@ export interface QueuedPayment {
   reference?: string | null;
 }
 
-const KEY = (userId: string) => `oqueue-v1:${userId}`;
+/**
+ * The queue is kept per company as well as per user: an invoice typed in one company must never be
+ * listed, counted or sent while the device is showing another company. Switching back finds it.
+ */
+const KEY = (userId: string) => `oqueue-v2:${userId}:${cacheScope(userId)}`;
 
 /**
  * The save keys of invoices this phone deleted.

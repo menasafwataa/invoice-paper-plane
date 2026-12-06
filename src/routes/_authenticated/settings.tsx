@@ -707,6 +707,23 @@ function SettingsPage() {
         )}
         {sec === "company" && (
           <>
+            <Link
+              to="/companies"
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-tile-3 text-tile-foreground">
+                <Building2 className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">{t("الشركات والفروع")}</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {featureUnlocked("multiCompany")
+                    ? t("بدّل بين شركاتك وفروعك")
+                    : t("بتفتح بالتفعيل — اضغط هنا")}
+                </span>
+              </span>
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
             <Section
               icon={<Building2 className="size-5 text-primary" />}
               title={t("بيانات الشركة")}
