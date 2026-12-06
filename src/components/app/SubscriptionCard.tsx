@@ -172,8 +172,8 @@ export function SubscriptionCard() {
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
               {t("١) ادفع بإنستاباي على العنوان ده.")}
             </p>
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-card px-2 py-1.5">
-              <b dir="ltr" className="select-all font-mono text-xs">
+            <div className="mt-2 flex items-center justify-between gap-1 rounded-md bg-card px-2 py-1.5">
+              <b dir="ltr" className="select-all font-mono text-[11px]">
                 {INSTAPAY_ADDRESS}
               </b>
               <Button
@@ -188,34 +188,30 @@ export function SubscriptionCard() {
                 <Copy className="size-4" />
               </Button>
             </div>
-            <Button
-              variant="outline"
-              className="mt-2 w-full"
-              onClick={() => openExternal(INSTAPAY_LINK)}
-            >
-              <ExternalLink className="size-4" /> {t("ادفع بإنستاباي")}
-            </Button>
+            <div className="mt-2 flex items-center gap-2">
+              <img
+                src="/instapay-qr.png"
+                alt={t("كود QR للدفع بإنستاباي")}
+                width={96}
+                height={96}
+                className="size-24 shrink-0 rounded-md border border-border bg-card p-1"
+              />
+              <Button
+                variant="outline"
+                className="h-auto min-h-11 flex-1 py-3"
+                onClick={() => openExternal(INSTAPAY_LINK)}
+              >
+                <ExternalLink className="size-4" /> {t("ادفع بإنستاباي")}
+              </Button>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("الكود ده بيتقرأ بكاميرا موبايل تاني.")}
+            </p>
           </div>
 
           {/* الخطوة اللي بعد الدفع: البصمة ورقم الموبايل على واتساب — الرسالة جاهزة بالبصمة، وفاضي بس للرقم. */}
           <div className="rounded-lg border border-border bg-secondary p-2.5">
             <p className="text-[11px] font-bold">{t("٢) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
-            <div className="mt-1 flex items-center justify-between gap-2 rounded-md bg-card px-2 py-1.5">
-              <b dir="ltr" className="select-all font-mono text-xs">
-                {SUPPORT_WHATSAPP}
-              </b>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={t("نسخ رقم الواتساب")}
-                onClick={() => {
-                  void navigator.clipboard?.writeText(SUPPORT_WHATSAPP);
-                  toast.success(t("اتنسخ الرقم"));
-                }}
-              >
-                <Copy className="size-4" />
-              </Button>
-            </div>
             <Button
               variant="outline"
               className="mt-2 w-full"
