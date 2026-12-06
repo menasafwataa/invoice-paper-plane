@@ -2,30 +2,27 @@ import { supabase } from "@/integrations/supabase/client";
 import type { ImportPlan } from "./plan";
 
 const fromAny = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
+const callRpc = (fn: string, args: Record<string, unknown>) =>
+  (supabase.rpc.bind(supabase) as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>)(fn, args);
+
+/** Where each planned batch goes in the staging table. */
+type Target = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "zero_customers" | "zero_suppliers";
 
 export interface RunProgress {
-  stage: "products" | "customers" | "suppliers" | "invoices" | "items" | "payments" | "done";
+  stage: "upload" | "commit" | "done";
   done: number;
   total: number;
 }
 
-interface ResumeState {
-  stage: number;
-  done: number;
+interface RunState {
+  batchId: string;
+  /** fingerprints the file, so a different file never resumes onto the old staged rows */
+  fingerprint: string;
+  /** rows already uploaded per target */
+  uploaded: Partial<Record<Target, number>>;
 }
 
-const STAGES = ["products", "customers", "suppliers", "invoices", "items", "payments"] as const;
-type Stage = (typeof STAGES)[number];
-
-// Stage name -> real table. "items" is a label only; the table is invoice_items.
-const STAGE_TABLE: Record<Stage, string> = {
-  products: "products",
-  customers: "customers",
-  suppliers: "suppliers",
-  invoices: "invoices",
-  items: "invoice_items",
-  payments: "payments",
-};
+const STORAGE_VERSION = 2;
 
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -33,20 +30,26 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-const STAGE_AR: Record<Stage, string> = {
-  products: "الأصناف",
-  customers: "العملاء",
-  suppliers: "الموردين",
-  invoices: "الفواتير",
-  items: "أصناف الفواتير",
-  payments: "السندات",
-};
+function fingerprintOf(plan: ImportPlan): string {
+  const s = plan.stats;
+  return [s.invoices, s.lines, s.partiesNew, s.salesTotal, s.dateFrom ?? "", s.dateTo ?? ""].join("|");
+}
+
+function newBatchId(): string {
+  const c = (globalThis as { crypto?: Crypto }).crypto;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  // Phones without crypto.randomUUID (old WebViews) still need a batch id.
+  const hex = "0123456789abcdef";
+  let out = "";
+  for (let i = 0; i < 32; i++) out += hex[Math.floor(Math.random() * 16)];
+  return `${out.slice(0, 8)}-${out.slice(8, 12)}-4${out.slice(13, 16)}-8${out.slice(17, 20)}-${out.slice(20, 32)}`;
+}
 
 /** PostgREST error -> one line with everything needed to diagnose from a screenshot. */
-function describeError(stage: Stage, batch: number, err: unknown): Error {
+function describeError(where: string, err: unknown): Error {
   const e = err as { code?: string; message?: string; details?: string; hint?: string };
   const parts = [
-    `المرحلة: ${STAGE_AR[stage]} (دفعة ${batch + 1})`,
+    where,
     e?.code ? `كود ${e.code}` : null,
     e?.message ?? String(err),
     e?.details ? `تفاصيل: ${e.details}` : null,
@@ -55,10 +58,31 @@ function describeError(stage: Stage, batch: number, err: unknown): Error {
   return new Error(parts.join(" — "));
 }
 
+function readState(storageKey: string, fingerprint: string): RunState {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as (RunState & { v?: number }) | null;
+    if (raw && raw.v === STORAGE_VERSION && raw.batchId && raw.fingerprint === fingerprint) {
+      return { batchId: raw.batchId, fingerprint, uploaded: raw.uploaded ?? {} };
+    }
+  } catch {
+    // fall through to a fresh batch
+  }
+  return { batchId: newBatchId(), fingerprint, uploaded: {} };
+}
+
+function saveState(storageKey: string, state: RunState) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ v: STORAGE_VERSION, ...state }));
+  } catch {
+    // no device storage: the run still works, it just cannot resume
+  }
+}
+
 /**
- * Runs an approved plan in batches. Idempotent: every row has a deterministic
- * id and duplicates are ignored, so a resume or full re-run is safe.
- * Progress is persisted so an interrupted phone can pick up where it stopped.
+ * Runs an approved plan: every row goes into the staging table in small batches (resumable, and
+ * invisible to the app), then ONE call writes all of it in a single transaction.
+ * Nothing is visible in the app until that last call; if it fails, nothing changed at all.
+ * Ids are deterministic, so a re-run inserts only what is missing and never duplicates.
  */
 export async function runImport(
   plan: ImportPlan,
@@ -66,8 +90,8 @@ export async function runImport(
   storageKey: string,
   onProgress: (p: RunProgress) => void,
 ): Promise<void> {
-  // Silence the large-invoice / high-discount notifications for the duration
-  // of the import, then restore the owner's thresholds.
+  // Silence the large-invoice / high-discount notifications for the duration of the import, then
+  // restore the owner's thresholds.
   let restore: { notify_invoice_over: number | null; notify_discount_pct: number | null } | null = null;
   try {
     const { data } = await fromAny("companies").select("notify_invoice_over, notify_discount_pct").eq("id", companyId).maybeSingle();
@@ -76,8 +100,6 @@ export async function runImport(
         notify_invoice_over: (data as any).notify_invoice_over ?? null,
         notify_discount_pct: (data as any).notify_discount_pct ?? null,
       };
-      // Keep what he had on the device as well: an import killed halfway used to leave the alert
-      // thresholds at zero, and then no invoice was ever announced again.
       try {
         if (Number((data as any).notify_invoice_over) > 0) {
           localStorage.setItem(`notify-backup:${companyId}`, JSON.stringify({ notify_invoice_over: Number((data as any).notify_invoice_over), notify_discount_pct: Number((data as any).notify_discount_pct ?? 3) }));
@@ -90,8 +112,6 @@ export async function runImport(
   } catch {
     restore = null; // best effort; import still works
   }
-  // An import killed halfway left the thresholds at zero on the company. What he had is still on
-  // the device, so the next run puts it back instead of restoring zero over zero.
   try {
     const saved = JSON.parse(localStorage.getItem(`notify-backup:${companyId}`) ?? "null") as { notify_invoice_over?: number | null; notify_discount_pct?: number | null } | null;
     if (saved && Number(saved.notify_invoice_over) > 0 && !(Number(restore?.notify_invoice_over ?? 0) > 0)) {
@@ -101,48 +121,79 @@ export async function runImport(
     // nothing saved on the device
   }
 
-  const saved: ResumeState = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(storageKey) ?? "null") ?? { stage: 0, done: 0 };
-    } catch {
-      return { stage: 0, done: 0 };
-    }
-  })();
+  const state = readState(storageKey, fingerprintOf(plan));
 
-  const stageRows: Record<Stage, unknown[]> = {
+  const rowsByTarget: Record<Target, unknown[]> = {
     products: plan.products,
     customers: plan.customers,
     suppliers: plan.suppliers,
     invoices: plan.invoices,
-    items: plan.items,
+    invoice_items: plan.items,
     payments: plan.payments,
+    zero_customers: plan.zeroCustomers.map((id) => ({ id })),
+    zero_suppliers: plan.zeroSuppliers.map((id) => ({ id })),
   };
-  const batchSize: Record<Stage, number> = {
-    products: 200,
-    customers: 200,
-    suppliers: 200,
-    invoices: 100,
-    items: 400,
-    payments: 300,
+  // The staging rows carry no ids of their own beyond the (batch, target, seq) key, so a chunk that
+  // was interrupted is simply sent again.
+  const chunkSize: Record<Target, number> = {
+    products: 400,
+    customers: 400,
+    suppliers: 400,
+    invoices: 400,
+    invoice_items: 1500,
+    payments: 800,
+    zero_customers: 500,
+    zero_suppliers: 500,
   };
+  const TARGETS: Target[] = ["zero_customers", "zero_suppliers", "products", "customers", "suppliers", "invoices", "invoice_items", "payments"];
+
+  const totalRows = TARGETS.reduce((n, t) => n + rowsByTarget[t].length, 0);
+  let uploadedRows = 0;
 
   try {
-    for (let s = 0; s < STAGES.length; s++) {
-      if (s < saved.stage) continue;
-      const stage: Stage = STAGES[s]!;
-      const rows = stageRows[stage];
-      const batches = chunk(rows, batchSize[stage]);
-      const startBatch = s === saved.stage ? Math.floor(saved.done / batchSize[stage]) : 0;
+    for (const target of TARGETS) {
+      const rows = rowsByTarget[target];
+      const already = state.uploaded[target] ?? 0;
+      uploadedRows += Math.min(already, rows.length);
+      const batches = chunk(rows, chunkSize[target]);
+      const startBatch = Math.floor(already / chunkSize[target]);
       for (let b = startBatch; b < batches.length; b++) {
-        const { error } = await fromAny(STAGE_TABLE[stage]).upsert(batches[b], { onConflict: "id", ignoreDuplicates: true });
-        if (error) throw describeError(stage, b, error);
-        const done = Math.min((b + 1) * batchSize[stage], rows.length);
-        localStorage.setItem(storageKey, JSON.stringify({ stage: s, done } satisfies ResumeState));
-        onProgress({ stage, done, total: rows.length });
+        const batch = batches[b]!;
+        const { error } = await fromAny("import_staging").upsert(
+          [{
+            batch_id: state.batchId,
+            company_id: companyId,
+            target,
+            seq: b,
+            payload: batch,
+          }],
+          { onConflict: "batch_id,target,seq" },
+        );
+        if (error) throw describeError("رفع البيانات", error);
+        uploadedRows += batch.length;
+        state.uploaded[target] = Math.min((b + 1) * chunkSize[target], rows.length);
+        saveState(storageKey, state);
+        onProgress({ stage: "upload", done: Math.min(uploadedRows, totalRows), total: totalRows });
       }
-      localStorage.setItem(storageKey, JSON.stringify({ stage: s + 1, done: 0 } satisfies ResumeState));
     }
-    localStorage.setItem(storageKey, JSON.stringify({ stage: STAGES.length, done: 0 } satisfies ResumeState));
+
+    onProgress({ stage: "commit", done: 0, total: 1 });
+    const { data, error } = await callRpc("commit_legacy_import", { p_batch: state.batchId });
+    if (error) throw describeError("تثبيت الاستيراد", error);
+    const counts = (data ?? {}) as Record<string, number>;
+    // The commit reports what the company holds now: a re-run that inserted nothing is fine, but a
+    // commit that left fewer invoices than the plan promised means the write did not land.
+    if (plan.invoices.length > 0 && Number(counts['company_invoices'] ?? 0) < plan.invoices.length) {
+      throw new Error(
+        `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts['company_invoices'] ?? 0)} من ${plan.invoices.length}). البيانات زي ما هي — جرّب تاني.`,
+      );
+    }
+
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // nothing to clear
+    }
     onProgress({ stage: "done", done: 1, total: 1 });
   } finally {
     if (restore) {
@@ -152,6 +203,20 @@ export async function runImport(
       } catch {
         // leave thresholds; the owner can re-set them from the notifications screen
       }
+    }
+  }
+}
+
+/** Drops the staged rows of an abandoned import (nothing was ever written to the app). */
+export async function discardImport(storageKey: string): Promise<void> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as { batchId?: string } | null;
+    if (raw?.batchId) await callRpc("discard_legacy_import", { p_batch: raw.batchId });
+  } finally {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // nothing to clear
     }
   }
 }
