@@ -322,6 +322,25 @@ export const memberCashQuery = (day: string | null) =>
     staleTime: 30_000,
   });
 
+/**
+ * The company's data epoch: a timestamp that changes when the data itself is replaced (an import
+ * from the old program, or "delete my data"). A snapshot saved under a different epoch was written
+ * against data that no longer exists, so it is thrown away instead of shown as current.
+ */
+export const dataEpochQuery = () =>
+  queryOptions({
+    queryKey: ["data_epoch"],
+    queryFn: async (): Promise<string | null> => {
+      const { data, error } = await supabase.rpc("data_epoch" as never);
+      if (error) {
+        if (missingFunction(error)) return null;
+        throw error;
+      }
+      return typeof data === "string" ? data : null;
+    },
+    staleTime: 60_000,
+  });
+
 /** One row per party with its age buckets, added up by the database (party_aging() RPC). */
 export interface PartyAgingRow {
   party_type: "customer" | "supplier";
@@ -2126,6 +2145,30 @@ export function logoUrl(path: string | null | undefined): string | null {
 export async function deleteMyData() {
   const { error } = await supabase.rpc("delete_my_data" as never);
   if (error) throw error;
+  await bumpDataEpoch();
+}
+
+/**
+ * Says on the server that the data under every saved copy has been replaced, so a copy written
+ * before this moment is dropped on every device instead of being shown as current.
+ *
+ * Called from the two places that replace the data - the import from the old program, and
+ * "delete my data" - instead of from inside those database functions. Rewriting one of them to
+ * notice meant sending a copy of it, and a replaced function whose return type differs from the
+ * live one stops the whole script: that is how the epoch file failed on the first run.
+ *
+ * A database that has not had the epoch file run yet answers "no such function". That is ignored:
+ * the data change itself already landed and must not be reported as failed because of the stamp.
+ */
+export async function bumpDataEpoch(): Promise<void> {
+  try {
+    const { error } = await supabase.rpc("bump_data_epoch" as never);
+    if (error && !missingFunction(error)) {
+      console.warn("data epoch: could not stamp the change", error.message);
+    }
+  } catch (e) {
+    console.warn("data epoch: could not stamp the change", e);
+  }
 }
 
 /* ---- Company and team roles ---- */

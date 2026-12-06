@@ -260,7 +260,61 @@ async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
  * is what let a snapshot from before a batch of invoices — or from the middle of the old-app
  * import — keep being shown on every start, with the newest rows missing.
  */
-export async function hydrateOfflineCache(qc: QueryClient, userId: string): Promise<void> {
+/* ---- the data epoch a saved copy was written under ---- */
+
+const EPOCH_KEY = (userId: string) => `${VERSION}:epoch:${userId}`;
+
+/** The epoch the server is on now, set once per start before anything is read from the device. */
+let currentEpoch: string | null = null;
+
+export function setDataEpoch(epoch: string | null): void {
+  currentEpoch = epoch;
+}
+
+export function storedDataEpoch(userId: string): string | null {
+  try {
+    return localStorage.getItem(EPOCH_KEY(userId));
+  } catch {
+    return null;
+  }
+}
+
+function stampDataEpoch(userId: string): void {
+  try {
+    if (currentEpoch) localStorage.setItem(EPOCH_KEY(userId), currentEpoch);
+  } catch {
+    // Storage full or disabled: the copy simply cannot be checked next start.
+  }
+}
+
+/**
+ * True when the copy on this device was written against data the company no longer has.
+ *
+ * The import from the old program replaced every figure, and "delete my data" wiped them. A copy
+ * from before either one is not old data - it is data about a different company, and showing it is
+ * how a zero balance came back as a credit of 39,765.
+ */
+export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): boolean {
+  if (!epoch) return false;
+  const stored = storedDataEpoch(userId);
+  return stored !== null && stored !== epoch;
+}
+
+export async function hydrateOfflineCache(
+  qc: QueryClient,
+  userId: string,
+  /** The server's epoch, when it could be read this start. */
+  epoch: string | null = null,
+): Promise<void> {
+  if (copyIsFromAnotherEpoch(userId, epoch)) {
+    clearOfflineMirror(userId);
+    return;
+  }
+  await hydrateSnapshot(qc, userId);
+  stampDataEpoch(userId);
+}
+
+async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
   const snap = await read(userId);
   mirrorCache = { userId, snap };
   for (const [key, entry] of Object.entries(snap)) {

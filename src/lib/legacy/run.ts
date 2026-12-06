@@ -180,6 +180,10 @@ export async function runImport(
     onProgress({ stage: "commit", done: 0, total: 1 });
     const { data, error } = await callRpc("commit_legacy_import", { p_batch: state.batchId });
     if (error) throw describeError("تثبيت الاستيراد", error);
+    // The company is on different data from this moment: every copy saved on a phone before now
+    // is about figures that no longer exist. Stamped here rather than inside the import function,
+    // so the function on the server stays exactly the version that is already running.
+    await stampDataEpoch();
     const counts = (data ?? {}) as Record<string, number>;
     // The commit reports what the company holds now: a re-run that inserted nothing is fine, but a
     // commit that left fewer invoices than the plan promised means the write did not land.
@@ -204,6 +208,21 @@ export async function runImport(
         // leave thresholds; the owner can re-set them from the notifications screen
       }
     }
+  }
+}
+
+/**
+ * Marks the company's data as replaced (best effort on purpose).
+ *
+ * The import has already landed when this runs, and a database without the epoch file answers
+ * "no such function" - neither may turn a finished import into a failed one.
+ */
+async function stampDataEpoch(): Promise<void> {
+  try {
+    const { error } = await callRpc("bump_data_epoch", {});
+    if (error) console.warn("data epoch: not stamped after the import", error);
+  } catch (e) {
+    console.warn("data epoch: not stamped after the import", e);
   }
 }
 
