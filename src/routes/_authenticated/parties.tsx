@@ -28,7 +28,7 @@ import {
 } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balanceFromMap } from "@/lib/accounting";
+import { balancesTrusted, displayedBalance } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -115,7 +115,11 @@ function PartiesPage() {
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
   const balMap = usePartyBalanceMap();
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
-  const balancesMissing = useNotLoaded("party_balances");
+  // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
+  // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
+  const balancesMissing =
+    useNotLoaded("party_balances") ||
+    !balancesTrusted(balMap, isSupplier ? "suppliers" : "customers");
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
@@ -242,7 +246,7 @@ function PartiesPage() {
 
   const s = search.trim().toLowerCase();
   const balanceOf = (p: Party) =>
-    round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance));
+    round2(displayedBalance(balMap, partyType, p.id, p.opening_balance));
   // When each account last moved: an invoice or a payment, whichever came last.
   const lastAt = new Map<string, number>();
   const note = (id: string | null | undefined, when: string) => {
@@ -275,7 +279,7 @@ function PartiesPage() {
       .map((p) => ({
         name: p.name,
         phone: p.phone,
-        balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+        balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
       }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
   });
@@ -313,7 +317,7 @@ function PartiesPage() {
           p.phone ?? "",
           p.address ?? "",
           Number(p.opening_balance),
-          round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+          round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
         ]),
       ],
     );
@@ -325,7 +329,7 @@ function PartiesPage() {
   const totals = useMemo(() => {
     const sumOf = (rows: Party[], type: "customer" | "supplier") =>
       round2(
-        rows.reduce((acc, p) => acc + balanceFromMap(balMap, type, p.id, p.opening_balance), 0),
+        rows.reduce((acc, p) => acc + displayedBalance(balMap, type, p.id, p.opening_balance), 0),
       );
     const customers = sumOf(isSupplier ? otherParties : parties, "customer");
     const suppliers = sumOf(isSupplier ? parties : otherParties, "supplier");
@@ -412,7 +416,7 @@ function PartiesPage() {
       )}
       <div className="mt-2 space-y-2">
         {list.map((p) => {
-          const bal = balanceFromMap(balMap, partyType, p.id, p.opening_balance);
+          const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance);
           return (
             <div
               key={p.id}

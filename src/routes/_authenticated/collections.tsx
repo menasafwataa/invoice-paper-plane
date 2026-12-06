@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, balanceFromMap, type Aging } from "@/lib/accounting";
+import { agingBuckets, balancesTrusted, displayedBalance, type Aging } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
@@ -95,12 +95,14 @@ function CollectionsLoaded() {
     () => (localAging ? [...pendingPayments, ...(paymentsRead.data ?? [])] : []),
     [localAging, pendingPayments, paymentsRead.data],
   );
-  // Balances not on the device must not read as "nothing owed — great!".
-  const notLoaded = useNotLoaded("party_balances");
   const { data: settings } = useSuspenseQuery(settingsQuery());
 
   const isCustomer = kind === "customers";
   const partyType = isCustomer ? "customer" : "supplier";
+  // Balances not on the device must not read as "nothing owed — great!", and a balance built from
+  // an old saved party list must not read as a current one.
+  const notLoaded =
+    useNotLoaded("party_balances") || !balancesTrusted(balMap, kind);
   const parties = isCustomer ? customers : suppliers;
 
   // Two views of the same party, kept apart on purpose:
@@ -110,7 +112,7 @@ function CollectionsLoaded() {
   // letting one quietly stand in for the other.
   const rows = parties.map((p) => ({
     party: p,
-    balance: round2(balanceFromMap(balMap, partyType, p.id, p.opening_balance)),
+    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
     aging:
       agingMap.get(`${partyType}:${p.id}`) ??
       agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),

@@ -457,6 +457,25 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
   };
 }
 
+/**
+ * Throws away everything this device saved for this user: the mirrored lists, the invoice lines
+ * kept for the reports, and the "last live" stamp. Everything in there came from the server and can
+ * be downloaded again. Nothing that exists only on the device lives here: queued invoices, queued
+ * writes and their receipt photos are kept elsewhere, and the caller refuses to run while any exist.
+ */
+export function clearOfflineMirror(userId: string): void {
+  if (!userId) return;
+  try {
+    localStorage.removeItem(offlineStorageKey(userId));
+    localStorage.removeItem(LINES_KEY(userId));
+    localStorage.removeItem(LAST_LIVE_KEY);
+  } catch {
+    // Storage disabled: nothing was saved in the first place.
+  }
+  mirrorCache = null;
+  lastLiveAt = 0;
+}
+
 export function isOfflineNow(): boolean {
   return typeof navigator !== "undefined" && !navigator.onLine;
 }

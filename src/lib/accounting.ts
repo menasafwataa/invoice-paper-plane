@@ -1,4 +1,5 @@
-import type { Cheque, Invoice, InvoiceItem, InvoiceType, Payment, PartyType, Product, Expense } from "./types";
+import { servedSavedAt } from "./offline-cache";
+import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
@@ -65,6 +66,57 @@ export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<s
 /** Balance of one party from a precomputed map (see partyBalanceMap). */
 export function balanceFromMap(map: Map<string, number>, partyType: PartyType, partyId: string, opening: number): number {
   return (Number(opening) || 0) + (map.get(`${partyType}:${partyId}`) ?? 0);
+}
+
+/**
+ * What the balance query stores: plain rows, so the saved copy on the device is readable JSON.
+ * A Map does not survive `JSON.stringify`, and the balance would come back empty on the next start.
+ */
+export interface PartyBalancesRows {
+  rows: Array<{ party_type: string; party_id: string; balance: number }>;
+  withOpening: boolean;
+}
+
+/** The server's balances, and whether they already include each party's opening balance. */
+export interface PartyBalances {
+  map: Map<string, number>;
+  /**
+   * `party_balances_full()` adds the party's opening balance on the server. Until that SQL is run
+   * the figure is the movement only, and the opening balance still comes from the party row.
+   */
+  withOpening: boolean;
+}
+
+/**
+ * A party's balance as it may be shown. One place, so no screen can get it wrong.
+ *
+ * When the server figure already includes the opening balance it is used as it is. Otherwise the
+ * opening balance is added from the party row - but only while that row is the server's. A party
+ * row saved on the device can be older than the server (an opening balance the server has since
+ * zeroed), and adding it printed a stale number as a current one: a customer whose real balance is
+ * zero showed -39,765, the opening balance the old program had before the import zeroed it.
+ */
+export function displayedBalance(
+  balances: PartyBalances,
+  partyType: PartyType,
+  partyId: string,
+  opening: number,
+): number {
+  const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
+  if (balances.withOpening) return stored;
+  return stored + (Number(opening) || 0);
+}
+
+/**
+ * Whether a balance on this screen can be shown at all.
+ *
+ * False while the figure is the movement only (no `party_balances_full` yet) and the party list on
+ * the device is a saved copy: the opening balance is then unknown, and the screen shows "—" rather
+ * than a number made of one fresh part and one stale part.
+ */
+export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boolean {
+  if (balances.withOpening) return true;
+  return servedSavedAt(kind) === undefined;
 }
 
 export interface StatementRow {
