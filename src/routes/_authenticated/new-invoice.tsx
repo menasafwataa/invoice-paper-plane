@@ -486,6 +486,38 @@ function NewInvoice() {
     }
     return [];
   });
+  /**
+   * The order a sale is converted from is read from the list, and that list can land after this
+   * screen has already drawn — or never, when the phone has no copy of it. The initializer above
+   * runs once, so a draft that opened before the order arrived stayed empty for good: the person
+   * saw a conversion that "worked" and an invoice with nothing on it. Fill it when the order lands,
+   * and only while the draft is still untouched, so nothing he has typed is ever replaced.
+   */
+  const filledFromOrder = useRef(Boolean(ordering));
+  useEffect(() => {
+    if (!ordering || filledFromOrder.current) return;
+    filledFromOrder.current = true;
+    const lines = (ordering.items ?? []).map((i) => {
+      // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice made
+      // the sale deduct pieces: the item's own carton size answers instead.
+      const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+      const factor =
+        Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+      return {
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: factor,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      } as InvoiceItem;
+    });
+    setItems((current) => (current.length ? current : lines));
+    setPartyName((current) => current || ordering.customer_name || "");
+    setPartyId((current) => current ?? ordering.customer_id ?? null);
+  }, [ordering, products]);
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [pick, setPick] = useState<Product | null>(null);

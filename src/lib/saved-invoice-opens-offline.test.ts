@@ -31,3 +31,22 @@ describe("an invoice just saved on the phone opens on the phone", () => {
     expect(DATA).toContain("if (isOfflineNow() || isNetworkFailure(e)) throw await notHere();");
   });
 });
+
+/**
+ * A conversion that "worked" and then showed an invoice with nothing on it. The order arrives from
+ * the list, and the list can land after the screen has drawn.
+ */
+describe("a converted order fills its draft when the order lands", () => {
+  it("fills the lines the moment the order is known, not only at first render", () => {
+    expect(SAVE).toContain("const filledFromOrder = useRef(Boolean(ordering));");
+    expect(SAVE).toContain("setItems((current) => (current.length ? current : lines));");
+  });
+
+  it("never replaces what he has already typed", () => {
+    expect(SAVE).toContain("if (!ordering || filledFromOrder.current) return;");
+  });
+
+  it("cannot save a draft with no lines, so the database is never asked to refuse one", () => {
+    expect(SAVE).toContain('toast.error(t("أضف صنفاً واحداً على الأقل"));');
+  });
+});

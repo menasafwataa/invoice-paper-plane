@@ -6,9 +6,18 @@ import { NeedsConnectionError, blankReason, errorDetail, isThenable } from "@/li
  * sentence sent Mena to check a connection that was fine while a sale screen sat blank.
  */
 describe("blankReason", () => {
-  it("says offline only when the browser is offline", () => {
-    expect(blankReason(new Error("anything"), false)).toBe("offline");
+  it("says offline only for a screen that really needs the connection", () => {
     expect(blankReason(new NeedsConnectionError(), false)).toBe("offline");
+    expect(blankReason(new Error("Failed to fetch"), false)).toBe("offline");
+  });
+
+  it("never lets a code bug wear the connection words, offline or not", () => {
+    // This is how a crash was reported as a network problem and cost an evening of chasing signal.
+    expect(blankReason(new TypeError("Cannot read properties of undefined"), false)).toBe("other");
+    expect(blankReason(new Error("boom"), false)).toBe("other");
+    expect(blankReason({ code: "P0001", message: "invoice needs at least one item" }, false)).toBe(
+      "other",
+    );
   });
 
   it("calls a deadline abort what it is: the figures are not on the device yet", () => {
@@ -53,6 +62,6 @@ describe("a suspension is not a failure", () => {
     expect(isThenable(new Error("boom"))).toBe(false);
     expect(blankReason(new Error("boom"), true)).toBe("other");
     expect(blankReason(new NeedsConnectionError(), true)).toBe("not-on-device");
-    expect(blankReason(new Error("x"), false)).toBe("offline");
+    expect(blankReason(new Error("x"), false)).toBe("other");
   });
 });
