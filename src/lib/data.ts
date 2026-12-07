@@ -1308,8 +1308,9 @@ export interface NewInvoice {
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
   warehouse_id?: string | null;
   /**
-   * The invoice's own day, when he picked one. save_invoice_once honours it (`coalesce(created_at, now())`);
-   * update_invoice ignores it, so an existing invoice keeps its date.
+   * The invoice's own day, when he picked one. Both functions write it: save_invoice_once with
+   * `coalesce(created_at, now())` for a new invoice, and update_invoice for an edit, which keeps the
+   * day it already has when the payload does not carry one.
    */
   created_at?: string;
 }
