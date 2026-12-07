@@ -97,17 +97,35 @@ export function openWhatsapp(text: string, phone?: string | null, countryCode?: 
   openExternal(whatsappUrl(text, phone, countryCode));
 }
 
-export async function shareText(text: string): Promise<"shared" | "copied"> {
+/** What actually happened, so a screen can tell him the truth instead of a success it did not get. */
+export type ShareTextResult = "shared" | "copied" | "cancelled" | "failed";
+
+export async function shareText(text: string): Promise<ShareTextResult> {
+  // Inside the APK the WebView has no navigator.share at all: the app's own sheet carries the text.
+  if (isNativeApp()) {
+    try {
+      await nativeCall("shareText", { text, title: t("مشاركة") });
+      return "shared";
+    } catch {
+      /* older APK without the method, or the sheet refused: try the browser paths */
+    }
+  }
   if (navigator.share) {
     try {
       await navigator.share({ text });
       return "shared";
-    } catch {
-      /* user cancelled or unsupported: fall back to copy */
+    } catch (e) {
+      // A cancelled sheet is not a failure and must not turn into "copied, done".
+      if ((e as DOMException)?.name === "AbortError") return "cancelled";
+      /* NotAllowedError and the rest: fall through and copy, and say that is what happened */
     }
   }
-  await navigator.clipboard.writeText(text);
-  return "copied";
+  try {
+    await navigator.clipboard.writeText(text);
+    return "copied";
+  } catch {
+    return "failed";
+  }
 }
 
 const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);

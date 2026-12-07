@@ -44,6 +44,7 @@ import java.io.FileOutputStream;
  *
  * printHtml: opens Android's own print window (printers, "Save as PDF") with the document.
  * sharePdf: opens the share sheet (WhatsApp and the rest) with a file attached.
+ * shareText: the same sheet with plain text, for a report or a message.
  * openUrl: opens a link in the app that handles it (WhatsApp, a browser, RawBT). The WebView ignores
  * window.open and cannot follow "intent:" links, which is how the receipt reaches RawBT.
  */
@@ -107,6 +108,30 @@ public class NativePrintPlugin extends Plugin {
                 }
             }
         });
+    }
+
+    /**
+     * The share sheet with plain text. The WebView has no navigator.share, so without this the app
+     * could only copy to the clipboard and call it a share.
+     */
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text");
+        String title = call.getString("title", "");
+        if (text == null || text.isEmpty()) {
+            call.reject("empty text");
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(send, title);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("share failed: " + e.getMessage());
+        }
     }
 
     @PluginMethod

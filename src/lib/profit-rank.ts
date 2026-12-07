@@ -1,0 +1,98 @@
+import { inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
+import { invoiceNo } from "@/lib/format";
+import type { Invoice, Product } from "@/lib/types";
+import { t } from "@/lib/i18n";
+
+/** One item in the profit ranking: what the «المنتج الأكثر ربحاً» card shows first. */
+export interface RankedItem {
+  /** The name written on the sale lines, which is the key the card's winner comes from. */
+  name: string;
+  /** The item behind the name, so the row can open its card. */
+  productId: string | null;
+  profit: number;
+  /** Units sold net of returns, so a row says how much it moved as well as what it made. */
+  units: number;
+  /** How many sale lines fed this row. */
+  lines: number;
+}
+
+/** One invoice in the profit ranking: what the «الفاتورة الأكثر ربحاً» card shows first. */
+export interface RankedInvoice {
+  id: string;
+  number: string | null;
+  party: string;
+  label: string;
+  profit: number;
+  /** Local day of the sale, so the list can say when it happened. */
+  day: string;
+}
+
+export interface ProfitRanking {
+  items: RankedItem[];
+  invoices: RankedInvoice[];
+}
+
+/**
+ * The profit ranking behind the two cards on the reports screen.
+ *
+ * One function, so the card and the list it opens can never disagree: the same window
+ * (`inRange` on the picked period), the same line math (`lineProfit`), and the same rule
+ * that a line with no cost recorded is left out rather than counted as pure profit.
+ * Returns sorted, highest profit first; the card simply takes the first row.
+ */
+export function profitRanking(
+  invoices: Invoice[],
+  products: Product[],
+  range: ReportRange,
+  win: RangeWindow | null,
+  now = new Date(),
+): ProfitRanking {
+  const costMap = new Map<string, number>();
+  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+
+  const byItem = new Map<string, RankedItem>();
+  const byInvoice = new Map<string, RankedInvoice>();
+
+  // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
+  const costedProfit = (inv: Invoice) => {
+    let p = 0;
+    for (const it of inv.invoice_items ?? []) if (lineHasCost(it)) p += lineProfit(it);
+    return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+  };
+
+  for (const inv of invoices) {
+    // The window, not only its start: the query fetches from the first day on, so everything
+    // after the period would otherwise be counted in the winner.
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (!lineHasCost(it)) continue;
+      const row = byItem.get(it.product_name) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
+      if (!row.productId && it.product_id) row.productId = it.product_id;
+      row.profit += sign * lineProfit(it);
+      row.units += sign * (Number(it.qty) || 0);
+      row.lines += sign;
+      byItem.set(it.product_name, row);
+    }
+    // A return lowers the profit of the original invoice it belongs to.
+    const key = sign === 1 ? inv.id : inv.ref_invoice_id;
+    if (!key) continue;
+    const cur =
+      byInvoice.get(key) ??
+      ({ id: key, number: null, party: "", label: "", profit: 0, day: "" } as RankedInvoice);
+    if (sign === 1) {
+      cur.number = inv.number ? invoiceNo(inv.number) : null;
+      cur.party = inv.party_name || t("نقدي");
+      cur.label = `${cur.number ? `#${cur.number} — ` : ""}${cur.party}`;
+      cur.day = inv.created_at;
+    }
+    cur.profit += sign * costedProfit(inv);
+    byInvoice.set(key, cur);
+  }
+
+  const items = [...byItem.values()].sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
+  // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
+  const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
+  return { items, invoices: rankedInvoices };
+}

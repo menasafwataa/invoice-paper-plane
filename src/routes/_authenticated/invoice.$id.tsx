@@ -10,7 +10,7 @@ import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, lineCost, priceVsCost } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -282,7 +282,7 @@ function InvoiceDetail() {
           <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 truncate text-sm font-bold">
-                {saleSide && priceVsCost(Number(it.price) || 0, lineCost(it, costById), Number(it.discount) || 0) && (
+                {saleSide && priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0) && (
                   <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
                 )}
                 {it.product_name}

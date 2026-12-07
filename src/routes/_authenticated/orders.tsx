@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
-import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
+import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
@@ -337,7 +337,11 @@ function Orders() {
               variant="outline"
               className="h-11"
               onClick={() => {
-                void shareText(waText).then((r) => toast.success(r === "copied" ? t("اتنسخت الرسالة") : t("اتفتحت المشاركة"))).catch(() => toast.error(t("تعذر النسخ")));
+                void shareText(waText).then((r) => {
+                  if (r === "shared") toast.success(t("اتفتحت المشاركة"));
+                  else if (r === "copied") toast.success(t("اتنسخت الرسالة — الصقها في أي تطبيق"));
+                  else if (r === "failed") toast.error(t("تعذر النسخ"));
+                });
               }}
             >
               {t("نسخ")}
@@ -530,7 +534,7 @@ function OrderEditor({
           </div>
           <div className="space-y-1">
             {items.map((it, idx) => {
-              const warn = priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0);
+              const warn = priceVsCost(Number(it.price) || 0, liveLineCost(it, costByProduct), Number(it.discount) || 0);
               const last = it.product_id ? lastPrices.get(it.product_id) : undefined;
               return (
               <button
@@ -603,7 +607,7 @@ function OrderEditor({
                             const price = Number(rowPrice.replace(/[^\d.]/g, "")) || 0;
                             setPrice(idx, price);
                             const it = items[idx];
-                            const warn = it ? priceVsCost(price, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
+                            const warn = it ? priceVsCost(price, liveLineCost(it, costByProduct), Number(it.discount) || 0) : null;
                             if (warn) {
                               toast.warning(
                                 t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),

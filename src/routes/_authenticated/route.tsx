@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
+import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
@@ -198,6 +199,12 @@ function AppLayout() {
 
   // Keep the offline mirror of the app's lists up to date.
   useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
+
+  // A cost sweep that could not finish last time (the app closed, or the server did not answer)
+  // carries on here by itself, in small rounds. He is never asked to save the cost again.
+  useEffect(() => {
+    resumeCostBackfillIfPending(qc);
+  }, [qc]);
 
   // Keep the last 90 days of invoice lines on the device, so the reports, the profits and the
   // uncosted screen open with no connection. Once a day, a few seconds after the app is usable.

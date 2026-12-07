@@ -9,10 +9,19 @@
 -- وكمان: الاسترجاع كان بيسكت عن الفواتير اللي رقمها موجود، فكان بيقول «تم الاسترجاع» والفاتورة
 -- ناقصة هي وبنودها. دلوقتي بيرجّع عدّاد لكل جدول: اللي دخل واللي اتخطى.
 --
+-- وكمان: العميل كان بيرجع من غير كود حسابه ومن غير قايمة أسعاره، والمصروف من غير صورة الإيصال،
+-- والإعدادات من غير اللوجو. قوايم الأسعار بقت بترجع قبل العملاء، عشان العميل يلاقي قايمته موجودة.
+--
 -- شغّله مرة واحدة في محرر SQL. آمن لو اتشغّل تاني.
 -- الترتيب: بعده بتشغّل 20261207040000 (إيقاف الصنف) أو قبله، مش فارق؛ الملف ده بيضمن العمود.
 
 alter table public.products add column if not exists stopped_at timestamptz;
+-- نفس الحكاية للأعمدة اللي الاسترجاع بيقراها من الملف: الحسابات القديمة ممكن تكون ناقصاها.
+alter table public.customers add column if not exists code text;
+alter table public.customers add column if not exists price_list_id uuid;
+alter table public.suppliers add column if not exists code text;
+alter table public.expenses add column if not exists receipt_path text;
+alter table public.app_settings add column if not exists logo_path text;
 
 create or replace function public.restore_backup_v2(p_data jsonb)
 returns jsonb language plpgsql security invoker set search_path = public as $$
@@ -41,6 +50,19 @@ begin
     on conflict do nothing;
   end if;
 
+  -- 0ب) قوايم الأسعار قبل العملاء: العميل بيشاور على قايمته، فلازم تكون موجودة الأول.
+  if to_regclass('public.price_lists') is not null then
+    select count(*) into v_in from jsonb_populate_recordset(null::public.price_lists, coalesce(p_data -> 'price_lists', '[]'::jsonb)) r
+     where coalesce(btrim(r.name), '') <> '';
+    insert into public.price_lists (id, user_id, company_id, created_by, name, is_default, created_at)
+    select coalesce(r.id, gen_random_uuid()), uid, cid, uid, btrim(r.name), coalesce(r.is_default, false), coalesce(r.created_at, now())
+    from jsonb_populate_recordset(null::public.price_lists, coalesce(p_data -> 'price_lists', '[]'::jsonb)) r
+    where coalesce(btrim(r.name), '') <> ''
+    on conflict (id) do nothing;
+    get diagnostics c = row_count;
+    ins := ins || jsonb_build_object('price_lists', c); skip := skip || jsonb_build_object('price_lists', greatest(v_in - c, 0)); total := total + c;
+  end if;
+
   -- 1) الأصناف: بكل حاجة، الوحدة التانية والقسم والإيقاف معاهم.
   select count(*) into v_in from jsonb_populate_recordset(null::public.products, coalesce(p_data -> 'products', '[]'::jsonb)) r where r.name is not null;
   insert into public.products (id, user_id, company_id, created_by, name, code, unit, cost_price, sale_price, qty, min_qty,
@@ -59,10 +81,33 @@ begin
   get diagnostics c = row_count;
   ins := ins || jsonb_build_object('products', c); skip := skip || jsonb_build_object('products', greatest(v_in - c, 0)); total := total + c;
 
+  -- 1ب) أسعار القوايم: بعد الأصناف، لأن السعر بيشاور على صنف لازم يكون دخل.
+  if to_regclass('public.price_list_prices') is not null and to_regclass('public.price_lists') is not null then
+    select count(*) into v_in from jsonb_populate_recordset(null::public.price_list_prices, coalesce(p_data -> 'price_list_prices', '[]'::jsonb)) r
+     where exists (select 1 from public.price_lists l where l.id = r.list_id and l.company_id = cid)
+       and exists (select 1 from public.products p where p.id = r.product_id and p.company_id = cid);
+    insert into public.price_list_prices (id, user_id, company_id, created_by, list_id, product_id, price, created_at)
+    select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.list_id, r.product_id, coalesce(r.price, 0), coalesce(r.created_at, now())
+    from jsonb_populate_recordset(null::public.price_list_prices, coalesce(p_data -> 'price_list_prices', '[]'::jsonb)) r
+    where exists (select 1 from public.price_lists l where l.id = r.list_id and l.company_id = cid)
+      and exists (select 1 from public.products p where p.id = r.product_id and p.company_id = cid)
+    -- من غير هدف: القايمة والصنف ليهم unique، والاسترجاع فوق بيانات موجودة لازم يعديها بدل ما يفشل.
+    on conflict do nothing;
+    get diagnostics c = row_count;
+    ins := ins || jsonb_build_object('price_list_prices', c); skip := skip || jsonb_build_object('price_list_prices', greatest(v_in - c, 0)); total := total + c;
+  end if;
+
   -- 2) العملاء والموردين.
   select count(*) into v_in from jsonb_populate_recordset(null::public.customers, coalesce(p_data -> 'customers', '[]'::jsonb)) r where r.name is not null;
-  insert into public.customers (id, user_id, company_id, created_by, name, phone, address, opening_balance, credit_limit, created_at)
-  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.name, r.phone, r.address, coalesce(r.opening_balance, 0), coalesce(r.credit_limit, 0), coalesce(r.created_at, now())
+  insert into public.customers (id, user_id, company_id, created_by, name, phone, address, opening_balance, credit_limit, code, price_list_id, created_at)
+  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.name, r.phone, r.address, coalesce(r.opening_balance, 0), coalesce(r.credit_limit, 0),
+         nullif(btrim(coalesce(r.code, '')), ''),
+         -- القايمة بس لو موجودة في الشركة دي: قايمة شركة تانية ما تتعلّقش بعميل هنا.
+         case when r.price_list_id is not null
+                   and to_regclass('public.price_lists') is not null
+                   and exists (select 1 from public.price_lists l where l.id = r.price_list_id and l.company_id = cid)
+              then r.price_list_id else null end,
+         coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::public.customers, coalesce(p_data -> 'customers', '[]'::jsonb)) r
   where r.name is not null
   on conflict (id) do nothing;
@@ -70,8 +115,9 @@ begin
   ins := ins || jsonb_build_object('customers', c); skip := skip || jsonb_build_object('customers', greatest(v_in - c, 0)); total := total + c;
 
   select count(*) into v_in from jsonb_populate_recordset(null::public.suppliers, coalesce(p_data -> 'suppliers', '[]'::jsonb)) r where r.name is not null;
-  insert into public.suppliers (id, user_id, company_id, created_by, name, phone, address, opening_balance, created_at)
-  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.name, r.phone, r.address, coalesce(r.opening_balance, 0), coalesce(r.created_at, now())
+  insert into public.suppliers (id, user_id, company_id, created_by, name, phone, address, opening_balance, code, created_at)
+  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.name, r.phone, r.address, coalesce(r.opening_balance, 0),
+         nullif(btrim(coalesce(r.code, '')), ''), coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::public.suppliers, coalesce(p_data -> 'suppliers', '[]'::jsonb)) r
   where r.name is not null
   on conflict (id) do nothing;
@@ -133,8 +179,8 @@ begin
 
   -- 6) المصروفات.
   select count(*) into v_in from jsonb_populate_recordset(null::public.expenses, coalesce(p_data -> 'expenses', '[]'::jsonb)) r where r.description is not null;
-  insert into public.expenses (id, user_id, company_id, created_by, description, category, amount, created_at)
-  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.description, coalesce(r.category, 'عام'), coalesce(r.amount, 0), coalesce(r.created_at, now())
+  insert into public.expenses (id, user_id, company_id, created_by, description, category, amount, receipt_path, created_at)
+  select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.description, coalesce(r.category, 'عام'), coalesce(r.amount, 0), r.receipt_path, coalesce(r.created_at, now())
   from jsonb_populate_recordset(null::public.expenses, coalesce(p_data -> 'expenses', '[]'::jsonb)) r
   where r.description is not null
   on conflict (id) do nothing;
@@ -171,7 +217,9 @@ begin
       currency = coalesce(nullif(s ->> 'currency', ''), currency),
       whatsapp_country_code = coalesce(nullif(s ->> 'whatsapp_country_code', ''), whatsapp_country_code),
       pricing_mode = case when s ->> 'pricing_mode' in ('global', 'party') then s ->> 'pricing_mode' else pricing_mode end,
-      invoice_footer = s ->> 'invoice_footer', rep_name = s ->> 'rep_name', rep_phone = s ->> 'rep_phone'
+      invoice_footer = s ->> 'invoice_footer', rep_name = s ->> 'rep_name', rep_phone = s ->> 'rep_phone',
+      -- اللوجو اللي على الفواتير المطبوعة. لو الملف مش شايله، اللي عنده بيفضل زي ما هو.
+      logo_path = coalesce(s ->> 'logo_path', logo_path)
     where user_id = uid;
     update public.companies set name = coalesce(nullif(s ->> 'store_name', ''), name) where id = cid;
     total := total + 1;

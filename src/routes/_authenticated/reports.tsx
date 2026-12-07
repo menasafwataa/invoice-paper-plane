@@ -8,13 +8,15 @@ import { expensesQuery, invoicesByIdsQuery, invoicesWithLinesSinceQuery, payment
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
-import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney, invoiceNo } from "@/lib/format";
+import { buildReport, inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { profitRanking } from "@/lib/profit-rank";
+import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -46,6 +48,8 @@ function Reports() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
   // Sales and purchases are two reports, not one mixed sheet: he asked for them apart.
   const [reportKind, setReportKind] = useState<"sales" | "purchases">("sales");
+  // The report that was copied to the clipboard, shown when the device cannot open a share sheet.
+  const [sharePreview, setSharePreview] = useState<string | null>(null);
   const win = periodWindow(period);
   // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
   const range: ReportRange = win ? "custom" : "all";
@@ -121,38 +125,13 @@ function Reports() {
   const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase").length;
   const purchaseReturns = invoices.filter((i) => i.invoice_type === "purchase_return").reduce((sum, i) => sum + Number(i.total), 0);
 
-  // Most profitable product and invoice in the chosen period, same profit math as the profits screen:
-  // net line revenue minus cost (bonus units count at cost), returns subtract, invoice discount and extras included.
-  const top = useMemo(() => {
-    const costMap = new Map<string, number>();
-    for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
-    const byItem = new Map<string, number>();
-    const byInvoice = new Map<string, { id: string; label: string; profit: number }>();
-    // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
-    const costedProfit = (inv: Invoice) => {
-      let p = 0;
-      for (const it of inv.invoice_items ?? []) if (lineHasCost(it, costMap)) p += lineProfit(it, costMap);
-      return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
-    };
-    for (const inv of invoices) {
-      // The window, not only its start: the query fetches from the first day on, so everything
-      // after the period was counted in «أعلى صنف ربحًا» and «أعلى فاتورة».
-      if (!inRange(inv.created_at, range, new Date(), win)) continue;
-      const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
-      if (!sign) continue;
-      for (const it of inv.invoice_items ?? []) if (lineHasCost(it, costMap)) byItem.set(it.product_name, (byItem.get(it.product_name) ?? 0) + sign * lineProfit(it, costMap));
-      // A return lowers the profit of the original invoice it belongs to.
-      const key = sign === 1 ? inv.id : inv.ref_invoice_id;
-      if (!key) continue;
-      const cur = byInvoice.get(key) ?? { id: key, label: "", profit: 0 };
-      if (sign === 1) cur.label = `${inv.number ? `#${invoiceNo(inv.number)} — ` : ""}${inv.party_name || t("نقدي")}`;
-      cur.profit += sign * costedProfit(inv);
-      byInvoice.set(key, cur);
-    }
-    const item = [...byItem.entries()].sort((a, b) => b[1] - a[1])[0];
-    const invoice = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit)[0];
-    return { item, invoice };
-  }, [invoices, products, range, win]);
+  // Most profitable product and invoice in the chosen period. The ranking lives in one place
+  // (profitRanking): the same window and the same line math the lists behind these cards use,
+  // so a card can never disagree with the list it opens.
+  const rank = useMemo(() => profitRanking(invoices, products, range, win), [invoices, products, range, win]);
+  const top = { item: rank.items[0], invoice: rank.invoices[0] };
+  // The card carries its own period to the list, so the list adds up to the number on the card.
+  const rankSearch = win ? { from: win.from, to: win.to } : { range: "all" as const };
 
   // The printed sheet says what the screen says: one side of the ledger, never both.
   const docRows: Array<[string, string]> = isPurchaseReport
@@ -200,7 +179,7 @@ function Reports() {
       (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: formatMoney(r.bonusValue) }) : "") +
       t("المبيعات: {v0}\nالمرتجعات: {v1}\nصافي المبيعات: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
       t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
-      t("تحصيلات من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
+      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
       (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
       (incompleteNote ? `\n${incompleteNote}` : "") +
@@ -226,9 +205,9 @@ function Reports() {
     { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
     { label: t("المشتريات"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
     { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
-    { label: t("نقدي محصّل"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
+    { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
     { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" } },
-    { label: t("تحصيلات من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
+    { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
     { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },
   ];
 
@@ -257,32 +236,30 @@ function Reports() {
       )}
       {!isPurchaseReport && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
-        <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+        <Link to="/profit-rank" search={{ kind: "item", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
           <Trophy className="size-5 text-success" />
           <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
           {top.item ? (
             <>
-              <p className="truncate text-sm font-bold">{top.item[0]}</p>
-              <p className={`text-lg font-bold ${top.item[1] >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item[1])}</p>
+              <p className="truncate text-sm font-bold">{top.item.name}</p>
+              <p className={`text-lg font-bold ${top.item.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item.profit)}</p>
             </>
           ) : (
             <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
           )}
-        </div>
-        {top.invoice ? (
-          <Link to="/invoice/$id" params={{ id: top.invoice.id }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
-            <Trophy className="size-5 text-success" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
-            <p className="truncate text-sm font-bold">{top.invoice.label}</p>
-            <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
-          </Link>
-        ) : (
-          <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
-            <Trophy className="size-5 text-success" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+        </Link>
+        <Link to="/profit-rank" search={{ kind: "invoice", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
+          <Trophy className="size-5 text-success" />
+          <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+          {top.invoice ? (
+            <>
+              <p className="truncate text-sm font-bold">{top.invoice.label}</p>
+              <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
+            </>
+          ) : (
             <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
-          </div>
-        )}
+          )}
+        </Link>
       </div>
       )}
       {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />}
@@ -345,10 +322,36 @@ function Reports() {
         <Button variant="whatsapp" className="flex-1" onClick={() => openWhatsapp(text())}>
           <MessageCircle />  {t("إرسال واتساب")}
         </Button>
-        <Button variant="info" className="flex-1" onClick={async () => (await shareText(text())) === "copied" && toast.success(t("تم نسخ التقرير"))}>
+        <Button
+          variant="info"
+          className="flex-1"
+          onClick={async () => {
+            const r = await shareText(text());
+            // Copied is not shared: say which one happened and show what is on the clipboard.
+            if (r === "copied") setSharePreview(text());
+            else if (r === "failed") toast.error(t("الجهاز ده مش بيفتح المشاركة ولا النسخ — علّم التقرير من الشاشة وانسخه بنفسك"));
+          }}
+        >
           <Share2 />  {t("مشاركة")}
         </Button>
       </div>
+      <Dialog open={!!sharePreview} onOpenChange={(o) => !o && setSharePreview(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("اتنسخ التقرير")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t("الجهاز ده مش بيفتح نافذة المشاركة، فالتقرير اتنسخ بالكامل — الصقه في واتساب أو أي تطبيق.")}
+          </p>
+          <textarea
+            readOnly
+            value={sharePreview ?? ""}
+            aria-label={t("التقرير المنسوخ")}
+            className="h-64 w-full rounded-xl border border-border bg-muted p-2 text-xs leading-relaxed"
+          />
+          <Button onClick={() => setSharePreview(null)}>{t("تمام")}</Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

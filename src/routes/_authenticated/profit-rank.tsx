@@ -1,0 +1,111 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { ChevronLeft, Trophy } from "lucide-react";
+import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
+import { usePendingInvoices } from "@/lib/pending";
+import { reportFromIso, type ReportRange } from "@/lib/accounting";
+import { profitRanking } from "@/lib/profit-rank";
+import { formatDate, formatMoney } from "@/lib/format";
+import { EmptyState, PageHeader } from "@/components/app/PageHeader";
+
+import { t } from "@/lib/i18n";
+
+const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
+
+export const Route = createFileRoute("/_authenticated/profit-rank")({
+  // from/to (YYYY-MM-DD) carry the exact period picked on the reports screen, so this list
+  // adds up to the number on the card that opened it — the same window, not a second rule.
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { kind?: "item" | "invoice" | undefined; range?: ReportRange | undefined; from?: string | undefined; to?: string | undefined } => {
+    const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const from = day(s["from"]);
+    const to = day(s["to"]);
+    const kind = s["kind"] === "invoice" ? ("invoice" as const) : s["kind"] === "item" ? ("item" as const) : undefined;
+    if (from && to) return { kind, range: "custom", from, to };
+    const r = s["range"];
+    return { kind, range: r === "today" || r === "month" || r === "all" ? r : undefined };
+  },
+  head: () => ({
+    meta: [
+      { title: "الأعلى ربحاً — المندوب" },
+      { name: "description", content: "كل الأصناف أو كل الفواتير مرتبة من الأعلى ربحاً، لنفس الفترة اللي على كارت التقارير." },
+      { property: "og:title", content: "الأعلى ربحاً — المندوب" },
+      { property: "og:description", content: "الأصناف والفواتير مرتبة من الأعلى ربحاً." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
+  loader: ({ context: { queryClient: qc }, deps }) =>
+    Promise.all([
+      qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))),
+      qc.ensureQueryData(productsQuery()),
+    ]),
+  component: ProfitRankPage,
+});
+
+function ProfitRankPage() {
+  const { kind, range, from, to } = Route.useSearch();
+  const which = kind ?? "item";
+  const rangeKey: ReportRange = range ?? "month";
+  const win = rangeKey === "custom" && from && to ? { from, to } : null;
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  // Unsent sales count here too, so the list adds up to the number on the card.
+  const pending = usePendingInvoices();
+  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  const { data: products } = useSuspenseQuery(productsQuery());
+
+  const rank = profitRanking(invoices, products, rangeKey, win);
+  const rows = which === "item" ? rank.items : rank.invoices;
+  const rangeLabel = win
+    ? win.from === win.to
+      ? t(formatDate(`${win.from}T00:00:00`))
+      : `${formatDate(`${win.from}T00:00:00`)} → ${formatDate(`${win.to}T00:00:00`)}`
+    : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
+
+  return (
+    <div>
+      <PageHeader back title={t(which === "item" ? "المنتج الأكثر ربحاً" : "الفاتورة الأكثر ربحاً")} />
+      <p className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-muted-foreground">
+        <Trophy className="size-4 shrink-0 text-success" />
+        <span>{t("مرتبة من الأعلى ربحاً — {p} ({n})", { p: rangeLabel, n: String(rows.length) })}</span>
+      </p>
+      <div className="mt-3 space-y-2">
+        {rows.length === 0 && <EmptyState>{t("لا مبيعات")}</EmptyState>}
+        {which === "item"
+          ? rank.items.map((r, i) => (
+              <Link
+                key={`${r.productId ?? r.name}-${i}`}
+                to="/products"
+                search={{ id: r.productId ?? undefined }}
+                className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+              >
+                <span className="w-6 shrink-0 text-center text-xs font-bold text-muted-foreground">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{r.name}</span>
+                  <span className="block text-xs text-muted-foreground">{t("{n} وحدة", { n: String(r.units) })}</span>
+                </span>
+                <span className={`shrink-0 text-sm font-bold ${r.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(r.profit)}</span>
+              </Link>
+            ))
+          : rank.invoices.map((r, i) => (
+              <Link
+                key={r.id}
+                to="/invoice/$id"
+                params={{ id: r.id }}
+                className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+              >
+                <span className="w-6 shrink-0 text-center text-xs font-bold text-muted-foreground">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{r.label}</span>
+                  <span className="block text-xs text-muted-foreground">{formatDate(r.day)}</span>
+                </span>
+                <span className={`shrink-0 text-sm font-bold ${r.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(r.profit)}</span>
+                <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
+              </Link>
+            ))}
+      </div>
+    </div>
+  );
+}

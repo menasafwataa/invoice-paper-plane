@@ -301,7 +301,8 @@ function PartiesPage() {
         settings.currency,
       ),
     );
-    if (r === "copied") toast.success(t("تم النسخ"));
+    if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
+    else if (r === "failed") toast.error(t("مش قادر أنسخ — علّم النص وانسخه بنفسك"));
   };
 
   const exportCsv = () =>

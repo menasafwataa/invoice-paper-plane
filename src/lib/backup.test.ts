@@ -17,6 +17,9 @@ const uploads: Array<{ path: string }> = [];
 const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
 // restore_backup_v2 arrives with a migration; until he runs it the function is missing.
 let v2Missing = false;
+// A page that dies mid-read (timeout, dropped connection) and a table this account does not have.
+let failingTable: string | null = null;
+let missingOnAccount: string | null = null;
 
 vi.mock("@/lib/backup.functions", () => ({
   listLegacyBackups: vi.fn(async () => {
@@ -31,7 +34,14 @@ vi.mock("@/integrations/supabase/client", () => {
     auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } }, error: null }) },
     from: (t: string) => ({
       select: () => ({
-        order: () => ({ range: async () => ({ data: rows(t), error: null }) }),
+        order: () => ({
+          range: async () => {
+            // A dropped page: the whole backup has to stop, not carry on short a table.
+            if (failingTable === t) throw new Error("canceling statement due to statement timeout");
+            if (missingOnAccount === t) return { data: null, error: { message: `relation "public.${t}" does not exist` } };
+            return { data: rows(t), error: null };
+          },
+        }),
         limit: async () => ({ data: rows(t), error: null }),
         maybeSingle: async () => ({ data: { store_name: "x", currency_code: "EGP", app_pin_hash: "hash" }, error: null }),
       }),
@@ -67,13 +77,15 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: client };
 });
 
-import { backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup } from "./backup";
+import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, skippedTablesWarning } from "./backup";
 
 describe("backup in the app", () => {
   beforeEach(() => {
     uploads.length = 0;
     rpcs.length = 0;
     v2Missing = false;
+    failingTable = null;
+    missingOnAccount = null;
   });
 
   it("builds the file with every table and the settings, and never uploads it", async () => {
@@ -101,6 +113,24 @@ describe("backup in the app", () => {
     // What the share sheet sends is exactly what a restore reads back.
     const back = (await readBackupFile(file)) as { products: unknown[] };
     expect(back["products"]).toEqual([{ id: "p1", name: "صنف" }]);
+  });
+
+  it("stops instead of writing a file when a page cannot be read", async () => {
+    failingTable = "invoice_items";
+    await expect(backupFile()).rejects.toBeInstanceOf(BackupIncompleteError);
+    // The table it stopped at is in the error, so the screen can say which one.
+    await expect(backupFile()).rejects.toThrow(/invoice_items/);
+    expect(uploads).toHaveLength(0);
+  });
+
+  it("skips a table the account does not have and names it on the screen", async () => {
+    missingOnAccount = "cheques";
+    const { file, skipped } = await backupFile();
+    expect(skipped).toEqual(["cheques"]);
+    expect(file.size).toBeGreaterThan(0);
+    // The words the screen shows carry the table name; nothing is skipped silently.
+    expect(skippedTablesWarning(skipped)).toContain("cheques");
+    expect(skippedTablesWarning([])).toBeNull();
   });
 
   it("reads a plain json backup the user picked, and refuses rubbish", async () => {

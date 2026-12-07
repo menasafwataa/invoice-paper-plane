@@ -76,8 +76,8 @@ function ProfitsLoaded() {
       let invProfit = 0;
       for (const it of inv.invoice_items ?? []) {
         // No recorded cost: the sale is not profit, so the line is left out and counted.
-        if (!lineHasCost(it, costMap)) { uncosted++; continue; }
-        const cost = lineCost(it, costMap);
+        if (!lineHasCost(it)) { uncosted++; continue; }
+        const cost = lineCost(it);
         const lineProfit = Number(it.total) - Number(it.qty) * cost;
         invProfit += lineProfit;
         const cur = byItem.get(it.product_name) ?? { sold: 0, profit: 0 };

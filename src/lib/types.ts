@@ -134,6 +134,8 @@ export interface Invoice {
   extra_total?: number | null;
   total: number;
   paid_amount: number;
+  /** How the paid amount was split across methods. Breakdown only — never a second figure. */
+  paid_parts?: PaidPart[] | null;
   notes: string | null;
   stock_applied: boolean;
   /** For returns: the invoice being returned. */
@@ -249,7 +251,19 @@ export interface Payment {
   method?: string | null;
   /** Cheque number or transfer reference, when the method has one. */
   reference?: string | null;
+  /**
+   * The voucher this row is a part of. A collection paid cash + InstaPay + wallet is three rows
+   * sharing one group_id, so it prints, edits and deletes as one receipt. Null = a whole voucher.
+   */
+  group_id?: string | null;
   created_by?: string;
+}
+
+/** One method's share of an invoice's paid amount. The money itself lives in paid_amount. */
+export interface PaidPart {
+  method: string;
+  amount: number;
+  reference?: string | null;
 }
 
 /** A customer's cheque: money later, not money now. Only «محصل» reaches the customer's balance. */

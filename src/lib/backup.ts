@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
+import { t } from "@/lib/i18n";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -128,6 +129,16 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
 
   backup["_meta"] = { exported_at: new Date().toISOString(), version: 4, skipped };
   return backup;
+}
+
+/**
+ * The line the backup screen shows after a file with skipped tables was shared, or null when every
+ * table made it in. Kept here, next to the file it describes, so the words and the reason cannot
+ * drift apart.
+ */
+export function skippedTablesWarning(skipped: string[]): string | null {
+  if (skipped.length === 0) return null;
+  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
 }
 
 function backupName(when = new Date()): string {

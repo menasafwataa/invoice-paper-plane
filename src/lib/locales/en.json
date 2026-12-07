@@ -377,6 +377,8 @@
   "نقدي": "Cash",
   "نقدي أو آجل": "Cash or credit",
   "نقدي محصّل": "Cash Collected",
+  "إجمالي المحصّل من العملاء": "Total collected from customers",
+  "سندات قبض من العملاء": "Customer receipt vouchers",
   "نوع التسعير الافتراضي": "Default Pricing Type",
   "نوع العملة": "Currency Type",
   "هذا البريد مسجل بالفعل — سجّل الدخول": "This email is already registered — Log in",

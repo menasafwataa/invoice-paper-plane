@@ -1471,6 +1471,22 @@ export async function fillMissingLineCosts(): Promise<number> {
   return Number(data) || 0;
 }
 
+/**
+ * One bounded round of the cost backfill. Returns what it fixed, how many sale lines still have no
+ * cost, and how many of those have nothing to take a cost from (no purchase, no cost on the card).
+ */
+export async function fillMissingLineCostsBatch(limit = 2000): Promise<{ fixed: number; remaining: number; stuck: number }> {
+  const rpc = callRpc;
+  const { data, error } = await rpc("fill_missing_line_costs_batch", { p_limit: limit });
+  if (error) throw new Error(error.message ?? "error");
+  const answer = (data ?? {}) as { fixed?: number; remaining?: number; stuck?: number };
+  return {
+    fixed: Number(answer.fixed) || 0,
+    remaining: Number(answer.remaining) || 0,
+    stuck: Number(answer.stuck) || 0,
+  };
+}
+
 /** What a restore would do, before it deletes anything. */
 export async function restorePreview(
   payload: unknown,

@@ -56,7 +56,7 @@ import {
   displayedBalance,
   lastPartyNetPrices,
   lastPartyPrices,
-  lineCost,
+  liveLineCost,
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -390,8 +390,10 @@ function NewInvoice() {
         price: Number(i.price),
         discount: Number(i.discount) || 0,
         unit_factor: Number(i.unit_factor) || 1,
-        // The cost this line was saved with: editing it must not re-price an old month.
-        unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : null,
+        // The cost this line was saved with: editing it must not re-price an old month. When the
+        // line has none yet, the item's cost at this moment is frozen onto it here — the only
+        // moment the card cost may touch a sale, because the sale is being written right now.
+        unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
     if (source) {
@@ -411,7 +413,7 @@ function NewInvoice() {
             discount: Number(i.discount) || 0,
             unit_factor: factor,
             // The cost the sale was saved with, so the return takes back exactly the profit it made.
-            unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : null,
+            unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, factor),
             total: 0,
           };
         })
@@ -979,6 +981,16 @@ function NewInvoice() {
     () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
     [products],
   );
+
+  /**
+   * The cost frozen onto a sale line at the moment it is saved: the item's cost today, scaled to the
+   * unit being sold. It is written into the line and never recalculated, so changing a purchase
+   * price afterwards cannot move this sale's profit or any report that reads it.
+   */
+  const freezeCost = (productId: string | null | undefined, factor?: number | null) => {
+    const c = (costByProduct.get(productId ?? "") ?? 0) * (Number(factor) || 1);
+    return c > 0 ? round2(c) : null;
+  };
 
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
@@ -1770,7 +1782,7 @@ function NewInvoice() {
             const costWarn = isSale
               ? priceVsCost(
                   Number(it.price) || 0,
-                  lineCost(it, costByProduct),
+                  liveLineCost(it, costByProduct),
                   Number(it.discount) || 0,
                 )
               : null;
@@ -1939,7 +1951,7 @@ function NewInvoice() {
                       setPrice(idx, v);
                       const warn = priceVsCost(
                         v,
-                        lineCost(it, costByProduct),
+                        liveLineCost(it, costByProduct),
                         Number(it.discount) || 0,
                       );
                       if (warn) {

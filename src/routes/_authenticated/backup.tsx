@@ -13,6 +13,7 @@ import {
   readLocalBackup,
   restoreBackup,
   saveLocalBackup,
+  skippedTablesWarning,
   type BackupCopy,
 } from "@/lib/backup";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
@@ -107,9 +108,8 @@ function BackupPage() {
         toast.success(t("تم تجهيز النسخة"));
         // A table this account does not have is left out of the file. That is said here, loudly,
         // instead of being left in _meta where nobody reads it.
-        if (skipped.length > 0) {
-          toast.warning(t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") }), { duration: 12_000 });
-        }
+        const warning = skippedTablesWarning(skipped);
+        if (warning) toast.warning(warning, { duration: 12_000 });
       }
     } catch {
       setSaving(false);
@@ -192,12 +192,15 @@ function BackupPage() {
   const sendToDriveNow = async () => {
     setBusy("drive");
     try {
-      const { file } = await backupFile();
+      const { file, skipped } = await backupFile();
       await saveLocalBackup(file);
       await uploadToDrive(file);
       const now = new Date().toISOString();
       localStorage.setItem(driveKey, now);
       setLastDrive(now);
+      // The same words the share button uses: a copy on Drive that is missing a table says so.
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
       await refresh(true);
       toast.success(t("تم رفع النسخة على درايف"));
     } catch {
