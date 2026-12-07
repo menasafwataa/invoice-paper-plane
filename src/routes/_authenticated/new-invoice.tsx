@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -31,6 +31,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
+import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
 import {
   customerCreditStatus,
   fetchPurchaseLines,
@@ -102,7 +103,13 @@ import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
 import { Calculator } from "@/components/app/Calculator";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { BarcodeScanner } from "@/components/app/BarcodeScanner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -517,6 +524,11 @@ function NewInvoice() {
     setItems((current) => (current.length ? current : lines));
     setPartyName((current) => current || ordering.customer_name || "");
     setPartyId((current) => current ?? ordering.customer_id ?? null);
+    // Nothing was typed here: a draft the order filled is not an edit he can lose by leaving.
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+    }, 0);
+    return () => clearTimeout(settle);
   }, [ordering, products]);
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -623,6 +635,153 @@ function NewInvoice() {
       reference: p.reference ?? "",
     })),
   );
+
+  /**
+   * Leaving with unsaved work.
+   *
+   * The form is plain state: the moment this screen unmounts, everything typed into it is gone —
+   * and the back arrow, the Android back gesture and any link out all did it without asking. Two
+   * things stand in the way now. A question before leaving while the form differs from the invoice
+   * as it was loaded, and a copy of the edit kept on the device under the invoice id, so an exit
+   * that gets past the question still costs nothing: reopening the invoice brings the edit back.
+   */
+  const [draftNotice, setDraftNotice] = useState(false);
+  const cleanSnapshot = useRef<string | null>(null);
+  const leavingAfterSave = useRef(false);
+  const savedOk = useRef(false);
+  const mountedRef = useRef(true);
+  const snapshotOf = () =>
+    JSON.stringify({
+      items: items.map((it) => [
+        it.product_id,
+        it.product_name,
+        it.unit,
+        it.qty,
+        it.price,
+        it.discount,
+        it.unit_factor,
+        it.total,
+      ]),
+      partyName,
+      partyId,
+      saleKind,
+      purchaseKind,
+      method,
+      discount,
+      discountPct,
+      extras,
+      paid,
+      paidSplit,
+      notes,
+      invDate,
+      warehouseId,
+      noParty,
+    });
+  const snapshotRef = useRef(snapshotOf);
+  snapshotRef.current = snapshotOf;
+  const dirtyRef = useRef(false);
+  dirtyRef.current =
+    cleanSnapshot.current !== null && snapshotRef.current() !== cleanSnapshot.current;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // The invoice as it stands, then the kept edit laid over it — in that order, so the snapshot the
+  // guard compares against is the invoice as saved and a restored edit still counts as unsaved work.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+      const kept = edit ? readInvoiceDraft(edit) : null;
+      if (!kept) return;
+      setItems(kept.items);
+      setPartyName(kept.partyName);
+      setPartyId(kept.partyId);
+      setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
+      setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
+      setMethod(kept.method as Method);
+      setDiscount(kept.discount);
+      setDiscountPct(kept.discountPct);
+      setExtras(kept.extras);
+      setPaid(kept.paid);
+      setPaidSplit(kept.paidSplit);
+      setNotes(kept.notes);
+      if (kept.invDate) setInvDate(kept.invDate);
+      setWarehouseId(kept.warehouseId);
+      setNoParty(kept.noParty);
+      setDraftNotice(true);
+    }, 0);
+    return () => clearTimeout(settle);
+  }, [edit]);
+
+  // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
+  useEffect(() => {
+    if (!edit || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    const timer = setTimeout(() => {
+      writeInvoiceDraft({
+        version: 1,
+        invoiceId: edit,
+        savedAt: Date.now(),
+        items,
+        partyName,
+        partyId,
+        saleKind,
+        purchaseKind,
+        method,
+        discount,
+        discountPct,
+        extras,
+        paid,
+        paidSplit,
+        notes,
+        invDate,
+        warehouseId,
+        noParty,
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [
+    edit,
+    items,
+    partyName,
+    partyId,
+    saleKind,
+    purchaseKind,
+    method,
+    discount,
+    discountPct,
+    extras,
+    paid,
+    paidSplit,
+    notes,
+    invDate,
+    warehouseId,
+    noParty,
+  ]);
+
+  /**
+   * A way out that costs nothing: the invoice is written, so there is nothing to ask about and no
+   * kept edit left behind.
+   */
+  const beforeLeaveSaved = () => {
+    if (edit) clearInvoiceDraft(edit);
+    savedOk.current = true;
+    leavingAfterSave.current = true;
+  };
+
+  // The question itself. shouldBlockFn is asked for every way out — the header arrow, the Android
+  // back gesture, an in-app link — and enableBeforeUnload covers closing the browser tab.
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirtyRef.current && !leavingAfterSave.current,
+    enableBeforeUnload: () => dirtyRef.current && !leavingAfterSave.current,
+    withResolver: true,
+  });
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
   const maxExtra =
     !editing && !isReturnType && !cashMode && selected ? Math.max(round2(balance), 0) : 0;
@@ -1100,6 +1259,7 @@ function NewInvoice() {
     const uid = await currentUserId();
     if (!uid) return false;
     enqueueInvoice(uid, a.payload, a.items, Date.now(), a.extra, saveKey.current);
+    beforeLeaveSaved();
     navigate({ to: "/invoices" });
     return true;
   };
@@ -1280,6 +1440,7 @@ function NewInvoice() {
   }, [lookupQuery, products]);
 
   const save = async () => {
+    savedOk.current = false;
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
@@ -1456,6 +1617,7 @@ function NewInvoice() {
           toast.success(
             t("لا يوجد اتصال — التعديل محفوظ على الجهاز وسيُرسل تلقائياً عند عودة الإنترنت"),
           );
+          beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
           return;
         }
@@ -1480,6 +1642,7 @@ function NewInvoice() {
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
+          beforeLeaveSaved();
           navigate({ to: "/invoices" });
           return;
         }
@@ -1523,7 +1686,10 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
       }));
-      qc.setQueryData(["invoice", inv.id], { ...inv, invoice_items: savedLines } as unknown as Invoice);
+      qc.setQueryData(["invoice", inv.id], {
+        ...inv,
+        invoice_items: savedLines,
+      } as unknown as Invoice);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
@@ -1572,6 +1738,7 @@ function NewInvoice() {
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
+      beforeLeaveSaved();
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
@@ -1589,6 +1756,33 @@ function NewInvoice() {
     } finally {
       setSaving(false);
     }
+  };
+
+  /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
+  const leaveSaving = async () => {
+    leavingAfterSave.current = true;
+    await save();
+    if (mountedRef.current && !savedOk.current) {
+      leavingAfterSave.current = false;
+      blocker.reset?.();
+    }
+  };
+
+  /** «تجاهل التعديلات» in the question: throw the edit away and go where he was going. */
+  const discardAndLeave = () => {
+    if (edit) clearInvoiceDraft(edit);
+    setDraftNotice(false);
+    leavingAfterSave.current = true;
+    blocker.proceed?.();
+  };
+
+  /** «تجاهل التعديلات» on the bar: the invoice as saved, without the restored edit. */
+  const discardKeptEdit = () => {
+    if (!edit) return;
+    clearInvoiceDraft(edit);
+    setDraftNotice(false);
+    beforeLeaveSaved();
+    navigate({ to: "/invoice/$id", params: { id: edit } });
   };
 
   const selectParty = (p: Party) => {
@@ -1651,6 +1845,19 @@ function NewInvoice() {
                 : INVOICE_TYPE_LABELS[type]
         }
       />
+
+      {draftNotice && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          <span>{t("رجّعنا التعديلات اللي كانت مفتوحة على الفاتورة دي — لسه ما اتحفظتش")}</span>
+          <button
+            type="button"
+            className="shrink-0 rounded-lg border border-warning/60 px-2 py-1"
+            onClick={discardKeptEdit}
+          >
+            {t("تجاهلها")}
+          </button>
+        </div>
+      )}
 
       {priceCopyAt !== undefined && (
         <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
@@ -2844,6 +3051,37 @@ function NewInvoice() {
               navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } });
             }}
           />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={blocker.status === "blocked"}>
+        <DialogContent
+          dir="rtl"
+          className="w-[calc(100%-2rem)] max-w-[23.5rem] gap-3 rounded-2xl"
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="text-start text-base font-bold">
+              {t("تحفظ التغييرات؟")}
+            </DialogTitle>
+            <DialogDescription className="text-start text-sm leading-6 text-muted-foreground">
+              {t(
+                "فيه تعديلات على الفاتورة دي لسه ما اتحفظتش. لو خرجت، التعديل هيفضل محفوظ على الجهاز وهترجعله لما تفتح الفاتورة تاني.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Button className="h-11" onClick={() => void leaveSaving()}>
+              {t("حفظ")}
+            </Button>
+            <Button variant="outline" className="h-11" onClick={discardAndLeave}>
+              {t("تجاهل التعديلات")}
+            </Button>
+            <Button variant="ghost" className="h-11" onClick={() => blocker.reset?.()}>
+              {t("رجوع")}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
