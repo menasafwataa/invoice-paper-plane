@@ -16,6 +16,7 @@ import {
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
   NeedsConnectionError,
+  isNetworkFailure,
   withDeadline,
 } from "./offline-errors";
 import { belowCostLines } from "./accounting";
@@ -1245,7 +1246,10 @@ export const invoiceQuery = (id: string) =>
         if (live === undefined) throw await notHere();
         return live;
       } catch (e) {
-        if (isOfflineNow()) throw await notHere();
+        // A phone can say it is online while nothing goes through — a street, a Wi-Fi with no
+        // internet. That is not a server answer, and the invoice screen must say which invoice is
+        // missing instead of a page about the connection: this screen's own notice offers the retry.
+        if (isOfflineNow() || isNetworkFailure(e)) throw await notHere();
         throw e;
       }
     },

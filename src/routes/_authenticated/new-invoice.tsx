@@ -1483,6 +1483,15 @@ function NewInvoice() {
       } catch {
         toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
       }
+      // The invoice is on the device the moment it is saved. The screen that opens next reads this
+      // key, and without it a just-created invoice asks the server for its own lines and dies on a
+      // connection that is not there — the invoice he made a second ago, refusing to open.
+      // The lines go with it: a header with a total and no items prints as a real, empty invoice.
+      const savedLines = items.map((it) => ({
+        ...it,
+        total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+      }));
+      qc.setQueryData(["invoice", inv.id], { ...inv, invoice_items: savedLines } as unknown as Invoice);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
