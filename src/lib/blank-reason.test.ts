@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NeedsConnectionError, blankReason, errorDetail } from "@/lib/offline-errors";
+import { NeedsConnectionError, blankReason, errorDetail, isThenable } from "@/lib/offline-errors";
 
 /**
  * An online person must never be told their network is gone because one list ran slow. That
@@ -41,5 +41,18 @@ describe("errorDetail", () => {
   });
   it("stays short enough for a phone", () => {
     expect(errorDetail({ message: "x".repeat(400) }).length).toBeLessThanOrEqual(241);
+  });
+});
+
+describe("a suspension is not a failure", () => {
+  it("recognises the promise React throws to suspend", () => {
+    expect(isThenable(Promise.resolve())).toBe(true);
+    expect(blankReason(Promise.resolve(), true)).toBe("loading");
+  });
+  it("never treats a real error as loading", () => {
+    expect(isThenable(new Error("boom"))).toBe(false);
+    expect(blankReason(new Error("boom"), true)).toBe("other");
+    expect(blankReason(new NeedsConnectionError(), true)).toBe("not-on-device");
+    expect(blankReason(new Error("x"), false)).toBe("offline");
   });
 });
