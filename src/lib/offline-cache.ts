@@ -583,11 +583,22 @@ export function subscribeServedCopies(listener: () => void): () => void {
   };
 }
 
-/** The copies on screen now, oldest first. */
+/** The copies on screen now, oldest first.
+ *
+ * The array is cached and rebuilt only when the set changes. useSyncExternalStore reads this once
+ * during render and again after every commit, and compares the two by identity: a new array each
+ * time is an infinite re-render. That is React's «Maximum update depth exceeded» — the screen that
+ * converts an order into an invoice died on it the moment it asked whether its prices were the
+ * device's copy.
+ */
+let servedCopiesList: ServedCopy[] | null = null;
+
 export function servedCopiesSnapshot(): ServedCopy[] {
-  return [...servedCopies.entries()]
+  if (servedCopiesList) return servedCopiesList;
+  servedCopiesList = [...servedCopies.entries()]
     .map(([key, savedAt]) => ({ key, savedAt }))
     .sort((a, b) => a.savedAt - b.savedAt);
+  return servedCopiesList;
 }
 
 export function markServedFromDevice(key: string, savedAt: number): void {
@@ -597,6 +608,7 @@ export function markServedFromDevice(key: string, savedAt: number): void {
 /** Forgets every copy marked as served. For tests: the record is process-wide on purpose. */
 export function resetServedCopies(): void {
   servedCopies.clear();
+  servedCopiesList = null;
   notifyServed();
 }
 
@@ -613,11 +625,15 @@ export function servedSavedAt(key: string): number | undefined {
 function markServed(key: string, savedAt: number): void {
   if (servedCopies.get(key) === savedAt) return;
   servedCopies.set(key, savedAt);
+  servedCopiesList = null;
   notifyServed();
 }
 
 function clearServed(key: string): void {
-  if (servedCopies.delete(key)) notifyServed();
+  if (servedCopies.delete(key)) {
+    servedCopiesList = null;
+    notifyServed();
+  }
 }
 
 /* ---- lists the device has nothing for ---- */
