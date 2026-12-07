@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -77,6 +77,7 @@ import {
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
+  EMPTY_SETTINGS,
   formatStockQty,
   hasUnit2,
   invoiceExtras,
@@ -189,16 +190,19 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
             .catch(() => null)
         : Promise.resolve(null),
       qc.ensureQueryData(productsQuery()),
-      qc.ensureQueryData(promotionsQuery()),
-      qc.ensureQueryData(partiesQuery("customers")),
-      qc.ensureQueryData(partiesQuery("suppliers")),
+      // Best effort, all of them: a list the phone has not downloaded yet must cost that list, not
+      // the screen. An unguarded ensureQueryData here rejects the whole loader, and the route's
+      // error boundary then draws «تعذر تحميل الصفحة» for a draft that only lacked promotions.
+      qc.ensureQueryData(promotionsQuery()).catch(() => null),
+      qc.ensureQueryData(partiesQuery("customers")).catch(() => null),
+      qc.ensureQueryData(partiesQuery("suppliers")).catch(() => null),
       // The history is not what a draft is made of: the order, its lines, the items and the
       // customer are. A cold fetch of ten thousand invoices used to hold the whole screen, and
       // when it missed its deadline the draft never drew at all. Best effort, like the two below.
       qc.ensureQueryData(invoicesQuery()).catch(() => null),
       qc.ensureQueryData(paymentsQuery()).catch(() => null),
-      qc.ensureQueryData(settingsQuery()),
-      qc.ensureQueryData(quotationsQuery()),
+      qc.ensureQueryData(settingsQuery()).catch(() => null),
+      qc.ensureQueryData(quotationsQuery()).catch(() => null),
       qc.ensureQueryData(warehousesQuery()).catch(() => []),
       qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
@@ -260,9 +264,10 @@ function NewInvoiceGate() {
       </div>
     );
   }
-  // A suspension is not a failure: the draft's lists are still arriving. Without this the thrown
-  // promise reached the route's error boundary, which drew «تعذر تحميل الصفحة» for a screen that
-  // was only fetching — the screen that converts an order died on the tap because of it.
+  // A suspension is not a failure: the items are still arriving. Without this the thrown promise
+  // reached the route's error boundary, which drew «تعذر تحميل الصفحة» for a screen that was only
+  // fetching — the screen that converts an order died on the tap because of it. The draft's other
+  // lists no longer suspend, so this covers the items alone.
   return (
     <Suspense
       fallback={
@@ -283,18 +288,26 @@ function NewInvoice() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const products = useProductsWithPending();
-  const { data: promos } = useSuspenseQuery(promotionsQuery());
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  // None of the draft's lists suspends. A phone that has not finished downloading them yet is a
+  // phone that has to open the draft anyway: the customer name, the items and the paper are made
+  // from what is here, and an empty promotion or quotation list costs a suggestion, not the screen.
+  // Suspending on them is what turned a missing device copy into «تعذر تحميل الصفحة» on the tap
+  // that converts an order.
+  const { data: promos = [] } = useQuery(promotionsQuery());
+  const { data: customers = [] } = useQuery(partiesQuery("customers"));
+  const { data: suppliers = [] } = useQuery(partiesQuery("suppliers"));
   // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
   // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
   const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
   const invoices = invoiceRows ?? [];
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: quotations } = useSuspenseQuery(quotationsQuery());
+  // A draft with no settings still has to print a paper: the empty set keeps the currency and the
+  // global price mode, which is what a shop that never changed its settings would have anyway.
+  const { data: storedSettings } = useQuery(settingsQuery());
+  const settings = storedSettings ?? EMPTY_SETTINGS;
+  const { data: quotations = [] } = useQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.
   const warehouses = useWarehousesWithPending();
-  const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: team } = useQuery(teamQuery());
 
   const isQuote = kind === "quote";
   const isSale = kind === "sale" || isQuote;

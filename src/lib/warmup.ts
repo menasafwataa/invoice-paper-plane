@@ -111,7 +111,13 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
-const WARMED_KEY = "mandoob-warm:v1";
+/**
+ * v2: v1 recorded a run that had left the heavy downloads for a better connection as a filled
+ * phone, so every device that ran it is holding a mark that is not true. A new key costs those
+ * devices one walk of the light steps and gives them back the truth — and the card with the button
+ * that downloads the rest.
+ */
+const WARMED_KEY = "mandoob-warm:v2";
 
 /**
  * A connection the phone should not be asked to carry a big download over.
@@ -234,9 +240,11 @@ export async function startWarmUp(
     }
     setState({ ...state, done: i + 1 });
   }
-  // A run that lost a list is not a finished run. Remembering it as one is how a phone ends up
-  // with an empty app and a fresh "last updated" line: the next start would never try again.
-  if (failed === 0) markWarmed(userId);
+  // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
+  // for a better connection. Remembering either as finished is how a phone ends up with an empty app
+  // and a fresh "last updated" line: the next start would never try again, and the copy on the
+  // device sits at the hour of that run for good. Deferred counts, not only failed.
+  if (failed === 0 && deferred === 0) markWarmed(userId);
   setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));

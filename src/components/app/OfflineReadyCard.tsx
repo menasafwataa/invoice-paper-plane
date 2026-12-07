@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLastSyncedAt, useOnlineNow } from "@/lib/offline-status";
-import { startWarmUp, useWarmState } from "@/lib/warmup";
+import { needsWarmUp, startWarmUp, useWarmState } from "@/lib/warmup";
 
 /**
  * The one place that says whether the phone actually holds the data, and when it last did.
@@ -22,7 +22,12 @@ export function OfflineReadyCard() {
 
   const never = lastSynced === 0;
   const stale = !never && Date.now() - lastSynced > 24 * 60 * 60 * 1000;
-  if (!warm.running && !never && !stale) return null;
+  // A run that left the heavy lists for a better connection, or lost one, did not fill the phone.
+  // Saying nothing about it is how the copy sits at the hour of that run while every screen looks
+  // fresh. needsWarmUp is the memory of it: such a run no longer marks the phone filled, so this
+  // card keeps saying so, with the button that runs the whole thing again.
+  const incomplete = !warm.running && needsWarmUp(user.id);
+  if (!warm.running && !never && !stale && !incomplete) return null;
 
   const pct = warm.total > 0 ? Math.round((warm.done / warm.total) * 100) : 0;
   const busy = warm.running;
@@ -42,16 +47,24 @@ export function OfflineReadyCard() {
                 })
               : never
                 ? t("البيانات لسه مش على الموبايل")
-                : t("آخر تحديث من السيرفر: {d}", {
-                    d: formatDateTime(new Date(lastSynced).toISOString()),
-                  })}
+                : incomplete
+                  ? warm.deferred + warm.failed > 0
+                    ? t("نزول البيانات لسه ناقص — {n} خطوة مستنية الشبكة تبقى أحسن", {
+                        n: String(warm.deferred + warm.failed),
+                      })
+                    : t("نزول البيانات لسه ناقص")
+                  : t("آخر تحديث من السيرفر: {d}", {
+                      d: formatDateTime(new Date(lastSynced).toISOString()),
+                    })}
           </p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             {busy
               ? t(warm.label || "بيبدأ")
               : never
                 ? t("نزّلها مرة واحدة وأنت متصل، وبعدها التطبيق يفتح من غير نت.")
-                : t("نزّلها تاني عشان تبقى أحدث نسخة على الموبايل.")}
+                : incomplete
+                  ? t("دوس تحديث عشان يكمّل الباقي — هيحتاج نت أقوى شوية.")
+                  : t("نزّلها تاني عشان تبقى أحدث نسخة على الموبايل.")}
           </p>
           {busy && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
