@@ -121,9 +121,11 @@ export async function withDeadlineAbort<T>(
  * something else failed. Telling an online person their network is gone is the worst of the three —
  * it sends them to fix a connection that is fine.
  */
-export type BlankReason = "offline" | "not-on-device" | "other";
+export type BlankReason = "loading" | "offline" | "not-on-device" | "other";
 
 export function blankReason(e: unknown, online: boolean = isOnline()): BlankReason {
+  // A suspension is not a failure: it is a screen still fetching. Anything else keeps its meaning.
+  if (isThenable(e)) return "loading";
   if (!online) return "offline";
   if (e instanceof NeedsConnectionError) return "not-on-device";
   const err = e as { code?: string | null; message?: string } | null;
@@ -149,4 +151,13 @@ export function errorDetail(e: unknown): string {
   const head = named && message ? `${named}: ${message}` : base;
   const text = [head, code ? `(${code})` : ""].filter(Boolean).join(" ");
   return text.length > 240 ? `${text.slice(0, 240)}…` : text;
+}
+
+/** React suspends by throwing the promise itself, not an Error: it has no message and no code. */
+export function isThenable(e: unknown): boolean {
+  return (
+    !!e &&
+    (typeof e === "object" || typeof e === "function") &&
+    typeof (e as { then?: unknown }).then === "function"
+  );
 }

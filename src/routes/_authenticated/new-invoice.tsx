@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Calculator as CalculatorIcon,
@@ -260,7 +260,22 @@ function NewInvoiceGate() {
       </div>
     );
   }
-  return <NewInvoice key={id ?? order ?? "new"} />;
+  // A suspension is not a failure: the draft's lists are still arriving. Without this the thrown
+  // promise reached the route's error boundary, which drew «تعذر تحميل الصفحة» for a screen that
+  // was only fetching — the screen that converts an order died on the tap because of it.
+  return (
+    <Suspense
+      fallback={
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("بنجهّز الفاتورة…")}
+          </div>
+        </div>
+      }
+    >
+      <NewInvoice key={id ?? order ?? "new"} />
+    </Suspense>
+  );
 }
 
 function NewInvoice() {
