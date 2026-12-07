@@ -67,6 +67,7 @@ import {
   formatStockQty,
   hasUnit2,
   invoiceExtras,
+  isStopped,
   type ExtraCharge,
   type Invoice,
   type InvoiceItem,
@@ -577,8 +578,10 @@ function NewInvoice() {
     ? products
         .filter(
           (p) =>
-            `${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) ||
-            nameKey(p.name).includes(nameKey(ps)),
+            // الأصناف الموقوفة مش بتتعرض للبيع. الاسم بالظبط تحت بيفضل يلاقيها عشان تعديل فاتورة قديمة.
+            !isStopped(p) &&
+            (`${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) ||
+              nameKey(p.name).includes(nameKey(ps))),
         )
         .slice(0, 8)
     : [];
@@ -1152,6 +1155,7 @@ function NewInvoice() {
     if (words.join(" ").length < 2) return [] as Product[];
     return products
       .filter((p) => {
+        if (isStopped(p)) return false;
         const key = nameKey(p.name);
         return key.includes(words.join(" ")) || words.every((w) => key.includes(w));
       })
@@ -2062,7 +2066,7 @@ function NewInvoice() {
           open={voiceOpen}
           onOpenChange={setVoiceOpen}
           parties={parties.map((p) => ({ id: p.id, name: p.name }))}
-          products={products.map((p) => ({ id: p.id, name: p.name }))}
+          products={products.filter((p) => !isStopped(p)).map((p) => ({ id: p.id, name: p.name }))}
           onApply={applyVoice}
         />
       )}

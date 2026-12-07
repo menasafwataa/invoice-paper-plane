@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStock, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts } from "./pending";
+import { applyPendingStops, applyPendingStock, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -64,5 +64,25 @@ describe("pending invoices overlay", () => {
   it("leaves the list untouched when nothing is queued", () => {
     const server = [{ id: "p1", name: "شاي" }] as unknown as Product[];
     expect(mergePendingProducts(server, [])).toBe(server);
+  });
+});
+
+describe("stopping an item on the device", () => {
+  const products = [{ id: "p1", name: "صنف", stopped_at: null }, { id: "p2", name: "تاني", stopped_at: null }] as unknown as Product[];
+  const stop = (id: string, stoppedAt: string | null) => [{ op: "product_stop", args: { id, stoppedAt } }] as unknown as QueuedWrite[];
+
+  it("shows the item as stopped before the write reaches the server", () => {
+    const out = applyPendingStops(products, pendingStops(stop("p1", "2026-12-07T01:00:00.000Z")));
+    expect(out[0]!.stopped_at).toBe("2026-12-07T01:00:00.000Z");
+    expect(out[1]!.stopped_at).toBeNull();
+  });
+
+  it("the newest stop or restore wins", () => {
+    const both = [...stop("p1", "2026-12-07T01:00:00.000Z"), ...stop("p1", null)] as unknown as QueuedWrite[];
+    expect(applyPendingStops(products, pendingStops(both))[0]!.stopped_at).toBeNull();
+  });
+
+  it("leaves the list alone when nothing is waiting", () => {
+    expect(applyPendingStops(products, pendingStops([]))).toBe(products);
   });
 });

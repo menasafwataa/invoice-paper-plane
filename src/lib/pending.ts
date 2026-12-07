@@ -247,34 +247,35 @@ export function mergePendingProducts(products: Product[], pending: PendingProduc
   return [...pending.filter((p) => !known.has(p.id)), ...out];
 }
 
+/**
+ * إيقاف صنف أو رجوعه، لسه على الجهاز: لكل صنف آخر كتابة اتسجّلت، عشان آخر قرار هو اللي يظهر.
+ */
+export function pendingStops(writes: QueuedWrite[]): Map<string, string | null> {
+  const m = new Map<string, string | null>();
+  for (const w of writes) if (w.op === "product_stop") m.set(w.args.id, w.args.stoppedAt);
+  return m;
+}
+
+/** The list shows a stop (or a restore) that is still waiting on the device the same way it will once it lands. */
+export function applyPendingStops(products: Product[], stops: Map<string, string | null>): Product[] {
+  if (stops.size === 0) return products;
+  return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
+}
+
 /** The queued item writes of the signed-in user; updates when the queue changes. */
 export function usePendingProducts(): PendingProduct[] {
-  const [uid, setUid] = useState<string | null>(null);
-  const [writes, setWrites] = useState<QueuedWrite[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void currentUserId().then((id) => {
-      if (alive) setUid(id);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!uid) return undefined;
-    const read = () => setWrites(readWrites(uid));
-    read();
-    window.addEventListener("oqueue-change", read);
-    return () => window.removeEventListener("oqueue-change", read);
-  }, [uid]);
+  const writes = useQueuedWrites();
   return useMemo(() => pendingAsProducts(writes), [writes]);
 }
 
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const pending = usePendingInvoices();
-  const pendingProducts = usePendingProducts();
-  return useMemo(() => mergePendingProducts(applyPendingStock(data, pending), pendingProducts), [data, pending, pendingProducts]);
+  const writes = useQueuedWrites();
+  return useMemo(
+    () => applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+    [data, pending, writes],
+  );
 }
 
 /** Remove a queued invoice the user no longer wants to send. */

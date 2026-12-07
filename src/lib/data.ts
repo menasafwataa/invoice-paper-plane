@@ -1640,6 +1640,17 @@ export async function setProductQty(id: string, qty: number) {
   if (error) throw error;
 }
 
+/**
+ * إيقاف صنف (stopped_at = التاريخ) أو رجوعه للبيع (null). الصنف نفسه ما بيتمسحش:
+ * الفواتير القديمة بتشيل اسمها وسعرها معاها، وبيعته بترجع بتعديل واحد.
+ * select("id") عشان صف السيرفر رفضه (صلاحية، أو الصنف اتمسح) ما يتحسبش محفوظ.
+ */
+export async function setProductStopped(id: string, stoppedAt: string | null) {
+  const { data, error } = await fromAny("products").update({ stopped_at: stoppedAt }).eq("id", id).select("id");
+  if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
 export async function removeWarehouse(id: string) {
   const { error } = await fromAny("warehouses").delete().eq("id", id);
   if (error) throw error;

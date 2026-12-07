@@ -131,6 +131,8 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: `${t("صنف")} — ${w.args.payload.name ?? ""}` };
     case "product_delete":
       return { label: t("حذف صنف") };
+    case "product_stop":
+      return { label: `${w.args.stoppedAt ? t("إيقاف صنف") : t("رجوع صنف للبيع")} — ${w.args.name ?? ""}` };
     case "party":
       return { label: `${t("طرف")} — ${w.args.payload.name ?? ""}` };
     case "party_delete":

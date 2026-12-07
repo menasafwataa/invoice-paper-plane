@@ -15,6 +15,7 @@ vi.mock("./data", () => ({
   addAdvance: (a: { id?: string }) => act("advance", a),
   saveQuotation: (a: { id?: string }, c?: string) => act("quotation", a, c),
   upsertProduct: (_i: unknown, _p: unknown, c?: string) => act("product", {}, c),
+  setProductStopped: (id: string) => act("product_stop", { id }),
   updatePayment: (id: string) => act("payment_update", { id }),
   deleteRow: (_t: string, id: string) => act("payment_delete", { id }),
   NotAllowedError: class NotAllowedError extends Error {},
@@ -106,6 +107,16 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r).toEqual({ sent: 2, failed: 0, remaining: 0 });
     expect(calls.filter((c) => c.fn === "payment_update" || c.fn === "payment_delete").slice(-2).map((c) => c.id)).toEqual(["p1", "p2"]);
+  });
+
+  it("stopping an item with no connection waits on the device and is sent once", async () => {
+    behaviour = "network";
+    expect(await writeOrQueue({ op: "product_stop", args: { id: "p9", stoppedAt: "2026-12-07T01:00:00.000Z" } })).toBe("queued");
+    expect(readWrites("u1")).toHaveLength(1);
+    behaviour = "ok";
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    expect(calls[calls.length - 1]).toEqual({ fn: "product_stop", id: "p9" });
   });
 
   it("keeps a visit recorded with no connection and sends it with the same id", async () => {
