@@ -158,4 +158,15 @@ describe("voucher paper", () => {
     expect(html).toContain("-355,505");
     expect(html).toContain("-357,505");
   });
+
+  it("prints a split voucher as one total with each part on its own line", () => {
+    const html = voucherHtml(settings, receipt, "a customer", null, [
+      { method: "cash", amount: 2000, reference: null },
+      { method: "transfer", amount: 500, reference: "TR-9" },
+    ]);
+    // The total is the sum of the voucher's own parts, never one part's amount.
+    expect(html).toContain("2,500");
+    expect(html).toContain("2,000");
+    expect(html).toContain("TR-9");
+  });
 });

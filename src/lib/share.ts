@@ -612,14 +612,22 @@ export function inventoryPagesHtml(
 }
 
 /** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */
-export function voucherHtml(settings: AppSettings | null, payment: Payment, partyName: string, balanceAfter: number | null): string {
+export function voucherHtml(
+  settings: AppSettings | null,
+  payment: Payment,
+  partyName: string,
+  balanceAfter: number | null,
+  /** A split voucher's parts. One voucher, one piece of paper, and the total is the sum of its own parts. */
+  parts?: Array<{ method: string | null; amount: number; reference: string | null }> | undefined,
+): string {
   const id = identityOf(settings);
   const cur = escapeHtml(settings?.currency);
   const isReceipt = payment.party_type === "customer";
   // The paper has to answer the question by itself: what the account stood at, what this payment
   // did, and where it left the account. A payment always moves the balance down by its own amount,
   // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
-  const amount = Number(payment.amount) || 0;
+  const split = parts && parts.length > 1 ? parts : null;
+  const amount = split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0;
   const after = balanceAfter === null ? null : Number(balanceAfter) || 0;
   const before = after === null ? null : after + amount;
   const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
@@ -636,8 +644,22 @@ export function voucherHtml(settings: AppSettings | null, payment: Payment, part
         moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
         moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
   // How the money arrived, when the record knows: a cheque or a transfer also carries its number.
-  const method = payment.method ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method))) : "";
-  const reference = payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
+  // A split voucher prints each part on its own line, so the parts on the paper add up to the total
+  // printed above them and the paper can be checked against what actually came in.
+  const method = split
+    ? kvRow(t("طريقة التحصيل"), escapeHtml(t("مقسم على {n} طرق", { n: split.length }))) +
+      split
+        .map((part) =>
+          kvRow(
+            escapeHtml([part.method ? t(part.method) : t("بدون طريقة"), part.reference ?? ""].filter(Boolean).join(" • ")),
+            `<span class="money">${pnum(`${pmoney(Number(part.amount) || 0)} ${cur}`)}</span>`,
+          ),
+        )
+        .join("")
+    : payment.method
+      ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method)))
+      : "";
+  const reference = !split && payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
   const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
   return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id, settings?.invoice_footer)}`);
 }

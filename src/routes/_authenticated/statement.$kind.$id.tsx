@@ -139,7 +139,7 @@ function Statement() {
   const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
     try {
       const { result } = await sharePdf(
-        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter),
+        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
         `${payment.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
@@ -183,6 +183,14 @@ function Statement() {
    * The voucher as one document. A split collection prints with the sum of its parts and its
    * methods, never with one part's amount and the rest missing.
    */
+  /** The parts of a split voucher, as the paper needs them: one line per method and amount. */
+  const paperParts = (p: Payment) => {
+    const list = voucherParts(p);
+    return list.length > 1
+      ? list.map((x) => ({ method: x.method ?? null, amount: Number(x.amount) || 0, reference: x.reference ?? null }))
+      : undefined;
+  };
+
   const printableVoucher = (p: Payment): Payment => {
     const list = voucherParts(p);
     if (list.length < 2) return p;
@@ -400,7 +408,7 @@ function Statement() {
                 className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
                 role={payment ? "button" : undefined}
                 tabIndex={payment ? 0 : undefined}
-                onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance)) : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))) : undefined}
               >
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
@@ -412,7 +420,7 @@ function Statement() {
                     <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance)); }}>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
                       <Printer className="size-4" />
                     </button>
                     <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
