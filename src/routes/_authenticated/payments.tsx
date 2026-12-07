@@ -255,7 +255,7 @@ function PaymentsPage() {
           </p>
           {p.notes ? <p className="truncate text-[11px] text-muted-foreground">{p.notes}</p> : null}
           {split ? (
-            <div className="mt-1.5 space-y-0.5 border-t border-border/60 pt-1.5">
+            <div className="mt-1.5 space-y-0.5 rounded-md bg-secondary/60 px-2 py-1">
               {parts.map((part) => (
                 <div key={part.id} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span className="truncate">
@@ -267,6 +267,11 @@ function PaymentsPage() {
               ))}
             </div>
           ) : null}
+          {split ? (
+            <p className="mt-1 text-[11px] text-primary">
+              {p.party_type === "customer" ? t("تعديل السند كله من كشف حساب العميل") : t("تعديل السند كله من كشف حساب المورد")}
+            </p>
+          ) : null}
           {waiting > 0 ? (
             <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning"}`}>
               {waiting === parts.length
@@ -275,7 +280,10 @@ function PaymentsPage() {
             </p>
           ) : null}
         </div>
-        <span className={`font-bold ${p.party_type === "customer" ? "text-success" : "text-info"}`}>{formatMoney(Number(p.amount))}</span>
+        <span className={`font-bold ${split ? "self-start text-end" : ""} ${p.party_type === "customer" ? "text-success" : "text-info"}`}>
+          {formatMoney(Number(p.amount))}
+          {split ? <span className="block text-[10px] font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
+        </span>
       </>
     );
     const actions = (
