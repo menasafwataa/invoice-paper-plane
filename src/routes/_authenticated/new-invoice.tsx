@@ -74,6 +74,7 @@ import {
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import { collectibleOnEdit, formIsDirty, paidAmountOnSave } from "@/lib/invoice-edit-save";
 import {
   formatDate,
   formatDateTime,
@@ -689,8 +690,9 @@ function NewInvoice() {
   const snapshotRef = useRef(snapshotOf);
   snapshotRef.current = snapshotOf;
   const dirtyRef = useRef(false);
-  dirtyRef.current =
-    cleanSnapshot.current !== null && snapshotRef.current() !== cleanSnapshot.current;
+  dirtyRef.current = formIsDirty(cleanSnapshot.current, snapshotRef.current());
+  // The bar reads this on every render, so the screen says out loud that the edit is not saved yet.
+  const dirty = dirtyRef.current;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1399,17 +1401,29 @@ function NewInvoice() {
       extra_charges: extraLines.length ? extraLines : null,
       extra_total: extraTotal,
       total,
-      paid_amount: isReturnType ? 0 : paidNow,
+      paid_amount: paidAmountOnSave({ isReturn: isReturnType, editing, paidNow }),
       notes: notes.trim() || null,
       stock_applied: false,
       created_at: editing?.created_at ?? new Date().toISOString(),
     }) as Invoice;
+
+  /**
+   * Paper and PDF read the screen, not the books. On an edited invoice that is only honest if he
+   * knows it: the sheet would carry figures that are not saved yet.
+   */
+  const unsavedPrintOk = () => {
+    if (!editing || !dirty) return true;
+    return window.confirm(
+      t("فيه تعديلات مش محفوظة — الورق هيطلع باللي على الشاشة، مش باللي محفوظ. تكمل؟"),
+    );
+  };
 
   const doPrint = async () => {
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
     }
+    if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
       await printDoc(invoiceHtml(inv, items, settings, undefined, "a4"), {
@@ -1425,6 +1439,7 @@ function NewInvoice() {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
     }
+    if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
       const { file } = await sharePdf(
@@ -1665,14 +1680,16 @@ function NewInvoice() {
       const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
-        paid_parts: partsToSave,
+        // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
+        ...(editing ? {} : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
         discount: discountValue,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
-        paid_amount: isReturnType ? 0 : paidNow,
+        // An edit keeps the money that was already recorded; «دفع» is the only place it moves.
+        paid_amount: paidAmountOnSave({ isReturn: isReturnType, editing, paidNow }),
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
@@ -1758,10 +1775,14 @@ function NewInvoice() {
       // save_invoice ignores the key it does not know, so the breakdown is written here, on the row
       // it just returned. A set, so a retry writes the same value; a failure costs the breakdown,
       // never the invoice or the money.
-      try {
-        await savePaidParts(inv.id, partsToSave);
-      } catch {
-        toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
+      // Only a new invoice writes its method breakdown here. An edit leaves the stored split alone,
+      // so correcting a price cannot restate how the customer paid.
+      if (!editing) {
+        try {
+          await savePaidParts(inv.id, partsToSave);
+        } catch {
+          toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
+        }
       }
       // The invoice is on the device the moment it is saved. The screen that opens next reads this
       // key, and without it a just-created invoice asks the server for its own lines and dies on a
@@ -1870,6 +1891,20 @@ function NewInvoice() {
     navigate({ to: "/invoice/$id", params: { id: edit } });
   };
 
+  /**
+   * «دفع» on an edit is a receipt, not a save: it opens the party's statement with the receipt
+   * dialog already up, so the money is written where money is written.
+   */
+  const goCollect = () => {
+    const inv = editing;
+    if (!inv?.party_id) return;
+    const side: "customers" | "suppliers" =
+      inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return"
+        ? "suppliers"
+        : "customers";
+    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: inv.party_id }, search: { pay: true } });
+  };
+
   const selectParty = (p: Party) => {
     setPartyId(p.id);
     setPartyName(p.name);
@@ -1884,6 +1919,8 @@ function NewInvoice() {
       : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
+  /** An edited invoice can still take money: a named party and something left to collect. */
+  const collectible = collectibleOnEdit(editing ?? null);
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
@@ -2429,6 +2466,11 @@ function NewInvoice() {
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
         <div className="mx-auto max-w-lg">
+          {editing && dirty && (
+            <p className="mb-1 text-center text-[11px] font-bold text-warning">
+              {t("فيه تعديلات مش محفوظة")}
+            </p>
+          )}
           <table className="items mb-2 w-full">
             <tbody>
               <tr className="tot">
@@ -2441,7 +2483,13 @@ function NewInvoice() {
             </tbody>
           </table>
           <div className="flex items-end gap-2">
-            {canPay ? (
+            {editing ? (
+              // An edit saves like a form. Fixing a line must not walk him through a payment: the
+              // money it already holds is settled, and «دفع» next to it is a receipt of its own.
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
+              </Button>
+            ) : canPay ? (
               <Button
                 className="gbtn h-12 flex-1 gap-1 text-base"
                 onClick={() => setPayOpen(true)}
@@ -2455,6 +2503,23 @@ function NewInvoice() {
                   ? t("جارٍ الحفظ...")
                   : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
               </Button>
+            )}
+            {editing && collectible && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("دفع")}
+                  onClick={goCollect}
+                  disabled={saving}
+                >
+                  <Wallet className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("دفع")}
+                </span>
+              </div>
             )}
             {/* Each icon carries its word: a row of bare glyphs says nothing, and two of them read as
                 one shape. Same width, same gap, and the label under the button, so the row is read
