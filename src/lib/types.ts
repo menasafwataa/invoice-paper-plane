@@ -20,7 +20,17 @@ export interface Product {
   unit2_price?: number | null;
   /** قسم الصنف (product_categories) — فاضي يعني «بدون قسم». */
   category_id?: string | null;
+  /**
+   * إيقاف الصنف: التاريخ اللي اتوقف فيه، أو null وهو بيتباع. الصنف ما بيتمسحش —
+   * تاريخه في الفواتير القديمة بيفضل زي ما هو، وبيعته بترجع بتعديل واحد.
+   */
+  stopped_at?: string | null;
   created_at: string;
+}
+
+/** True when the item is stopped (إيقاف صنف): مش بيتباع، بس موجود في الأصناف وتاريخه محفوظ. */
+export function isStopped(p: Product): boolean {
+  return !!p.stopped_at;
 }
 
 /** True when the product has a usable second unit. */

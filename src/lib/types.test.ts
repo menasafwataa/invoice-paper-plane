@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatStockQty, invoiceTypeLabel, type Invoice, type Product } from "./types";
+import { formatStockQty, invoiceTypeLabel, isStopped, type Invoice, type Product } from "./types";
 
 const prod = (qty: number, o: Partial<Product> = {}): Product => ({
   id: "p1", name: "ملوخية", code: null, unit: "كيس", cost_price: 10, sale_price: 30, qty, min_qty: 0, created_at: "", ...o,
@@ -48,5 +48,15 @@ describe("invoiceTypeLabel", () => {
   });
   it("leaves a sale as it was", () => {
     expect(invoiceTypeLabel({ invoice_type: "cash_sale", total: 50, paid_amount: 50 } as Invoice)).toBe("فاتورة نقدي");
+  });
+});
+
+describe("isStopped", () => {
+  it("an item with no stop date is still sold", () => {
+    expect(isStopped(prod(5))).toBe(false);
+    expect(isStopped(prod(5, { stopped_at: null }))).toBe(false);
+  });
+  it("an item with a stop date is stopped, whatever its stock", () => {
+    expect(isStopped(prod(5, { stopped_at: "2026-12-07T01:00:00.000Z" }))).toBe(true);
   });
 });

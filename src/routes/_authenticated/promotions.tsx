@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Gift, Trash2 } from "lucide-react";
 import { deletePromotion, productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { isStopped } from "@/lib/types";
 import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -50,7 +51,7 @@ function Promotions() {
   const [saving, setSaving] = useState(false);
 
   const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? "—";
-  const matches = search.trim() && !productId ? products.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 6) : [];
+  const matches = search.trim() && !productId ? products.filter((p) => !isStopped(p) && p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 6) : [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["promotions"] });
 
   const add = async () => {

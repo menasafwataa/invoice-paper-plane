@@ -28,7 +28,7 @@ import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { Invoice, InvoiceItem, Product } from "@/lib/types";
+import { isStopped, type Invoice, type InvoiceItem, type Product } from "@/lib/types";
 import type { VoiceOrder } from "@/lib/voice-order";
 
 import { t } from "@/lib/i18n";
@@ -85,7 +85,7 @@ function NewOrder() {
   const party = customers.find((c) => c.id === customerId) ?? null;
 
   const q = pick.trim().toLowerCase();
-  const found = q ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6) : [];
+  const found = q ? products.filter((p) => !isStopped(p) && `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6) : [];
 
   const { data: partyInvoiceRows = [] } = useQuery({
     ...partyInvoicesQuery(customerId ?? ""),
@@ -542,7 +542,7 @@ function NewOrder() {
         open={voiceOpen}
         onOpenChange={setVoiceOpen}
         parties={customers.map((c) => ({ id: c.id, name: c.name }))}
-        products={products.map((p) => ({ id: p.id, name: p.name }))}
+        products={products.filter((p) => !isStopped(p)).map((p) => ({ id: p.id, name: p.name }))}
         onApply={applyVoice}
       />
 

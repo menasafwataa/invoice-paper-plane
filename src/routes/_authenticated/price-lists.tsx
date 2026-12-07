@@ -14,7 +14,7 @@ import {
   setListPrice,
 } from "@/lib/data";
 import { formatMoney } from "@/lib/format";
-import type { PriceList } from "@/lib/types";
+import { isStopped, type PriceList } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -157,7 +157,7 @@ function PriceListsPage() {
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = q
-      ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q))
+      ? products.filter((p) => !isStopped(p) && `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q))
       : products;
     return list.slice(0, 200);
   }, [products, search]);

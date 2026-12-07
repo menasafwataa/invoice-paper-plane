@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import type { InvoiceItem, Order, Product } from "@/lib/types";
+import { isStopped, type InvoiceItem, type Order, type Product } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
 
@@ -381,7 +381,7 @@ function OrderEditor({
 
   const q = pick.trim().toLowerCase();
   const found = q
-    ? products.filter((p) => `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6)
+    ? products.filter((p) => !isStopped(p) && `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6)
     : [];
 
   // The same two things the invoice line carries: what the item cost (so a line at or below cost is

@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveExpense, savePayment, saveQuotation,
-  setProductQty, updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
+  setProductQty, setProductStopped, updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { currentUserId } from "./session";
@@ -29,6 +29,8 @@ export type WriteOp =
   | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
   | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1] } }
   | { op: "product_delete"; args: { id: string } }
+  /** إيقاف صنف أو رجوعه للبيع: الصف بيفضل زي ما هو، اللي بيتغيّر عمود واحد. */
+  | { op: "product_stop"; args: { id: string; stoppedAt: string | null; name?: string } }
   | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } }
   | { op: "party_delete"; args: { kind: Parameters<typeof upsertParty>[0]; id: string } }
   | { op: "visit"; args: Parameters<typeof addVisit>[0] }
@@ -132,6 +134,8 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
     case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+    // A replay sets the same value again, so running it twice changes nothing.
+    case "product_stop": return setProductStopped(w.args.id, w.args.stoppedAt);
     case "party": return upsertParty(w.args.kind, w.args.id, w.args.payload, w.args.id ? undefined : clientId);
   }
 }

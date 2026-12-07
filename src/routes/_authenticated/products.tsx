@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, ScanLine, Trash2 } from "lucide-react";
+import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
 import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, fillMissingLineCosts, productsQuery, setProductCategories, teamQuery, upsertCategory, upsertProduct, type ProductCategory } from "@/lib/data";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
@@ -11,7 +11,7 @@ import { nextItemCode } from "@/lib/item-code";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
-import { formatStockQty, hasUnit2, isLowStock } from "@/lib/types";
+import { formatStockQty, hasUnit2, isLowStock, isStopped } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -214,6 +214,39 @@ function ProductsPage() {
     }
   };
 
+  /**
+   * إيقاف صنف (إيقاف صنف) أو رجوعه للبيع. مفيش حذف: الصنف بيفضل في الأصناف وكل فاتورة قديمة
+   * فيها اسمه وسعره زي ما هي، وبيختفي من صفحة الطلب ومن اختيار الأصناف في البيع.
+   * لو النت قطع بيتسجّل على الجهاز، والقايمة بتوريه موقوف على طول، ويتنفّذ أول ما يرجع.
+   */
+  const toggleStop = async (p: Product) => {
+    if (isPendingProduct(p)) {
+      toast.error(t("الصنف ده لسه ما وصلش للسيرفر — استنى يتبعت الأول"));
+      return;
+    }
+    const stopping = !isStopped(p);
+    try {
+      const outcome = await writeOrQueue({
+        op: "product_stop",
+        args: { id: p.id, stoppedAt: stopping ? new Date().toISOString() : null, name: p.name },
+      });
+      if (outcome === "queued") {
+        toast.success(stopping ? t("اتوقف على الجهاز — هيتبعت أول ما النت يرجع") : t("هيرجع للبيع أول ما النت يرجع"));
+        return;
+      }
+      await qc.invalidateQueries({ queryKey: ["products"] });
+      toast.success(stopping ? t("اتوقف الصنف — مش هيظهر للعميل") : t("الصنف رجع للبيع"));
+    } catch (e) {
+      toast.error(
+        e instanceof NotAllowedError
+          ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
+          : isNetworkFailure(e)
+            ? t(NEEDS_CONNECTION)
+            : t("تعذر الحفظ"),
+      );
+    }
+  };
+
   const handleScan = useCallback(
     (code: string) => {
       setScanning(false);
@@ -359,7 +392,10 @@ function ProductsPage() {
         {list.map((p) => {
           const low = isLowStock(p);
           return (
-            <div key={p.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div
+              key={p.id}
+              className={`flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card ${isStopped(p) ? "opacity-70" : ""}`}
+            >
               {picking && (
                 <button
                   type="button"
@@ -375,6 +411,9 @@ function ProductsPage() {
                   {p.name}{" "}
                   {isPendingProduct(p) && (
                     <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
+                  )}{" "}
+                  {isStopped(p) && (
+                    <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{t("موقوف — مش بيتباع")}</span>
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
@@ -391,6 +430,15 @@ function ProductsPage() {
               )}
               {isAdmin && (
                 <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={isStopped(p) ? t("رجّع الصنف للبيع") : t("إيقاف الصنف")}
+                    title={isStopped(p) ? t("رجّع الصنف للبيع") : t("إيقاف الصنف")}
+                    onClick={() => void toggleStop(p)}
+                  >
+                    {isStopped(p) ? <RotateCcw className="text-primary" /> : <Ban className="text-muted-foreground" />}
+                  </Button>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
                   <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
                 </>
