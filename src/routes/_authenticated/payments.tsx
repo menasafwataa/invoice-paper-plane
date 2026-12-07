@@ -60,6 +60,23 @@ export const Route = createFileRoute("/_authenticated/payments")({
   component: PaymentsPage,
 });
 
+/** One voucher's paper: its parts summed into one amount, with each method named. */
+const voucherView = (parts: Payment[]): Payment => {
+  if (parts.length < 2) return parts[0]!;
+  const first = parts[0]!;
+  const methods = [...new Set(parts.map((p) => p.method).filter((m): m is string => !!m))];
+  return {
+    ...first,
+    amount: round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)),
+    method: methods.join(" + ") || null,
+    reference: null,
+  };
+};
+
+/** The parts as the printed voucher needs them, so the paper shows the breakdown. */
+const paperParts = (parts: Payment[]) =>
+  parts.length > 1 ? parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) : undefined;
+
 function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
@@ -115,6 +132,24 @@ function PaymentsPage() {
     return sorted;
   }, [payments, side, s, sort, win?.from, win?.to]);
 
+  // One card per voucher. A split collection is one receipt here too: the parts that make it, the
+  // total they add up to, and which of them are still on the phone. The totals below still read the
+  // parts, so nothing is counted twice.
+  const vouchers = useMemo(() => {
+    const map = new Map<string, Payment[]>();
+    for (const p of list) {
+      const key = p.group_id ? `g:${p.group_id}` : `p:${p.id}`;
+      const found = map.get(key);
+      if (found) found.push(p);
+      else map.set(key, [p]);
+    }
+    return [...map.values()].map((parts) => {
+      parts.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+      return { parts, view: voucherView(parts) };
+    });
+  }, [list]);
+  const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
+
   const inTotal = round2(list.filter((p) => p.party_type === "customer").reduce((sum, p) => sum + Number(p.amount), 0));
   const outTotal = round2(list.filter((p) => p.party_type === "supplier").reduce((sum, p) => sum + Number(p.amount), 0));
 
@@ -124,7 +159,8 @@ function PaymentsPage() {
   // screen reads: the company-wide list on the device can be empty or half-downloaded, and a
   // balance built from it printed a number no other screen showed. When the rows are not here,
   // the paper leaves the account block off instead of printing a figure nobody computed.
-  const voucherBalance = async (p: Payment): Promise<number | null> => {
+  const voucherBalance = async (parts: Payment[]): Promise<number | null> => {
+    const p = parts[0]!;
     const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
     if (!party || !p.party_id) return null;
     if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
@@ -132,14 +168,21 @@ function PaymentsPage() {
     if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
     const invoices = [...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices];
     const receipts = [...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments];
-    return voucherBalanceAfter(party, invoices, receipts, p.party_type, p.id);
+    // The statement keeps one row per voucher; it is keyed by whichever part came first there, so
+    // any part of this voucher finds the same closing balance.
+    for (const part of parts) {
+      const after = voucherBalanceAfter(party, invoices, receipts, p.party_type, part.id);
+      if (after !== null) return after;
+    }
+    return null;
   };
 
-  const printVoucher = async (p: Payment) => {
+  const printVoucher = async (parts: Payment[]) => {
     try {
+      const p = parts[0]!;
       const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
-      const balanceAfter = await voucherBalance(p);
-      await printDoc(voucherHtml(settings, p, p.party_name || party?.name || "", balanceAfter));
+      const balanceAfter = await voucherBalance(parts);
+      await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || "", balanceAfter, paperParts(parts)));
     } catch {
       toast.error(t("تعذر تجهيز السند للطباعة"));
     }
@@ -147,14 +190,15 @@ function PaymentsPage() {
 
   // One voucher as a PDF through the phone's own share sheet: WhatsApp or any app, any contact.
   // The paper is the same voucherHtml the printer gets, so the file matches what he already sends.
-  const shareVoucher = async (p: Payment) => {
+  const shareVoucher = async (parts: Payment[]) => {
+    const p = parts[0]!;
     const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
     const name = p.party_name || party?.name || "";
     setSharing(p.id);
     try {
-      const balanceAfter = await voucherBalance(p);
+      const balanceAfter = await voucherBalance(parts);
       const { result } = await sharePdf(
-        voucherHtml(settings, p, name, balanceAfter),
+        voucherHtml(settings, voucherView(parts), name, balanceAfter, paperParts(parts)),
         `${p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
@@ -182,7 +226,7 @@ function PaymentsPage() {
   const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
   const listPages = () => {
     const per = 40;
-    const rows = list.map((p) => [listLine(p), `${p.party_type === "customer" ? "+" : "-"}${formatMoney(Number(p.amount))}`] as [string, string]);
+    const rows = vouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${formatMoney(Number(view.amount))}`] as [string, string]);
     const totals: Array<[string, string]> = [[t("قبض من العملاء"), formatMoney(inTotal)], [t("صرف للموردين"), formatMoney(outTotal)]];
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
@@ -192,10 +236,12 @@ function PaymentsPage() {
   };
   const listText = () =>
     `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
-    list.map((p) => `${listLine(p)}: ${formatMoney(Number(p.amount))}`).join("\n") +
+    vouchers.map(({ view }) => `${listLine(view)}: ${formatMoney(Number(view.amount))}`).join("\n") +
     `\n------------------------\n${t("قبض من العملاء")}: ${formatMoney(inTotal)}\n${t("صرف للموردين")}: ${formatMoney(outTotal)}`;
 
-  const row = (p: Payment) => {
+  const row = (p: Payment, parts: Payment[] = [p]) => {
+    const split = parts.length > 1;
+    const waiting = parts.filter((x) => onPhone.has(x.id)).length;
     const body = (
       <>
         <div className="min-w-0 flex-1">
@@ -208,24 +254,56 @@ function PaymentsPage() {
             {formatDateTime(p.created_at)}
           </p>
           {p.notes ? <p className="truncate text-[11px] text-muted-foreground">{p.notes}</p> : null}
+          {split ? (
+            <div className="mt-1.5 space-y-0.5 rounded-md bg-secondary/60 px-2 py-1">
+              {parts.map((part) => (
+                <div key={part.id} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span className="truncate">
+                    {part.method ? t(part.method) : t("بدون طريقة")}
+                    {part.reference ? ` • ${part.reference}` : ""}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{formatMoney(Number(part.amount) || 0)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {split ? (
+            <p className="mt-1 text-[11px] text-primary">
+              {p.party_type === "customer" ? t("تعديل السند كله من كشف حساب العميل") : t("تعديل السند كله من كشف حساب المورد")}
+            </p>
+          ) : null}
+          {waiting > 0 ? (
+            <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning"}`}>
+              {waiting === parts.length
+                ? t("لسه على الموبايل — هيتبعت لوحده")
+                : t("ناقص — {n} من {m} لسه على الموبايل", { n: waiting, m: parts.length })}
+            </p>
+          ) : null}
         </div>
-        <span className={`font-bold ${p.party_type === "customer" ? "text-success" : "text-info"}`}>{formatMoney(Number(p.amount))}</span>
+        <span className={`font-bold ${split ? "self-start text-end" : ""} ${p.party_type === "customer" ? "text-success" : "text-info"}`}>
+          {formatMoney(Number(p.amount))}
+          {split ? <span className="block text-[10px] font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
+        </span>
       </>
     );
     const actions = (
       <div className="-mt-1 flex items-center justify-end gap-3 px-3.5 pb-2.5">
-        <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(p)}><Printer className="size-4" /></button>
+        <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(parts)}><Printer className="size-4" /></button>
         <button
           type="button"
           aria-label={t("مشاركة السند")}
           className="p-1 text-primary disabled:opacity-50"
           disabled={sharing === p.id}
-          onClick={() => void shareVoucher(p)}
+          onClick={() => void shareVoucher(parts)}
         >
           <Share2 className="size-4" />
         </button>
-        <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
-        <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
+        {split ? null : (
+          <>
+            <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
+            <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
+          </>
+        )}
       </div>
     );
     const wrap = "rounded-xl border border-border bg-card shadow-card";
@@ -284,7 +362,7 @@ function PaymentsPage() {
         <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => openWhatsapp(listText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
       </div>
       <div className="mt-2 space-y-2">
-        {list.map(row)}
+        {vouchers.map(({ view, parts }) => row(view, parts))}
         {list.length === 0 && (paymentsMissing ? <NotLoadedState what={t("السندات")} queryKey={["payments"]} /> : <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>)}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">

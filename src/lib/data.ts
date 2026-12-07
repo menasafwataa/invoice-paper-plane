@@ -31,6 +31,7 @@ import type {
   Cheque,
   ExtraCharge,
   Expense,
+  PaidPart,
   PriceList,
   PriceListPrice,
   MemberTarget,
@@ -790,6 +791,26 @@ export const invoiceItemsQuery = () =>
     queryFn: () => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true),
   });
 
+/** Specific invoices by id, with their lines: a return's original, which may sit outside the period. */
+export const invoicesByIdsQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ["invoices_by_ids", [...ids].sort().join(",")],
+    enabled: ids.length > 0,
+    // Never blocks a report: with no connection the return keeps the figure it already has.
+    queryFn: async (): Promise<Invoice[]> => {
+      const out: Invoice[] = [];
+      for (const id of ids) {
+        try {
+          const inv = await liveInvoice(id);
+          if (inv) out.push(inv);
+        } catch {
+          /* offline: the paper keeps what it has */
+        }
+      }
+      return out;
+    },
+  });
+
 /** Lines of one party's invoices (price history for the new-invoice screen). */
 export const partyItemsQuery = (partyId: string) =>
   queryOptions({
@@ -799,6 +820,9 @@ export const partyItemsQuery = (partyId: string) =>
         .from("invoice_items")
         .select("*, invoices!inner(party_id)")
         .eq("invoices.party_id", partyId)
+        // Newest first before the cap: the screen reads the newest price off these rows, and an
+        // unordered 5,000 could stop before the newest invoice and hand back last year's price.
+        .order("created_at", { referencedTable: "invoices", ascending: false })
         .limit(5000);
       if (error) throw error;
       return (data ?? []) as unknown as InvoiceItem[];
@@ -1269,6 +1293,12 @@ export interface NewInvoice {
   extra_charges?: ExtraCharge[];
   total: number;
   paid_amount: number;
+  /**
+   * How paid_amount was split across methods. save_invoice ignores unknown keys, so this rides in
+   * the payload and is written right after the invoice lands (see savePaidParts) — the function in
+   * his database is never replaced to add one field.
+   */
+  paid_parts?: PaidPart[] | null;
   notes: string | null;
   ref_invoice_id?: string | null;
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
@@ -1345,6 +1375,17 @@ function explain(error: { code?: string | null; message?: string | null }): Erro
   if (kind === "duplicate") return new DuplicateNameError(error.message ?? "duplicate");
   // The server's English text is not what a shop owner can act on; the kind of refusal is.
   return new Error(saveErrorMessage(kind, error.code));
+}
+
+/**
+ * The breakdown of what was paid, written after the invoice exists. A set, not an append: running it
+ * twice writes the same value, so a retry can neither double it nor leave it stale. Null clears it
+ * (an invoice with nothing paid has no parts).
+ */
+export async function savePaidParts(invoiceId: string, parts: PaidPart[] | null | undefined): Promise<void> {
+  const value = parts && parts.length ? parts : null;
+  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId);
+  if (error) throw error;
 }
 
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {
@@ -1446,6 +1487,22 @@ export async function fillMissingLineCosts(): Promise<number> {
   const { data, error } = await rpc("fill_missing_line_costs", { p_company: null });
   if (error) throw new Error(error.message ?? "error");
   return Number(data) || 0;
+}
+
+/**
+ * One bounded round of the cost backfill. Returns what it fixed, how many sale lines still have no
+ * cost, and how many of those have nothing to take a cost from (no purchase, no cost on the card).
+ */
+export async function fillMissingLineCostsBatch(limit = 2000): Promise<{ fixed: number; remaining: number; stuck: number }> {
+  const rpc = callRpc;
+  const { data, error } = await rpc("fill_missing_line_costs_batch", { p_limit: limit });
+  if (error) throw new Error(error.message ?? "error");
+  const answer = (data ?? {}) as { fixed?: number; remaining?: number; stuck?: number };
+  return {
+    fixed: Number(answer.fixed) || 0,
+    remaining: Number(answer.remaining) || 0,
+    stuck: Number(answer.stuck) || 0,
+  };
 }
 
 /** What a restore would do, before it deletes anything. */
@@ -1581,7 +1638,9 @@ export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?:
 /** Corrects a recorded receipt or payment voucher in place (amount, note, date, method). */
 export async function updatePayment(
   id: string,
-  patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference">>,
+  // group_id is here so a plain voucher that gains a second method becomes one split voucher,
+  // instead of a second loose row that looks like another receipt.
+  patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference" | "group_id">>,
 ) {
   // select("id") so a voucher the database refused (no permission) is not reported as saved.
   const { data, error } = await fromAny("payments").update(patch).eq("id", id).select("id");

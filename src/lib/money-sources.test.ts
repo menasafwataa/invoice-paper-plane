@@ -49,6 +49,7 @@ const ALLOWED: Record<string, string> = {
   "routes/_authenticated/reports.tsx": "period totals include queued invoices",
   "routes/_authenticated/statement.$kind.$id.tsx": "statement shows queued vouchers as rows",
   "routes/_authenticated/uncosted.tsx": "queued invoices are included in the list",
+  "routes/_authenticated/profit-rank.tsx": "queued invoices are included in the ranking",
   "routes/_authenticated/visits.tsx": "queued sales count as visits",
   // Cash per rep: the server adds it up and queued vouchers are folded in on top, because money
   // handed over on this phone has not reached the server yet. One figure, one place, by design.

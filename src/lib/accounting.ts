@@ -161,6 +161,8 @@ export interface StatementRow {
   invoiceId?: string;
   /** Set on receipt/payment voucher rows so they can be printed. */
   paymentId?: string;
+  /** A split voucher's parts, so the printed voucher shows each method and its amount. */
+  parts?: Array<{ method: string | null; amount: number; reference: string | null }>;
   /**
    * A note that is not money: a cheque still under collection. It sits in the statement so the
    * customer sees it, and it never changes the balance.
@@ -188,17 +190,43 @@ export function statementRows(
       if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
     }
   }
-  for (const p of payments) {
-    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+  // One voucher, one statement line. A collection split across methods is several payment rows
+  // sharing a group_id: summing them into a single row is what stops the statement showing the same
+  // money as three receipts, and the total is the sum of the voucher's own parts, never anything else.
+  const voucherRow = (parts: Payment[]): Omit<StatementRow, "balance"> => {
+    const first = parts[0]!;
+    const total = parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const methods = [...new Set(parts.map((p) => p.method).filter((m): m is string => !!m))];
     // A collected cheque reads as what it is, with its number, not as a plain receipt voucher.
-    const isCheque = (p.method ?? "") === "شيك";
-    const label = isCheque
-      ? `${t("تحصيل شيك")}${p.reference ? ` ${t("رقم {n}", { n: p.reference })}` : ""}`
+    const isCheque = parts.length === 1 && (first.method ?? "") === "شيك";
+    const base = isCheque
+      ? `${t("تحصيل شيك")}${first.reference ? ` ${t("رقم {n}", { n: first.reference })}` : ""}`
       : partyType === "supplier"
         ? t("سند صرف")
         : t("سند قبض");
-    rows.push({ date: p.created_at, label, debit: 0, credit: Number(p.amount), paymentId: p.id });
+    return {
+      date: parts.reduce((d, p) => (new Date(p.created_at) < new Date(d) ? p.created_at : d), first.created_at),
+      label: methods.length > 1 ? `${base} — ${methods.join(" + ")}` : base,
+      debit: 0,
+      credit: total,
+      paymentId: first.id,
+      ...(parts.length > 1
+        ? { parts: parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) }
+        : {}),
+    };
+  };
+  const groups = new Map<string, Payment[]>();
+  for (const p of payments) {
+    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (p.group_id) {
+      const list = groups.get(p.group_id);
+      if (list) list.push(p);
+      else groups.set(p.group_id, [p]);
+    } else {
+      rows.push(voucherRow([p]));
+    }
   }
+  for (const list of groups.values()) rows.push(voucherRow(list));
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const all: Omit<StatementRow, "balance">[] = [];
   if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
@@ -352,6 +380,10 @@ export interface Report {
   returns: number;
   purchases: number;
   cashIn: number;
+  /** Cash sales on their own: the cash_sale invoices of the period, nothing added to them. */
+  cashSales: number;
+  /** Credit sales on their own, at their full totals — what was sold on credit, not what was paid. */
+  creditSales: number;
   /** Money collected from customers by receipt vouchers (not tied to an invoice). */
   collections: number;
   /** Money paid to suppliers by payment vouchers. */
@@ -367,8 +399,22 @@ export interface Report {
   uncostedSales: number;
 }
 
-export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = [], win?: RangeWindow | null): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+export function buildReport(
+  invoices: Invoice[],
+  expenses: Expense[],
+  products: Product[],
+  range: ReportRange,
+  now = new Date(),
+  payments: Payment[] = [],
+  win?: RangeWindow | null,
+  /**
+   * Invoices fetched only because a return in the window points at them. A return dated inside the
+   * period often belongs to a sale dated before it, and without that sale the discount share the
+   * return earns back is lost, so the period reads short.
+   */
+  refInvoices: Invoice[] = [],
+): Report {
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   for (const inv of invoices) {
@@ -388,20 +434,24 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
       r.discounts += Number(inv.discount) || 0;
       r.extras += Number(inv.extra_total) || 0;
       r.count++;
-      if (inv.invoice_type === "cash_sale") r.cashIn += Number(inv.paid_amount) || total;
-      else {
+      if (inv.invoice_type === "cash_sale") {
+        r.cashIn += Number(inv.paid_amount) || total;
+        r.cashSales += Number(inv.paid_amount) || total;
+      } else {
         r.cashIn += Number(inv.paid_amount) || 0;
+        // What was sold on credit, whole — not the part that was paid. «آجل مستحق» is the rest.
+        r.creditSales += total;
         r.creditOut += total - (Number(inv.paid_amount) || 0);
       }
       // Profit on sales: line revenue minus cost, less any invoice discount. A line whose cost was
       // never recorded is left out and counted: counting it would show the whole sale as profit.
       for (const it of inv.invoice_items ?? []) {
-        if (!lineHasCost(it, costMap)) {
+        if (!lineHasCost(it)) {
           r.uncostedLines++;
           r.uncostedSales += Number(it.total);
           continue;
         }
-        r.grossProfit += Number(it.total) - Number(it.qty) * lineCost(it, costMap);
+        r.grossProfit += Number(it.total) - Number(it.qty) * lineCost(it);
       }
       r.grossProfit -= Number(inv.discount) || 0;
       // Extra charges (delivery, loading...) are income on top of the items.
@@ -409,16 +459,18 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
       for (const it of inv.invoice_items ?? []) {
-        if (!lineHasCost(it, costMap)) {
+        if (!lineHasCost(it)) {
           r.uncostedLines++;
           continue;
         }
-        r.grossProfit -= Number(it.total) - Number(it.qty) * lineCost(it, costMap);
+        r.grossProfit -= Number(it.total) - Number(it.qty) * lineCost(it);
       }
       // The sale's profit was net of its invoice discount, so returning those lines earns that
       // share of the discount back: add back the original discount in proportion to the returned
       // lines. A full return restores the whole discount.
-      const orig = inv.ref_invoice_id ? invoices.find((x) => x.id === inv.ref_invoice_id) : undefined;
+      const orig = inv.ref_invoice_id
+        ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
+        : undefined;
       if (orig && Number(orig.discount) > 0) {
         const origLines = (orig.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
         const returned = (inv.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
@@ -442,10 +494,22 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
 }
 
 /** Cost basis of one line: the stored unit cost when it is above zero, else the product's current cost scaled to the line's unit. */
-export function lineCost(it: InvoiceItem, costMap: Map<string, number>): number {
-  // A stored cost above zero is a snapshot and always wins. A stored zero (or none) means no cost
-  // existed when the line was saved, so the item's card cost, if it has one now, stands in for it.
-  // Nothing is rewritten here: the stored figure stays as it is.
+export function lineCost(it: InvoiceItem): number {
+  // The cost frozen on the line when it was saved, and nothing else. The product's card cost is a
+  // figure that changes today; reading it here would rewrite the profit of a past period every time
+  // a purchase price moves. A line that stored no cost stays uncosted and is counted as such, so
+  // the screen names it and he fixes the item himself.
+  const stored = it.unit_cost != null ? Number(it.unit_cost) : 0;
+  return stored > 0 ? stored : 0;
+}
+
+/**
+ * The cost to compare against RIGHT NOW, while a sale is being written: the stored snapshot if the
+ * line has one, otherwise the item's current card cost scaled to the line's unit. Only the live
+ * checks use this (the below-cost alert while he is still editing). Past figures never do: they
+ * read lineCost(), so a price change today cannot move an old period.
+ */
+export function liveLineCost(it: InvoiceItem, costMap: Map<string, number>): number {
   const stored = it.unit_cost != null ? Number(it.unit_cost) : 0;
   if (stored > 0) return stored;
   return (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
@@ -492,7 +556,7 @@ export interface BelowCostLine {
 export function belowCostLines(items: InvoiceItem[], costById: Map<string, number>): BelowCostLine[] {
   const out: BelowCostLine[] = [];
   for (const it of items) {
-    const warn = priceVsCost(Number(it.price) || 0, lineCost(it, costById), Number(it.discount) || 0);
+    const warn = priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0);
     if (warn) out.push({ name: it.product_name, price: warn.net, cost: warn.cost, diff: warn.diff });
   }
   return out;
@@ -502,13 +566,13 @@ export function belowCostLines(items: InvoiceItem[], costById: Map<string, numbe
  * True when a line has a cost worth using: a stored snapshot, or a product cost that is not zero.
  * A zero cost is what an item that was never priced for purchase looks like, so it counts as none.
  */
-export function lineHasCost(it: InvoiceItem, costMap: Map<string, number>): boolean {
-  return lineCost(it, costMap) > 0;
+export function lineHasCost(it: InvoiceItem): boolean {
+  return lineCost(it) > 0;
 }
 
 /** Profit of one line: net revenue (after its line/promo discount) minus cost. Free bonus units count at cost. */
-export function lineProfit(it: InvoiceItem, costMap: Map<string, number>): number {
-  return Number(it.total) - Number(it.qty) * lineCost(it, costMap);
+export function lineProfit(it: InvoiceItem): number {
+  return Number(it.total) - Number(it.qty) * lineCost(it);
 }
 
 export interface UncostedItem {
@@ -540,7 +604,7 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
     const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
     if (!sign) continue;
     for (const it of inv.invoice_items ?? []) {
-      if (lineHasCost(it, costMap)) continue;
+      if (lineHasCost(it)) continue;
       const key = it.product_id ?? `name:${it.product_name}`;
       const cur = out.get(key) ?? {
         productId: it.product_id ?? null,
@@ -561,7 +625,7 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
 /** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
 export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
   let p = 0;
-  for (const it of inv.invoice_items ?? []) p += lineProfit(it, costMap);
+  for (const it of inv.invoice_items ?? []) p += lineProfit(it);
   return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
 }
 

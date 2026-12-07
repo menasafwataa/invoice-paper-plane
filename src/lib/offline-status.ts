@@ -3,8 +3,11 @@ import {
   isNotLoaded,
   lastLiveAtSnapshot,
   notLoadedVersionSnapshot,
+  servedCopiesSnapshot,
   subscribeLastLive,
   subscribeNotLoaded,
+  subscribeServedCopies,
+  type ServedCopy,
 } from "./offline-cache";
 
 /**
@@ -15,6 +18,19 @@ import {
 export function useNotLoaded(key: string): boolean {
   useSyncExternalStore(subscribeNotLoaded, notLoadedVersionSnapshot, () => 0);
   return isNotLoaded(key);
+}
+
+const NO_COPIES: ServedCopy[] = [];
+
+/**
+ * When the copy on screen for this list was saved, or undefined when the server answered.
+ *
+ * A screen that prints money asks this before it trusts a number: a saved copy can be days old,
+ * and a stale price or balance looks exactly like a live one.
+ */
+export function useServedSavedAt(key: string): number | undefined {
+  const copies = useSyncExternalStore(subscribeServedCopies, servedCopiesSnapshot, () => NO_COPIES);
+  return copies.find((c) => c.key === key)?.savedAt;
 }
 
 /** When the server last answered a read on this device. 0 means never. */

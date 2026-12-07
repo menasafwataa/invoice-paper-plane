@@ -160,7 +160,7 @@ function ImportLegacyPage() {
               <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesMatched ? `${t("ومتطابق مع الموجود:")} ${plan.stats.partiesMatched}` : undefined} />
               <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
               <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />
-              <Stat label={t("إجمالي المبيعات")} value={formatMoney(plan.stats.salesTotal)} />
+              <Stat label={t("إجمالي المبيعات (بعد الخصم)")} value={formatMoney(plan.stats.salesTotal)} />
               <Stat label={t("تحصيلات")} value={formatMoney(plan.stats.collectedTotal)} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${formatMoney(plan.stats.paidOutTotal)}` : undefined} />
             </div>
             {plan.stats.dateFrom && plan.stats.dateTo && (

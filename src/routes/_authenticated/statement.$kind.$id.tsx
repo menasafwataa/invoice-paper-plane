@@ -80,10 +80,12 @@ function Statement() {
   const qc = useQueryClient();
   const { pay: openPay } = Route.useSearch();
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
-  const [amount, setAmount] = useState(0);
+  // One collection can arrive in more than one way. Each part is a row with its own method, and all
+  // the parts of one voucher share a group_id, so the voucher stays one document.
+  const [parts, setParts] = useState<Array<{ id?: string; amount: number; method: string; reference: string }>>([
+    { amount: 0, method: "نقدي", reference: "" },
+  ]);
   const [note, setNote] = useState("");
-  const [method, setMethod] = useState("نقدي");
-  const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -92,6 +94,9 @@ function Statement() {
   const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
+
+  /** One id shared by every part of a split voucher. */
+  const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
 
   const party = parties.find((p) => p.id === params.id);
   if (!party) {
@@ -134,7 +139,7 @@ function Statement() {
   const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
     try {
       const { result } = await sharePdf(
-        voucherHtml(settings, payment, party.name, balanceAfter),
+        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
         `${payment.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
@@ -171,12 +176,40 @@ function Statement() {
       ...rows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
     ]);
 
+  /** The rows that make up one voucher: a split collection is several, a plain one is itself. */
+  const voucherParts = (p: Payment) => (p.group_id ? payments.filter((x) => x.group_id === p.group_id) : [p]);
+
+  /**
+   * The voucher as one document. A split collection prints with the sum of its parts and its
+   * methods, never with one part's amount and the rest missing.
+   */
+  /** The parts of a split voucher, as the paper needs them: one line per method and amount. */
+  const paperParts = (p: Payment) => {
+    const list = voucherParts(p);
+    return list.length > 1
+      ? list.map((x) => ({ method: x.method ?? null, amount: Number(x.amount) || 0, reference: x.reference ?? null }))
+      : undefined;
+  };
+
+  const printableVoucher = (p: Payment): Payment => {
+    const list = voucherParts(p);
+    if (list.length < 2) return p;
+    const methods = [...new Set(list.map((x) => x.method).filter((m): m is string => !!m))];
+    return { ...p, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
+  };
+
   const startEdit = (p: Payment) => {
     setEditing(p);
-    setAmount(Number(p.amount));
+    // Editing a split voucher edits all of its parts, never one of them behind the others' back.
+    setParts(
+      voucherParts(p).map((x) => ({
+        id: x.id,
+        amount: Number(x.amount),
+        method: x.method || "نقدي",
+        reference: x.reference ?? "",
+      })),
+    );
     setNote(p.notes ?? "");
-    setMethod(p.method || "نقدي");
-    setReference(p.reference ?? "");
     const d = new Date(p.created_at);
     setEditDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
     setPayOpen(true);
@@ -184,20 +217,23 @@ function Statement() {
   const closeDialog = () => {
     setPayOpen(false);
     setEditing(null);
-    setAmount(0);
+    setParts([{ amount: 0, method: "نقدي", reference: "" }]);
     setNote("");
-    setReference("");
   };
 
   const removePayment = async (p: Payment) => {
     try {
-      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
-      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
-      if (outcome === "saved") {
-        await qc.invalidateQueries({ queryKey: ["payments"] });
-        refreshAfterMoneyChange(qc);
+      // A split voucher goes as one document: every part of it is removed, never one of them.
+      const doomed = voucherParts(p);
+      let queued = false;
+      for (const part of doomed) {
+        if ((await writeOrQueue({ op: "payment_delete", args: { id: part.id } })) === "queued") queued = true;
       }
-      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+      const gone = new Set(doomed.map((x) => x.id));
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      refreshAfterMoneyChange(qc);
+      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
     }
@@ -205,7 +241,8 @@ function Statement() {
 
   const saveEdit = async () => {
     if (!editing) return;
-    if (amount <= 0) {
+    const filled = parts.filter((p) => p.amount > 0);
+    if (!filled.length) {
       toast.error(t("اكتب مبلغاً صحيحاً"));
       return;
     }
@@ -213,27 +250,47 @@ function Statement() {
     try {
       const old = new Date(editing.created_at);
       const oldDay = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, "0")}-${String(old.getDate()).padStart(2, "0")}`;
-      const patch: Parameters<typeof updatePayment>[1] = {
-        amount,
-        notes: note.trim() || null,
-        method,
-        reference: needsReference(method) ? reference.trim() || null : null,
-      };
       // Only a changed day moves the voucher; it keeps its time of day.
+      let moved: string | undefined;
       if (editDate && editDate !== oldDay) {
-        const moved = new Date(`${editDate}T00:00:00`);
-        moved.setHours(old.getHours(), old.getMinutes(), old.getSeconds());
-        patch.created_at = moved.toISOString();
+        const d = new Date(`${editDate}T00:00:00`);
+        d.setHours(old.getHours(), old.getMinutes(), old.getSeconds());
+        moved = d.toISOString();
       }
-      const outcome = await writeOrQueue({ op: "payment_update", args: { id: editing.id, patch } });
-      // Shown at once either way; when it waited on the device the server catches up later.
-      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.map((x) => (x.id === editing.id ? { ...x, ...patch } : x)));
-      if (outcome === "saved") {
-        await qc.invalidateQueries({ queryKey: ["payments"] });
-        refreshAfterMoneyChange(qc);
+      const groupId = editing.group_id ?? (filled.length > 1 ? newId() : null);
+      const existing = voucherParts(editing);
+      const kept = new Set(filled.map((p) => p.id).filter(Boolean) as string[]);
+      let queued = false;
+      const send = async (w: Parameters<typeof writeOrQueue>[0]) => {
+        if ((await writeOrQueue(w)) === "queued") queued = true;
+      };
+      for (const part of filled) {
+        const reference = needsReference(part.method) ? part.reference.trim() || null : null;
+        if (part.id) {
+          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, notes: note.trim() || null, method: part.method, reference };
+          if (moved) patch.created_at = moved;
+          // The first part also carries the group, so a plain voucher that gained a second method
+          // becomes a voucher with parts instead of a second loose row.
+          if (groupId && !editing.group_id && part.id === editing.id) patch.group_id = groupId;
+          await send({ op: "payment_update", args: { id: part.id, patch } });
+        } else {
+          await send({ op: "payment", args: {
+            party_type: partyType,
+            party_id: party.id,
+            party_name: party.name,
+            amount: part.amount,
+            notes: note.trim() || null,
+            method: part.method,
+            reference,
+            group_id: groupId,
+          } });
+        }
       }
+      for (const gone of existing) if (!kept.has(gone.id)) await send({ op: "payment_delete", args: { id: gone.id } });
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      refreshAfterMoneyChange(qc);
       closeDialog();
-      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
+      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
     } finally {
@@ -242,38 +299,36 @@ function Statement() {
   };
 
   const pay = async () => {
-    const v = amount;
-    if (v <= 0) {
+    const filled = parts.filter((p) => p.amount > 0);
+    if (!filled.length) {
       toast.error(t("اكتب مبلغاً صحيحاً"));
       return;
     }
+    // Two parts or more are one voucher: they share a group_id, so the statement, the print and the
+    // delete all treat them as the single receipt they are.
+    const groupId = filled.length > 1 ? newId() : null;
     setSaving(true);
     try {
-      const outcome = await writeOrQueue({ op: "payment", args: {
-        party_type: partyType,
-        party_id: party.id,
-        party_name: party.name,
-        amount: v,
-        notes: note.trim() || null,
-        method,
-        reference: needsReference(method) ? reference.trim() || null : null,
-      } });
+      let queued = false;
+      for (const part of filled) {
+        const outcome = await writeOrQueue({ op: "payment", args: {
+          party_type: partyType,
+          party_id: party.id,
+          party_name: party.name,
+          amount: part.amount,
+          notes: note.trim() || null,
+          method: part.method,
+          reference: needsReference(part.method) ? part.reference.trim() || null : null,
+          group_id: groupId,
+        } });
+        if (outcome === "queued") queued = true;
+      }
       await qc.invalidateQueries({ queryKey: ["payments"] });
       refreshAfterMoneyChange(qc);
-      if (outcome === "queued") {
-        setPayOpen(false);
-        setAmount(0);
-        setNote("");
-        setReference("");
-        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
-        interstitialAtBreak();
-        return;
-      }
       setPayOpen(false);
-      setAmount(0);
+      setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
-      setReference("");
-      toast.success(t("تم حفظ السند"));
+      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حفظ السند"));
       interstitialAtBreak();
     } catch {
       toast.error(t("تعذر حفظ السند"));
@@ -353,7 +408,7 @@ function Statement() {
                 className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
                 role={payment ? "button" : undefined}
                 tabIndex={payment ? 0 : undefined}
-                onClick={payment ? () => void printDoc(voucherHtml(settings, payment, party.name, r.balance)) : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))) : undefined}
               >
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
@@ -365,7 +420,7 @@ function Statement() {
                     <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
                       <Printer className="size-4" />
                     </button>
                     <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
@@ -404,28 +459,56 @@ function Statement() {
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
-            <label className="block space-y-1 text-xs text-muted-foreground">
-              {t("المبلغ")}
-              <NumberField autoFocus placeholder="0" value={amount} onValue={setAmount} />
-            </label>
-            <Select value={method} onValueChange={setMethod}>
-              <SelectTrigger aria-label={t("طريقة الدفع")}>
-                <SelectValue placeholder={t("طريقة الدفع")} />
-              </SelectTrigger>
-              <SelectContent>
-                {PAY_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {t(m)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {needsReference(method) && (
-              <Input
-                placeholder={method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")}
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-              />
+            {parts.map((part, i) => (
+              <div key={i} className="space-y-1.5 rounded-xl border border-border p-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-muted-foreground">
+                    {parts.length > 1 ? t("الجزء {n}", { n: String(i + 1) }) : t("المبلغ")}
+                  </span>
+                  {parts.length > 1 && (
+                    <button
+                      type="button"
+                      className="text-xs font-bold text-destructive"
+                      onClick={() => setParts(parts.filter((_, j) => j !== i))}
+                    >
+                      {t("احذف")}
+                    </button>
+                  )}
+                </div>
+                <NumberField autoFocus={i === 0} placeholder="0" value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
+                <Select value={part.method} onValueChange={(m) => setParts(parts.map((x, j) => (j === i ? { ...x, method: m } : x)))}>
+                  <SelectTrigger aria-label={t("طريقة الدفع")}>
+                    <SelectValue placeholder={t("طريقة الدفع")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PAY_METHODS.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {t(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {needsReference(part.method) && (
+                  <Input
+                    placeholder={part.method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")}
+                    value={part.reference}
+                    onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, reference: e.target.value } : x)))}
+                  />
+                )}
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => setParts([...parts, { amount: 0, method: "نقدي", reference: "" }])}
+            >
+              {t("+ جزء بطريقة تانية")}
+            </Button>
+            {parts.length > 1 && (
+              <p className="text-center text-sm font-bold text-primary">
+                {t("إجمالي السند: {v0}", { v0: formatMoney(parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0)) })}
+              </p>
             )}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
             {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={editDate} onChange={setEditDate} /></label>}

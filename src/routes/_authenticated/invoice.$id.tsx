@@ -8,9 +8,9 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { InvoiceOfflineError, isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror } from "@/lib/offline-cache";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, lineCost, priceVsCost } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -160,12 +160,17 @@ function InvoiceDetail() {
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
   const partyInvoicesMissing = useNotLoaded("invoices");
+  // The party's invoices answered from the copy on the device, not from the server. That copy can be
+  // days old, so the balance line stays off: a wrong «الرصيد السابق» on a customer's invoice, or in
+  // the message he sends him, is money. A dash is not.
+  const partyInvoicesFromCopy = useServedSavedAt("invoices") !== undefined;
   const balanceReady =
     paymentsRead.data !== undefined &&
     customersRead.data !== undefined &&
     suppliersRead.data !== undefined &&
     // No saved copy of this party's invoices: the line stays off rather than reading as 0.
     !partyInvoicesMissing &&
+    !partyInvoicesFromCopy &&
     (!invoice.party_id || partyInvoicesRead.data !== undefined);
   const bal = balanceReady
     ? invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer")
@@ -277,7 +282,7 @@ function InvoiceDetail() {
           <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 truncate text-sm font-bold">
-                {saleSide && priceVsCost(Number(it.price) || 0, lineCost(it, costById), Number(it.discount) || 0) && (
+                {saleSide && priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0) && (
                   <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
                 )}
                 {it.product_name}
@@ -301,6 +306,20 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
         <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
+            invoice and no method — the label says that instead of inventing one. */}
+        {Number(invoice.paid_amount) > 0 && (
+          invoice.paid_parts?.length ? (
+            invoice.paid_parts.map((part, i) => (
+              <p key={i} className="text-xs text-muted-foreground">
+                {part.method}
+                {part.reference ? ` • ${part.reference}` : ""}: {formatMoney(part.amount)}
+              </p>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("مدفوع مع الفاتورة")}</p>
+          )
+        )}
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
       </div>
       {bal ? (

@@ -77,7 +77,8 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   const alone = members.length <= 1;
   const copy = async (label: string, value: string) => {
     const r = await shareText(`${t("كود الانضمام ({label}): {code}", { label, code: value })}`);
-    if (r === "copied") toast.success(t("تم النسخ"));
+    if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
+    else if (r === "failed") toast.error(t("مش قادر أنسخ الكود — علّمه وانسخه بنفسك"));
   };
 
   return (

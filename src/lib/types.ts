@@ -33,6 +33,21 @@ export function isStopped(p: Product): boolean {
   return !!p.stopped_at;
 }
 
+/**
+ * How many base units one of the line's units holds.
+ *
+ * An order taken through the public link carries the unit the customer picked and a factor of 1
+ * (that form cannot know the carton size), so a line for 5 cartons arrived as 5 pieces when it was
+ * invoiced: stock fell by 5 instead of 100. The product knows its own carton, so it answers here.
+ */
+export function unitFactorFor(p: Product | null | undefined, unit: string | null | undefined): number {
+  if (!p || !unit) return 1;
+  const wanted = unit.trim();
+  if (!wanted) return 1;
+  if (hasUnit2(p) && (p.unit2_name ?? "").trim() === wanted) return Number(p.unit2_factor) || 1;
+  return 1;
+}
+
 /** True when the product has a usable second unit. */
 export function hasUnit2(p: Product): boolean {
   return !!p.unit2_name && Number(p.unit2_factor) > 0;
@@ -119,6 +134,8 @@ export interface Invoice {
   extra_total?: number | null;
   total: number;
   paid_amount: number;
+  /** How the paid amount was split across methods. Breakdown only — never a second figure. */
+  paid_parts?: PaidPart[] | null;
   notes: string | null;
   stock_applied: boolean;
   /** For returns: the invoice being returned. */
@@ -234,7 +251,19 @@ export interface Payment {
   method?: string | null;
   /** Cheque number or transfer reference, when the method has one. */
   reference?: string | null;
+  /**
+   * The voucher this row is a part of. A collection paid cash + InstaPay + wallet is three rows
+   * sharing one group_id, so it prints, edits and deletes as one receipt. Null = a whole voucher.
+   */
+  group_id?: string | null;
   created_by?: string;
+}
+
+/** One method's share of an invoice's paid amount. The money itself lives in paid_amount. */
+export interface PaidPart {
+  method: string;
+  amount: number;
+  reference?: string | null;
 }
 
 /** A customer's cheque: money later, not money now. Only «محصل» reaches the customer's balance. */

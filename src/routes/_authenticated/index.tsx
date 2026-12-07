@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useIsFetching, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useOrdersSeen } from "@/lib/orders-seen";
 import {
   AlertTriangle,
   BarChart3,
@@ -32,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   chequesQuery,
+  ordersQuery,
   homeSummaryQuery,
   notificationsQuery,
   partiesQuery,
@@ -45,6 +47,7 @@ import {
 import { balancesTrusted, dayKey, displayedBalance } from "@/lib/accounting";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
+import type { Order } from "@/lib/types";
 
 import { useInvoicesWithPending, usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
@@ -238,6 +241,9 @@ function Home() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const { data: cheques } = useSuspenseQuery(chequesQuery());
+  const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
+  // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
+  const { unseenCount } = useOrdersSeen(orders);
   // Per-party balances come from the database (party_balances), not from a download of every
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
   const balMap = usePartyBalanceMap();
@@ -457,6 +463,16 @@ function Home() {
         </Link>
       )}
 
+      {unseenCount > 0 && (
+        <Link
+          to="/orders"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-primary-soft p-3 text-sm font-semibold text-primary"
+        >
+          <ClipboardList className="size-4 shrink-0" />{" "}
+          {t("عندك {n} طلبية جديدة — عرض الطلبيات", { n: unseenCount })}
+        </Link>
+      )}
+
       <OfflineReadyCard />
 
       <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
@@ -472,6 +488,7 @@ function Home() {
               <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
               <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
                 {t(a.sub)}
+                {a.to === "/orders" && unseenCount > 0 ? ` · ${t("{n} جديد", { n: unseenCount })}` : ""}
               </span>
             </>
           );

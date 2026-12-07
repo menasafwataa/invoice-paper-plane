@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
-import { lastPartyPrices, lineCost, priceVsCost } from "@/lib/accounting";
+import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
@@ -12,6 +12,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { useOrdersSeen } from "@/lib/orders-seen";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,6 +91,19 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
 
 function Orders() {
   const { data: orders } = useSuspenseQuery(ordersQuery());
+  // Orders that arrived since he last opened this screen. Opening it clears the badge; the rows
+  // stay marked for this visit so he can see which ones they were.
+  const { unseen, markSeen } = useOrdersSeen(orders);
+  const [marked, setMarked] = useState<string[]>([]);
+  const unseenKey = unseen.map((o) => o.id).join(",");
+  useEffect(() => {
+    if (!unseenKey) return;
+    const ids = unseenKey.split(",");
+    setMarked((cur) => [...new Set([...cur, ...ids])]);
+    markSeen(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unseenKey]);
+  const markedIds = new Set(marked);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -108,8 +122,14 @@ function Orders() {
   const s = search.trim().toLowerCase();
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productsByName = useMemo(() => {
+    // Two spellings of one name are two rows. A line typed by hand has no id, so the name has to
+    // answer for it: the emptiest row wins, so «متوفر» is only said when every match has the stock.
     const m = new Map<string, Product>();
-    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    for (const p of products) {
+      const key = stockKey(p.name);
+      const seen = m.get(key);
+      if (!seen || (Number(p.qty) || 0) < (Number(seen.qty) || 0)) m.set(key, p);
+    }
     return m;
   }, [products]);
   /** One order still owes stock when any of its lines is waiting on it. */
@@ -270,6 +290,9 @@ function Orders() {
               ) : (
                 <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
               )}
+              {markedIds.has(o.id) ? (
+                <span className="shrink-0 rounded-md bg-destructive px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
+              ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { setEditing(o); setOpen(true); }}>
@@ -331,7 +354,11 @@ function Orders() {
               variant="outline"
               className="h-11"
               onClick={() => {
-                void shareText(waText).then((r) => toast.success(r === "copied" ? t("اتنسخت الرسالة") : t("اتفتحت المشاركة"))).catch(() => toast.error(t("تعذر النسخ")));
+                void shareText(waText).then((r) => {
+                  if (r === "shared") toast.success(t("اتفتحت المشاركة"));
+                  else if (r === "copied") toast.success(t("اتنسخت الرسالة — الصقها في أي تطبيق"));
+                  else if (r === "failed") toast.error(t("تعذر النسخ"));
+                });
               }}
             >
               {t("نسخ")}
@@ -390,7 +417,11 @@ function OrderEditor({
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productsByName = useMemo(() => {
     const m = new Map<string, Product>();
-    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    for (const p of products) {
+      const key = stockKey(p.name);
+      const seen = m.get(key);
+      if (!seen || (Number(p.qty) || 0) < (Number(seen.qty) || 0)) m.set(key, p);
+    }
     return m;
   }, [products]);
   const { data: partyInvoiceRows = [] } = useQuery({ ...partyInvoicesQuery(customerId ?? ""), enabled: !!customerId });
@@ -520,7 +551,7 @@ function OrderEditor({
           </div>
           <div className="space-y-1">
             {items.map((it, idx) => {
-              const warn = priceVsCost(Number(it.price) || 0, lineCost(it, costByProduct), Number(it.discount) || 0);
+              const warn = priceVsCost(Number(it.price) || 0, liveLineCost(it, costByProduct), Number(it.discount) || 0);
               const last = it.product_id ? lastPrices.get(it.product_id) : undefined;
               return (
               <button
@@ -593,7 +624,7 @@ function OrderEditor({
                             const price = Number(rowPrice.replace(/[^\d.]/g, "")) || 0;
                             setPrice(idx, price);
                             const it = items[idx];
-                            const warn = it ? priceVsCost(price, lineCost(it, costByProduct), Number(it.discount) || 0) : null;
+                            const warn = it ? priceVsCost(price, liveLineCost(it, costByProduct), Number(it.discount) || 0) : null;
                             if (warn) {
                               toast.warning(
                                 t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),

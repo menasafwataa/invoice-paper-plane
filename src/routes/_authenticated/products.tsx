@@ -3,7 +3,8 @@ import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, fillMissingLineCosts, productsQuery, setProductCategories, teamQuery, upsertCategory, upsertProduct, type ProductCategory } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, productsQuery, setProductCategories, teamQuery, upsertCategory, upsertProduct, type ProductCategory } from "@/lib/data";
+import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
@@ -67,6 +68,9 @@ function ProductsPage() {
   const products = useProductsWithPending();
   const { data: serverProducts } = useSuspenseQuery(productsQuery());
   const notLoaded = useNotLoaded("products");
+  // Old sale lines still without a cost, filled in the background from each item's last purchase
+  // invoice. Shown here because this is the screen where he entered the cost and was told to retry.
+  const costFill = useCostBackfill();
   const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: cats } = useSuspenseQuery(categoriesQuery());
@@ -160,21 +164,11 @@ function ProductsPage() {
       interstitialAtBreak();
       void qc.invalidateQueries({ queryKey: ["products"] });
       // A cost entered now makes the old lines that had none costed too, from the item's last
-      // purchase invoice. Lines that already had a cost are never touched, and a brand-new item
-      // has no old lines to fill.
+      // purchase invoice. Lines that already had a cost are never touched, and a brand-new item has
+      // no old lines to fill. This runs in the background in small rounds: it cannot hold the save
+      // up, it cannot fail it, and it carries on by itself until every line that can be costed is.
       if (cost > 0 && !wasNew) {
-        void fillMissingLineCosts()
-          .then(async (fixed) => {
-            if (fixed <= 0) return;
-            await qc.invalidateQueries({ queryKey: ["invoices"] });
-            await qc.invalidateQueries({ queryKey: ["profits"] });
-            toast.success(t("اتصلح {n} بند قديم كان من غير تكلفة", { n: String(fixed) }));
-          })
-          .catch(() => {
-            // Silence here is what made the sweep invisible: it can time out on a big invoice
-            // history, and he should know the item saved but the old lines were not costed.
-            toast.error(t("الصنف اتحفظ، بس البنود القديمة ما اتظبطتش — السيرفر ماردّش في الوقت. جرّب تحفظ التكلفة تاني بعد شوية."));
-          });
+        void startCostBackfill(qc);
       }
     } catch (e) {
       toast.error(
@@ -362,6 +356,15 @@ function ProductsPage() {
           </div>
         }
       />
+      {costFill.status !== "idle" && costFill.status !== "done" && (
+        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {costFill.status === "running"
+            ? t("بنود قديمة من غير تكلفة بتتظبط في الخلفية…")
+            : costFill.status === "stuck"
+              ? t("{n} بند قديم من غير تكلفة — الأصناف دي مش مسجّل عليها سعر شراء ولا ليها فاتورة شراء، سجّل سعرها وهياخدوه", { n: String(costFill.remaining) })
+              : t("{n} بند قديم لسه من غير تكلفة — التصليح هيكمّل لوحده أول ما النت يرجع", { n: String(costFill.remaining) })}
+        </div>
+      )}
       <SearchBox
         value={search}
         onChange={setSearch}

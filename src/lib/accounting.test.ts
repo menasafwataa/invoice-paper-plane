@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
@@ -98,8 +98,9 @@ describe("product movement", () => {
 
 describe("profit report", () => {
   it("gross profit is sale revenue minus cost minus discount, net subtracts expenses", () => {
-    const products: Product[] = [{ id: "x", name: "x", code: null, unit: "قطعة", cost_price: 6, sale_price: 10, qty: 0, min_qty: 0, created_at: "" }];
-    const invoices = [inv({ invoice_type: "cash_sale", total: 95, discount: 5, invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 10, price: 10, total: 100 }] })];
+    // The cost the line was saved with, not the item's card cost today: the card says 999 here.
+    const products: Product[] = [{ id: "x", name: "x", code: null, unit: "قطعة", cost_price: 999, sale_price: 10, qty: 0, min_qty: 0, created_at: "" }];
+    const invoices = [inv({ invoice_type: "cash_sale", total: 95, discount: 5, invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 10, price: 10, total: 100, unit_cost: 6 }] })];
     const r = buildReport(invoices, [{ id: "e", description: "بنزين", category: "عام", amount: 15, created_at: "2026-11-10T10:00:00Z" }], products, "all");
     expect(r.grossProfit).toBe(100 - 60 - 5);
     expect(r.netProfit).toBe(35 - 15);
@@ -144,21 +145,24 @@ describe("uncosted items for a chosen window", () => {
   });
 });
 
-describe("a stored zero cost and the item card", () => {
+describe("cost is frozen on the line, never read from the item card", () => {
   const mk = (unit_cost: number | null, factor = 1) => ({ product_id: "p1", product_name: "س", unit: "قطعة", qty: 2, price: 100, total: 200, unit_cost, unit_factor: factor }) as never;
-  const card = new Map([["p1", 450]]);
-  it("a real stored cost is never replaced by the card", () => {
-    expect(lineCost(mk(300), card)).toBe(300);
+  it("a stored cost is used exactly as it was saved", () => {
+    expect(lineCost(mk(300))).toBe(300);
   });
-  it("a stored zero takes the card cost once the item has one", () => {
-    expect(lineCost(mk(0), card)).toBe(450);
-    expect(lineHasCost(mk(0), card)).toBe(true);
+  it("a stored zero stays uncosted: today's card cost is not a historical fact", () => {
+    expect(lineCost(mk(0))).toBe(0);
+    expect(lineHasCost(mk(0))).toBe(false);
   });
-  it("a stored zero with no card cost stays uncosted", () => {
-    expect(lineHasCost(mk(0), new Map([["p1", 0]]))).toBe(false);
+  it("a line with no stored cost stays uncosted, whatever its unit factor", () => {
+    expect(lineCost(mk(null, 12))).toBe(0);
+    expect(lineHasCost(mk(null, 12))).toBe(false);
   });
-  it("the card cost is scaled to the line's unit", () => {
-    expect(lineCost(mk(null, 12), card)).toBe(5400);
+  it("profit of an old line is its own frozen cost, so a price change today cannot move it", () => {
+    const line = mk(300);
+    expect(lineProfit(line)).toBe(200 - 2 * 300);
+    // The function takes no cost source at all: there is nothing for today's price to leak through.
+    expect(lineProfit.length).toBe(1);
   });
 });
 
@@ -221,6 +225,36 @@ describe("overpay beyond the old balance", () => {
   });
 });
 
+describe("the customer money cards", () => {
+  const pay = (o: Partial<Payment>): Payment =>
+    ({ id: o.id ?? Math.random().toString(36), party_type: "customer", party_id: "c1", party_name: "عميل", amount: 0, notes: null, created_at: "2026-11-10T10:00:00", method: "نقدي", reference: null, group_id: null, ...o }) as Payment;
+
+  it("splits cash sales from credit sales, and keeps the total collected as their sum with the vouchers", () => {
+    const invoices = [
+      inv({ id: "a", invoice_type: "cash_sale", total: 500, paid_amount: 500 }),
+      inv({ id: "b", invoice_type: "credit_sale", total: 1000, paid_amount: 300 }),
+    ];
+    const r = buildReport(invoices, [], [], "all", new Date(), [pay({ amount: 200 })]);
+    expect(r.cashSales).toBe(500);
+    // The whole credit sale, not just the 300 that was paid on it.
+    expect(r.creditSales).toBe(1000);
+    expect(r.creditOut).toBe(700);
+    // 500 cash + 300 paid on credit + 200 collected by voucher.
+    expect(r.cashIn).toBe(1000);
+    expect(r.collections).toBe(200);
+  });
+
+  it("counts only the picked period, like the rest of the report", () => {
+    const invoices = [
+      inv({ id: "in", invoice_type: "cash_sale", total: 400, paid_amount: 400, created_at: "2026-11-15T10:00:00" }),
+      inv({ id: "out", invoice_type: "cash_sale", total: 900, paid_amount: 900, created_at: "2026-12-15T10:00:00" }),
+    ];
+    const r = buildReport(invoices, [], [], "custom", new Date(), [], { from: "2026-11-01", to: "2026-11-30" });
+    expect(r.cashSales).toBe(400);
+    expect(r.creditSales).toBe(0);
+  });
+});
+
 describe("invoice profit", () => {
   const costMap = new Map([["x", 60]]);
   it("net lines minus cost, less invoice discount, plus extra charges", () => {
@@ -228,7 +262,7 @@ describe("invoice profit", () => {
       discount: 10,
       extra_total: 5,
       invoice_items: [
-        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 0, total: 200 },
+        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 0, total: 200, unit_cost: 60 },
       ],
     });
     // 200 - 2*60 - 10 + 5 = 75
@@ -237,17 +271,17 @@ describe("invoice profit", () => {
   it("free bonus units count at cost and line discounts lower revenue", () => {
     const i = inv({
       invoice_items: [
-        { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250 },
-        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus" },
+        { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250, unit_cost: 60 },
+        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus", unit_cost: 60 },
       ],
     });
     // 750 - 12*60 = 30
     expect(invoiceProfit(i, costMap)).toBe(30);
   });
-  it("stored unit cost wins; otherwise product cost scales with the line's unit factor", () => {
+  it("a carton line carries its own saved cost; without one it is uncosted", () => {
     const carton = { product_id: "x", product_name: "x", unit: "كرتونة", qty: 1, price: 1300, discount: 0, total: 1300, unit_factor: 12 };
-    expect(lineCost(carton as never, costMap)).toBe(720);
-    expect(lineCost({ ...carton, unit_cost: 65 } as never, costMap)).toBe(65);
+    expect(lineCost(carton as never)).toBe(0);
+    expect(lineCost({ ...carton, unit_cost: 65 } as never)).toBe(65);
   });
 });
 
@@ -273,7 +307,62 @@ describe("invoiceBalance", () => {
   });
 });
 
-import { statementInRange } from "./accounting";
+import { statementInRange, statementRows } from "./accounting";
+describe("a split collection voucher on the statement", () => {
+  const pay = (o: Partial<Payment>): Payment =>
+    ({ id: o.id ?? Math.random().toString(36), party_type: "customer", party_id: "c1", party_name: "عميل", amount: 0, notes: null, created_at: "2026-11-10T10:00:00", method: "نقدي", reference: null, group_id: null, ...o }) as Payment;
+
+  it("shows one line for the voucher, with the sum of its parts and their methods", () => {
+    const rows = statementRows(
+      "c1",
+      0,
+      [],
+      [
+        pay({ id: "p1", amount: 500, method: "نقدي", group_id: "g1" }),
+        pay({ id: "p2", amount: 300, method: "إنستا باي", reference: "INV-77", group_id: "g1" }),
+        pay({ id: "p3", amount: 200, method: "محفظة إلكترونية", group_id: "g1" }),
+      ],
+      "customer",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.credit).toBe(1000);
+    expect(rows[0]!.label).toContain("إنستا باي");
+    expect(rows[0]!.parts?.map((p) => p.amount)).toEqual([500, 300, 200]);
+    expect(rows[0]!.balance).toBe(-1000);
+  });
+
+  it("counts the money once: three parts of one voucher equal one plain voucher of the same total", () => {
+    const split = statementRows("c1", 0, [], [
+      pay({ id: "p1", amount: 500, group_id: "g1" }),
+      pay({ id: "p2", amount: 300, group_id: "g1" }),
+      pay({ id: "p3", amount: 200, group_id: "g1" }),
+    ], "customer");
+    const whole = statementRows("c1", 0, [], [pay({ id: "p9", amount: 1000 })], "customer");
+    expect(split[split.length - 1]!.balance).toBe(whole[whole.length - 1]!.balance);
+  });
+
+  it("keeps separate vouchers separate, and a cheque reads as a cheque", () => {
+    const rows = statementRows("c1", 0, [], [
+      pay({ id: "a", amount: 100, group_id: "g1" }),
+      pay({ id: "b", amount: 40, group_id: "g1" }),
+      pay({ id: "c", amount: 70, method: "شيك", reference: "4451" }),
+    ], "customer");
+    expect(rows).toHaveLength(2);
+    const voucher = rows.find((r) => r.credit === 140);
+    const cheque = rows.find((r) => r.credit === 70);
+    expect(voucher?.parts?.map((p) => p.amount)).toEqual([100, 40]);
+    expect(cheque?.label).toContain("4451");
+  });
+
+  it("a part's date is the voucher's earliest part", () => {
+    const rows = statementRows("c1", 0, [], [
+      pay({ id: "a", amount: 10, group_id: "g", created_at: "2026-11-12T10:00:00" }),
+      pay({ id: "b", amount: 10, group_id: "g", created_at: "2026-11-09T10:00:00" }),
+    ], "customer");
+    expect(rows[0]!.date).toBe("2026-11-09T10:00:00");
+  });
+});
+
 describe("statementInRange", () => {
   const rows = [
     { date: "", label: "op", debit: 100, credit: 0, balance: 100 },
@@ -372,13 +461,12 @@ describe("a line with no cost recorded", () => {
     expect(r.uncostedLines).toBe(0);
   });
 
-  it("costs a carton line by its unit factor, the same way the profits screen does", () => {
-    const products: Product[] = [{ id: "p1", name: "س", code: null, unit: "قطعة", cost_price: 120, sale_price: 1100, qty: 0, min_qty: 0, created_at: "" }];
-    const items = line({ unit: "كرتونة", unit_factor: 2 });
-    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: items })], [], products, "all");
+  it("a carton line is costed by the cost frozen on it, unit factor included when it was saved", () => {
+    const items = line({ unit: "كرتونة", unit_factor: 2, unit_cost: 240 });
+    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: items })], [], [], "all");
     expect(r.grossProfit).toBe(1100 - 240);
     expect(invoiceProfit(inv({ subtotal: 1100, total: 1100, invoice_items: items }), new Map([["p1", 120]]))).toBe(860);
-    expect(lineHasCost((items as never[])[0] as never, new Map([["p1", 120]]))).toBe(true);
+    expect(lineHasCost((items as never[])[0] as never)).toBe(true);
   });
 
   it("counts a zero product cost as no cost", () => {
@@ -495,7 +583,8 @@ describe("small stock movement fixes", () => {
   it("measures a carton against what a carton cost, not a single piece", () => {
     const cost = new Map([["p1", 20]]);
     const carton = { product_id: "p1", unit_factor: 20, price: 350, qty: 1, total: 350, discount: 0 } as unknown as InvoiceItem;
-    const warn = priceVsCost(Number(carton.price), lineCost(carton, cost));
+    // A live check while the line is being written, so the card cost is the right source here.
+    const warn = priceVsCost(Number(carton.price), liveLineCost(carton, cost));
     expect(warn).toEqual({ kind: "below", net: 350, cost: 400, diff: 50 });
   });
 

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -36,8 +37,6 @@ export const Route = createFileRoute("/_authenticated/profits")({
   component: ProfitsPage,
 });
 
-const RANGES: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
-
 function ProfitsPage() {
   // الأرباح لكل صنف ولكل عميل هي «التقارير المتقدمة» — ميزة مدفوعة. الشاشة نفسها بتفضل موجودة
   // ومكتوب فيها إيه اللي جواها، مش بتختفي.
@@ -53,9 +52,13 @@ function ProfitsPage() {
 }
 
 function ProfitsLoaded() {
-  const [range, setRange] = useState<ReportRange>("month");
+  // The same period control every other report screen uses: a day, a week, a month, two dates or
+  // everything. One way of deciding which period a figure belongs to, not a second one.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const win = periodWindow(period);
+  const range: ReportRange = win ? "custom" : "all";
   // Only the period on screen, with its lines: no more downloading every line ever written.
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range)));
+  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // Unsent sales count here too, so the profit he reads on the phone matches what he sold.
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
@@ -70,14 +73,14 @@ function ProfitsLoaded() {
     const byCustomer = new Map<string, { sales: number; profit: number }>();
     let uncosted = 0;
     for (const inv of invoices) {
-      if (!inRange(inv.created_at, range)) continue;
+      if (!inRange(inv.created_at, range, new Date(), win)) continue;
       const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
       if (!sign) continue;
       let invProfit = 0;
       for (const it of inv.invoice_items ?? []) {
         // No recorded cost: the sale is not profit, so the line is left out and counted.
-        if (!lineHasCost(it, costMap)) { uncosted++; continue; }
-        const cost = lineCost(it, costMap);
+        if (!lineHasCost(it)) { uncosted++; continue; }
+        const cost = lineCost(it);
         const lineProfit = Number(it.total) - Number(it.qty) * cost;
         invProfit += lineProfit;
         const cur = byItem.get(it.product_name) ?? { sold: 0, profit: 0 };
@@ -94,12 +97,12 @@ function ProfitsLoaded() {
       byCustomer.set(key, c);
     }
     return { byItem, byCustomer, uncosted };
-  }, [invoices, products, range]);
+  }, [invoices, products, range, win]);
 
   const items = [...byItem.entries()].sort((a, b) => b[1].profit - a[1].profit);
   const customers = [...byCustomer.entries()].sort((a, b) => b[1].profit - a[1].profit);
   const totalProfit = (tab === "items" ? items : customers).reduce((s, [, v]) => s + v.profit, 0);
-  const rangeLabel = t(RANGES.find(([k]) => k === range)?.[1] ?? "الكل");
+  const rangeLabel = periodLabelOf(period);
   const shown = tab === "items" ? items : customers;
   const reportDoc = () =>
     reportHtml(
@@ -133,11 +136,7 @@ function ProfitsLoaded() {
   return (
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
-      <div className="flex gap-1.5">
-        {RANGES.map(([k, l]) => (
-          <Button key={k} size="chip" variant={range === k ? "chipActive" : "chip"} className="flex-1" onClick={() => setRange(k)}>{t(l)}</Button>
-        ))}
-      </div>
+      <PeriodPicker value={period} onChange={setPeriod} />
       <div className="mt-2 flex gap-1.5">
         <Button size="chip" variant={tab === "items" ? "chipActive" : "chip"} className="flex-1" onClick={() => setTab("items")}>
           <TrendingUp className="size-4" /> {t("حسب الصنف")}
@@ -149,7 +148,7 @@ function ProfitsLoaded() {
       {uncosted > 0 && (
         <Link
           to="/uncosted"
-          search={{ range }}
+          search={win ? { from: win.from, to: win.to } : { range: "all" }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: uncosted })}</span>

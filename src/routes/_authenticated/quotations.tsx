@@ -46,7 +46,8 @@ function Quotations() {
   const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
   const share = async (q: Quotation) => {
     const r = await shareText(quotationText(q, settings));
-    if (r === "copied") toast.success(t("تم النسخ"));
+    if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
+    else if (r === "failed") toast.error(t("مش قادر أنسخ — علّم النص وانسخه بنفسك"));
   };
   const pdf = async (q: Quotation) => {
     try {

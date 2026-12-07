@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { dataEpochQuery, saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
+import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
@@ -199,6 +200,12 @@ function AppLayout() {
   // Keep the offline mirror of the app's lists up to date.
   useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
 
+  // A cost sweep that could not finish last time (the app closed, or the server did not answer)
+  // carries on here by itself, in small rounds. He is never asked to save the cost again.
+  useEffect(() => {
+    resumeCostBackfillIfPending(qc);
+  }, [qc]);
+
   // Keep the last 90 days of invoice lines on the device, so the reports, the profits and the
   // uncosted screen open with no connection. Once a day, a few seconds after the app is usable.
   useEffect(() => {
@@ -247,7 +254,17 @@ function AppLayout() {
       try {
         const r = await flushQueue(
           user.id,
-          (inv, items, localId, payment) => saveInvoiceOnce(inv, items, localId, payment),
+          (inv, items, localId, payment) =>
+            saveInvoiceOnce(inv, items, localId, payment).then(async (saved) => {
+              // The breakdown rides in the payload, which save_invoice ignores, so it is written here
+              // on the row that came back: a parked invoice lands with its methods too.
+              try {
+                await savePaidParts(saved.id, inv.paid_parts ?? null);
+              } catch {
+                /* the invoice is in; a missing breakdown must not hold the queue entry */
+              }
+              return saved;
+            }),
           undefined,
           (p) => savePayment(p),
           (id, inv, items) => updateInvoice(id, inv, items),

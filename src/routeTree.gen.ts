@@ -37,6 +37,7 @@ import { Route as AuthenticatedPriceListsRouteImport } from './routes/_authentic
 import { Route as AuthenticatedPricingRouteImport } from './routes/_authenticated/pricing'
 import { Route as AuthenticatedProductMovementRouteImport } from './routes/_authenticated/product-movement'
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
+import { Route as AuthenticatedProfitRankRouteImport } from './routes/_authenticated/profit-rank'
 import { Route as AuthenticatedProfitsRouteImport } from './routes/_authenticated/profits'
 import { Route as AuthenticatedPromotionsRouteImport } from './routes/_authenticated/promotions'
 import { Route as AuthenticatedQuotationsRouteImport } from './routes/_authenticated/quotations'
@@ -194,6 +195,11 @@ const AuthenticatedProductsRoute = AuthenticatedProductsRouteImport.update({
   path: '/products',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedProfitRankRoute = AuthenticatedProfitRankRouteImport.update({
+  id: '/profit-rank',
+  path: '/profit-rank',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProfitsRoute = AuthenticatedProfitsRouteImport.update({
   id: '/profits',
   path: '/profits',
@@ -279,6 +285,7 @@ export interface FileRoutesByFullPath {
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
   '/products': typeof AuthenticatedProductsRoute
+  '/profit-rank': typeof AuthenticatedProfitRankRoute
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
@@ -318,6 +325,7 @@ export interface FileRoutesByTo {
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
   '/products': typeof AuthenticatedProductsRoute
+  '/profit-rank': typeof AuthenticatedProfitRankRoute
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
@@ -360,6 +368,7 @@ export interface FileRoutesById {
   '/_authenticated/pricing': typeof AuthenticatedPricingRoute
   '/_authenticated/product-movement': typeof AuthenticatedProductMovementRoute
   '/_authenticated/products': typeof AuthenticatedProductsRoute
+  '/_authenticated/profit-rank': typeof AuthenticatedProfitRankRoute
   '/_authenticated/profits': typeof AuthenticatedProfitsRoute
   '/_authenticated/promotions': typeof AuthenticatedPromotionsRoute
   '/_authenticated/quotations': typeof AuthenticatedQuotationsRoute
@@ -403,6 +412,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/product-movement'
     | '/products'
+    | '/profit-rank'
     | '/profits'
     | '/promotions'
     | '/quotations'
@@ -442,6 +452,7 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/product-movement'
     | '/products'
+    | '/profit-rank'
     | '/profits'
     | '/promotions'
     | '/quotations'
@@ -483,6 +494,7 @@ export interface FileRouteTypes {
     | '/_authenticated/pricing'
     | '/_authenticated/product-movement'
     | '/_authenticated/products'
+    | '/_authenticated/profit-rank'
     | '/_authenticated/profits'
     | '/_authenticated/promotions'
     | '/_authenticated/quotations'
@@ -703,6 +715,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProductsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/profit-rank': {
+      id: '/_authenticated/profit-rank'
+      path: '/profit-rank'
+      fullPath: '/profit-rank'
+      preLoaderRoute: typeof AuthenticatedProfitRankRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/profits': {
       id: '/_authenticated/profits'
       path: '/profits'
@@ -807,6 +826,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPricingRoute: typeof AuthenticatedPricingRoute
   AuthenticatedProductMovementRoute: typeof AuthenticatedProductMovementRoute
   AuthenticatedProductsRoute: typeof AuthenticatedProductsRoute
+  AuthenticatedProfitRankRoute: typeof AuthenticatedProfitRankRoute
   AuthenticatedProfitsRoute: typeof AuthenticatedProfitsRoute
   AuthenticatedPromotionsRoute: typeof AuthenticatedPromotionsRoute
   AuthenticatedQuotationsRoute: typeof AuthenticatedQuotationsRoute
@@ -844,6 +864,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPricingRoute: AuthenticatedPricingRoute,
   AuthenticatedProductMovementRoute: AuthenticatedProductMovementRoute,
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,
+  AuthenticatedProfitRankRoute: AuthenticatedProfitRankRoute,
   AuthenticatedProfitsRoute: AuthenticatedProfitsRoute,
   AuthenticatedPromotionsRoute: AuthenticatedPromotionsRoute,
   AuthenticatedQuotationsRoute: AuthenticatedQuotationsRoute,
