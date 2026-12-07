@@ -59,6 +59,29 @@ const ORDER_FILTERS = [
 
 type OrderFilter = (typeof ORDER_FILTERS)[number]["key"];
 
+/** How the orders list is ordered — the same ideas the other lists use: newest, biggest, by name. */
+type OrderSort = "newest" | "oldest" | "amountDesc" | "amountAsc" | "name";
+const ORDER_SORTS: Array<[OrderSort, string]> = [
+  ["newest", "الأحدث"],
+  ["oldest", "الأقدم"],
+  ["amountDesc", "المبلغ الأكثر"],
+  ["amountAsc", "المبلغ الأقل"],
+  ["name", "أبجدي"],
+];
+
+/** What the order is worth: the sum of its own lines, the figure the row shows. */
+const orderAmount = (o: Order) => (o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+
+function sortOrders(rows: Order[], sort: OrderSort): Order[] {
+  const out = [...rows];
+  const byName = (a: Order, b: Order) => (a.customer_name ?? "").localeCompare(b.customer_name ?? "", "ar");
+  if (sort === "oldest") return out.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+  if (sort === "amountDesc") return out.sort((a, b) => orderAmount(b) - orderAmount(a) || byName(a, b));
+  if (sort === "amountAsc") return out.sort((a, b) => orderAmount(a) - orderAmount(b) || byName(a, b));
+  if (sort === "name") return out.sort(byName);
+  return out.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+}
+
 /** Done is what conversion produces; cancelled is its own state, never counted as still waiting. */
 const orderState = (o: Order): "open" | "done" | "canceled" =>
   o.status === "canceled" ? "canceled" : o.invoice_id || o.status === "done" ? "done" : "open";
@@ -115,6 +138,7 @@ function Orders() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<OrderFilter>("all");
+  const [sort, setSort] = useState<OrderSort>("newest");
   // The WhatsApp message for one order, open in a box he can edit or copy before it is sent.
   const [waOrder, setWaOrder] = useState<Order | null>(null);
   const [waText, setWaText] = useState("");
@@ -145,6 +169,8 @@ function Orders() {
     if (filter !== "all" && orderState(o) !== filter) return false;
     return !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s);
   });
+
+  const shown = sortOrders(list, sort);
 
   // What still has to be bought, gathered from every open order and grouped by item: one list to
   // take to the supplier, with who asked for it and how much.
@@ -235,6 +261,15 @@ function Orders() {
           ))}
         </div>
         <SearchBox value={search} onChange={setSearch} placeholder={filter === "purchase" ? t("بحث باسم الصنف أو العميل") : t("بحث برقم الطلبية أو الاسم")} />
+        {filter !== "purchase" && (
+          <div className="flex flex-wrap gap-1.5">
+            {ORDER_SORTS.map(([key, label]) => (
+              <Button key={key} size="chip" variant={sort === key ? "chipActive" : "chip"} onClick={() => setSort(key)}>
+                {t(label)}
+              </Button>
+            ))}
+          </div>
+        )}
         {filter === "purchase" ? (
           <div className="space-y-2">
             {shopping.map((row) => (
@@ -260,7 +295,7 @@ function Orders() {
             ) : null}
           </div>
         ) : null}
-        {list.map((o) => {
+        {shown.map((o) => {
           // An order that became an invoice is finished work: it stays in the list, faded, with a
           // tick on it, so he can tell at a glance what is still waiting and what already moved.
           const done = orderState(o) === "done";
@@ -333,7 +368,7 @@ function Orders() {
           </div>
           );
         })}
-        {filter !== "purchase" && list.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
+        {filter !== "purchase" && shown.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
       </div>
       <Dialog open={!!waOrder} onOpenChange={(v) => { if (!v) setWaOrder(null); }}>
         <DialogContent className="max-h-[88vh] max-w-sm overflow-y-auto">

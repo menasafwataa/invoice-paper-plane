@@ -48,6 +48,27 @@ export const Route = createFileRoute("/_authenticated/products")({
 });
 
 const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "", category_id: "" };
+
+/** How the items list is ordered. The same three ideas the other lists use: name, quantity, amount. */
+type ProductSort = "name" | "qtyDesc" | "qtyAsc" | "valueDesc";
+const PRODUCT_SORTS: Array<[ProductSort, string]> = [
+  ["name", "أبجدي"],
+  ["qtyDesc", "الكمية الأكثر"],
+  ["qtyAsc", "الكمية الأقل"],
+  ["valueDesc", "القيمة الأكثر"],
+];
+
+/** Stock value at the item's purchase price, which is the figure the list prints beside each item. */
+const stockValue = (p: Product) => (Number(p.qty) || 0) * (Number(p.cost_price) || 0);
+
+function sortProducts(rows: Product[], sort: ProductSort): Product[] {
+  const out = [...rows];
+  const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
+  if (sort === "qtyDesc") return out.sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
+  if (sort === "qtyAsc") return out.sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
+  if (sort === "valueDesc") return out.sort((a, b) => stockValue(b) - stockValue(a) || byName(a, b));
+  return out.sort(byName);
+}
 type Form = typeof EMPTY;
 const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["name", "اسم الصنف *", false],
@@ -80,6 +101,7 @@ function ProductsPage() {
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ProductSort>("name");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -261,6 +283,9 @@ function ProductsPage() {
   const hasNoCat = products.some((p) => !p.category_id);
   const inCat = (p: Product) => !cat || (cat === "__none" ? !p.category_id : p.category_id === cat);
   const list = products.filter((p) => inCat(p) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
+  // The same way the other lists sort: by name, by how much is on the shelf, or by what that stock
+  // is worth. The printed list keeps the order on screen, so the paper matches the phone.
+  const shown = sortProducts(list, sort);
 
   const togglePick = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
@@ -329,7 +354,7 @@ function ProductsPage() {
   const exportCsv = () =>
     downloadCsv(`${t("الأصناف")}-${new Date().toISOString().slice(0, 10)}.csv`, [
       [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
-      ...list.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
+      ...shown.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
     ]);
 
   return (
@@ -371,6 +396,13 @@ function ProductsPage() {
         placeholder={t("بحث بالاسم أو الباركود...")}
         trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
       />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {PRODUCT_SORTS.map(([key, label]) => (
+          <Button key={key} size="chip" variant={sort === key ? "chipActive" : "chip"} className="shrink-0" onClick={() => setSort(key)}>
+            {t(label)}
+          </Button>
+        ))}
+      </div>
       <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
         {cats.length > 0 &&
           [{ id: "", name: t("الكل") }, ...cats, ...(hasNoCat ? [{ id: "__none", name: t("بدون قسم") }] : [])].map((c) => (
@@ -392,7 +424,7 @@ function ProductsPage() {
         </button>
       </div>
       <div className="mt-3 space-y-2">
-        {list.map((p) => {
+        {shown.map((p) => {
           const low = isLowStock(p);
           return (
             <div

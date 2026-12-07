@@ -121,3 +121,15 @@ describe("profit ranking", () => {
     expect(rank.invoices).toHaveLength(2);
   });
 });
+
+describe("the lines it leaves out", () => {
+  it("counts the lines with no cost, and what they sold for, instead of being quietly short", () => {
+    const withCost = inv({ id: "a", invoice_items: [line({ product_name: "أ", unit_cost: 60 })] });
+    const noCost = inv({ id: "b", invoice_items: [line({ product_name: "ب", unit_cost: null }), line({ product_name: "ج", unit_cost: 0 })] });
+    const rank = profitRanking([withCost, noCost], [prod("p1", 0)], "all", null);
+    expect(rank.skippedLines).toBe(2);
+    expect(rank.skippedSales).toBe(200);
+    // The costed item is still ranked; the two without a cost are not counted as pure profit.
+    expect(rank.items.map((r) => r.name)).toEqual(["أ"]);
+  });
+});

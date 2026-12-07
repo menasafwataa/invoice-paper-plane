@@ -304,10 +304,23 @@ else
   echo "::warning::no token was available: this build was not kept anywhere it can be read back"
 fi
 # Then the download page, which lives in another repository and needs its own token.
+#
+# The app asks GitHub for this repository's LATEST release and compares the «build:» line in its
+# notes with its own build time (src/lib/update-check.ts). Replacing the APK on an older release
+# does not make that release the latest one, so the update prompt would never appear and every
+# phone would stay on the copy it already has. Each version code therefore gets its own release,
+# named after the code, which is the newest release by construction.
 if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
+  if [ -z "$VERSION_CODE" ]; then
+    echo "::error::android/app/build.gradle has no versionCode, so the download page would get a release the app never reads"
+    exit 1
+  fi
+  PUBLIC_TAG="vc${VERSION_CODE}-release"
+  echo "the download page gets ${PUBLIC_TAG} (versionCode ${VERSION_CODE})"
   RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-release.py \
-    --repo menasafwataa/Almandoub-app --tag v1.0.0 --asset app-release.apk || \
-    echo "::warning::the download page was not updated"
+    --repo menasafwataa/Almandoub-app --tag "${PUBLIC_TAG}" --asset app-release.apk --create || \
+    echo "::warning::the download page was not updated, so no phone will be told there is an update"
 else
-  echo "::warning::PUBLIC_RELEASE_TOKEN is not set: the download page still has the old file"
+  echo "::warning::PUBLIC_RELEASE_TOKEN is not set: the download page keeps the old file and no phone will be told there is an update"
 fi
