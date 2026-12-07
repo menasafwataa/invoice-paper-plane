@@ -2072,18 +2072,34 @@ function NewInvoice() {
       {warehouses.length > 1 && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
-          <select
-            className="h-11 w-full px-3 text-sm"
-            value={warehouseId || mainWarehouse?.id || ""}
-            onChange={(e) => setWarehouseId(e.target.value)}
-            aria-label={t("المخزن")}
-          >
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+          {editing ? (
+            // A saved invoice's warehouse does not move: update_invoice reverses and re-applies the
+            // stock against the invoice's own warehouse, so a selector here only looked like it
+            // worked. Moving stock between warehouses has its own screen.
+            <>
+              <p className="flex h-11 items-center rounded-xl border-2 border-primary bg-card px-3 text-sm text-muted-foreground">
+                {warehouses.find((w) => w.id === (editing.warehouse_id ?? ""))?.name ??
+                  mainWarehouse?.name ??
+                  t("المخزن الرئيسي")}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("مخزن الفاتورة ما بيتغيرش بعد الحفظ — لنقل المخزون استخدم شاشة المخازن")}
+              </p>
+            </>
+          ) : (
+            <select
+              className="h-11 w-full px-3 text-sm"
+              value={warehouseId || mainWarehouse?.id || ""}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              aria-label={t("المخزن")}
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
 
