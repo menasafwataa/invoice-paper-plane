@@ -132,3 +132,17 @@ export function blankReason(e: unknown, online: boolean = isOnline()): BlankReas
     /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e));
   return looksNetworky ? "not-on-device" : "other";
 }
+
+/**
+ * The failure itself, short enough to read on a phone. Shown under the headline so a screen that
+ * says «حدث خطأ» also says which error: guessing from a screenshot cost a whole evening.
+ */
+export function errorDetail(e: unknown): string {
+  const err = e as { code?: unknown; message?: unknown; name?: unknown } | null;
+  const message = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
+  const code = typeof err?.code === "string" && err.code.trim() ? err.code.trim() : "";
+  const name = typeof err?.name === "string" && err.name !== "Error" ? err.name : "";
+  const head = [name, message].filter(Boolean).join(": ");
+  const text = [head, code ? `(${code})` : ""].filter(Boolean).join(" ");
+  return text.length > 240 ? `${text.slice(0, 240)}…` : text;
+}

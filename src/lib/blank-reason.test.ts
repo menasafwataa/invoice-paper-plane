@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NeedsConnectionError, blankReason } from "@/lib/offline-errors";
+import { NeedsConnectionError, blankReason, errorDetail } from "@/lib/offline-errors";
 
 /**
  * An online person must never be told their network is gone because one list ran slow. That
@@ -20,5 +20,19 @@ describe("blankReason", () => {
   it("leaves a real server answer as a plain failure", () => {
     expect(blankReason({ code: "23505", message: "duplicate key" }, true)).toBe("other");
     expect(blankReason(new Error("Cannot read properties of undefined"), true)).toBe("other");
+  });
+});
+
+describe("errorDetail", () => {
+  it("names the error and its code, in one short line", () => {
+    expect(errorDetail({ message: "permission denied", code: "42501" })).toBe(
+      "permission denied (42501)",
+    );
+  });
+  it("keeps a thrown string readable", () =>
+    expect(errorDetail("load failed")).toBe("load failed"));
+  it("says nothing when there is nothing to say", () => expect(errorDetail(null)).toBe(""));
+  it("stays short enough for a phone", () => {
+    expect(errorDetail({ message: "x".repeat(400) }).length).toBeLessThanOrEqual(241);
   });
 });
