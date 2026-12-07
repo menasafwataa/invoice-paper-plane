@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import logo from "@/assets/logo.png";
+import { Download } from "lucide-react";
 
 import { t } from "@/lib/i18n";
 import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
 import { storedSession } from "@/lib/auth-session";
 import { claimActiveSession, readKicked, setKicked } from "@/lib/active-session";
+import { ANDROID_APK_URL, isNativeApp } from "@/lib/android-app";
 
 type Mode = "signin" | "signup" | "forgot";
 
@@ -42,9 +44,15 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "تسجيل الدخول — المندوب" },
-      { name: "description", content: "سجّل الدخول إلى برنامج المندوب لإدارة الفواتير والمخزون والحسابات." },
+      {
+        name: "description",
+        content: "سجّل الدخول إلى برنامج المندوب لإدارة الفواتير والمخزون والحسابات.",
+      },
       { property: "og:title", content: "تسجيل الدخول — المندوب" },
-      { property: "og:description", content: "سجّل الدخول إلى برنامج المندوب لإدارة الفواتير والمخزون والحسابات." },
+      {
+        property: "og:description",
+        content: "سجّل الدخول إلى برنامج المندوب لإدارة الفواتير والمخزون والحسابات.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -76,9 +84,11 @@ function authFailure(err: unknown): { text: string; detail?: string } {
   const msg = String(e?.message ?? err ?? "");
   const status = Number(e?.status ?? 0);
   if (!isOnline() || isNetworkFailure(err)) return { text: "مفيش نت — أول تسجيل دخول محتاج اتصال" };
-  if (status === 429 || /rate limit/i.test(msg)) return { text: "محاولات كتير — استنى شوية وجرّب تاني" };
+  if (status === 429 || /rate limit/i.test(msg))
+    return { text: "محاولات كتير — استنى شوية وجرّب تاني" };
   if (/invalid login/i.test(msg)) return { text: "البريد أو كلمة المرور غير صحيحة" };
-  if (/not confirmed/i.test(msg)) return { text: "أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك" };
+  if (/not confirmed/i.test(msg))
+    return { text: "أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك" };
   if (/not allowed|invalid/i.test(msg) && /email/i.test(msg))
     return { text: "عنوان البريد غير صالح — استخدم بريداً حقيقياً" };
   if (/already registered/i.test(msg)) return { text: "هذا البريد مسجل بالفعل — سجّل الدخول" };
@@ -139,8 +149,7 @@ function AuthPage() {
         if (data.session) {
           await claimActiveSession();
           navigate({ to: "/", replace: true });
-        }
-        else setSentTo(email);
+        } else setSentTo(email);
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${siteOrigin()}/reset-password`,
@@ -162,7 +171,9 @@ function AuthPage() {
       <div className="mb-8 flex flex-col items-center text-center">
         <img src={logo} alt="" width={72} height={72} className="size-18 rounded-2xl shadow-card" />
         <h1 className="mt-4 text-3xl font-extrabold">{t("المندوب")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("برنامج مبيعات المندوب — فواتير، مخزون، وحسابات")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t("برنامج مبيعات المندوب — فواتير، مخزون، وحسابات")}
+        </p>
       </div>
 
       {!online && (
@@ -181,53 +192,129 @@ function AuthPage() {
         <div className="rounded-xl border border-border bg-card p-5 text-center shadow-card">
           <p className="font-semibold">{t("راجع بريدك الإلكتروني")}</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            
-            {t("أرسلنا رابطاً إلى")} <span dir="ltr">{sentTo}</span>. {mode === "signup" ? t("افتحه لتأكيد حسابك ثم سجّل الدخول.") : t("افتحه لاختيار كلمة مرور جديدة.")}
+            {t("أرسلنا رابطاً إلى")} <span dir="ltr">{sentTo}</span>.{" "}
+            {mode === "signup"
+              ? t("افتحه لتأكيد حسابك ثم سجّل الدخول.")
+              : t("افتحه لاختيار كلمة مرور جديدة.")}
           </p>
-          <Button variant="outline" className="mt-4" onClick={() => { setSentTo(null); setMode("signin"); }}>
-            
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() => {
+              setSentTo(null);
+              setMode("signin");
+            }}
+          >
             {t("العودة لتسجيل الدخول")}
           </Button>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card">
+        <form
+          onSubmit={submit}
+          className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card"
+        >
           <h2 className="text-lg font-bold">
-            {mode === "signin" ? t("تسجيل الدخول") : mode === "signup" ? t("حساب جديد") : t("نسيت كلمة المرور")}
+            {mode === "signin"
+              ? t("تسجيل الدخول")
+              : mode === "signup"
+                ? t("حساب جديد")
+                : t("نسيت كلمة المرور")}
           </h2>
           <div className="space-y-1.5">
             <Label htmlFor="email">{t("البريد الإلكتروني")}</Label>
-            <Input id="email" type="email" dir="ltr" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" />
+            <Input
+              id="email"
+              type="email"
+              dir="ltr"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-11"
+            />
           </div>
           {mode !== "forgot" && (
             <div className="space-y-1.5">
               <Label htmlFor="password">{t("كلمة المرور")}</Label>
-              <Input id="password" type="password" dir="ltr" required minLength={6} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="h-11" />
+              <Input
+                id="password"
+                type="password"
+                dir="ltr"
+                required
+                minLength={6}
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-11"
+              />
             </div>
           )}
           <Button type="submit" size="xl" className="w-full" disabled={busy}>
-            {busy ? "..." : mode === "signin" ? t("دخول") : mode === "signup" ? t("إنشاء الحساب") : t("إرسال رابط الاستعادة")}
+            {busy
+              ? "..."
+              : mode === "signin"
+                ? t("دخول")
+                : mode === "signup"
+                  ? t("إنشاء الحساب")
+                  : t("إرسال رابط الاستعادة")}
           </Button>
           {kicked && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-start text-xs leading-5 text-amber-900">
-              تم تسجيل الدخول من جهاز آخر، فالجلسة على الجهاز ده اتقفلت. سجّل الدخول تاني لو عايز تكمّل من هنا.
+              تم تسجيل الدخول من جهاز آخر، فالجلسة على الجهاز ده اتقفلت. سجّل الدخول تاني لو عايز
+              تكمّل من هنا.
             </p>
           )}
           {detail && (
-            <p dir="ltr" className="break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-5 text-muted-foreground">
+            <p
+              dir="ltr"
+              className="break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-5 text-muted-foreground"
+            >
               {detail}
             </p>
           )}
           <div className="flex flex-wrap justify-between gap-2 text-sm">
             {mode === "signin" ? (
               <>
-                <button type="button" className="text-primary" onClick={() => setMode("signup")}>{t("إنشاء حساب جديد")}</button>
-                <button type="button" className="text-muted-foreground" onClick={() => setMode("forgot")}>{t("نسيت كلمة المرور؟")}</button>
+                <button type="button" className="text-primary" onClick={() => setMode("signup")}>
+                  {t("إنشاء حساب جديد")}
+                </button>
+                <button
+                  type="button"
+                  className="text-muted-foreground"
+                  onClick={() => setMode("forgot")}
+                >
+                  {t("نسيت كلمة المرور؟")}
+                </button>
               </>
             ) : (
-              <button type="button" className="text-primary" onClick={() => setMode("signin")}>{t("لدي حساب — تسجيل الدخول")}</button>
+              <button type="button" className="text-primary" onClick={() => setMode("signin")}>
+                {t("لدي حساب — تسجيل الدخول")}
+              </button>
             )}
           </div>
         </form>
+      )}
+
+      {/* التطبيق على جوجل بلاي مش موجود: اللينك ده هو الطريق الوحيد لنسخة بتطبع على الطابعة. */}
+      {!isNativeApp() && (
+        <a
+          href={ANDROID_APK_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-4 block rounded-xl border border-primary/40 bg-primary/5 px-4 py-3 text-center shadow-card"
+        >
+          <span className="flex items-center justify-center gap-2 text-base font-bold text-primary">
+            <Download className="size-4" /> {t("نزّل نسخة الأندرويد")}
+          </span>
+          <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+            {t(
+              "دي نسخة الأندرويد اللي بتطبع على طابعة البلوتوث مباشرة من التطبيق، من غير برنامج تاني.",
+            )}
+          </span>
+          <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
+            {t("أندرويد هيحذّرك إن التطبيق مش من Play Store — اختار «تثبيت» وكمّل.")}
+          </span>
+        </a>
       )}
     </div>
   );
