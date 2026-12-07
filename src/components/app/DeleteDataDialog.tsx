@@ -1,0 +1,263 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { deleteMyData, settingsQuery } from "@/lib/data";
+import { hashPin } from "@/lib/pin";
+import {
+  backupBeforeDelete,
+  judgeCheck,
+  readDeleteCheck,
+  COUNTED_ROWS,
+  type CheckVerdict,
+} from "@/lib/delete-data";
+import { t } from "@/lib/i18n";
+
+/**
+ * حذف كل البيانات: الشاشة بتقول اللي هيتمسح بالأرقام، وبتعمل نسخة احتياطية وتتأكد منها
+ * قبل ما أي حاجة تتمسح. لو النسخة ما تمّتش، مافيش حذف.
+ *
+ * الترتيب مقصود: أرقام من السيرفر ← كلمة التأكيد ← نسخة + مقارنة ← حذف.
+ */
+const WORD = "احذف";
+
+type Stage = "checking" | "ready" | "blocked" | "backing-up" | "deleting" | "done" | "failed";
+
+export function DeleteDataDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const { data: settings } = useQuery(settingsQuery());
+  const needPin = !!settings?.pin_for_delete && !!settings?.app_pin_hash;
+
+  const [stage, setStage] = useState<Stage>("checking");
+  const [verdict, setVerdict] = useState<CheckVerdict | null>(null);
+  const [reason, setReason] = useState("");
+  const [word, setWord] = useState("");
+  const [pin, setPin] = useState("");
+  const [wrongPin, setWrongPin] = useState(false);
+  const [backupName, setBackupName] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setStage("checking");
+      setVerdict(null);
+      setReason("");
+      setWord("");
+      setPin("");
+      setWrongPin(false);
+      setBackupName("");
+      return;
+    }
+    let alive = true;
+    (async () => {
+      try {
+        const rows = await readDeleteCheck();
+        if (!alive) return;
+        const v = judgeCheck(rows);
+        setVerdict(v);
+        if (v.blocked) {
+          setReason(v.blocked);
+          setStage("blocked");
+        } else {
+          setStage("ready");
+        }
+      } catch (e) {
+        if (!alive) return;
+        setReason(
+          t("مش قادر أقرأ التقرير من السيرفر: {reason}", { reason: (e as Error)?.message ?? "" }),
+        );
+        setStage("blocked");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  const canDelete = stage === "ready" && word.trim() === WORD && !!verdict && !verdict.blocked;
+
+  const confirm = async () => {
+    if (!canDelete || !verdict) return;
+    if (needPin && settings) {
+      if ((await hashPin(pin, settings.user_id)) !== settings.app_pin_hash) {
+        setWrongPin(true);
+        setPin("");
+        return;
+      }
+    }
+    setWrongPin(false);
+    setStage("backing-up");
+    try {
+      const copy = await backupBeforeDelete(verdict.counts);
+      setBackupName(copy.name);
+    } catch (e) {
+      setReason(
+        t("مفيش حذف — النسخة الاحتياطية ما تمّتش: {reason}", {
+          reason: (e as Error)?.message ?? "",
+        }),
+      );
+      setStage("failed");
+      return;
+    }
+    setStage("deleting");
+    try {
+      await deleteMyData();
+      await qc.invalidateQueries();
+      setStage("done");
+    } catch {
+      setReason(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
+      setStage("failed");
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) =>
+        stage === "backing-up" || stage === "deleting" ? null : onOpenChange(o)
+      }
+    >
+      <DialogContent className="max-h-[85vh] w-[calc(100%-1.5rem)] max-w-sm overflow-y-auto rounded-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("حذف بياناتي")}</DialogTitle>
+        </DialogHeader>
+
+        {stage === "checking" && (
+          <p className="text-sm text-muted-foreground">{t("بنجهّز الأرقام…")}</p>
+        )}
+
+        {stage === "blocked" && (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+              {reason}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("ما اتمسحش أي حاجة.")}</p>
+            <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+              {t("قفل")}
+            </Button>
+          </div>
+        )}
+
+        {(stage === "ready" ||
+          stage === "backing-up" ||
+          stage === "deleting" ||
+          stage === "failed") &&
+          verdict && (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold">{t("هيتمسح من شركتك نهائياً:")}</p>
+              <div className="rounded-xl border">
+                {COUNTED_ROWS.map((row) => (
+                  <div
+                    key={row.table}
+                    className="flex items-center justify-between border-b px-3 py-2 last:border-b-0"
+                  >
+                    <span className="text-sm">{t(row.label)}</span>
+                    <span className="text-sm font-semibold tabular-nums">
+                      {verdict.counts[row.table] ?? 0}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <p className="rounded-xl bg-muted p-3 text-xs">
+                {t(
+                  "قبل الحذف بيتعمل نسخة احتياطية كاملة على الموبايل، وبتتقارن بالأرقام اللي فوق. لو النسخة ما تمّتش، مافيش حذف.",
+                )}
+              </p>
+
+              <div className="space-y-1">
+                <label className="text-sm font-semibold" htmlFor="delete-word">
+                  {t("اكتب كلمة «{word}» عشان زرار الحذف يتفتح", { word: WORD })}
+                </label>
+                <Input
+                  id="delete-word"
+                  value={word}
+                  onChange={(e) => setWord(e.target.value)}
+                  disabled={stage !== "ready"}
+                  autoComplete="off"
+                  placeholder={WORD}
+                />
+              </div>
+
+              {needPin && (
+                <div className="space-y-1">
+                  <label className="text-sm font-semibold" htmlFor="delete-pin">
+                    {t("رقم السر")}
+                  </label>
+                  <Input
+                    id="delete-pin"
+                    value={pin}
+                    onChange={(e) => {
+                      setPin(e.target.value);
+                      setWrongPin(false);
+                    }}
+                    disabled={stage !== "ready"}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
+                  {wrongPin && <p className="text-xs text-destructive">{t("رقم السر غلط")}</p>}
+                </div>
+              )}
+
+              {stage === "backing-up" && (
+                <p className="text-sm text-muted-foreground">
+                  {t("بنجهّز النسخة الاحتياطية ونتأكد إنها كاملة…")}
+                </p>
+              )}
+              {stage === "deleting" && (
+                <p className="text-sm text-muted-foreground">{t("بنمسح…")}</p>
+              )}
+
+              {stage === "failed" && (
+                <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+                  {reason}
+                </p>
+              )}
+
+              <Button
+                variant="destructive"
+                className="w-full"
+                disabled={!canDelete}
+                onClick={confirm}
+              >
+                {stage === "backing-up" || stage === "deleting"
+                  ? t("لحظة…")
+                  : t("احذف كل البيانات نهائياً")}
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                disabled={stage === "backing-up" || stage === "deleting"}
+                onClick={() => onOpenChange(false)}
+              >
+                {t("إلغاء")}
+              </Button>
+            </div>
+          )}
+
+        {stage === "done" && (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-primary/10 p-3 text-sm font-semibold">
+              {t("اتمسح كل حاجة.")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "النسخة الاحتياطية محفوظة على الموبايل: {name} — من الإعدادات ← النسخ الاحتياطي.",
+                { name: backupName },
+              )}
+            </p>
+            <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+              {t("قفل")}
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

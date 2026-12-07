@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import {
   deleteMyAccount,
-  deleteMyData,
   logoUrl,
   saveSettings,
   setNotifyThresholds,
@@ -63,6 +62,7 @@ import {
 import { rawbtSupported } from "@/lib/rawbt";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
@@ -1115,24 +1115,7 @@ function SettingsPage() {
           }
         }}
       />
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={t("حذف بياناتي")}
-        description={t(
-          "سيتم مسح كل بياناتك نهائياً ولا يمكن استرجاعها. تأكد من أخذ نسخة احتياطية أولاً.",
-        )}
-        confirmLabel={t("نعم، احذف كل شيء")}
-        onConfirm={async () => {
-          try {
-            await deleteMyData();
-            await qc.invalidateQueries();
-            toast.success(t("تم حذف بياناتك"));
-          } catch {
-            toast.error(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
-          }
-        }}
-      />
+      <DeleteDataDialog open={confirmDelete} onOpenChange={setConfirmDelete} />
     </div>
   );
 }
