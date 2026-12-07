@@ -1026,6 +1026,10 @@ type DocGeometry = {
   cuts: number[];
   /** Height of the document header, drawn again at the top of every sheet after the first. */
   header: number;
+  /** Height of the header plus the items column headings: a sheet that continues the items gets both. */
+  head: number;
+  /** Bottom of the items table, so a sheet knows whether it still carries item rows. */
+  items: number;
   /** Blocks that must not be cut, such as the account summary. */
   atoms: Array<[number, number]>;
 };
@@ -1062,6 +1066,8 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
     const bottomOf = (el: Element) => Math.round((el.getBoundingClientRect().bottom - top) * scale);
     const blockOf = (el: Element): [number, number] => [Math.round((el.getBoundingClientRect().top - top) * scale), bottomOf(el)];
     const head = page.querySelector(".hd");
+    const columns = page.querySelector("table.items thead");
+    const itemsTable = page.querySelector("table.items");
     const tail = page.querySelector(".tail");
     return {
       dataUrl,
@@ -1069,6 +1075,8 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
       height: img.height,
       cuts: Array.from(page.querySelectorAll("table.items tbody tr, table.acc tbody tr, .ft")).map(bottomOf),
       header: head ? bottomOf(head) : 0,
+      head: columns ? bottomOf(columns) : head ? bottomOf(head) : 0,
+      items: itemsTable ? bottomOf(itemsTable) : 0,
       atoms: tail ? [blockOf(tail)] : [],
     };
   } finally {
@@ -1127,7 +1135,7 @@ export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
 
 /** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
 export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
-  const [{ dataUrl, width, height, cuts, header, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const [{ dataUrl, width, height, cuts, header, head, items, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
   const paper = getPaper();
   if (paper !== "a4") {
     // Receipt paper: one page as wide as the roll and as tall as the receipt.
@@ -1151,7 +1159,9 @@ export async function buildPdfFile(inner: string, fileName: string): Promise<Fil
   // More than one sheet: the picture is cut on row edges, the summary block stays on one sheet, and
   // the document header is drawn again at the top of every sheet after the first.
   const pagePx = Math.max(1, Math.round((pageH * width) / pageW));
-  const sheets = paginate({ total: height, page: pagePx, header, cuts, atoms });
+  // Room is kept for the taller band — the header plus the items column headings — so a sheet that
+  // continues the items can carry both; a sheet that does not gets the shorter header.
+  const sheets = paginate({ total: height, page: pagePx, header: Math.max(header, head), cuts, atoms });
   const source = await imageFrom(dataUrl);
   const sheetsDrawn = sheets.every((sheet, i) => {
     const canvas = document.createElement("canvas");
@@ -1162,9 +1172,11 @@ export async function buildPdfFile(inner: string, fileName: string): Promise<Fil
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     let top = 0;
-    if (sheet.header && header > 0) {
-      ctx.drawImage(source, 0, 0, width, header, 0, 0, width, header);
-      top = header;
+    // The column headings only belong on a sheet that still has item rows under them.
+    const band = sheet.from < items ? Math.max(header, head) : header;
+    if (sheet.header && band > 0) {
+      ctx.drawImage(source, 0, 0, width, band, 0, 0, width, band);
+      top = band;
     }
     const slice = Math.min(sheet.to - sheet.from, pagePx - top);
     ctx.drawImage(source, 0, sheet.from, width, slice, 0, top, width, slice);
