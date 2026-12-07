@@ -40,12 +40,23 @@ export function isStopped(p: Product): boolean {
  * (that form cannot know the carton size), so a line for 5 cartons arrived as 5 pieces when it was
  * invoiced: stock fell by 5 instead of 100. The product knows its own carton, so it answers here.
  */
-export function unitFactorFor(p: Product | null | undefined, unit: string | null | undefined): number {
-  if (!p || !unit) return 1;
-  const wanted = unit.trim();
+export function unitFactorFor(p: Product | null | undefined, unit: unknown): number {
+  if (!p) return 1;
+  const wanted = unitText(unit);
   if (!wanted) return 1;
-  if (hasUnit2(p) && (p.unit2_name ?? "").trim() === wanted) return Number(p.unit2_factor) || 1;
+  if (hasUnit2(p) && unitText(p.unit2_name) === wanted) return Number(p.unit2_factor) || 1;
   return 1;
+}
+
+/**
+ * A stored unit name as text. What comes back from an order written months ago, or by a different
+ * form, is not guaranteed to be a string: a number, an object, null. Calling `.trim()` on those is
+ * a TypeError during the first render, which takes the whole screen down. Nothing here throws.
+ */
+export function unitText(unit: unknown): string {
+  if (typeof unit === "string") return unit.trim();
+  if (typeof unit === "number" && Number.isFinite(unit)) return String(unit);
+  return "";
 }
 
 /** True when the product has a usable second unit. */
