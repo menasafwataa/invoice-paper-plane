@@ -194,7 +194,7 @@ function Reports() {
   });
   const sales = inv("cash_sale,credit_sale");
   const purchases = inv("purchase,purchase_return");
-  const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink }> = [
+  const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
     { label: t("المبيعات (صافي بعد الخصم)"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
     { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
@@ -205,9 +205,13 @@ function Reports() {
     { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
     { label: t("المشتريات"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
     { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
-    { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
-    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" } },
-    { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } } },
+    // Customer money, in the order it happens: what was sold for cash, what was sold on credit,
+    // what is still owed, and what actually came in. Each card says which of those it is.
+    { label: t("البيع النقدي"), value: r.cashSales, icon: Banknote, cls: "text-success", link: inv("cash_sale"), hint: t("فواتير البيع النقدي") },
+    { label: t("إجمالي الآجل"), value: r.creditSales, icon: FileText, cls: "text-info", link: inv("credit_sale"), hint: t("اللي اتباع آجل — مش اللي اتحصّل") },
+    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" }, hint: t("اللي لسه على العميل") },
+    { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
+    { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
     { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },
   ];
 
@@ -285,7 +289,7 @@ function Reports() {
       ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         {metrics.map((m) => (
-          <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} />
+          <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} />
         ))}
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}</p>
@@ -482,13 +486,14 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink }) {
+function MetricCard({ label, value, icon: Icon, cls, link, hint }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
       <Icon className={`size-5 ${cls}`} />
       <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
       <p className={`text-lg font-bold ${cls}`}>{formatMoney(value)}</p>
+      {hint ? <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
     </>
   );
   switch (link.to) {

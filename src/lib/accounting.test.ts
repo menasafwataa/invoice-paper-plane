@@ -225,6 +225,36 @@ describe("overpay beyond the old balance", () => {
   });
 });
 
+describe("the customer money cards", () => {
+  const pay = (o: Partial<Payment>): Payment =>
+    ({ id: o.id ?? Math.random().toString(36), party_type: "customer", party_id: "c1", party_name: "عميل", amount: 0, notes: null, created_at: "2026-11-10T10:00:00", method: "نقدي", reference: null, group_id: null, ...o }) as Payment;
+
+  it("splits cash sales from credit sales, and keeps the total collected as their sum with the vouchers", () => {
+    const invoices = [
+      inv({ id: "a", invoice_type: "cash_sale", total: 500, paid_amount: 500 }),
+      inv({ id: "b", invoice_type: "credit_sale", total: 1000, paid_amount: 300 }),
+    ];
+    const r = buildReport(invoices, [], [], "all", new Date(), [pay({ amount: 200 })]);
+    expect(r.cashSales).toBe(500);
+    // The whole credit sale, not just the 300 that was paid on it.
+    expect(r.creditSales).toBe(1000);
+    expect(r.creditOut).toBe(700);
+    // 500 cash + 300 paid on credit + 200 collected by voucher.
+    expect(r.cashIn).toBe(1000);
+    expect(r.collections).toBe(200);
+  });
+
+  it("counts only the picked period, like the rest of the report", () => {
+    const invoices = [
+      inv({ id: "in", invoice_type: "cash_sale", total: 400, paid_amount: 400, created_at: "2026-11-15T10:00:00" }),
+      inv({ id: "out", invoice_type: "cash_sale", total: 900, paid_amount: 900, created_at: "2026-12-15T10:00:00" }),
+    ];
+    const r = buildReport(invoices, [], [], "custom", new Date(), [], { from: "2026-11-01", to: "2026-11-30" });
+    expect(r.cashSales).toBe(400);
+    expect(r.creditSales).toBe(0);
+  });
+});
+
 describe("invoice profit", () => {
   const costMap = new Map([["x", 60]]);
   it("net lines minus cost, less invoice discount, plus extra charges", () => {
