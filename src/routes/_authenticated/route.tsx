@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
+import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
@@ -91,6 +92,7 @@ function AppLayout() {
   const { user } = Route.useRouteContext();
   const { pathname } = useLocation();
   const qc = useQueryClient();
+  const router = useRouter();
   const { data: settings } = useQuery(settingsQuery());
   const signOut = useSignOut();
   const [online, setOnline] = useState(true);
@@ -227,11 +229,21 @@ function AppLayout() {
   // First login on this phone: fetch every list once, so a trip out of coverage is not the moment
   // he finds out the app only held the screens he happened to open. Once per account, then only
   // when he asks for it from the home card.
+  //
+  // The lists are the data; the screens are the code, and each route is its own hashed file. The
+  // second step puts every screen's code on the phone, once per build, so a screen he has never
+  // opened still works with no signal. It runs after the warm-up so two downloads never compete for
+  // the same weak link.
   useEffect(() => {
-    if (!navigator.onLine || !needsWarmUp(user.id)) return undefined;
-    const timer = setTimeout(() => void startWarmUp(qc, user.id), 2500);
+    if (!navigator.onLine) return undefined;
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (needsWarmUp(user.id)) await startWarmUp(qc, user.id);
+        await preloadRouteChunks(router);
+      })();
+    }, 2500);
     return () => clearTimeout(timer);
-  }, [qc, user.id]);
+  }, [qc, router, user.id]);
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
