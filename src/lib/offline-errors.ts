@@ -126,13 +126,17 @@ export type BlankReason = "loading" | "offline" | "not-on-device" | "other";
 export function blankReason(e: unknown, online: boolean = isOnline()): BlankReason {
   // A suspension is not a failure: it is a screen still fetching. Anything else keeps its meaning.
   if (isThenable(e)) return "loading";
-  if (!online) return "offline";
-  if (e instanceof NeedsConnectionError) return "not-on-device";
   const err = e as { code?: string | null; message?: string } | null;
   const looksNetworky =
     !err?.code &&
     /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e));
-  return looksNetworky ? "not-on-device" : "other";
+  // A screen that says it needs the connection has to mean it. Being offline used to be enough on
+  // its own, so every thrown error on a phone with no signal wore the connection words — a code
+  // bug was reported as a network problem and the person was sent to fix a network that was fine.
+  if (e instanceof NeedsConnectionError || looksNetworky) {
+    return online ? "not-on-device" : "offline";
+  }
+  return "other";
 }
 
 /**
