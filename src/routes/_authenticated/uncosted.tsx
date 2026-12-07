@@ -4,14 +4,33 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
-import { reportFromIso, uncostedItems, type ReportRange } from "@/lib/accounting";
+import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
+
+/** How this list is ordered. There is no date on a row here, so the amount and the line count. */
+type UncostedSort = "name" | "salesDesc" | "salesAsc" | "linesDesc";
+const UNCOSTED_SORTS: Array<[UncostedSort, string]> = [
+  ["name", "أبجدي"],
+  ["salesDesc", "المبلغ الأكثر"],
+  ["salesAsc", "المبلغ الأقل"],
+  ["linesDesc", "البنود الأكثر"],
+];
+
+function sortUncosted(rows: UncostedItem[], sort: UncostedSort): UncostedItem[] {
+  const out = [...rows];
+  const byName = (a: UncostedItem, b: UncostedItem) => a.name.localeCompare(b.name, "ar");
+  if (sort === "salesDesc") return out.sort((a, b) => b.sales - a.sales || byName(a, b));
+  if (sort === "salesAsc") return out.sort((a, b) => a.sales - b.sales || byName(a, b));
+  if (sort === "linesDesc") return out.sort((a, b) => b.lines - a.lines || byName(a, b));
+  return out.sort(byName);
+}
 
 export const Route = createFileRoute("/_authenticated/uncosted")({
   // from/to (YYYY-MM-DD) carry the exact period chosen on the reports screen, so this list
@@ -50,10 +69,11 @@ function UncostedPage() {
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<UncostedSort>("name");
 
   const rows = uncostedItems(invoices, products, rangeKey, new Date(), win);
   const s = search.trim().toLowerCase();
-  const list = rows.filter((r) => !s || r.name.toLowerCase().includes(s));
+  const list = sortUncosted(rows.filter((r) => !s || r.name.toLowerCase().includes(s)), sort);
   const lines = rows.reduce((n, r) => n + r.lines, 0);
   const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
@@ -69,6 +89,13 @@ function UncostedPage() {
       </p>
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {UNCOSTED_SORTS.map(([key, label]) => (
+          <Button key={key} size="chip" variant={sort === key ? "chipActive" : "chip"} onClick={() => setSort(key)}>
+            {t(label)}
+          </Button>
+        ))}
       </div>
       <div className="mt-3 space-y-2">
         {list.map((r) => (

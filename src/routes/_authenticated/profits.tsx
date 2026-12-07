@@ -5,7 +5,7 @@ import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from
 import { toast } from "sonner";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
-import { inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -66,6 +66,19 @@ function ProfitsLoaded() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
 
+  // The same discount figures the sales report shows, computed by the same function, so a discount
+  // has one number on both screens. The profit below is already after them: a discount lowers what
+  // the line earned, so this card explains the profit, it does not subtract from it again.
+  const disc = useMemo(() => buildReport(invoices, [], products, range, new Date(), [], win), [invoices, products, range, win]);
+  const discountRows: Array<[string, number]> = (
+    [
+      [t("خصم البنود"), disc.lineDiscounts],
+      [t("منه: عروض الكميات"), disc.promoDiscounts],
+      [t("بونص مجاني (بقيمة البيع)"), disc.bonusValue],
+      [t("خصم الفاتورة"), disc.discounts],
+    ] as Array<[string, number]>
+  ).filter(([, value]) => Math.abs(value) > 0.004);
+
   const { byItem, byCustomer, uncosted } = useMemo(() => {
     const costMap = new Map<string, number>();
     for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
@@ -112,6 +125,7 @@ function ProfitsLoaded() {
         [tab === "items" ? t("ربح الأصناف") : t("ربح العميل"), `${formatMoney(totalProfit)} ${settings.currency}`],
         [t("عدد البنود"), String(shown.length)],
       ] as Array<[string, string]>)
+        .concat(discountRows.map(([label, value]) => [label, `${formatMoney(value)} ${settings.currency}`] as [string, string]))
         .concat(uncosted > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), String(uncosted)] as [string, string]] : [])
         .concat(shown.map(([name, v]) => [name, `${formatMoney(v.profit)} ${settings.currency}`] as [string, string])),
       settings.currency,
@@ -123,6 +137,7 @@ function ProfitsLoaded() {
     `${t("تقرير الأرباح")} — ${rangeLabel}\n------------------------\n` +
     shown.map(([name, v]) => `${name}: ${formatMoney(v.profit)} ${settings.currency}`).join("\n") +
     `\n------------------------\n${t("الإجمالي")}: ${formatMoney(totalProfit)} ${settings.currency}` +
+    discountRows.map(([label, value]) => `\n${label}: ${formatMoney(value)} ${settings.currency}`).join("") +
     (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
   const pdf = async () => {
     try {
@@ -159,6 +174,17 @@ function ProfitsLoaded() {
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
       </div>
+      {discountRows.length > 0 && (
+        <div className="mt-2 rounded-xl border border-border bg-card p-3 shadow-card">
+          <p className="text-xs font-semibold text-muted-foreground">{t("الخصومات في الفترة — الربح فوق محسوب بعدها")}</p>
+          {discountRows.map(([label, value]) => (
+            <div key={label} className="mt-1 flex items-center justify-between gap-2 text-sm">
+              <span className="truncate text-muted-foreground">{label}</span>
+              <span className="shrink-0 font-bold text-warning">{formatMoney(value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex gap-2">
         <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(reportDoc())} disabled={shown.length === 0}>
           <Printer className="size-4" /> {t("طباعة")}

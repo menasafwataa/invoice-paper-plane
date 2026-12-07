@@ -30,6 +30,13 @@ export interface RankedInvoice {
 export interface ProfitRanking {
   items: RankedItem[];
   invoices: RankedInvoice[];
+  /**
+   * Sale lines left out of the ranking because no cost was recorded for them, and what they sold
+   * for. The list says so instead of quietly being short: an item missing from «الأعلى ربحاً» looks
+   * like an item that made nothing.
+   */
+  skippedLines: number;
+  skippedSales: number;
 }
 
 /**
@@ -52,6 +59,8 @@ export function profitRanking(
 
   const byItem = new Map<string, RankedItem>();
   const byInvoice = new Map<string, RankedInvoice>();
+  let skippedLines = 0;
+  let skippedSales = 0;
 
   // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
   const costedProfit = (inv: Invoice) => {
@@ -67,7 +76,11 @@ export function profitRanking(
     const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
     if (!sign) continue;
     for (const it of inv.invoice_items ?? []) {
-      if (!lineHasCost(it)) continue;
+      if (!lineHasCost(it)) {
+        skippedLines++;
+        skippedSales += sign * Number(it.total);
+        continue;
+      }
       const row = byItem.get(it.product_name) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
       if (!row.productId && it.product_id) row.productId = it.product_id;
       row.profit += sign * lineProfit(it);
@@ -94,5 +107,5 @@ export function profitRanking(
   const items = [...byItem.values()].sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
-  return { items, invoices: rankedInvoices };
+  return { items, invoices: rankedInvoices, skippedLines, skippedSales };
 }
