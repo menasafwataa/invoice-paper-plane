@@ -22,6 +22,11 @@ describe("filling the device", () => {
     expect(needsWarmUp("u-2")).toBe(true);
   });
 
+  it("does not trust a mark written by the version that counted a partial run as filled", () => {
+    localStorage.setItem("mandoob-warm:v1:u-1", new Date().toISOString());
+    expect(needsWarmUp("u-1")).toBe(true);
+  });
+
   it("only walks keys the mirror knows how to keep", () => {
     for (const step of WARM_STEPS) expect(OFFLINE_KEYS).toContain(step.key);
   });

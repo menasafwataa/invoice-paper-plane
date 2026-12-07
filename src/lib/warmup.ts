@@ -111,7 +111,13 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
-const WARMED_KEY = "mandoob-warm:v1";
+/**
+ * v2: v1 recorded a run that had left the heavy downloads for a better connection as a filled
+ * phone, so every device that ran it is holding a mark that is not true. A new key costs those
+ * devices one walk of the light steps and gives them back the truth — and the card with the button
+ * that downloads the rest.
+ */
+const WARMED_KEY = "mandoob-warm:v2";
 
 /**
  * A connection the phone should not be asked to carry a big download over.
