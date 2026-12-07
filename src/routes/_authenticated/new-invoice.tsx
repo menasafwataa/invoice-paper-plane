@@ -75,6 +75,7 @@ import {
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import { collectibleOnEdit, formIsDirty, paidAmountOnSave } from "@/lib/invoice-edit-save";
+import { mergeAddedLine } from "@/lib/invoice-lines";
 import {
   formatDate,
   formatDateTime,
@@ -1099,6 +1100,23 @@ function NewInvoice() {
     [partyPrices, priceField, supplierPurchase, isReturnType, isPurchase],
   );
 
+  /**
+   * A line on the invoice, cleared and back in the item field.
+   *
+   * The screen used to need four moves for one item: pick, quantity, price, «اضف». A tap on the
+   * item he typed is now the whole line — quantity 1 at the price the item opens on — and the
+   * quantity and price are corrected in the row itself if they need to be.
+   */
+  const pushLine = (line: InvoiceItem) => {
+    setItems((cur) => mergeAddedLine(cur, line));
+    setProductSearch("");
+    setPick(null);
+    setPickQty("");
+    setPickPrice("");
+    // Back in the item field, keyboard up, so the next item starts typing straight away.
+    searchRef.current?.focus();
+  };
+
   /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
   const addLine = () => {
     const name = productSearch.trim();
@@ -1108,22 +1126,9 @@ function NewInvoice() {
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
-    setItems((cur) => {
-      if (known) {
-        const ex = cur.find((it) => it.product_id === known.id);
-        if (ex)
-          return cur.map((it) =>
-            it === ex
-              ? {
-                  ...it,
-                  qty: round2(it.qty + qty),
-                  total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0),
-                }
-              : it,
-          );
-        return [
-          ...cur,
-          {
+    pushLine(
+      known
+        ? {
             product_id: known.id,
             product_name: known.name,
             unit: known.unit,
@@ -1131,40 +1136,44 @@ function NewInvoice() {
             price,
             total: lineTotal(qty, price),
             unit_factor: 1,
+          }
+        : {
+            product_id: null,
+            product_name: name,
+            unit: "قطعة",
+            qty,
+            price,
+            total: lineTotal(qty, price),
           },
-        ];
-      }
-      const ex = cur.find(
-        (it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase(),
-      );
-      if (ex)
-        return cur.map((it) =>
-          it === ex
-            ? {
-                ...it,
-                qty: round2(it.qty + qty),
-                total: lineTotal(it.qty + qty, it.price, Number(it.discount) || 0),
-              }
-            : it,
-        );
-      return [
-        ...cur,
-        {
-          product_id: null,
-          product_name: name,
-          unit: "قطعة",
-          qty,
-          price,
-          total: lineTotal(qty, price),
-        },
-      ];
+    );
+  };
+
+  /**
+   * A tap on a suggestion. With nothing typed in the quantity and price boxes the tap is the line:
+   * one of it, at the price it opens on. If he typed a quantity or a price first he means to use
+   * them, so the tap fills the line and «اضف» still saves it the old way.
+   */
+  const onPickProduct = (p: Product) => {
+    const typedQty = pickQty.trim() !== "";
+    const typedPrice = pickPrice.trim() !== "";
+    if (typedQty || typedPrice) {
+      setPick(p);
+      setProductSearch(p.name);
+      if (!typedPrice) setPickPrice(String(priceFor(p)));
+      searchRef.current?.focus();
+      return;
+    }
+    const price = priceFor(p);
+    if (isPurchase) setLastPick({ id: p.id, name: p.name });
+    pushLine({
+      product_id: p.id,
+      product_name: p.name,
+      unit: p.unit,
+      qty: 1,
+      price,
+      total: lineTotal(1, price),
+      unit_factor: 1,
     });
-    setProductSearch("");
-    setPick(null);
-    setPickQty("");
-    setPickPrice("");
-    // Back to the item field so the next line starts right away.
-    searchRef.current?.focus();
   };
   const onEnterAdd = (e: { key: string; preventDefault: () => void }) => {
     if (e.key === "Enter") {
@@ -2161,11 +2170,10 @@ function NewInvoice() {
                 <li key={p.id}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setPick(p);
-                      setProductSearch(p.name);
-                      setPickPrice(String(priceFor(p)));
-                    }}
+                    // Tapping a suggestion must not pull the keyboard down: the focus stays in the
+                    // item field, so the next item starts typing without a second tap.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => onPickProduct(p)}
                     className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
                   >
                     <p className="text-sm font-semibold">{p.name}</p>
