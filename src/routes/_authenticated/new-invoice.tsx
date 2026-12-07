@@ -541,6 +541,7 @@ function NewInvoice() {
   }, [ordering, products]);
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const qtyRef = useRef<HTMLInputElement | null>(null);
   const [pick, setPick] = useState<Product | null>(null);
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
@@ -1149,30 +1150,22 @@ function NewInvoice() {
   };
 
   /**
-   * A tap on a suggestion. With nothing typed in the quantity and price boxes the tap is the line:
-   * one of it, at the price it opens on. If he typed a quantity or a price first he means to use
-   * them, so the tap fills the line and «اضف» still saves it the old way.
+   * A tap on a suggestion fills the line, then puts him in the quantity box.
+   *
+   * The item and its price are known the moment he picks it, so typing them again is wasted work:
+   * the name lands, the quantity arrives as 1 and selected, and the price arrives at the price this
+   * item opens on. He types the real quantity over it and taps «اضف». The line is not added on the
+   * tap — he asked to keep «اضف» as the moment it lands.
    */
   const onPickProduct = (p: Product) => {
-    const typedQty = pickQty.trim() !== "";
-    const typedPrice = pickPrice.trim() !== "";
-    if (typedQty || typedPrice) {
-      setPick(p);
-      setProductSearch(p.name);
-      if (!typedPrice) setPickPrice(String(priceFor(p)));
-      searchRef.current?.focus();
-      return;
-    }
-    const price = priceFor(p);
-    if (isPurchase) setLastPick({ id: p.id, name: p.name });
-    pushLine({
-      product_id: p.id,
-      product_name: p.name,
-      unit: p.unit,
-      qty: 1,
-      price,
-      total: lineTotal(1, price),
-      unit_factor: 1,
+    setPick(p);
+    setProductSearch(p.name);
+    setPickQty("1");
+    setPickPrice(String(priceFor(p)));
+    // The quantity, with the number pad up and the 1 already selected, so one digit replaces it.
+    requestAnimationFrame(() => {
+      qtyRef.current?.focus();
+      qtyRef.current?.select();
     });
   };
   const onEnterAdd = (e: { key: string; preventDefault: () => void }) => {
@@ -2170,8 +2163,8 @@ function NewInvoice() {
                 <li key={p.id}>
                   <button
                     type="button"
-                    // Tapping a suggestion must not pull the keyboard down: the focus stays in the
-                    // item field, so the next item starts typing without a second tap.
+                    // Tapping a suggestion must not pull the keyboard down and up again: the focus
+                    // moves straight to the quantity box that the tap fills.
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={() => onPickProduct(p)}
                     className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
@@ -2190,6 +2183,7 @@ function NewInvoice() {
           <div>
             <p className="lbl">{t("الكمية")}</p>
             <Input
+              ref={qtyRef}
               className="h-11"
               inputMode="decimal"
               enterKeyHint="next"
