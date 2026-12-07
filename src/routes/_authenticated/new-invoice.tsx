@@ -20,8 +20,12 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
-import { priceListPricesForQuery, priceListsQuery , searchInvoicesByNumber,
-  savePaidParts,} from "@/lib/data";
+import {
+  priceListPricesForQuery,
+  priceListsQuery,
+  searchInvoicesByNumber,
+  savePaidParts,
+} from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -62,7 +66,14 @@ import {
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
-import { formatDate, formatDateTime, formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  invoiceNo,
+  parseNumber,
+  round2,
+} from "@/lib/format";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -198,7 +209,6 @@ const METHODS = [
   { key: "wallet", label: "محفظة إلكترونية" },
 ] as const;
 type Method = (typeof METHODS)[number]["key"];
-
 
 /**
  * A copy or a return is one invoice, and the form is built from it the moment it is in hand: the
@@ -343,6 +353,21 @@ function NewInvoice() {
     base?.party_id ?? ordering?.customer_id ?? null,
   );
   const [showParties, setShowParties] = useState(false);
+  const costByProduct = useMemo(
+    () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
+    [products],
+  );
+
+  /**
+   * The cost frozen onto a sale line at the moment it is saved: the item's cost today, scaled to the
+   * unit being sold. It is written into the line and never recalculated, so changing a purchase
+   * price afterwards cannot move this sale's profit or any report that reads it.
+   */
+  const freezeCost = (productId: string | null | undefined, factor?: number | null) => {
+    const c = (costByProduct.get(productId ?? "") ?? 0) * (Number(factor) || 1);
+    return c > 0 ? round2(c) : null;
+  };
+
   const [items, setItems] = useState<InvoiceItem[]>(() => {
     if (copying)
       return (copying.invoice_items ?? []).map((i) => ({
@@ -360,7 +385,8 @@ function NewInvoice() {
         // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice
         // made the sale deduct pieces: the item's own carton size answers instead.
         const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
-        const factor = Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+        const factor =
+          Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
         return {
           product_id: i.product_id,
           product_name: i.product_name,
@@ -395,7 +421,8 @@ function NewInvoice() {
         // The cost this line was saved with: editing it must not re-price an old month. When the
         // line has none yet, the item's cost at this moment is frozen onto it here — the only
         // moment the card cost may touch a sale, because the sale is being written right now.
-        unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
+        unit_cost:
+          Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
     if (source) {
@@ -415,7 +442,8 @@ function NewInvoice() {
             discount: Number(i.discount) || 0,
             unit_factor: factor,
             // The cost the sale was saved with, so the return takes back exactly the profit it made.
-            unit_cost: Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, factor),
+            unit_cost:
+              Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, factor),
             total: 0,
           };
         })
@@ -523,7 +551,11 @@ function NewInvoice() {
   const cashMode = cashSale || cashPurchase;
   const typedPaid = Math.max(paid, 0);
   const [paidSplit, setPaidSplit] = useState<DraftPart[]>(() =>
-    (editing?.paid_parts ?? []).map((p) => ({ amount: Number(p.amount) || 0, method: p.method, reference: p.reference ?? "" })),
+    (editing?.paid_parts ?? []).map((p) => ({
+      amount: Number(p.amount) || 0,
+      method: p.method,
+      reference: p.reference ?? "",
+    })),
   );
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
   const maxExtra =
@@ -531,7 +563,11 @@ function NewInvoice() {
   // A paid amount can arrive by more than one method. Empty means the single field below is used,
   // exactly as before; once he splits it, the parts are the record and their sum is what was paid.
   const splitTotal = partsTotal(paidSplit);
-  const paidNow = cashMode ? total : paidSplit.length ? round2(Math.min(splitTotal, total)) : round2(Math.min(typedPaid, total));
+  const paidNow = cashMode
+    ? total
+    : paidSplit.length
+      ? round2(Math.min(splitTotal, total))
+      : round2(Math.min(typedPaid, total));
   // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
   // so anything beyond the old balance becomes a credit balance in the party's favor.
   const extraPaid =
@@ -985,21 +1021,6 @@ function NewInvoice() {
       ),
     );
   // What each item costs per base unit, so a line sold by the carton is measured against the carton.
-  const costByProduct = useMemo(
-    () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
-    [products],
-  );
-
-  /**
-   * The cost frozen onto a sale line at the moment it is saved: the item's cost today, scaled to the
-   * unit being sold. It is written into the line and never recalculated, so changing a purchase
-   * price afterwards cannot move this sale's profit or any report that reads it.
-   */
-  const freezeCost = (productId: string | null | undefined, factor?: number | null) => {
-    const c = (costByProduct.get(productId ?? "") ?? 0) * (Number(factor) || 1);
-    return c > 0 ? round2(c) : null;
-  };
-
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
   const keepFailedSave = async (e: unknown): Promise<boolean> => {
@@ -1328,7 +1349,10 @@ function NewInvoice() {
             })
           : "";
       // One place records the methods from now on: the parts on the invoice, not the notes.
-      const methodPart = { method: t(METHODS.find((m) => m.key === method)?.label ?? ""), amount: paidNow };
+      const methodPart = {
+        method: t(METHODS.find((m) => m.key === method)?.label ?? ""),
+        amount: paidNow,
+      };
       const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
@@ -1620,7 +1644,9 @@ function NewInvoice() {
                           <>
                             {" "}
                             {t("• رصيد:")}{" "}
-                            {formatMoney(displayedBalance(balMap, partyType, p.id, p.opening_balance))}
+                            {formatMoney(
+                              displayedBalance(balMap, partyType, p.id, p.opening_balance),
+                            )}
                           </>
                         )}
                       </p>
@@ -1887,9 +1913,17 @@ function NewInvoice() {
                         </p>
                       );
                     if (cost > 0 && Math.abs(cost - price) < 0.005)
-                      return <p className="mt-1 text-[11px] text-muted-foreground">{t("سعر التكلفة المسجل على الصنف")}</p>;
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("سعر التكلفة المسجل على الصنف")}
+                        </p>
+                      );
                     if (!(price > 0))
-                      return <p className="mt-1 text-[11px] text-muted-foreground">{t("سجّل سعر الشراء من شاشة الأصناف")}</p>;
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("سجّل سعر الشراء من شاشة الأصناف")}
+                        </p>
+                      );
                     return null;
                   })()}
                   {it.promo_name && (
@@ -2468,13 +2502,19 @@ function NewInvoice() {
                       className="h-10 w-24 text-center"
                       placeholder="0"
                       value={part.amount}
-                      onValue={(v) => setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))}
+                      onValue={(v) =>
+                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))
+                      }
                     />
                     <select
                       className="h-10 min-w-0 flex-1 px-2 text-sm"
                       aria-label={t("طريقة الدفع")}
                       value={part.method}
-                      onChange={(e) => setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)))}
+                      onChange={(e) =>
+                        setPaidSplit(
+                          paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)),
+                        )
+                      }
                     >
                       {METHODS.filter((m) => m.key !== "credit").map((m) => (
                         <option key={m.key} value={t(m.label)}>
@@ -2491,7 +2531,9 @@ function NewInvoice() {
                     </button>
                   </div>
                 ))}
-                <p className="text-xs text-muted-foreground">{t("مجموع الأجزاء: {v0}", { v0: formatMoney(splitTotal) })}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("مجموع الأجزاء: {v0}", { v0: formatMoney(splitTotal) })}
+                </p>
               </div>
             )}
             {!isReturnType && (
@@ -2525,7 +2567,9 @@ function NewInvoice() {
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
-                onClick={() => setPaidSplit([...paidSplit, { amount: 0, method: t(METHODS[0].label) }])}
+                onClick={() =>
+                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHODS[0].label) }])
+                }
               >
                 {t("+ جزء بطريقة تانية")}
               </button>
