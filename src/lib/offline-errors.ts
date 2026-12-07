@@ -35,7 +35,9 @@ export function isNetworkFailure(e: unknown): boolean {
   if (e instanceof NeedsConnectionError) return true;
   if (!isOnline()) return true;
   const err = e as { code?: string | null; message?: string } | null;
-  return !err?.code && /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e));
+  return (
+    !err?.code && /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e))
+  );
 }
 
 /** The words for an action that needs the connection. Arabic is the key, like every other string. */
@@ -111,4 +113,22 @@ export async function withDeadlineAbort<T>(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Why a screen could not be filled in, said honestly. Three different situations used to read the
+ * same on screen: the browser really is offline, the figures are simply not on this device yet, or
+ * something else failed. Telling an online person their network is gone is the worst of the three —
+ * it sends them to fix a connection that is fine.
+ */
+export type BlankReason = "offline" | "not-on-device" | "other";
+
+export function blankReason(e: unknown, online: boolean = isOnline()): BlankReason {
+  if (!online) return "offline";
+  if (e instanceof NeedsConnectionError) return "not-on-device";
+  const err = e as { code?: string | null; message?: string } | null;
+  const looksNetworky =
+    !err?.code &&
+    /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e));
+  return looksNetworky ? "not-on-device" : "other";
 }

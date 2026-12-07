@@ -192,8 +192,11 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
       qc.ensureQueryData(promotionsQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(invoicesQuery()),
-      qc.ensureQueryData(paymentsQuery()),
+      // The history is not what a draft is made of: the order, its lines, the items and the
+      // customer are. A cold fetch of ten thousand invoices used to hold the whole screen, and
+      // when it missed its deadline the draft never drew at all. Best effort, like the two below.
+      qc.ensureQueryData(invoicesQuery()).catch(() => null),
+      qc.ensureQueryData(paymentsQuery()).catch(() => null),
       qc.ensureQueryData(settingsQuery()),
       qc.ensureQueryData(quotationsQuery()),
       qc.ensureQueryData(warehousesQuery()).catch(() => []),
@@ -268,7 +271,10 @@ function NewInvoice() {
   const { data: promos } = useSuspenseQuery(promotionsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const invoices = useInvoicesWithPending();
+  // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
+  // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
+  const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
+  const invoices = invoiceRows ?? [];
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: quotations } = useSuspenseQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.

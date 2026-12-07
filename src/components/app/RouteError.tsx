@@ -1,5 +1,5 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { NEEDS_CONNECTION_PAGE, isNetworkFailure } from "@/lib/offline-errors";
+import { NEEDS_CONNECTION_PAGE, blankReason } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
@@ -13,15 +13,22 @@ import { t } from "@/lib/i18n";
  */
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
-  const offline = isNetworkFailure(error);
+  const reason = blankReason(error);
+  const offline = reason === "offline";
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
       <div className="max-w-sm">
-        <p className="text-lg font-bold text-foreground">{offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}</p>
+        <p className="text-lg font-bold text-foreground">
+          {offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
+        </p>
         <p className="mt-2 text-sm text-muted-foreground">
           {offline
             ? t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")
-            : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+            : reason === "not-on-device"
+              ? t(
+                  "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
+                )
+              : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button
