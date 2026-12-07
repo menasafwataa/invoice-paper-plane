@@ -33,6 +33,13 @@ import { nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
 import {
+  allStoredPurchasePrices,
+  lastSupplierPurchasePrices,
+  newestPurchaseLine,
+  readStoredPurchasePrice,
+  writeStoredPurchasePrice,
+} from "@/lib/purchase-price";
+import {
   customerCreditStatus,
   fetchPurchaseLines,
   invoiceQuery,
@@ -850,6 +857,61 @@ function NewInvoice() {
     [isReturnType, selected, isPurchase, partyInvoices],
   );
 
+  /** What this supplier last charged for each item, with the day of that invoice. */
+  const supplierPurchase = useMemo(
+    () =>
+      isPurchase
+        ? lastSupplierPurchasePrices(selected?.id, partyInvoices)
+        : new Map<string, { price: number; at: string }>(),
+    [isPurchase, selected?.id, partyInvoices],
+  );
+
+  /**
+   * The same item bought from someone else: shown when this supplier has never sold it, named so he
+   * can see whose price it is. The lookup is one item at a time and its last answer stays on the
+   * device, so a second delivery is priced with no connection.
+   */
+  const [otherPrices, setOtherPrices] = useState<
+    Record<string, { price: number; supplier: string; at: string }>
+  >({});
+  // Re-read when a lookup lands, so a price written on this screen is on the next render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const storedPrices = useMemo(() => allStoredPurchasePrices(), [otherPrices]);
+  const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
+  const { data: pickedLines } = useQuery({
+    queryKey: ["purchase_lines_pick", lastPick?.id],
+    enabled: isPurchase && !!lastPick?.id,
+    staleTime: 300_000,
+    queryFn: async () => {
+      try {
+        return await fetchPurchaseLines(lastPick?.id ?? null, lastPick?.name ?? "", 50);
+      } catch {
+        return [] as Awaited<ReturnType<typeof fetchPurchaseLines>>;
+      }
+    },
+  });
+  useEffect(() => {
+    if (!lastPick?.id || !pickedLines?.length) return;
+    const line = newestPurchaseLine(pickedLines, lastPick.id, lastPick.name);
+    const price = Number(line?.price) || 0;
+    if (!line || !(price > 0)) return;
+    const info = { price, supplier: line.party_name ?? "", at: line.created_at };
+    const before = readStoredPurchasePrice(lastPick.id);
+    writeStoredPurchasePrice(lastPick.id, { ...info, sameSupplier: false });
+    setOtherPrices((cur) => ({ ...cur, [lastPick.id]: info }));
+    // The line takes the price only while it is still the price the screen put there: a number he
+    // typed himself is his, and nothing on this screen overwrites it.
+    setItems((cur) =>
+      cur.map((it) => {
+        if (it.product_id !== lastPick.id) return it;
+        const shown = Number(it.price) || 0;
+        const untouched = shown === 0 || (!!before && Math.abs(shown - before.price) < 0.005);
+        if (!untouched) return it;
+        return { ...it, price, total: lineTotal(it.qty, price, Number(it.discount) || 0) };
+      }),
+    );
+  }, [pickedLines, lastPick]);
+
   const q = partyName.trim().toLowerCase();
   const matched = q ? parties.filter((p) => p.name.toLowerCase().includes(q)) : parties;
   const exact = parties.find((p) => p.name.toLowerCase() === q);
@@ -922,11 +984,27 @@ function NewInvoice() {
   }, [listPrices, chosenList]);
 
   // سعر القايمة الأول (لو الوضع «قايمة أسعار»)، وبعده آخر سعر للعميل، وبعده سعر الصنف.
-  const priceFor = (p: Product) =>
-    returnPrices.get(p.id) ??
-    listPriceMap.get(p.id) ??
-    partyPrices.get(p.id) ??
-    (Number(p[priceField]) || 0);
+  /**
+   * A purchase line opens on what the item last cost from this supplier, then on the last price paid
+   * for it anywhere, and only then on the item's own cost. Re-pricing every delivery by hand from
+   * the last bill was the whole complaint.
+   */
+  const priceFor = (p: Product) => {
+    // A purchase return is priced at what this supplier actually charged (net), not at the last
+    // price paid, so the return keeps its own rule.
+    if (isPurchase && !isReturnType) {
+      const fromSupplier = supplierPurchase.get(p.id);
+      if (fromSupplier) return fromSupplier.price;
+      const fromAnyone = readStoredPurchasePrice(p.id);
+      if (fromAnyone) return fromAnyone.price;
+    }
+    return (
+      returnPrices.get(p.id) ??
+      listPriceMap.get(p.id) ??
+      partyPrices.get(p.id) ??
+      (Number(p[priceField]) || 0)
+    );
+  };
 
   // الأمر الصوتي: الكلام بيتقرا لعميل وأصناف، وبعد ما العميل يتظبط السطور بتتحسب على قايمته.
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -989,6 +1067,7 @@ function NewInvoice() {
   const addProduct = useCallback(
     (p: Product) => {
       setProductSearch("");
+      if (isPurchase) setLastPick({ id: p.id, name: p.name });
       setItems((cur) => {
         const ex = cur.find((it) => it.product_id === p.id);
         if (ex)
@@ -1013,7 +1092,7 @@ function NewInvoice() {
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [partyPrices, priceField],
+    [partyPrices, priceField, supplierPurchase, isReturnType, isPurchase],
   );
 
   /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
@@ -1022,6 +1101,7 @@ function NewInvoice() {
     if (!name) return;
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
     const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
+    if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     setItems((cur) => {
@@ -2186,12 +2266,26 @@ function NewInvoice() {
                     // فاتورة شراء: السعر جاي منين — مرجع صغير هادي، عشان يبقى عارف الرقم ده من إيه قبل ما يحفظ.
                     if (!isPurchase || !it.product_id) return null;
                     const price = Number(it.price) || 0;
-                    const lastBuy = partyPrices.get(it.product_id);
+                    const own = supplierPurchase.get(it.product_id);
+                    const other = otherPrices[it.product_id] ?? storedPrices[it.product_id];
                     const cost = Number(prod?.cost_price) || 0;
-                    if (lastBuy !== undefined && Math.abs(lastBuy - price) < 0.005)
+                    if (own)
                       return (
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {t("آخر سعر من التاجر ده:")} {formatMoney(lastBuy)}
+                          {t("آخر سعر من {name} — {date}", {
+                            name: selected?.name ?? "",
+                            date: formatDate(own.at),
+                          })}
+                        </p>
+                      );
+                    if (other && other.supplier)
+                      return (
+                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+                          {t("آخر سعر من {name} — {date}", {
+                            name: other.supplier,
+                            date: other.at ? formatDate(other.at) : "",
+                          })}
+                          {other.price > 0 ? ` (${formatMoney(other.price)})` : ""}
                         </p>
                       );
                     if (cost > 0 && Math.abs(cost - price) < 0.005)
