@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
@@ -12,6 +12,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { useOrdersSeen } from "@/lib/orders-seen";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,6 +91,19 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
 
 function Orders() {
   const { data: orders } = useSuspenseQuery(ordersQuery());
+  // Orders that arrived since he last opened this screen. Opening it clears the badge; the rows
+  // stay marked for this visit so he can see which ones they were.
+  const { unseen, markSeen } = useOrdersSeen(orders);
+  const [marked, setMarked] = useState<string[]>([]);
+  const unseenKey = unseen.map((o) => o.id).join(",");
+  useEffect(() => {
+    if (!unseenKey) return;
+    const ids = unseenKey.split(",");
+    setMarked((cur) => [...new Set([...cur, ...ids])]);
+    markSeen(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unseenKey]);
+  const markedIds = new Set(marked);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -276,6 +290,9 @@ function Orders() {
               ) : (
                 <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
               )}
+              {markedIds.has(o.id) ? (
+                <span className="shrink-0 rounded-md bg-destructive px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
+              ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { setEditing(o); setOpen(true); }}>
