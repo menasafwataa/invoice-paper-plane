@@ -407,15 +407,19 @@ function ProductsPage() {
                 </button>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">
-                  {p.name}{" "}
-                  {isPendingProduct(p) && (
-                    <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
-                  )}{" "}
-                  {isStopped(p) && (
-                    <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{t("موقوف — مش بيتباع")}</span>
-                  )}
-                </p>
+                <p className="truncate font-bold">{p.name}</p>
+                {/* الشارات تحت الاسم، مش جواه: الاسم الطويل بياخد «…» وبياكل اللي بعده،
+                    فالصنف الموقوف كان بيبان من غير العلامة اللي بتقول إنه موقوف. */}
+                {(isPendingProduct(p) || isStopped(p)) && (
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1">
+                    {isPendingProduct(p) && (
+                      <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
+                    )}
+                    {isStopped(p) && (
+                      <span className="inline-block rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">{t("موقوف — مش بيتباع")}</span>
+                    )}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
