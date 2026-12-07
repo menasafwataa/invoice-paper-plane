@@ -367,7 +367,21 @@ export interface Report {
   uncostedSales: number;
 }
 
-export function buildReport(invoices: Invoice[], expenses: Expense[], products: Product[], range: ReportRange, now = new Date(), payments: Payment[] = [], win?: RangeWindow | null): Report {
+export function buildReport(
+  invoices: Invoice[],
+  expenses: Expense[],
+  products: Product[],
+  range: ReportRange,
+  now = new Date(),
+  payments: Payment[] = [],
+  win?: RangeWindow | null,
+  /**
+   * Invoices fetched only because a return in the window points at them. A return dated inside the
+   * period often belongs to a sale dated before it, and without that sale the discount share the
+   * return earns back is lost, so the period reads short.
+   */
+  refInvoices: Invoice[] = [],
+): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
@@ -418,7 +432,9 @@ export function buildReport(invoices: Invoice[], expenses: Expense[], products: 
       // The sale's profit was net of its invoice discount, so returning those lines earns that
       // share of the discount back: add back the original discount in proportion to the returned
       // lines. A full return restores the whole discount.
-      const orig = inv.ref_invoice_id ? invoices.find((x) => x.id === inv.ref_invoice_id) : undefined;
+      const orig = inv.ref_invoice_id
+        ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
+        : undefined;
       if (orig && Number(orig.discount) > 0) {
         const origLines = (orig.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
         const returned = (inv.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);

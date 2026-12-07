@@ -15,6 +15,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const uploads: Array<{ path: string }> = [];
 const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
+// restore_backup_v2 arrives with a migration; until he runs it the function is missing.
+let v2Missing = false;
 
 vi.mock("@/lib/backup.functions", () => ({
   listLegacyBackups: vi.fn(async () => {
@@ -51,6 +53,13 @@ vi.mock("@/integrations/supabase/client", () => {
     rpc(this: unknown, fn: string, args: Record<string, unknown>) {
       if (this !== client) throw new Error("rpc called detached");
       rpcs.push({ fn, args });
+      if (fn === "restore_backup_v2") {
+        return Promise.resolve(
+          v2Missing
+            ? { data: null, error: { message: "Could not find the function public.restore_backup_v2" } }
+            : { data: { total: 5, skipped: { invoices: 1 } }, error: null },
+        );
+      }
       const n = fn === "restore_backup" ? 3 : fn === "restore_extra" ? 2 : null;
       return Promise.resolve({ data: n ?? { incoming: { products: 1 }, current: {} }, error: null });
     },
@@ -64,6 +73,7 @@ describe("backup in the app", () => {
   beforeEach(() => {
     uploads.length = 0;
     rpcs.length = 0;
+    v2Missing = false;
   });
 
   it("builds the file with every table and the settings, and never uploads it", async () => {
@@ -82,9 +92,10 @@ describe("backup in the app", () => {
     expect((backup["_meta"] as { version: number }).version).toBe(4);
     expect((backup["products"] as unknown[])[0]).toEqual({ id: "p1", name: "صنف" });
 
-    const file = await backupFile();
+    const { file, skipped } = await backupFile();
     expect(file.name).toMatch(/^sales-backup-.+\.json\.gz$/);
     expect(file.size).toBeGreaterThan(0);
+    expect(skipped).toEqual([]);
     expect(uploads).toHaveLength(0);
 
     // What the share sheet sends is exactly what a restore reads back.
@@ -104,10 +115,21 @@ describe("backup in the app", () => {
     expect(p.incoming["products"]).toBe(1);
     expect(rpcs[0]!.fn).toBe("restore_backup_preview");
     expect((rpcs[0]!.args["p_data"] as { products: unknown[] }).products).toEqual([{ id: "p1" }]);
-    expect((await restoreBackup({ products: [] })).restored).toBe(5);
-    expect(rpcs[1]!.fn).toBe("restore_backup");
+    // The full restore says what went in and what it skipped (a colliding invoice number).
+    const back = await restoreBackup({ products: [] });
+    expect(back.restored).toBe(7);
+    expect(back.skipped).toEqual({ invoices: 1 });
+    expect(rpcs[1]!.fn).toBe("restore_backup_v2");
     // restore_extra is asked for too; the mock answers, so the counts add up.
     expect(rpcs.map((r) => r.fn)).toContain("restore_extra");
+  });
+
+  it("still restores through the old function when the migration has not been run", async () => {
+    v2Missing = true;
+    const back = await restoreBackup({ products: [] });
+    expect(back.restored).toBe(5);
+    expect(back.skipped).toEqual({});
+    expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2", "restore_backup", "restore_extra"]);
   });
 
   it("still lists the copies made before, marked as on the account", async () => {

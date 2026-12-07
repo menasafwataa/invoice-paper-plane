@@ -62,6 +62,23 @@ export interface BackupCopy {
   where: BackupWhere;
 }
 
+/**
+ * A table the account does not have (an older database) is a skip worth naming. A read that failed
+ * for any other reason - a page that timed out, a connection that dropped, a refusal - means the
+ * file is not the backup he thinks he has.
+ */
+function missingTable(message: string): boolean {
+  return /does not exist|undefined_table|schema cache|could not find the table|relation .* does not exist|42P01/i.test(message);
+}
+
+/** The backup stopped because a table could not be read in full: nothing was written. */
+export class BackupIncompleteError extends Error {
+  constructor(readonly table: string, detail: string) {
+    super(`backup stopped at ${table}: ${detail}`);
+    this.name = "BackupIncompleteError";
+  }
+}
+
 async function currentUserId(): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
   const id = data.session?.user.id;
@@ -82,8 +99,12 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
         rows.push(...(data ?? []));
         if ((data ?? []).length < 1000) break;
       }
-    } catch {
+    } catch (e) {
+      const message = (e as Error)?.message ?? "";
       // A table this account does not have (an older database) must not cost him the whole backup.
+      // Anything else - a dropped page, a timeout, a refusal - does: the file would be missing a
+      // whole table while the screen says «تم تجهيز النسخة».
+      if (!missingTable(message)) throw new BackupIncompleteError(t, message || "read failed");
       skipped.push(t);
       continue;
     }
@@ -113,11 +134,16 @@ function backupName(when = new Date()): string {
   return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}.json.gz`;
 }
 
-/** The same file the app has always produced, ready to be shared or stored. */
-export async function backupFile(): Promise<File> {
+/**
+ * The same file the app has always produced, ready to be shared or stored, with the tables that
+ * are not on this account named beside it. A backup that skipped one is not silent any more.
+ */
+export async function backupFile(): Promise<{ file: File; skipped: string[] }> {
   const backup = await buildBackup();
+  const meta = backup["_meta"] as { skipped?: string[] } | undefined;
   const bytes = await gzip(JSON.stringify(backup));
-  return new File([bytes as unknown as BlobPart], backupName(), { type: "application/gzip" });
+  const file = new File([bytes as unknown as BlobPart], backupName(), { type: "application/gzip" });
+  return { file, skipped: meta?.skipped ?? [] };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */
@@ -238,11 +264,18 @@ export async function readCloudBackup(fileId: string): Promise<object> {
 type RpcClient = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }> };
 
 /** Step one of a restore: what the backup holds against what is there now. Changes nothing. */
-export async function previewRestore(parsed: object) {
+export interface RestorePreview {
+  incoming: Record<string, number>;
+  current: Record<string, number>;
+  /** Rows that will be skipped because they are already on the account, per table. */
+  conflicts?: Record<string, number>;
+}
+
+export async function previewRestore(parsed: object): Promise<RestorePreview> {
   // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
   const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
   if (error) throw new Error(error.message ?? "preview failed");
-  return preview as { incoming: Record<string, number>; current: Record<string, number> };
+  return preview as RestorePreview;
 }
 
 /**
@@ -250,10 +283,29 @@ export async function previewRestore(parsed: object) {
  * The core tables go through restore_backup, the rest through restore_extra; if the database has not
  * had the restore_extra migration yet, the core restore still counts and `extra` stays 0.
  */
-export async function restoreBackup(parsed: object) {
+export interface RestoreResult {
+  restored: number;
+  extra: number;
+  /** What the database refused because it was already there, per table. */
+  skipped: Record<string, number>;
+}
+
+export async function restoreBackup(parsed: object): Promise<RestoreResult> {
   const client = supabase as unknown as RpcClient;
-  const { data: restored, error } = await client.rpc("restore_backup", { p_data: parsed });
-  if (error) throw new Error(error.message ?? "restore failed");
+  let core = 0;
+  let skipped: Record<string, number> = {};
+  // restore_backup_v2 returns what went in and what was skipped. Until that migration is run, the
+  // older restore_backup answers with a count alone, which still restores everything it can.
+  const v2 = await client.rpc("restore_backup_v2", { p_data: parsed });
+  const answer = v2.data as { total?: number; skipped?: Record<string, number> } | null;
+  if (!v2.error && answer && typeof answer === "object") {
+    core = Number(answer.total ?? 0);
+    skipped = answer.skipped ?? {};
+  } else {
+    const { data, error } = await client.rpc("restore_backup", { p_data: parsed });
+    if (error) throw new Error(error.message ?? "restore failed");
+    core = Number(data ?? 0);
+  }
   let extra = 0;
   try {
     const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: parsed });
@@ -261,7 +313,7 @@ export async function restoreBackup(parsed: object) {
   } catch {
     extra = 0;
   }
-  return { restored: Number(restored ?? 0) + extra, extra };
+  return { restored: core + extra, extra, skipped };
 }
 
 /* ---------- bytes ---------- */

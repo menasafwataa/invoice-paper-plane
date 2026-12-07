@@ -262,7 +262,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const acc = [
     bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous), true) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
-    Number(invoice.discount) > 0 ? row(t("الخصم"), money(invoice.discount)) : "",
+    Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     row(t("إجمالي الفاتورة"), money(invoice.total)),
@@ -275,7 +275,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      <div>${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}</div>
+      <div>${t("الرقم:")} ${invoice.number ? escapeHtml(invoiceNo(invoice.number)) : t("مسودة")}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
     </div>
@@ -283,7 +283,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(new Date())}</div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div>
   </div>`;
 }
 
@@ -451,7 +451,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return `${RECEIPT_TABLE_CSS}${sizeCss()}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${store}</div>${contact ? `<div class="sub">${contact}</div>` : ""}</div>${logo}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
-    ${kv(t("الرقم"), escapeHtml(invoiceNo(invoice.number)))}
+    ${kv(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : t("مسودة"))}
     ${kv(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
     ${kv(purchaseSide ? t("المورد") : t("عميل"), partyName)}
     <table>
@@ -629,6 +629,12 @@ export interface AccountsSection {
   /** Label of the balance column, e.g. "المستحق على العميل". */
   balanceLabel: string;
   rows: Array<{ name: string; phone?: string | null; balance: number }>;
+  /**
+   * The same figure over everyone, before the search or «أصحاب الأرصدة فقط» narrowed the rows.
+   * When it differs from the rows handed in, the paper prints both, so a filtered total can never
+   * be read as the whole book.
+   */
+  allTotal?: number | undefined;
 }
 
 /** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
@@ -638,13 +644,15 @@ export function accountsSummaryHtml(storeName: string, sections: AccountsSection
   const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:112px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
     .map((section) => {
       const total = section.rows.reduce((sum, r) => sum + r.balance, 0);
+      const narrowed = section.allTotal !== undefined && Math.abs(section.allTotal - total) > 0.004;
       const rows = section.rows
         .map((r) => `<tr><td class="name">${escapeHtml(r.name)}${r.phone ? `<span class="note">${escapeHtml(r.phone)}</span>` : ""}</td><td class="money">${pnum(pmoney(r.balance))}</td></tr>`)
         .join("");
       return (
         `<tr class="grp"><td colspan="2">${escapeHtml(section.title)}<span class="note">${escapeHtml(section.balanceLabel)}</span></td></tr>` +
         (rows || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`) +
-        `<tr class="tot"><td class="name">${t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>`
+        `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` +
+        (narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(section.allTotal ?? 0))}</td></tr>` : "")
       );
     })
     .join("")}</tbody></table>`;
@@ -657,7 +665,13 @@ export function accountsSummaryText(storeName: string, sections: AccountsSection
     sections
       .map((s) => {
         const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
-        return `------------------------\n${s.title}\n` + s.rows.map((r, i) => `${i + 1}. ${r.name}: ${formatMoney(r.balance)}`).join("\n") + `\n${t("الإجمالي:")} ${formatMoney(total)} ${currency}`;
+        const narrowed = s.allTotal !== undefined && Math.abs(s.allTotal - total) > 0.004;
+        return (
+          `------------------------\n${s.title}\n` +
+          s.rows.map((r, i) => `${i + 1}. ${r.name}: ${formatMoney(r.balance)}`).join("\n") +
+          `\n${narrowed ? t("إجمالي المعروض:") : t("الإجمالي:")} ${formatMoney(total)} ${currency}` +
+          (narrowed ? `\n${t("إجمالي الكل قبل الفلتر:")} ${formatMoney(s.allTotal ?? 0)} ${currency}` : "")
+        );
       })
       .join("\n")
   );
@@ -676,10 +690,13 @@ export function collectionsHtml(
   rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
   currency: string,
   settings?: AppSettings | null,
+  /** What everyone owes, before the bucket or the search narrowed the rows: printed beside the shown total. */
+  allTotal?: number | undefined,
 ): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
   const total = rows.reduce((s, r) => s + r.owed, 0);
+  const narrowed = allTotal !== undefined && Math.abs(allTotal - total) > 0.004;
   const bucket = (label: string, value: number) => `<td><span class="note">${label}</span>${pnum(pmoney(value))}</td>`;
   const body = rows
     .map(
@@ -690,7 +707,9 @@ export function collectionsHtml(
     .join("");
   const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("المستحق")} (${cur})</th></tr></thead><tbody>${
     body || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`
-  }${rows.length ? `<tr class="tot"><td class="name">${t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}</tbody></table>`;
+  }${rows.length ? `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}${
+    narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(allTotal ?? 0))}</td></tr>` : ""
+  }</tbody></table>`;
   return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
 }
 
@@ -717,7 +736,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     ...extras.map((e) => [escapeHtml(e.name), money(e.amount), false] as const),
     [t("إجمالي العرض"), money(q.total), true] as const,
   ].filter((r): r is readonly [string, string, boolean] => r !== null);
-  const foot = `${q.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(q.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}</div><div><span style="direction:ltr;unicode-bidi:isolate">${stamp(new Date())}</span></div>`;
+  const foot = `${q.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(q.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}</div><div><span style="direction:ltr;unicode-bidi:isolate">${stamp(day)}</span></div>`;
   if (paper === "a4") {
     return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <div class="hd">
@@ -760,10 +779,19 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
 
 export function quotationText(q: Quotation, settings: AppSettings | null): string {
   const lines = (q.items ?? []).map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
+  const extras = q.extra_charges ?? [];
+  // The paper shows the lines, the extras and then the net; the text said only «الخصم» and «الصافي»,
+  // so a quotation with delivery or loading read as if the net came from the lines alone.
+  const money: string[] = [];
+  if (Number(q.discount) > 0 || extras.length > 0) money.push(`${t("إجمالي البنود:")} ${formatMoney(subtotal)}`);
+  if (Number(q.discount) > 0) money.push(`${t("الخصم:")} ${formatMoney(q.discount)}`);
+  for (const e of extras) money.push(`${e.name}: ${formatMoney(e.amount)}`);
+  money.push(`${t("الصافي:")} ${formatMoney(q.total)} ${settings?.currency || ""}`);
   return (
     `${settings?.store_name || t("مبيعاتي")}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
     lines.join("\n") +
-    `\n------------------------\n${t("الخصم:")} ${formatMoney(q.discount)}\n${t("الصافي:")} ${formatMoney(q.total)} ${settings?.currency || ""}` +
+    `\n------------------------\n${money.join("\n")}` +
     (q.notes ? `\n${t("ملاحظات:")} ${q.notes}` : "")
   );
 }

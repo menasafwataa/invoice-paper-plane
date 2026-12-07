@@ -60,7 +60,7 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { formatDate, formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -68,6 +68,7 @@ import {
   hasUnit2,
   invoiceExtras,
   isStopped,
+  unitFactorFor,
   type ExtraCharge,
   type Invoice,
   type InvoiceItem,
@@ -82,7 +83,7 @@ import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import type { VoiceOrder } from "@/lib/voice-order";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
@@ -353,16 +354,22 @@ function NewInvoice() {
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
     if (ordering)
-      return (ordering.items ?? []).map((i) => ({
-        product_id: i.product_id,
-        product_name: i.product_name,
-        unit: i.unit,
-        qty: Number(i.qty),
-        price: Number(i.price),
-        discount: Number(i.discount) || 0,
-        unit_factor: Number(i.unit_factor) || 1,
-        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
-      }));
+      return (ordering.items ?? []).map((i) => {
+        // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice
+        // made the sale deduct pieces: the item's own carton size answers instead.
+        const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+        const factor = Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+        return {
+          product_id: i.product_id,
+          product_name: i.product_name,
+          unit: i.unit,
+          qty: Number(i.qty),
+          price: Number(i.price),
+          discount: Number(i.discount) || 0,
+          unit_factor: factor,
+          total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+        };
+      });
     if (quoting)
       return (quoting.items ?? []).map((i) => ({
         product_id: i.product_id,
@@ -497,6 +504,9 @@ function NewInvoice() {
   const balMap = usePartyBalanceMap();
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
   // الأرصدة مش موثوقة لو الخدمة لسه ما اشتغلتش والنسخة اللي على الجهاز قديمة: السطر ما يظهرش.
+  // The item list answered from the copy on the device instead of the server: the prices on this
+  // invoice may be yesterday's. He is told before he types, not after the customer sees it.
+  const priceCopyAt = useServedSavedAt("products");
   const balancesMissing =
     useNotLoaded("party_balances") ||
     !balancesTrusted(balMap, partyType === "customer" ? "customers" : "suppliers");
@@ -1509,6 +1519,14 @@ function NewInvoice() {
                 : INVOICE_TYPE_LABELS[type]
         }
       />
+
+      {priceCopyAt !== undefined && (
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+            when: formatDateTime(new Date(priceCopyAt).toISOString()),
+          })}
+        </div>
+      )}
 
       {isSale && !isQuote && !editing && (
         <div className="mb-3 flex gap-1.5">

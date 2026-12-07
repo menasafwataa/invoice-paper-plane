@@ -282,6 +282,9 @@ function PartiesPage() {
         balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
       }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
+    // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
+    // too, so a filtered total is never read as the whole book.
+    allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance), 0)),
   });
   const printSummary = () => {
     const store = settings.store_name || t("مبيعاتي");

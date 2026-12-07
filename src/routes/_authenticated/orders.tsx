@@ -108,8 +108,14 @@ function Orders() {
   const s = search.trim().toLowerCase();
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productsByName = useMemo(() => {
+    // Two spellings of one name are two rows. A line typed by hand has no id, so the name has to
+    // answer for it: the emptiest row wins, so «متوفر» is only said when every match has the stock.
     const m = new Map<string, Product>();
-    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    for (const p of products) {
+      const key = stockKey(p.name);
+      const seen = m.get(key);
+      if (!seen || (Number(p.qty) || 0) < (Number(seen.qty) || 0)) m.set(key, p);
+    }
     return m;
   }, [products]);
   /** One order still owes stock when any of its lines is waiting on it. */
@@ -390,7 +396,11 @@ function OrderEditor({
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productsByName = useMemo(() => {
     const m = new Map<string, Product>();
-    for (const p of products) if (!m.has(stockKey(p.name))) m.set(stockKey(p.name), p);
+    for (const p of products) {
+      const key = stockKey(p.name);
+      const seen = m.get(key);
+      if (!seen || (Number(p.qty) || 0) < (Number(seen.qty) || 0)) m.set(key, p);
+    }
     return m;
   }, [products]);
   const { data: partyInvoiceRows = [] } = useQuery({ ...partyInvoicesQuery(customerId ?? ""), enabled: !!customerId });

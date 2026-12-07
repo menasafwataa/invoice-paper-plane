@@ -63,7 +63,11 @@ function BackupPage() {
   const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string } | null>(null);
-  const [counts, setCounts] = useState<{ incoming: Record<string, number>; current: Record<string, number> } | null>(null);
+  const [counts, setCounts] = useState<{
+    incoming: Record<string, number>;
+    current: Record<string, number>;
+    conflicts?: Record<string, number>;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const autoRan = useRef(false);
   const pickRef = useRef<HTMLInputElement>(null);
@@ -93,13 +97,20 @@ function BackupPage() {
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const file = await backupFile();
+      const { file, skipped } = await backupFile();
       await saveLocalBackup(file);
       await refresh(true);
       setSaving(true);
       const res = await shareOrDownloadFile(file);
       setSaving(false);
-      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
+      if (res === "shared" || res === "downloaded") {
+        toast.success(t("تم تجهيز النسخة"));
+        // A table this account does not have is left out of the file. That is said here, loudly,
+        // instead of being left in _meta where nobody reads it.
+        if (skipped.length > 0) {
+          toast.warning(t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") }), { duration: 12_000 });
+        }
+      }
     } catch {
       setSaving(false);
       toast.error(t("تعذر تجهيز النسخة الاحتياطية. تأكد من الاتصال."));
@@ -123,7 +134,7 @@ function BackupPage() {
       const lastAt = localStorage.getItem(driveKey);
       const needDrive = st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
       if (!needLocal && !needDrive) return;
-      const file = await backupFile();
+      const { file } = await backupFile();
       if (needLocal) await saveLocalBackup(file);
       if (needDrive) {
         await uploadToDrive(file);
@@ -181,7 +192,7 @@ function BackupPage() {
   const sendToDriveNow = async () => {
     setBusy("drive");
     try {
-      const file = await backupFile();
+      const { file } = await backupFile();
       await saveLocalBackup(file);
       await uploadToDrive(file);
       const now = new Date().toISOString();
@@ -233,6 +244,17 @@ function BackupPage() {
       await qc.invalidateQueries();
       await refresh(true);
       toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      const skippedTotal = Object.values(r.skipped ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      if (skippedTotal > 0) {
+        const invoices = Number(r.skipped?.["invoices"] ?? 0);
+        toast.warning(
+          t("اتخطى {n} سجل كان موجود عندك بالفعل{inv}", {
+            n: String(skippedTotal),
+            inv: invoices > 0 ? t(" — منهم {n} فاتورة", { n: String(invoices) }) : "",
+          }),
+          { duration: 12_000 },
+        );
+      }
     } catch {
       toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة الملف."));
     } finally {
@@ -460,6 +482,11 @@ function BackupPage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {Number(counts?.conflicts?.["invoices_by_number"] ?? 0) > 0 && (
+              <p className="text-[11px] font-semibold leading-relaxed text-warning">
+                {t("{n} فاتورة في النسخة رقمها موجود عندك بالفعل — هتتخطى هي وبنودها.", { n: String(counts?.conflicts?.["invoices_by_number"] ?? 0) })}
+              </p>
             )}
             <p className="font-bold">{t("هذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟")}</p>
           </div>

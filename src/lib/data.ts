@@ -790,6 +790,26 @@ export const invoiceItemsQuery = () =>
     queryFn: () => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true),
   });
 
+/** Specific invoices by id, with their lines: a return's original, which may sit outside the period. */
+export const invoicesByIdsQuery = (ids: string[]) =>
+  queryOptions({
+    queryKey: ["invoices_by_ids", [...ids].sort().join(",")],
+    enabled: ids.length > 0,
+    // Never blocks a report: with no connection the return keeps the figure it already has.
+    queryFn: async (): Promise<Invoice[]> => {
+      const out: Invoice[] = [];
+      for (const id of ids) {
+        try {
+          const inv = await liveInvoice(id);
+          if (inv) out.push(inv);
+        } catch {
+          /* offline: the paper keeps what it has */
+        }
+      }
+      return out;
+    },
+  });
+
 /** Lines of one party's invoices (price history for the new-invoice screen). */
 export const partyItemsQuery = (partyId: string) =>
   queryOptions({
@@ -799,6 +819,9 @@ export const partyItemsQuery = (partyId: string) =>
         .from("invoice_items")
         .select("*, invoices!inner(party_id)")
         .eq("invoices.party_id", partyId)
+        // Newest first before the cap: the screen reads the newest price off these rows, and an
+        // unordered 5,000 could stop before the newest invoice and hand back last year's price.
+        .order("created_at", { referencedTable: "invoices", ascending: false })
         .limit(5000);
       if (error) throw error;
       return (data ?? []) as unknown as InvoiceItem[];

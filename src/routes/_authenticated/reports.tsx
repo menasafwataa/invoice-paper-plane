@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { expensesQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { expensesQuery, invoicesByIdsQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
+import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, lineHasCost, lineProfit, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -73,6 +74,13 @@ function Reports() {
   const { data: payments } = useSuspenseQuery(paymentsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: targets } = useSuspenseQuery(targetsQuery());
+  // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
+  // screen: «التحصيلات» and «المصروفات» showed 0 in a busy month beside invoice figures that were
+  // right. The two lists that feed those tiles say when they are missing.
+  const expensesMissing = useNotLoaded("expenses");
+  const paymentsMissing = useNotLoaded("payments");
+  const figuresIncomplete = expensesMissing || paymentsMissing;
+  const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
   const monthKey = new Date().toISOString().slice(0, 7);
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const salesOf = (uid: string) =>
@@ -82,18 +90,32 @@ function Reports() {
   const [note, setNote] = useState("");
   // Expenses are the shop's costs, not part of what he bought from suppliers: the purchases report
   // counts only the invoices themselves.
-  const r = buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, new Date(), payments, win);
+  // A return dated in this period can point at a sale dated before it; that sale is fetched so the
+  // discount share the return earns back is not lost.
+  const refIds = useMemo(() => {
+    const have = new Set(allInvoices.map((i) => i.id));
+    const ids = new Set<string>();
+    for (const i of allInvoices) {
+      const ref = i.ref_invoice_id;
+      if (i.invoice_type === "sale_return" && ref && !have.has(ref)) ids.add(ref);
+    }
+    return [...ids].sort();
+  }, [allInvoices]);
+  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+  const r = buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, new Date(), payments, win, refInvoices);
   const netSales = r.sales - r.returns;
   // المشتريات بتتحسب من كل الفواتير، مش من المفلتر: تاب المبيعات بيعرض البلاطة، ولازم تقول الرقم
   // الحقيقي بدل صفر دايمًا (فاتورة الشراء مش من عالم تاب المبيعات).
   const allPurchases = useMemo(
     () =>
       allInvoices.reduce((sum, i) => {
+        // The chosen period, not everything since its first day: the query has no upper bound.
+        if (!inRange(i.created_at, range, new Date(), win)) return sum;
         if (i.invoice_type === "purchase") return sum + (Number(i.total) || 0);
         if (i.invoice_type === "purchase_return") return sum - (Number(i.total) || 0);
         return sum;
       }, 0),
-    [allInvoices],
+    [allInvoices, range, win],
   );
   const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase").length;
@@ -113,7 +135,9 @@ function Reports() {
       return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
     };
     for (const inv of invoices) {
-      if (!inRange(inv.created_at, range)) continue;
+      // The window, not only its start: the query fetches from the first day on, so everything
+      // after the period was counted in «أعلى صنف ربحًا» and «أعلى فاتورة».
+      if (!inRange(inv.created_at, range, new Date(), win)) continue;
       const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
       if (!sign) continue;
       for (const it of inv.invoice_items ?? []) if (lineHasCost(it, costMap)) byItem.set(it.product_name, (byItem.get(it.product_name) ?? 0) + sign * lineProfit(it, costMap));
@@ -128,7 +152,7 @@ function Reports() {
     const item = [...byItem.entries()].sort((a, b) => b[1] - a[1])[0];
     const invoice = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit)[0];
     return { item, invoice };
-  }, [invoices, products, range]);
+  }, [invoices, products, range, win]);
 
   // The printed sheet says what the screen says: one side of the ledger, never both.
   const docRows: Array<[string, string]> = isPurchaseReport
@@ -146,7 +170,7 @@ function Reports() {
         [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
-      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
+      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -166,6 +190,7 @@ function Reports() {
         t("تقرير مشتريات {period} — {store_name}\n------------------------\n", { period, store_name: settings.store_name }) +
         t("المشتريات: {v0}\nمرتجع الشراء: {v1}\nصافي المشتريات: {v2}\n", { v0: formatMoney(r.purchases + purchaseReturns), v1: formatMoney(purchaseReturns), v2: formatMoney(r.purchases) }) +
         t("عدد فواتير الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: formatMoney(r.supplierPaid) }) +
+        (incompleteNote ? `\n${incompleteNote}` : "") +
         (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
       );
     }
@@ -178,6 +203,7 @@ function Reports() {
       t("تحصيلات من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
       (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
+      (incompleteNote ? `\n${incompleteNote}` : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
     );
   };
@@ -209,6 +235,11 @@ function Reports() {
   return (
     <div>
       <PageHeader title={t("التقارير")} />
+      {incompleteNote && (
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {incompleteNote}
+        </div>
+      )}
       <div className="mb-2 flex gap-1.5">
         <Button size="chip" variant={reportKind === "sales" ? "chipActive" : "chip"} className="flex-1" onClick={() => setReportKind("sales")}>
           {t("تقرير مبيعات")}

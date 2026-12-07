@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
-import { invoicesFirstPageQuery, partiesQuery, visitsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, invoicesWithLinesSinceQuery, partiesQuery, visitsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import type { Visit } from "@/lib/types";
@@ -47,7 +47,6 @@ function Visits() {
   const { data: visits } = useSuspenseQuery(visitsQuery());
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
-  const { data: recentInvoices } = useSuspenseQuery(invoicesFirstPageQuery(300));
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -56,6 +55,18 @@ function Visits() {
   // Today until he picks another day, week, month or two dates. The list is already on the device, so this works offline.
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("day"));
   const win = periodWindow(period);
+  // A day reads the newest 300 invoices, which covers it. A week, a month or two dates read every
+  // invoice inside the window, from the same read the reports use: it refuses a saved window that
+  // starts after the one asked for, instead of answering with fewer invoices than the period holds.
+  const { data: dayInvoices } = useSuspenseQuery(invoicesFirstPageQuery(300));
+  const { data: windowInvoices } = useQuery({
+    ...invoicesWithLinesSinceQuery(win ? dayStart(win.from).toISOString() : null),
+    enabled: !!win,
+  });
+  const recentInvoices = win ? (windowInvoices ?? []) : dayInvoices;
+  // The period's invoices are not on the phone: the counts below would be low, so the screen says so
+  // instead of letting a short number pass for the real one.
+  const windowInvoicesMissing = !!win && !windowInvoices;
   const includesToday = !win || (win.from <= todayKey() && todayKey() <= win.to);
   const isToday = period.kind === "day" && period.day === todayKey();
   const inWindow = (iso: string) => !win || (new Date(iso).getTime() >= dayStart(win.from).getTime() && new Date(iso).getTime() <= dayStart(win.to).getTime() + 86_400_000 - 1);
@@ -93,7 +104,10 @@ function Visits() {
     [...today.filter((v) => v.customer_id === id).map((v) => v.visited_at), ...invoiceVisits.filter((i) => i.party_id === id).map((i) => i.created_at)]
       .sort()
       .pop();
-  const visitCountOf = (id: string) => today.filter((v) => v.customer_id === id).length;
+  // A visit is the visit row or the sale invoice that stands in for it: counting the rows alone
+  // showed fewer visits than he made, because most of his visits arrive as invoices.
+  const visitCountOf = (id: string) =>
+    today.filter((v) => v.customer_id === id).length + invoiceVisits.filter((i) => i.party_id === id).length;
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
   const whenText = (iso: string, id?: string) =>
     isToday
@@ -126,6 +140,11 @@ function Visits() {
       <PageHeader back title={isToday ? t("زيارات اليوم") : t("الزيارات")} />
       <PeriodPicker value={period} onChange={setPeriod} />
       {!isToday && <p className="mt-2 text-center text-xs text-muted-foreground">{periodLabel(period)}</p>}
+      {windowInvoicesMissing && (
+        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("فواتير الفترة مش محمّلة على الهاتف — الأرقام ناقصة. افتح التقارير لنفس الفترة مرة واحدة وأنت متصل.")}
+        </div>
+      )}
       <div className="mt-2" />
       <div className="grid grid-cols-2 gap-2">
         <button

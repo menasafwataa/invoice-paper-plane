@@ -33,6 +33,21 @@ export function isStopped(p: Product): boolean {
   return !!p.stopped_at;
 }
 
+/**
+ * How many base units one of the line's units holds.
+ *
+ * An order taken through the public link carries the unit the customer picked and a factor of 1
+ * (that form cannot know the carton size), so a line for 5 cartons arrived as 5 pieces when it was
+ * invoiced: stock fell by 5 instead of 100. The product knows its own carton, so it answers here.
+ */
+export function unitFactorFor(p: Product | null | undefined, unit: string | null | undefined): number {
+  if (!p || !unit) return 1;
+  const wanted = unit.trim();
+  if (!wanted) return 1;
+  if (hasUnit2(p) && (p.unit2_name ?? "").trim() === wanted) return Number(p.unit2_factor) || 1;
+  return 1;
+}
+
 /** True when the product has a usable second unit. */
 export function hasUnit2(p: Product): boolean {
   return !!p.unit2_name && Number(p.unit2_factor) > 0;

@@ -139,6 +139,7 @@ function CollectionsLoaded() {
         list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
         settings.currency,
         settings,
+        totalOwed,
       ),
     );
 
@@ -149,6 +150,7 @@ function CollectionsLoaded() {
       list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
       settings.currency,
       settings,
+      totalOwed,
     );
   const pdfList = async () => {
     try {

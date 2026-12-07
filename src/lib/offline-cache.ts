@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, withDeadlineAbort } from "./offline-errors";
+import { storedUserId } from "./auth-session";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -377,7 +378,9 @@ export async function readOfflineEntry<T = unknown>(
   key: string,
   userId: string | null = null,
 ): Promise<T | undefined> {
-  const uid = userId ?? (await lastUser());
+  // The signed-in user first: «last user» is whoever used the phone before, and a second user on the
+  // same phone must not read the first one's saved lists.
+  const uid = userId ?? storedUserId() ?? (await lastUser());
   return (await read(uid))[key]?.data as T | undefined;
 }
 
@@ -699,7 +702,9 @@ function markLive(): void {
 
 /** The saved copy for key with the time it was saved. */
 async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number } | undefined> {
-  const userId = await lastUser();
+  // The session on the device is who is signed in now. The last-user stamp is only the fallback:
+  // with two accounts on one phone it handed the second user the first user's saved lists.
+  const userId = storedUserId() ?? (await lastUser());
   const snap = await read(userId);
   const own = snap[key];
   if (own) return { data: own.data as T, savedAt: own.savedAt };

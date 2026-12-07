@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { reportFromIso, type ReportRange } from "@/lib/accounting";
+import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { formatMoney, round2 } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -50,6 +50,9 @@ function ItemSearch() {
     for (const inv of invoices) {
       const wanted = side === "customers" ? isSale(inv.invoice_type) : isPurchase(inv.invoice_type);
       if (!wanted) continue;
+      // The read starts at the window's first day and runs to now, so a past month would otherwise
+      // carry every later month into «إجمالي الكمية» and «إجمالي القيمة».
+      if (!inRange(inv.created_at, range, new Date(), win)) continue;
       for (const it of inv.invoice_items ?? []) {
         if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
         out.push({
