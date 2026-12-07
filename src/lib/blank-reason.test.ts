@@ -31,7 +31,14 @@ describe("errorDetail", () => {
   });
   it("keeps a thrown string readable", () =>
     expect(errorDetail("load failed")).toBe("load failed"));
-  it("says nothing when there is nothing to say", () => expect(errorDetail(null)).toBe(""));
+  it("never comes back blank: an error with no message says so", () => {
+    expect(errorDetail(new Error())).toBe("خطأ بدون رسالة");
+    expect(errorDetail(null)).toBe("خطأ بدون رسالة");
+    expect(errorDetail("")).toBe("خطأ بدون رسالة");
+  });
+  it("keeps the constructor name when there is no message", () => {
+    expect(errorDetail(new TypeError())).toBe("TypeError");
+  });
   it("stays short enough for a phone", () => {
     expect(errorDetail({ message: "x".repeat(400) }).length).toBeLessThanOrEqual(241);
   });

@@ -140,9 +140,13 @@ export function blankReason(e: unknown, online: boolean = isOnline()): BlankReas
 export function errorDetail(e: unknown): string {
   const err = e as { code?: unknown; message?: unknown; name?: unknown } | null;
   const message = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
+  const name = typeof err?.name === "string" ? err.name.trim() : "";
   const code = typeof err?.code === "string" && err.code.trim() ? err.code.trim() : "";
-  const name = typeof err?.name === "string" && err.name !== "Error" ? err.name : "";
-  const head = [name, message].filter(Boolean).join(": ");
+  const named = name && name !== "Error" ? name : "";
+  // Never blank. A thrown error with no message is exactly the case where the screen has to say
+  // something, because it is the case we cannot guess: message, else the constructor, else a marker.
+  const base = message || named || "خطأ بدون رسالة";
+  const head = named && message ? `${named}: ${message}` : base;
   const text = [head, code ? `(${code})` : ""].filter(Boolean).join(" ");
   return text.length > 240 ? `${text.slice(0, 240)}…` : text;
 }
