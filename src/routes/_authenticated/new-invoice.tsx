@@ -381,7 +381,9 @@ function NewInvoice() {
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
     if (ordering)
-      return (ordering.items ?? []).map((i) => {
+      // A stored order's lines are data: an older row can carry something that is not an array,
+      // and `.map` on that is a TypeError during the first render — the screen dies on the tap.
+      return (Array.isArray(ordering.items) ? ordering.items : []).map((i) => {
         // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice
         // made the sale deduct pieces: the item's own carton size answers instead.
         const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
