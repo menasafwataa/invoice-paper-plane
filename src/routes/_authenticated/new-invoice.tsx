@@ -592,6 +592,8 @@ function NewInvoice() {
     const d = new Date(src);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   });
+  /** The day the invoice already carries, so a save can tell a changed date from an untouched one. */
+  const originalDay = useRef(invDate);
   useEffect(() => {
     if (!isSale || editing) return;
     const next = applyPromotions(items, promos, promoUnits, today);
@@ -1595,8 +1597,11 @@ function NewInvoice() {
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
         warehouse_id: warehouseId || null,
-        // Only a new invoice takes a picked day: update_invoice keeps the original one.
-        ...(editing ? {} : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
+        // The day on the screen is the day on the invoice. An edit sends it only when it changed,
+        // so a save that does not touch the date leaves the original timestamp alone.
+        ...(editing && invDate === originalDay.current
+          ? {}
+          : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
       };
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
@@ -1943,22 +1948,15 @@ function NewInvoice() {
         )}
         <div>
           <p className="lbl">{t("التاريخ")}</p>
-          {editing ? (
-            <Input
-              className="h-11 w-36 text-center text-muted-foreground"
-              readOnly
-              value={invDate.split("-").reverse().join("/")}
-              aria-label={t("التاريخ")}
-            />
-          ) : (
-            <DateField
-              id="inv-date"
-              className="h-11 w-36 justify-center text-center"
-              value={invDate}
-              onChange={setInvDate}
-              aria-label={t("التاريخ")}
-            />
-          )}
+          {/* The same tap-to-open picker on a new invoice and on an edit: a saved invoice can be
+              dated back too, and a read-only box only looked like it could be typed into. */}
+          <DateField
+            id="inv-date"
+            className="h-11 w-36 justify-center text-center"
+            value={invDate}
+            onChange={setInvDate}
+            aria-label={t("التاريخ")}
+          />
         </div>
       </div>
       {!noParty && selected && !balancesMissing && (
