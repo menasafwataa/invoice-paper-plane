@@ -139,7 +139,7 @@ function Statement() {
   const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
     try {
       const { result } = await sharePdf(
-        voucherHtml(settings, payment, party.name, balanceAfter),
+        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter),
         `${payment.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
@@ -178,6 +178,17 @@ function Statement() {
 
   /** The rows that make up one voucher: a split collection is several, a plain one is itself. */
   const voucherParts = (p: Payment) => (p.group_id ? payments.filter((x) => x.group_id === p.group_id) : [p]);
+
+  /**
+   * The voucher as one document. A split collection prints with the sum of its parts and its
+   * methods, never with one part's amount and the rest missing.
+   */
+  const printableVoucher = (p: Payment): Payment => {
+    const list = voucherParts(p);
+    if (list.length < 2) return p;
+    const methods = [...new Set(list.map((x) => x.method).filter((m): m is string => !!m))];
+    return { ...p, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
+  };
 
   const startEdit = (p: Payment) => {
     setEditing(p);
@@ -389,7 +400,7 @@ function Statement() {
                 className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
                 role={payment ? "button" : undefined}
                 tabIndex={payment ? 0 : undefined}
-                onClick={payment ? () => void printDoc(voucherHtml(settings, payment, party.name, r.balance)) : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance)) : undefined}
               >
                 {body}
                 {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
@@ -401,7 +412,7 @@ function Statement() {
                     <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, payment, party.name, r.balance)); }}>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance)); }}>
                       <Printer className="size-4" />
                     </button>
                     <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
