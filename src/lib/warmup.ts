@@ -234,9 +234,11 @@ export async function startWarmUp(
     }
     setState({ ...state, done: i + 1 });
   }
-  // A run that lost a list is not a finished run. Remembering it as one is how a phone ends up
-  // with an empty app and a fresh "last updated" line: the next start would never try again.
-  if (failed === 0) markWarmed(userId);
+  // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
+  // for a better connection. Remembering either as finished is how a phone ends up with an empty app
+  // and a fresh "last updated" line: the next start would never try again, and the copy on the
+  // device sits at the hour of that run for good. Deferred counts, not only failed.
+  if (failed === 0 && deferred === 0) markWarmed(userId);
   setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));

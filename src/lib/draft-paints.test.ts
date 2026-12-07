@@ -19,3 +19,37 @@ describe("the invoice draft paints before the history", () => {
     expect(SOURCE).not.toContain("const invoices = useInvoicesWithPending();");
   });
 });
+
+describe("the draft opens without the lists the phone never downloaded", () => {
+  it("treats every list the draft needs as best effort in the loader", () => {
+    for (const q of [
+      "promotionsQuery()",
+      'partiesQuery("customers")',
+      'partiesQuery("suppliers")',
+      "settingsQuery()",
+      "quotationsQuery()",
+    ]) {
+      expect(SOURCE).toContain(`ensureQueryData(${q}).catch(`);
+    }
+  });
+
+  it("reads those lists without suspending the screen on them", () => {
+    for (const q of [
+      "promotionsQuery()",
+      'partiesQuery("customers")',
+      'partiesQuery("suppliers")',
+      "settingsQuery()",
+      "quotationsQuery()",
+      "teamQuery()",
+    ]) {
+      expect(SOURCE).not.toContain(`useSuspenseQuery(${q})`);
+    }
+    // An empty list is the answer when the list is not on the phone: the draft still draws.
+    expect(SOURCE).toContain("const { data: promos = [] } = useQuery(promotionsQuery());");
+    expect(SOURCE).toContain('const { data: customers = [] } = useQuery(partiesQuery("customers"));');
+    expect(SOURCE).toContain('const { data: suppliers = [] } = useQuery(partiesQuery("suppliers"));');
+    expect(SOURCE).toContain("const { data: quotations = [] } = useQuery(quotationsQuery());");
+    // Settings have no empty list to fall back to: a paper still needs a currency and a price mode.
+    expect(SOURCE).toContain("const settings = storedSettings ?? EMPTY_SETTINGS;");
+  });
+});

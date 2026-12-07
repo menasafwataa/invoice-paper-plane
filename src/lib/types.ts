@@ -379,6 +379,30 @@ export interface AppSettings {
   pin_for_delete: boolean;
 }
 
+/**
+ * The settings a shop that never changed anything has. A screen that has not received the real row
+ * yet reads this instead of suspending: an invoice still prints with a currency and a global price,
+ * and the real values replace it the moment they land.
+ */
+export const EMPTY_SETTINGS: AppSettings = {
+  user_id: "",
+  store_name: "",
+  phone: null,
+  address: null,
+  currency: "ج.م",
+  whatsapp_country_code: "20",
+  pricing_mode: "global",
+  app_pin_hash: null,
+  invoice_footer: null,
+  logo_path: null,
+  rep_name: null,
+  rep_phone: null,
+  language: "ar",
+  currency_code: null,
+  lock_timeout_minutes: -1,
+  pin_for_delete: false,
+};
+
 const INVOICE_TYPE_AR: Record<InvoiceType, string> = {
   cash_sale: "فاتورة نقدي",
   credit_sale: "فاتورة آجل",
