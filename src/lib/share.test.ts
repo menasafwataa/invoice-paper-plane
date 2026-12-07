@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml } from "./share";
-import type { AppSettings, Invoice, Quotation } from "./types";
+import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml, voucherHtml } from "./share";
+import type { AppSettings, Invoice, Payment, Quotation } from "./types";
 
 const settings = {
   user_id: "u1",
@@ -141,5 +141,21 @@ describe("statement pages", () => {
     expect(pages.filter((p) => p.includes("الرصيد النهائي"))).toHaveLength(1);
     expect(pages[2]).toContain("الرصيد النهائي");
     expect(statementPagesHtml("كشف حساب", "عميل", rows.slice(0, 5) as never, 50, "ج.م")).toHaveLength(1);
+  });
+});
+
+describe("voucher paper", () => {
+  const receipt = { id: "p1", party_type: "customer", party_id: "c1", party_name: "a customer", amount: 2000, notes: null, method: "cash", reference: null, created_at: "2026-12-06T00:03:00" } as Payment;
+
+  it("prints no account pair when the balance is unknown", () => {
+    const html = voucherHtml(settings, receipt, "a customer", null);
+    expect(html).not.toContain("\u0627\u0644\u062d\u0633\u0627\u0628 \u0642\u0628\u0644 \u0627\u0644\u062a\u062d\u0635\u064a\u0644");
+    expect(html).toContain("2,000");
+  });
+
+  it("prints the pair when the balance is known", () => {
+    const html = voucherHtml(settings, receipt, "a customer", -357505);
+    expect(html).toContain("-355,505");
+    expect(html).toContain("-357,505");
   });
 });

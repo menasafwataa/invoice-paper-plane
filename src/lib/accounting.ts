@@ -224,6 +224,25 @@ export function statementRows(
   return out;
 }
 
+/**
+ * The balance a voucher prints as its account figure: the party's running balance at that voucher
+ * row, computed from that party's own invoices and receipts - the same rows the statement screen
+ * reads, so a voucher and a statement can never print two different balances for one customer.
+ *
+ * Null when that voucher is not among the rows. A voucher that cannot find its own row prints no
+ * account block at all: a zero there reads as "the account was settled", a figure nobody computed.
+ */
+export function voucherBalanceAfter(
+  party: { id: string; opening_balance?: number | null },
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+  paymentId: string,
+): number | null {
+  const row = statementRows(party.id, Number(party.opening_balance) || 0, invoices, payments, partyType).find((r) => r.paymentId === paymentId);
+  return row ? row.balance : null;
+}
+
 export type ReportRange = "today" | "month" | "all" | "custom";
 
 /** A chosen period: two local calendar days, both included (YYYY-MM-DD). */

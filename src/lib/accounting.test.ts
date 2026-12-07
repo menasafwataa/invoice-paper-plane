@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements } from "./accounting";
+import { belowCostLines, priceVsCost, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter } from "./accounting";
 import { whatsappUrl } from "./share";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
@@ -53,6 +53,22 @@ describe("stock direction", () => {
     expect(stockSign("cash_sale")).toBe(-1);
     expect(stockSign("credit_sale")).toBe(-1);
     expect(stockSign("purchase_return")).toBe(-1);
+  });
+});
+
+describe("voucher balance", () => {
+  const party = { id: "c1", opening_balance: 0 };
+  const invoices = [inv({ id: "i1", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: "2026-12-01T10:00:00Z" })];
+  const receipts: Payment[] = [{ id: "p1", party_type: "customer", party_id: "c1", party_name: null, amount: 300, notes: null, created_at: "2026-12-02T10:00:00Z" }];
+
+  it("reads the party own running balance at that voucher", () => {
+    expect(voucherBalanceAfter(party, invoices, receipts, "customer", "p1")).toBe(700);
+  });
+  it("is unknown, not zero, when the voucher is not among the rows", () => {
+    expect(voucherBalanceAfter(party, invoices, receipts, "customer", "another-voucher")).toBeNull();
+  });
+  it("is unknown when the party has no rows at all", () => {
+    expect(voucherBalanceAfter(party, [], [], "customer", "p1")).toBeNull();
   });
 });
 

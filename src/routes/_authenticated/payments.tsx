@@ -5,10 +5,11 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
-import { invoicesQuery, NotAllowedError, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { usePaymentsWithPending } from "@/lib/pending";
-import { dayStart, statementRows } from "@/lib/accounting";
+import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { dayStart, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { isNotLoaded } from "@/lib/offline-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/share";
@@ -19,7 +20,7 @@ import { formatDateTime, formatMoney, round2 } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
-import type { Invoice, Payment } from "@/lib/types";
+import type { Payment } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
 
@@ -63,6 +64,8 @@ function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
   const payments = usePaymentsWithPending();
+  const pendingInvoices = usePendingInvoices();
+  const pendingPayments = usePendingPayments();
   const paymentsMissing = useNotLoaded("payments");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -117,18 +120,25 @@ function PaymentsPage() {
 
   const typeLabel = (p: Payment) => (p.party_type === "customer" ? t("سند قبض") : t("سند صرف"));
 
-  // The balance the paper shows is the account's balance after this voucher, so it needs the invoices.
+  // The account figures on a voucher are that party's own rows, exactly the ones the statement
+  // screen reads: the company-wide list on the device can be empty or half-downloaded, and a
+  // balance built from it printed a number no other screen showed. When the rows are not here,
+  // the paper leaves the account block off instead of printing a figure nobody computed.
+  const voucherBalance = async (p: Payment): Promise<number | null> => {
+    const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
+    if (!party || !p.party_id) return null;
+    if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
+    const [ownInvoices, ownPayments] = await Promise.all([qc.ensureQueryData(partyInvoicesQuery(p.party_id)), qc.ensureQueryData(partyPaymentsQuery(p.party_id))]);
+    if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
+    const invoices = [...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices];
+    const receipts = [...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments];
+    return voucherBalanceAfter(party, invoices, receipts, p.party_type, p.id);
+  };
+
   const printVoucher = async (p: Payment) => {
     try {
-      const parties = p.party_type === "customer" ? customers : suppliers;
-      const party = parties.find((x) => x.id === p.party_id);
-      // Read the invoice list the device already holds instead of asking for it: printing a
-      // voucher is the one thing that must work with no connection at all.
-      const cachedInvoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey);
-      let balanceAfter: number | null = null;
-      if (party && cachedInvoices) {
-        balanceAfter = statementRows(party.id, party.opening_balance, cachedInvoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
-      }
+      const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
+      const balanceAfter = await voucherBalance(p);
       await printDoc(voucherHtml(settings, p, p.party_name || party?.name || "", balanceAfter));
     } catch {
       toast.error(t("تعذر تجهيز السند للطباعة"));
@@ -138,16 +148,11 @@ function PaymentsPage() {
   // One voucher as a PDF through the phone's own share sheet: WhatsApp or any app, any contact.
   // The paper is the same voucherHtml the printer gets, so the file matches what he already sends.
   const shareVoucher = async (p: Payment) => {
-    const parties = p.party_type === "customer" ? customers : suppliers;
-    const party = parties.find((x) => x.id === p.party_id);
+    const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
     const name = p.party_name || party?.name || "";
     setSharing(p.id);
     try {
-      const cachedInvoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey);
-      let balanceAfter: number | null = null;
-      if (party && cachedInvoices) {
-        balanceAfter = statementRows(party.id, party.opening_balance, cachedInvoices, payments, p.party_type).find((r) => r.paymentId === p.id)?.balance ?? 0;
-      }
+      const balanceAfter = await voucherBalance(p);
       const { result } = await sharePdf(
         voucherHtml(settings, p, name, balanceAfter),
         `${p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
