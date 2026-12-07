@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { logoScale, textScale } from "@/lib/print-settings";
 import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
+import { paginate } from "./pdf-pages";
 
 /** Public URL of the company logo (the branding bucket is public). */
 export function logoPublicUrl(path: string | null | undefined): string | null {
@@ -242,6 +243,17 @@ const A4_INVOICE_CSS = `<style>
   .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center;white-space:nowrap}
   .inv2 table.items td.name{text-align:start;white-space:normal}
   .inv2 table.items tr.tot td{background:#f1f1f1;font-weight:700}
+  /* A row belongs to one page: the account block used to be cut in half by the page break. */
+  .inv2 table.items tr,.inv2 table.acc tr{break-inside:avoid;page-break-inside:avoid}
+  .inv2 table.acc{break-inside:avoid;page-break-inside:avoid}
+  .inv2 .ft{break-inside:avoid;page-break-inside:avoid}
+  /* The column headings follow the items onto the next sheet. */
+  .inv2 table.items thead{display:table-header-group}
+  .inv2 .hd{break-inside:avoid;break-after:avoid;page-break-after:avoid}
+  /* The header sits in a table head, so it comes back at the top of every sheet. */
+  .inv2 table.sheet{margin:0;border-collapse:collapse;table-layout:auto;width:100%}
+  .inv2 table.sheet>thead>tr>td,.inv2 table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
+  .inv2 .tail{break-inside:avoid;page-break-inside:avoid}
   .inv2 .note{display:block;font-size:11px;color:#555}
   .inv2 table.acc{margin-top:0;width:100%;border-top:1px solid #000}
   .inv2 table.acc td{border:0;border-bottom:1px solid #ddd;padding:7px 8px;text-align:start}
@@ -289,19 +301,20 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
-    <div class="hd">
+    <table class="sheet"><thead><tr><td><div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
       <div>${t("الرقم:")} ${invoice.number ? escapeHtml(invoiceNo(invoice.number)) : t("مسودة")}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
-    </div>
+    </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
-    <table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div>
+    <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
+    </td></tr></tbody></table>
   </div>`;
 }
 
@@ -1007,7 +1020,21 @@ function fitToContent(page: HTMLElement, base: number): number {
   return width;
 }
 
-export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number }> {
+/** Where one printed sheet may end, measured on the laid-out document before it is a picture. */
+type DocGeometry = {
+  /** Bottom edge of every row and of the footer, in picture pixels. */
+  cuts: number[];
+  /** Height of the document header, drawn again at the top of every sheet after the first. */
+  header: number;
+  /** Height of the header plus the items column headings: a sheet that continues the items gets both. */
+  head: number;
+  /** Bottom of the items table, so a sheet knows whether it still carries item rows. */
+  items: number;
+  /** Blocks that must not be cut, such as the account summary. */
+  atoms: Array<[number, number]>;
+};
+
+export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number } & DocGeometry> {
   const { toJpeg } = await import("html-to-image");
   const wrapper = document.createElement("div");
   Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${paperWidthPx(getPaper())}px`, pointerEvents: "none" });
@@ -1032,7 +1059,26 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
     const img = new Image();
     img.src = dataUrl;
     await img.decode();
-    return { dataUrl, width: img.width, height: img.height };
+    // Measured here, while the document is still laid out: the picture cannot tell a row edge from
+    // the middle of a row, and cutting there is what split a line of money between two sheets.
+    const scale = img.height / Math.max(1, page.scrollHeight);
+    const top = page.getBoundingClientRect().top;
+    const bottomOf = (el: Element) => Math.round((el.getBoundingClientRect().bottom - top) * scale);
+    const blockOf = (el: Element): [number, number] => [Math.round((el.getBoundingClientRect().top - top) * scale), bottomOf(el)];
+    const head = page.querySelector(".hd");
+    const columns = page.querySelector("table.items thead");
+    const itemsTable = page.querySelector("table.items");
+    const tail = page.querySelector(".tail");
+    return {
+      dataUrl,
+      width: img.width,
+      height: img.height,
+      cuts: Array.from(page.querySelectorAll("table.items tbody tr, table.acc tbody tr, .ft")).map(bottomOf),
+      header: head ? bottomOf(head) : 0,
+      head: columns ? bottomOf(columns) : head ? bottomOf(head) : 0,
+      items: itemsTable ? bottomOf(itemsTable) : 0,
+      atoms: tail ? [blockOf(tail)] : [],
+    };
   } finally {
     wrapper.remove();
   }
@@ -1089,7 +1135,7 @@ export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
 
 /** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
 export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
-  const [{ dataUrl, width, height }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const [{ dataUrl, width, height, cuts, header, head, items, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
   const paper = getPaper();
   if (paper !== "a4") {
     // Receipt paper: one page as wide as the roll and as tall as the receipt.
@@ -1106,14 +1152,58 @@ export async function buildPdfFile(inner: string, fileName: string): Promise<Fil
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const imgH = (height * pageW) / width;
-  let y = 0;
-  pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
-  while (imgH + y > pageH + 1) {
-    y -= pageH;
-    pdf.addPage();
+  if (imgH <= pageH + 1) {
+    pdf.addImage(dataUrl, "JPEG", 0, 0, pageW, imgH);
+    return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+  }
+  // More than one sheet: the picture is cut on row edges, the summary block stays on one sheet, and
+  // the document header is drawn again at the top of every sheet after the first.
+  const pagePx = Math.max(1, Math.round((pageH * width) / pageW));
+  // Room is kept for the taller band — the header plus the items column headings — so a sheet that
+  // continues the items can carry both; a sheet that does not gets the shorter header.
+  const sheets = paginate({ total: height, page: pagePx, header: Math.max(header, head), cuts, atoms });
+  const source = await imageFrom(dataUrl);
+  const sheetsDrawn = sheets.every((sheet, i) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = pagePx;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let top = 0;
+    // The column headings only belong on a sheet that still has item rows under them.
+    const band = sheet.from < items ? Math.max(header, head) : header;
+    if (sheet.header && band > 0) {
+      ctx.drawImage(source, 0, 0, width, band, 0, 0, width, band);
+      top = band;
+    }
+    const slice = Math.min(sheet.to - sheet.from, pagePx - top);
+    ctx.drawImage(source, 0, sheet.from, width, slice, 0, top, width, slice);
+    if (i > 0) pdf.addPage();
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pageW, pageH);
+    return true;
+  });
+  if (!sheetsDrawn) {
+    // No canvas on this device: the old way still gives a file, even if a row can land on the fold.
+    let y = 0;
     pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
+    while (imgH + y > pageH + 1) {
+      y -= pageH;
+      pdf.addPage();
+      pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
+    }
   }
   return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+}
+
+function imageFrom(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image"));
+    img.src = src;
+  });
 }
 
 export function downloadFile(file: File) {
