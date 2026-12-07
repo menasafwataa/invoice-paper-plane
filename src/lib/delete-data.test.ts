@@ -55,6 +55,12 @@ describe("judgeCheck", () => {
     expect(judgeCheck(report({ "جداول ناقصة": "payments" })).blocked).toContain("جداول ناقصة");
   });
 
+  it("blocks instead of counting a table that has no company link", () => {
+    const v = judgeCheck(report({ "جداول من غير ربط بالشركة": "suppliers" }));
+    expect(v.blocked).toContain("مفيش ربط بالشركة");
+    expect(v.counts).toEqual({});
+  });
+
   it("blocks rather than showing half a report", () => {
     const v = judgeCheck(report({ "عدد الزيارات": undefined }));
     expect(v.blocked).toContain("التقرير ناقص");

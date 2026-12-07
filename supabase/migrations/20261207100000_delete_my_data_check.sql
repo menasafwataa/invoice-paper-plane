@@ -21,6 +21,7 @@ declare
   cid uuid;
   r text;
   missing text := '';
+  missing_col text;
   -- الجداول اللي الشاشة بتعدّها. لو واحد منها مش موجود على الحساب مابنحسبش
   -- ولا رقم، عشان ما نعرضش «صفر» وهو مش صفر، ولا رقم ناقص على إنه الحقيقة.
   v_counted text[] := array[
@@ -69,106 +70,59 @@ begin
     return;
   end if;
 
-  -- invoices
-  begin
-    item := 'عدد الفواتير';
-    value := (select count(*)::text from public.invoices where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد الفواتير';
-    value := (select count(*)::text from public.invoices);
-    return next;
-  end;
-  -- invoice_items
-  begin
-    item := 'عدد بنود الفواتير';
-    value := (select count(*)::text from public.invoice_items where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد بنود الفواتير';
-    value := (select count(*)::text from public.invoice_items);
-    return next;
-  end;
-  -- customers
-  begin
-    item := 'عدد العملاء';
-    value := (select count(*)::text from public.customers where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد العملاء';
-    value := (select count(*)::text from public.customers);
-    return next;
-  end;
-  -- suppliers
-  begin
-    item := 'عدد الموردين';
-    value := (select count(*)::text from public.suppliers where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد الموردين';
-    value := (select count(*)::text from public.suppliers);
-    return next;
-  end;
-  -- products
-  begin
-    item := 'عدد الأصناف';
-    value := (select count(*)::text from public.products where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد الأصناف';
-    value := (select count(*)::text from public.products);
-    return next;
-  end;
-  -- payments
-  begin
-    item := 'عدد المدفوعات';
-    value := (select count(*)::text from public.payments where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد المدفوعات';
-    value := (select count(*)::text from public.payments);
-    return next;
-  end;
-  -- expenses
-  begin
-    item := 'عدد المصروفات';
-    value := (select count(*)::text from public.expenses where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد المصروفات';
-    value := (select count(*)::text from public.expenses);
-    return next;
-  end;
-  -- quotations
-  begin
-    item := 'عدد عروض الأسعار';
-    value := (select count(*)::text from public.quotations where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد عروض الأسعار';
-    value := (select count(*)::text from public.quotations);
-    return next;
-  end;
-  -- customer_visits
-  begin
-    item := 'عدد الزيارات';
-    value := (select count(*)::text from public.customer_visits where company_id = cid);
-    return next;
-  exception when undefined_column then
-    -- جدول قديم من غير company_id: سياسات الشركة هي اللي بتحصر الصفوف.
-    item := 'عدد الزيارات';
-    value := (select count(*)::text from public.customer_visits);
-    return next;
-  end;
+  -- كل جدول لازم يكون مربوط بالشركة. الجدول اللي مالوش company_id ما بنعدّوش
+  -- بالاعتماد على سياسات القراءة: صاحب أكتر من شركة كان هيشوف أرقام شركة تانية
+  -- على شاشة بيقرر فيها يمسح. بنقول اسمه ونقف.
+  select string_agg(c.tbl, '، ' order by c.tbl) into missing_col
+    from unnest(v_counted) as c(tbl)
+   where to_regclass('public.' || c.tbl) is not null
+     and not exists (
+       select 1 from information_schema.columns ic
+        where ic.table_schema = 'public' and ic.table_name = c.tbl and ic.column_name = 'company_id'
+     );
 
+  if missing_col is not null then
+    item := 'جداول من غير ربط بالشركة';
+    value := missing_col;
+    return next;
+    return;
+  end if;
+
+  item := 'عدد الفواتير';
+  value := (select count(*)::text from public.invoices where company_id = cid);
+  return next;
+
+  item := 'عدد بنود الفواتير';
+  value := (select count(*)::text from public.invoice_items where company_id = cid);
+  return next;
+
+  item := 'عدد العملاء';
+  value := (select count(*)::text from public.customers where company_id = cid);
+  return next;
+
+  item := 'عدد الموردين';
+  value := (select count(*)::text from public.suppliers where company_id = cid);
+  return next;
+
+  item := 'عدد الأصناف';
+  value := (select count(*)::text from public.products where company_id = cid);
+  return next;
+
+  item := 'عدد المدفوعات';
+  value := (select count(*)::text from public.payments where company_id = cid);
+  return next;
+
+  item := 'عدد المصروفات';
+  value := (select count(*)::text from public.expenses where company_id = cid);
+  return next;
+
+  item := 'عدد عروض الأسعار';
+  value := (select count(*)::text from public.quotations where company_id = cid);
+  return next;
+
+  item := 'عدد الزيارات';
+  value := (select count(*)::text from public.customer_visits where company_id = cid);
+  return next;
   return;
 exception when others then
   -- أي عطل في القراءة بيوصل للشاشة كنص، ومابنعرضش أرقام ناقصة على إنها الحقيقة.

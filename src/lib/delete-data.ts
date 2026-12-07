@@ -86,6 +86,13 @@ export function judgeCheck(rows: CheckRow[]): CheckVerdict {
     return { counts, blocked: `جداول ناقصة على الحساب: ${missing}` };
   }
 
+  // جدول مالوش company_id: الدالة بتقوله بالاسم بدل ما تعدّ الجدول كله.
+  // العدّ الواسع هنا كان هيحسب شركة تانية على شاشة بيقرر فيها يمسح.
+  const noCompany = byLabel.get("جداول من غير ربط بالشركة");
+  if (noCompany !== undefined) {
+    return { counts, blocked: `مش قادر أعدّ ${noCompany} — مفيش ربط بالشركة` };
+  }
+
   for (const row of COUNTED_ROWS) {
     const n = numberOrNull(byLabel.get(row.label));
     if (n === null) return { counts, blocked: "مش قادر أعدّ كل حاجة — التقرير ناقص" };
