@@ -385,9 +385,11 @@ function ProductsPage() {
         <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
           {costFill.status === "running"
             ? t("بنود قديمة من غير تكلفة بتتظبط في الخلفية…")
-            : costFill.status === "stuck"
-              ? t("{n} بند قديم من غير تكلفة — الأصناف دي مش مسجّل عليها سعر شراء ولا ليها فاتورة شراء، سجّل سعرها وهياخدوه", { n: String(costFill.remaining) })
-              : t("{n} بند قديم لسه من غير تكلفة — التصليح هيكمّل لوحده أول ما النت يرجع", { n: String(costFill.remaining) })}
+            : costFill.status === "missing"
+              ? t("تصليح التكلفة محتاج ملف SQL يتشغّل على قاعدة البيانات — لحد ما يتشغّل، سعر الشراء اللي بتسجّله مش هيوصل للبنود القديمة")
+              : costFill.status === "stuck"
+                ? t("{n} بند قديم من غير تكلفة — الأصناف دي مش مسجّل عليها سعر شراء ولا ليها فاتورة شراء، سجّل سعرها وهياخدوه في التصليح اللي بعده", { n: String(costFill.remaining) })
+                : t("{n} بند قديم لسه من غير تكلفة — التصليح هيكمّل لوحده أول ما النت يرجع", { n: String(costFill.remaining) })}
         </div>
       )}
       <SearchBox

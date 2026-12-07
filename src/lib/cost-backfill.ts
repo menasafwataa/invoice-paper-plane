@@ -22,7 +22,7 @@ import { storedUserId } from "./auth-session";
  * invoice, and from the item card only when there is no purchase to take it from.
  */
 
-export type CostBackfillStatus = "idle" | "running" | "done" | "pending" | "stuck";
+export type CostBackfillStatus = "idle" | "running" | "done" | "pending" | "stuck" | "missing";
 
 export interface CostBackfillState {
   status: CostBackfillStatus;
@@ -76,7 +76,7 @@ function hydrate(): void {
     if (!saved || typeof saved !== "object") return;
     // «running» on the way out means the app closed mid-sweep: the work is still pending.
     const status = saved.status === "running" ? "pending" : saved.status;
-    if (status === "pending" || status === "stuck" || status === "done") {
+    if (status === "pending" || status === "stuck" || status === "done" || status === "missing") {
       state = { status, fixed: 0, remaining: Number(saved.remaining) || 0, stuck: Number(saved.stuck) || 0 };
     }
   } catch {
@@ -97,6 +97,15 @@ export function costBackfillSnapshot(): CostBackfillState {
 }
 
 /** The sweep's state for a screen: what is left, and whether it is running, waiting or stuck. */
+/**
+ * True when the server answered that the fill function itself is not there — a database that has
+ * not been given the SQL. Retrying will never help, so this is not treated as «try again later».
+ */
+export function missingFillFunction(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return /could not find the function|function [^ ]+ does not exist|schema cache|PGRST202/i.test(text);
+}
+
 export function useCostBackfill(): CostBackfillState {
   return useSyncExternalStore(subscribeCostBackfill, costBackfillSnapshot, () => EMPTY);
 }
@@ -134,10 +143,14 @@ export function startCostBackfill(qc?: QueryClient): Promise<void> {
         // Still work left after the rounds this run allows: it carries on next time the app opens.
         set({ status: "pending", fixed });
       }
-    } catch {
+    } catch (error) {
+      // A database that was never given the fill function cannot answer at all. That is not a
+      // connection problem, and treating it as one hid it: the screen kept saying the repair would
+      // carry on by itself while entering a price could never move a line. It says so now.
+      if (missingFillFunction(error)) set({ status: "missing", fixed, remaining: 0, stuck: 0 });
       // The server could not answer. The work is not lost: the next start carries on from the
       // lines that still have no cost.
-      set({ status: "pending", fixed });
+      else set({ status: "pending", fixed });
     } finally {
       running = null;
     }

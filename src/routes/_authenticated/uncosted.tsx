@@ -8,6 +8,7 @@ import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } fro
 import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
+import { useCostBackfill } from "@/lib/cost-backfill";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -70,6 +71,7 @@ function UncostedPage() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<UncostedSort>("name");
+  const costFill = useCostBackfill();
 
   const rows = uncostedItems(invoices, products, rangeKey, new Date(), win);
   const s = search.trim().toLowerCase();
@@ -81,12 +83,21 @@ function UncostedPage() {
     <div>
       <PageHeader back title={t("أصناف من غير تكلفة")} />
       <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
-        {t("{n} بند في {c} صنف ({p}) اتسابوا من الربح لأن مفيش سعر شراء مسجّل. اضغط على الصنف وسجّل سعر الشراء.", {
+        {t("{n} بند في {c} صنف ({p}) اتسابوا من الربح لأن مفيش تكلفة مسجّلة. اللي قدامه فاتورة شراء بتاريخ قبل البيع بيتصلّح لوحده؛ واللي مفيش قدامه فاتورة بياخد سعر شراء الصنف مرة واحدة وبيتجمّد بعدها.", {
           n: String(lines),
           c: String(rows.length),
           p: rangeLabel,
         })}
       </p>
+      {costFill.status === "missing" ? (
+        <p className="mt-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold leading-relaxed text-destructive">
+          {t("تصليح التكلفة مش شغال دلوقتي: قاعدة البيانات محتاجة ملف SQL. لحد ما يتشغّل، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
+        </p>
+      ) : costFill.status === "stuck" && costFill.remaining > 0 ? (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("{n} بند لسه من غير تكلفة — مفيش فاتورة شراء ولا سعر على كارت الصنف، فمفيش حاجة تتاخد منها.", { n: String(costFill.remaining) })}
+        </p>
+      ) : null}
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
       </div>
