@@ -21,6 +21,7 @@ import { installNativeFetch } from "@/lib/native-fetch";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PendingScreen } from "@/components/app/PendingScreen";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
 
 function NotFoundComponent() {
   return (
@@ -47,6 +48,10 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const reason = blankReason(error);
+  const loading = reason === "loading";
+  const offline = reason === "offline";
+  const detail = errorDetail(error);
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
@@ -55,11 +60,27 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {t("تعذر تحميل الصفحة")}
+          {loading ? t("لسه بنحمّل…") : offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+          {loading
+            ? t("الشاشة دي بتجهّز أرقامها — ثانية وتفتح.")
+            : offline
+              ? t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")
+              : reason === "not-on-device"
+                ? t(
+                    "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
+                  )
+                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
         </p>
+        {!loading && (
+          <p
+            dir="ltr"
+            className="mx-auto mt-3 max-w-full break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+          >
+            {detail}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -91,10 +112,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "المندوب — برنامج مبيعات المندوب" },
-      { name: "description", content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب." },
+      {
+        name: "description",
+        content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب.",
+      },
       { name: "theme-color", content: "#1d7471" },
       { property: "og:title", content: "المندوب — برنامج مبيعات المندوب" },
-      { property: "og:description", content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب." },
+      {
+        property: "og:description",
+        content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
