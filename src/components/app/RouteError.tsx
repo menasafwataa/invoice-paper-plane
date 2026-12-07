@@ -1,5 +1,5 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { NEEDS_CONNECTION_PAGE, blankReason } from "@/lib/offline-errors";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
@@ -14,6 +14,7 @@ import { t } from "@/lib/i18n";
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const reason = blankReason(error);
+  const detail = errorDetail(error);
   const offline = reason === "offline";
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
@@ -30,6 +31,14 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
                 )
               : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
         </p>
+        {detail && (
+          <p
+            dir="ltr"
+            className="mt-3 break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+          >
+            {detail}
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button
             onClick={() => {
