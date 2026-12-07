@@ -1027,7 +1027,10 @@ export async function buildPdfFile(inner: string, fileName: string): Promise<Fil
     // Receipt paper: one page as wide as the roll and as tall as the receipt.
     const w = paper === "thermal80" ? 204 : 136; // 72mm / 48mm printable, in points
     const h = Math.max((height * w) / width, 100);
-    const roll = new jsPDF({ unit: "pt", format: [w, h], compress: true });
+    // jsPDF sorts `format` so the page is portrait unless it is told otherwise, so a short receipt -
+    // one that is wider than it is tall, which is every voucher - came out with its width and height
+    // swapped: the image was drawn 204 pt wide on a 177 pt page and the right edge fell off the paper.
+    const roll = new jsPDF({ unit: "pt", format: [w, h], orientation: w > h ? "landscape" : "portrait", compress: true });
     roll.addImage(dataUrl, "JPEG", 0, 0, w, (height * w) / width);
     return new File([roll.output("blob")], fileName, { type: "application/pdf" });
   }
