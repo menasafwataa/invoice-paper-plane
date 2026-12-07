@@ -41,7 +41,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
           >
             {detail}
           </p>
-        }
+        )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button
             onClick={() => {
