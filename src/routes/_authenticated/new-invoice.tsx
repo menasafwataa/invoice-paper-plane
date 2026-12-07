@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
-import { priceListPricesForQuery, priceListsQuery , searchInvoicesByNumber } from "@/lib/data";
+import { priceListPricesForQuery, priceListsQuery , searchInvoicesByNumber,
+  savePaidParts,} from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -60,6 +61,7 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import { formatDate, formatDateTime, formatMoney, invoiceNo, parseNumber, round2 } from "@/lib/format";
 import {
   EXTRA_CHARGE_PRESETS,
@@ -520,10 +522,16 @@ function NewInvoice() {
   const cashPurchase = type === "purchase" && purchaseKind === "cash";
   const cashMode = cashSale || cashPurchase;
   const typedPaid = Math.max(paid, 0);
+  const [paidSplit, setPaidSplit] = useState<DraftPart[]>(() =>
+    (editing?.paid_parts ?? []).map((p) => ({ amount: Number(p.amount) || 0, method: p.method, reference: p.reference ?? "" })),
+  );
   // Paying more than the invoice is allowed (new invoices only) up to the customer's old balance: the excess is a payment against it.
   const maxExtra =
     !editing && !isReturnType && !cashMode && selected ? Math.max(round2(balance), 0) : 0;
-  const paidNow = cashMode ? total : round2(Math.min(typedPaid, total));
+  // A paid amount can arrive by more than one method. Empty means the single field below is used,
+  // exactly as before; once he splits it, the parts are the record and their sum is what was paid.
+  const splitTotal = partsTotal(paidSplit);
+  const paidNow = cashMode ? total : paidSplit.length ? round2(Math.min(splitTotal, total)) : round2(Math.min(typedPaid, total));
   // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
   // so anything beyond the old balance becomes a credit balance in the party's favor.
   const extraPaid =
@@ -1319,8 +1327,12 @@ function NewInvoice() {
               label: t(METHODS.find((m) => m.key === method)?.label ?? ""),
             })
           : "";
+      // One place records the methods from now on: the parts on the invoice, not the notes.
+      const methodPart = { method: t(METHODS.find((m) => m.key === method)?.label ?? ""), amount: paidNow };
+      const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
+        paid_parts: partsToSave,
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
@@ -1328,7 +1340,8 @@ function NewInvoice() {
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
         paid_amount: isReturnType ? 0 : paidNow,
-        notes: [notes.trim(), methodLabel].filter(Boolean).join(" — ") || null,
+        // The method used to be written into the notes as free text; it lives in paid_parts now.
+        notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
         warehouse_id: warehouseId || null,
         // Only a new invoice takes a picked day: update_invoice keeps the original one.
@@ -1404,6 +1417,14 @@ function NewInvoice() {
       const inv = editing
         ? await updateInvoice(editing.id, payload, items)
         : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
+      // save_invoice ignores the key it does not know, so the breakdown is written here, on the row
+      // it just returned. A set, so a retry writes the same value; a failure costs the breakdown,
+      // never the invoice or the money.
+      try {
+        await savePaidParts(inv.id, partsToSave);
+      } catch {
+        toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
+      }
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
@@ -2439,16 +2460,75 @@ function NewInvoice() {
                 </select>
               </Row>
             )}
+            {!isReturnType && paidSplit.length > 0 && (
+              <div className="space-y-1.5">
+                {paidSplit.map((part, i) => (
+                  <div key={i} className="flex items-center gap-1.5">
+                    <NumberField
+                      className="h-10 w-24 text-center"
+                      placeholder="0"
+                      value={part.amount}
+                      onValue={(v) => setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))}
+                    />
+                    <select
+                      className="h-10 min-w-0 flex-1 px-2 text-sm"
+                      aria-label={t("طريقة الدفع")}
+                      value={part.method}
+                      onChange={(e) => setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)))}
+                    >
+                      {METHODS.filter((m) => m.key !== "credit").map((m) => (
+                        <option key={m.key} value={t(m.label)}>
+                          {t(m.label)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="text-xs font-bold text-destructive"
+                      onClick={() => setPaidSplit(paidSplit.filter((_, j) => j !== i))}
+                    >
+                      {t("احذف")}
+                    </button>
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">{t("مجموع الأجزاء: {v0}", { v0: formatMoney(splitTotal) })}</p>
+              </div>
+            )}
             {!isReturnType && (
               <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
                 <NumberField
                   className="h-10 w-36 text-center"
-                  readOnly={cashMode}
-                  value={cashMode ? total : paid}
+                  readOnly={cashMode || paidSplit.length > 0}
+                  value={cashMode || paidSplit.length > 0 ? paidNow : paid}
                   onValue={setPaid}
                   placeholder="0"
                 />
               </Row>
+            )}
+            {!isReturnType && !cashMode && paidSplit.length === 0 && (
+              <button
+                type="button"
+                className="text-xs font-bold text-primary"
+                onClick={() =>
+                  setPaidSplit([
+                    {
+                      amount: typedPaid > 0 ? typedPaid : 0,
+                      method: t(METHODS.find((m) => m.key === method)?.label ?? METHODS[0].label),
+                    },
+                  ])
+                }
+              >
+                {t("+ قسّم المدفوع على أكتر من طريقة")}
+              </button>
+            )}
+            {!isReturnType && !cashMode && paidSplit.length > 0 && (
+              <button
+                type="button"
+                className="text-xs font-bold text-primary"
+                onClick={() => setPaidSplit([...paidSplit, { amount: 0, method: t(METHODS[0].label) }])}
+              >
+                {t("+ جزء بطريقة تانية")}
+              </button>
             )}
             {!isReturnType && !cashSale && typedPaid > total + maxExtra + 0.004 && (
               <p className="text-xs font-semibold text-destructive">

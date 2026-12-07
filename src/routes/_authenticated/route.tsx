@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { dataEpochQuery, saveInvoiceOnce, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -254,7 +254,17 @@ function AppLayout() {
       try {
         const r = await flushQueue(
           user.id,
-          (inv, items, localId, payment) => saveInvoiceOnce(inv, items, localId, payment),
+          (inv, items, localId, payment) =>
+            saveInvoiceOnce(inv, items, localId, payment).then(async (saved) => {
+              // The breakdown rides in the payload, which save_invoice ignores, so it is written here
+              // on the row that came back: a parked invoice lands with its methods too.
+              try {
+                await savePaidParts(saved.id, inv.paid_parts ?? null);
+              } catch {
+                /* the invoice is in; a missing breakdown must not hold the queue entry */
+              }
+              return saved;
+            }),
           undefined,
           (p) => savePayment(p),
           (id, inv, items) => updateInvoice(id, inv, items),

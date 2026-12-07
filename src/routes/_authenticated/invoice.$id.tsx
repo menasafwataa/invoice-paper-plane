@@ -306,6 +306,20 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
         <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
+            invoice and no method — the label says that instead of inventing one. */}
+        {Number(invoice.paid_amount) > 0 && (
+          invoice.paid_parts?.length ? (
+            invoice.paid_parts.map((part, i) => (
+              <p key={i} className="text-xs text-muted-foreground">
+                {part.method}
+                {part.reference ? ` • ${part.reference}` : ""}: {formatMoney(part.amount)}
+              </p>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("مدفوع مع الفاتورة")}</p>
+          )
+        )}
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
       </div>
       {bal ? (

@@ -31,6 +31,7 @@ import type {
   Cheque,
   ExtraCharge,
   Expense,
+  PaidPart,
   PriceList,
   PriceListPrice,
   MemberTarget,
@@ -1292,6 +1293,12 @@ export interface NewInvoice {
   extra_charges?: ExtraCharge[];
   total: number;
   paid_amount: number;
+  /**
+   * How paid_amount was split across methods. save_invoice ignores unknown keys, so this rides in
+   * the payload and is written right after the invoice lands (see savePaidParts) — the function in
+   * his database is never replaced to add one field.
+   */
+  paid_parts?: PaidPart[] | null;
   notes: string | null;
   ref_invoice_id?: string | null;
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
@@ -1368,6 +1375,17 @@ function explain(error: { code?: string | null; message?: string | null }): Erro
   if (kind === "duplicate") return new DuplicateNameError(error.message ?? "duplicate");
   // The server's English text is not what a shop owner can act on; the kind of refusal is.
   return new Error(saveErrorMessage(kind, error.code));
+}
+
+/**
+ * The breakdown of what was paid, written after the invoice exists. A set, not an append: running it
+ * twice writes the same value, so a retry can neither double it nor leave it stale. Null clears it
+ * (an invoice with nothing paid has no parts).
+ */
+export async function savePaidParts(invoiceId: string, parts: PaidPart[] | null | undefined): Promise<void> {
+  const value = parts && parts.length ? parts : null;
+  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId);
+  if (error) throw error;
 }
 
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {
