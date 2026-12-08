@@ -67,7 +67,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
         await qc.invalidateQueries({ queryKey: ["payments"] });
         refreshAfterMoneyChange(qc);
       }
-      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم تعديل السند"));
       onClose();
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));

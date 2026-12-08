@@ -123,7 +123,7 @@ function Visits() {
       if (outcome === "queued") {
         const row: Visit = { id: `local-${Date.now().toString(36)}`, customer_id: id, customer_name: name, note: null, visited_at: new Date().toISOString() };
         qc.setQueryData<Visit[]>(["visits"], (old) => [row, ...(old ?? [])]);
-        toast.success(t("اتسجلت الزيارة على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+        toast.success(t("اتسجلت الزيارة على الجهاز وبتتبعت لوحدها"));
       } else {
         await qc.invalidateQueries({ queryKey: ["visits"] });
         toast.success(t("سُجلت زيارة {name}", { name }));

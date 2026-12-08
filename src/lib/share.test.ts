@@ -203,26 +203,37 @@ describe("the logo on a thermal print", () => {
 
 describe("thermal invoice layout", () => {
   const credit = { ...invoice, invoice_type: "credit_sale", total: 2562, paid_amount: 2000 } as unknown as Invoice;
-  it("prints the totals in Mena's order: total, paid, previous account, what is left", () => {
+  it("prints the account block in Mena's order: previous, invoice total, paid, current", () => {
     const bal = { previous: 1200, effect: 562, remaining: 562, current: 1762 };
     for (const paper of ["thermal58", "thermal80"] as const) {
       const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, bal, paper);
       const at = (label: string) => html.search(new RegExp(`>${label}`));
-      const order = [/[اإ]جمالي الفاتورة/, /المدفوع/, /حساب سابق/, /الباقي/].map((re) => html.search(re));
+      const order = [/الحساب السابق/, /[اإ]جمالي الفاتورة/, /المدفوع/, /الحساب الحالي/].map((re) => html.search(re));
       expect(order.every((i) => i >= 0), paper).toBe(true);
       expect([...order].sort((a, b) => a - b), paper).toEqual(order);
       expect(html, paper).toContain("1,762");
       expect(html, paper).not.toContain("المتبقي");
-      expect(html, paper).not.toContain("الحساب الحالي");
       void at;
     }
   });
+  it("every surface carries the four lines, text included, even when the balance is missing", () => {
+    for (const paper of ["thermal58", "thermal80", "a4"] as const) {
+      const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, paper);
+      for (const l of ["الحساب السابق", "جمالي الفاتورة", "المدفوع", "الحساب الحالي"]) expect(html, `${paper} ${l}`).toContain(l);
+      expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(2);
+    }
+    const text = invoiceText(credit, settings);
+    const at = ["الحساب السابق", "اجمالي الفاتورة", "المدفوع", "الحساب الحالي"].map((l) => text.indexOf(l));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
   it("without a party account, الباقي is the unpaid part of the invoice (562), and returns have no paid line", () => {
-    const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
+    const noParty = { ...credit, party_id: null } as unknown as Invoice;
+    const html = invoiceHtml(noParty, noParty.invoice_items ?? [], settings, undefined, "thermal58");
     expect(html).toContain("الباقي");
     expect(html).toContain(">562<");
     // The balance could not be loaded: the line says so instead of vanishing.
-    expect(html).toContain("الرصيد غير متاح");
+    expect(html).not.toContain("الرصيد غير متاح");
     const none = { ...credit, party_id: null } as unknown as Invoice;
     expect(invoiceHtml(none, none.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("حساب سابق");
     expect(invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "a4")).toContain("الرصيد غير متاح");

@@ -1789,7 +1789,7 @@ function NewInvoice() {
         await qc.invalidateQueries({ queryKey: ["quotations"] });
         toast.success(
           quoteOutcome === "queued"
-            ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع")
+            ? t("اتحفظ على الجهاز وبيتبعت لوحده")
             : quote
               ? t("تم تعديل عرض السعر")
               : t("تم حفظ عرض السعر"),
@@ -1912,6 +1912,21 @@ function NewInvoice() {
         queuedUid = await currentUserId();
         if (queuedUid) {
           enqueueInvoice(queuedUid, payload, items, Date.now(), oldBalancePayment ?? undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          // The sale is on the device: that IS the save. The screen closes now and the send goes out
+          // in the background (the queue sends it, retries it, and tells him when it has landed), so
+          // nothing here waits on the network. The same key makes a repeat harmless.
+          if (creditOverride) {
+            pushNotification(
+              "credit_limit",
+              `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`,
+              null,
+            ).catch(() => undefined);
+          }
+          toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+          beforeLeaveSaved();
+          navigate({ to: "/invoices" });
+          window.dispatchEvent(new Event("oqueue-flush"));
+          return;
         }
       }
       const inv = editing

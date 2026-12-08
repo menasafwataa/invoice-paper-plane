@@ -18,6 +18,7 @@ import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { startCostBackfill } from "@/lib/cost-backfill";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
@@ -300,7 +301,14 @@ function AppLayout() {
           (p) => savePayment(p),
           (id, inv, items) => updateInvoice(id, inv, items),
         );
-        if (r.sent > 0) {
+        if (r.sent === 1 && savedByLocalId.size === 1) {
+          // The invoice he just made reached the server: one tap opens it to print or share.
+          const savedId = [...savedByLocalId.values()][0]!;
+          toast.success(t("اتبعتت الفاتورة"), {
+            duration: 15_000,
+            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId } }) },
+          });
+        } else if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
         }
         // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
@@ -336,12 +344,17 @@ function AppLayout() {
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
         if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
+        // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
+        // when the save came back, and now that saves are queued it starts when the queue has sent it.
+        const costEdited = readWrites(user.id).some((x) => x.op === "product" && !!x.args.id && Number((x.args.payload as { cost_price?: number }).cost_price) > 0);
         const w = await flushWrites(user.id);
+        if (w.sent > 0 && costEdited) void startCostBackfill(qc);
         if (w.sent > 0) {
-          toast.success(t("تم إرسال {n} حركة محفوظة بدون اتصال", { n: w.sent }));
+          toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
           await qc.invalidateQueries();
         }
-        if (w.failed > 0) toast.error(t("تعذر إرسال {n} حركة — راجعها وحاول لاحقاً", { n: w.failed }));
+        // A refusal or a lost connection both stay on the device and are tried again; nothing is dropped.
+        if (w.failed > 0) toast.error(t("{n} حركة لسه ما وصلتش — محفوظة على الجهاز وبتحاول تاني", { n: w.failed }));
       } finally {
         flushing = false;
         count();
@@ -356,6 +369,8 @@ function AppLayout() {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
+    // A save just parked an invoice: send it now, not on the next beat.
+    window.addEventListener("oqueue-flush", update);
     // The phone does not always announce that the network is back (a WebView can miss it), so the
     // queue is also tried on a slow beat while anything is waiting, and whenever the app returns.
     const retry = setInterval(() => {
@@ -371,6 +386,7 @@ function AppLayout() {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
       window.removeEventListener("oqueue-change", count);
+      window.removeEventListener("oqueue-flush", update);
     };
   }, [qc, user.id]);
 
