@@ -27,6 +27,14 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
 
+/**
+ * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
+ * package name and the pinned keystore's SHA-1; until that exists every tap on «اربط درايف» ends in a
+ * red error the customer cannot do anything about. So the card and the button stay hidden, and the
+ * manual copy - which never needed Drive - carries the screen on its own.
+ */
+const DRIVE_READY = false;
+
 export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
     meta: [
@@ -134,7 +142,8 @@ function BackupPage() {
       const needLocal = !newest || Date.now() - new Date(newest).getTime() > DAY;
       const st = await driveStatus();
       const lastAt = localStorage.getItem(driveKey);
-      const needDrive = st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
+      const needDrive =
+        DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
       if (!needLocal && !needDrive) return;
       const { file } = await backupFile();
       if (needLocal) await saveLocalBackup(file);
@@ -322,7 +331,8 @@ function BackupPage() {
         </Link>
       )}
 
-      {paid ? (
+      {DRIVE_READY ? (
+        paid ? (
         <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -368,6 +378,11 @@ function BackupPage() {
             </p>
           </div>
         </Link>
+        )
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("درايف جاي قريب — دلوقتي استخدم نسخة الموبايل أو واتساب. النسخة اليدوية شغالة من غير درايف.")}
+        </p>
       )}
 
       <Button variant="outline" className="mt-2 w-full" onClick={() => pickRef.current?.click()} disabled={busy !== null || restoring !== null}>
