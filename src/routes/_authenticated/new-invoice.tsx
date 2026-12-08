@@ -83,7 +83,7 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { normalizePaidParts, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import { normalizePaidParts, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
   collectibleOnEdit,
@@ -869,6 +869,12 @@ function NewInvoice() {
     total,
     editedPaid,
   });
+  /**
+   * The parts are how the paid amount was split across methods, not a second paid amount: the
+   * «المدفوع» figure is the money, the parts say where it came from. When the two disagree it is said
+   * on the spot — a part that silently changes nothing is the kind of quiet wrongness he cannot see.
+   */
+  const partsDiff = paidSplit.length ? paidPartsGap(paidSplit, Number(paidToSave) || 0) : 0;
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
   const balanceAfter = editing
@@ -3307,6 +3313,9 @@ function NewInvoice() {
             )}
             {!isReturnType && paidSplit.length > 0 && (
               <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {t("أجزاء المدفوع — كل جزء بطريقة دفع")}
+                </p>
                 {paidSplit.map((part, i) => (
                   <div key={i} className="flex items-center gap-1.5">
                     <NumberField
@@ -3343,8 +3352,22 @@ function NewInvoice() {
                   </div>
                 ))}
                 <p className="text-xs text-muted-foreground">
-                  {t("مجموع الأجزاء: {v0}", { v0: formatMoney(splitTotal) })}
+                  {t("مجموع الأجزاء: {v0} — المدفوع: {v1}", {
+                    v0: formatMoney(splitTotal),
+                    v1: formatMoney(Number(paidToSave) || 0),
+                  })}
                 </p>
+                {Math.abs(partsDiff) > 0.004 && (
+                  <p className="text-xs font-semibold text-destructive">
+                    {partsDiff > 0
+                      ? t("الأجزاء أكبر من المدفوع بـ {v0} — قلّل الأجزاء أو زوّد المدفوع قبل الحفظ", {
+                          v0: formatMoney(partsDiff),
+                        })
+                      : t("الأجزاء أقل من المدفوع بـ {v0} — كمّل الأجزاء أو قلّل المدفوع قبل الحفظ", {
+                          v0: formatMoney(Math.abs(partsDiff)),
+                        })}
+                  </p>
+                )}
               </div>
             )}
             {!isReturnType && (
