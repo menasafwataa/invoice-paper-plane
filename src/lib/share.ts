@@ -31,6 +31,48 @@ export function logoPublicUrl(path: string | null | undefined): string | null {
  */
 const logoBytes = new Map<string, string>();
 
+/**
+ * A logo chosen on this phone that has not been uploaded yet.
+ *
+ * The printed page is the one place the new logo has to show up immediately: a shop that sets its
+ * logo with no signal and prints an invoice five minutes later must not get the old logo on the
+ * paper. The bytes are kept here (and in the phone's own storage) until the upload lands, and the
+ * print takes them ahead of the path the server knows.
+ */
+const PENDING_LOGO_KEY = "plogo-v1";
+
+let pendingLogoDataUrl: string | null = (() => {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage.getItem(PENDING_LOGO_KEY);
+  } catch {
+    return null;
+  }
+})();
+
+export function setPendingLogo(dataUrl: string | null): void {
+  pendingLogoDataUrl = dataUrl;
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (dataUrl) localStorage.setItem(PENDING_LOGO_KEY, dataUrl);
+    else localStorage.removeItem(PENDING_LOGO_KEY);
+  } catch {
+    // A phone that cannot keep it still prints it from memory for this run.
+  }
+}
+
+export function pendingLogo(): string | null {
+  return pendingLogoDataUrl;
+}
+
+/** The picture he just picked, cut down to print size and kept for the paper before any upload. */
+export async function rememberPendingLogoFile(file: File): Promise<void> {
+  try {
+    setPendingLogo(await shrinkToDataUrl(file, 512));
+  } catch {
+    // A picture the phone cannot read is still uploaded later; the paper keeps what it had.
+  }
+}
+
 /** Reads the logo the phone already holds into memory, so a print needs no network at all. */
 export async function hydrateLogoCache(): Promise<void> {
   try {
@@ -108,6 +150,8 @@ async function shrinkToDataUrl(file: File, maxWidth: number): Promise<string> {
 
 /** The logo to put in a printed page: the bytes we already hold when we have them. */
 export function logoSrc(path: string | null | undefined): string | null {
+  // The logo picked on this phone wins until it is uploaded: the paper shows what he chose.
+  if (pendingLogoDataUrl) return pendingLogoDataUrl;
   const url = logoPublicUrl(path);
   if (!url) return null;
   return logoBytes.get(url) ?? url;
