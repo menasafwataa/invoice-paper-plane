@@ -99,18 +99,20 @@ function BackupPage() {
     setBusy("share");
     try {
       const { file, skipped } = await backupFile();
+      // The copy on the device is the one that survives a share sheet the customer closes, so it is
+      // saved first and named out loud. The share sheet is the second step, not the only way to keep
+      // the file. That is the difference between «اتحفظت نسخة» and «مفيش حفظ».
       await saveLocalBackup(file);
       await refresh(true);
+      toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      // A table this account does not have is left out of the file. That is said here, loudly,
+      // instead of being left in _meta where nobody reads it.
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
       setSaving(true);
       const res = await shareOrDownloadFile(file);
       setSaving(false);
-      if (res === "shared" || res === "downloaded") {
-        toast.success(t("تم تجهيز النسخة"));
-        // A table this account does not have is left out of the file. That is said here, loudly,
-        // instead of being left in _meta where nobody reads it.
-        const warning = skippedTablesWarning(skipped);
-        if (warning) toast.warning(warning, { duration: 12_000 });
-      }
+      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
     } catch {
       setSaving(false);
       toast.error(t("تعذر تجهيز النسخة الاحتياطية. تأكد من الاتصال."));
@@ -286,7 +288,7 @@ function BackupPage() {
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
       <p className="mt-2 text-xs text-muted-foreground">
-        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك.")}
+        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
       </p>
 
       {paid ? (
@@ -294,7 +296,7 @@ function BackupPage() {
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
-              <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+              <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — محتاجة نت")}</p>
             </div>
             <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
           </div>
@@ -311,7 +313,7 @@ function BackupPage() {
               <Lock className="size-4 shrink-0 text-muted-foreground" />
               {t("نسخة تلقائية على الجهاز")}
             </p>
-            <p className="text-xs text-muted-foreground">{t("مرة كل يوم، تتحفظ جوه التطبيق بدون نت")}</p>
+            <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — محتاجة نت")}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
               {t("بتفتح بالتفعيل — اضغط هنا")}
               <ChevronLeft className="size-3.5" />
