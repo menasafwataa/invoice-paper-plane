@@ -17,6 +17,7 @@ import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf }
 import { printDoc } from "@/lib/print-doc";
 import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
+import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
@@ -116,6 +117,16 @@ function InvoiceDetail() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
+  /**
+   * A number the server refused was replaced by another one after this invoice had already gone onto
+   * paper. He is the only one who can see that the sheet in the customer's hand is out of date, so
+   * the invoice says it here, with the old and the new number, until it is printed again.
+   */
+  const [numberNotice, setNumberNotice] = useState<NumberChange | null>(null);
+  useEffect(() => {
+    const uid = storedUserId();
+    setNumberNotice(uid ? staleNumberNotice(uid, invoice?.number) : null);
+  }, [invoice?.number, localInvoice?.number]);
 
   // These two read the offline stores, and they must run on every render of this screen: the loading
   // and "not found" branches below return early, so calling them after those returns gave the screen
@@ -288,6 +299,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -315,6 +327,7 @@ function InvoiceDetail() {
       const pb = await balanceForPaper();
       const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
+      if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
         openWhatsapp(t("فاتورة {n}", { n: invoiceNo(invoice.number) }), invoice.party_phone, settings?.whatsapp_country_code);
@@ -344,14 +357,42 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal), { text: invoiceText(pb.inv, settings, pb.bal) });
+      // The paper now carries this number, so a notice about an older one has done its job.
+      const uid = storedUserId();
+      if (uid) {
+        markPrinted(uid, invoice.number);
+        clearNumberChange(uid, invoice.number);
+        setNumberNotice(null);
+      }
     } finally {
       setPrinting(false);
     }
   };
 
+  /** The invoice left the device: the number is with the customer, so a later change must be visible. */
+  const noteOnPaper = () => {
+    const uid = storedUserId();
+    if (uid) markPrinted(uid, invoice.number);
+  };
+
   return (
     <div className="pb-24">
       <PageHeader back title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      {/* The paper already left with the old number: the sheet in the customer's hand and this
+          invoice now disagree, and he is the only one who can put it right. */}
+      {numberNotice && (
+        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/10 p-3 text-xs text-destructive">
+          <p className="font-semibold">
+            {t("رقمها اتغيّر من {v0} إلى {v1} بعد الطباعة — اطبعها تاني", {
+              v0: invoiceNo(numberNotice.from),
+              v1: invoiceNo(numberNotice.to),
+            })}
+          </p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => void doPrint()} disabled={printing}>
+            {t("اطبعها تاني")}
+          </Button>
+        </div>
+      )}
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number) || t("مسودة")}</p>
@@ -472,7 +513,7 @@ function InvoiceDetail() {
           <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); }}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) { noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); } }}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>
