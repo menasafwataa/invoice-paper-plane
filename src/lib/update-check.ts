@@ -79,6 +79,54 @@ export function dismissUpdate(build: string): void {
   }
 }
 
+const INSTALL_KEY = "update-install-started:session";
+
+/**
+ * Remembered when a download has been handed to Android's installer.
+ *
+ * A successful install replaces the app, and Android kills the process running this code with it. So
+ * a note that is still here the next time the app is looked at means the install did not happen: the
+ * sheet was cancelled, or Android refused the file. The screen says which, once, instead of asking
+ * again and again for an update that cannot go in.
+ */
+export function noteInstallStarted(build: string): void {
+  try {
+    sessionStorage.setItem(INSTALL_KEY, build);
+  } catch {
+    /* nothing to do: the next screen is only a courtesy */
+  }
+}
+
+/** The install the phone was handed and did not take, or null. Read once and then forgotten. */
+export function unfinishedInstall(): string | null {
+  try {
+    return sessionStorage.getItem(INSTALL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearInstallStarted(): void {
+  try {
+    sessionStorage.removeItem(INSTALL_KEY);
+  } catch {
+    /* nothing to forget */
+  }
+}
+
+/**
+ * What an install answer from the app means for the screen.
+ *
+ * "signature" is Android's one absolute refusal: the download is signed with a key that cannot
+ * replace the copy on the phone, and no permission or retry changes it. The only way past is one
+ * uninstall and a fresh install, so the screen has to say that rather than fail quietly.
+ */
+export function installRefusal(
+  answer: { signingMismatch?: boolean; [key: string]: unknown } | null | undefined,
+): "signature" | null {
+  return answer?.signingMismatch ? "signature" : null;
+}
+
 /**
  * The build stamp a release declares in its notes, as ms since the epoch, or NaN when it declares
  * none. A release published by hand carries only a publish date, which is a worse answer but still

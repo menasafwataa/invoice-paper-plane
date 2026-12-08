@@ -2,6 +2,9 @@ package com.almandoub.app;
 
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -19,6 +22,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Updating the app from inside the app.
@@ -35,12 +41,25 @@ import java.net.URL;
  *
  * installApk answers {needsPermission: true} instead of downloading when the phone has not yet allowed
  * this app to install apps. The screen asks for that once, in Settings, and the next tap installs.
+ *
+ * It also answers {signingMismatch: true} — the one refusal Android will never let any app get past —
+ * when the download carries a different signing certificate from the copy on the phone. That happens
+ * for every copy already out there the day the releases start being signed with the release key.
+ * Nothing here can install over it; what the screen can do is say so plainly, once, instead of
+ * handing over a file the installer will reject with "لم يتم تثبيت التطبيق".
  */
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
     private static final String APK_NAME = "almandoub-update.apk";
     /** Anything smaller than this is an error page, not the app. The APK is about 10 MB. */
     private static final long SMALLEST_APK = 4L * 1024 * 1024;
+
+    /** The download is signed with a key that cannot go over the copy installed here. */
+    private static class SigningMismatch extends Exception {
+        SigningMismatch() {
+            super("the download is signed with a different key from the copy on this phone");
+        }
+    }
 
     /** Where this copy came from: "amazon", "play", "sideload", or the installer's own package name. */
     @PluginMethod
@@ -102,8 +121,27 @@ public class AppUpdatePlugin extends Plugin {
     }
 
     /**
+     * This app's own page in Settings, which is where a copy signed with another key is removed before
+     * the new one is installed from a file.
+     */
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getContext().getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("no settings page: " + e.getMessage());
+        }
+    }
+
+    /**
      * Downloads the APK and opens the system installer. Answers {started: true} once the installer is
-     * on screen, or {needsPermission: true} when the phone has not allowed installs from this app yet.
+     * on screen, {needsPermission: true} when the phone has not allowed installs from this app yet, or
+     * {signingMismatch: true} when the download is signed with a key that cannot replace this copy.
      */
     @PluginMethod
     public void installApk(final PluginCall call) {
@@ -126,6 +164,15 @@ public class AppUpdatePlugin extends Plugin {
                 final File apk;
                 try {
                     apk = download(link);
+                } catch (final SigningMismatch e) {
+                    // Nothing to hand over: Android refuses this file over the copy on the phone. The
+                    // screen says what to do instead, and the file is not left filling the cache.
+                    discardDownload();
+                    JSObject out = new JSObject();
+                    out.put("signingMismatch", true);
+                    out.put("url", link);
+                    call.resolve(out);
+                    return;
                 } catch (final Exception e) {
                     call.reject("download failed: " + e.getMessage());
                     return;
@@ -186,7 +233,10 @@ public class AppUpdatePlugin extends Plugin {
         return target;
     }
 
-    /** Refuses anything that is not this app, or is not newer than the copy already on the phone. */
+    /**
+     * Refuses anything that is not this app, is signed with a key that cannot replace this copy, or is
+     * not newer than the copy already on the phone.
+     */
     private void check(File apk) throws Exception {
         if (apk.length() < SMALLEST_APK) throw new Exception("the download is too small to be the app");
         PackageInfo info = getContext().getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
@@ -194,11 +244,78 @@ public class AppUpdatePlugin extends Plugin {
         if (!getContext().getPackageName().equals(info.packageName)) {
             throw new Exception("the download is a different app (" + info.packageName + ")");
         }
+        if (!sameSigner(apk)) throw new SigningMismatch();
         long downloaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode;
         PackageInfo current = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
         long installed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? current.getLongVersionCode() : current.versionCode;
         if (downloaded < installed) {
             throw new Exception("the download is older than the copy on this phone");
+        }
+    }
+
+    /**
+     * Whether the download carries the same signing certificate as the copy installed here.
+     *
+     * Android will not install over an app signed with another key, and no permission makes it. The
+     * only way past it is one uninstall and a fresh install, so the answer has to reach the screen
+     * before the installer does — otherwise the rep sees "لم يتم تثبيت التطبيق" and reads it as the app
+     * being broken.
+     *
+     * A certificate that cannot be read on either side is not treated as a mismatch: the install is
+     * attempted exactly as before rather than blocked on a guess.
+     */
+    private boolean sameSigner(File apk) {
+        try {
+            Set<String> downloaded = certificates(apk.getAbsolutePath(), true);
+            Set<String> installed = certificates(getContext().getPackageName(), false);
+            if (downloaded == null || installed == null) return true;
+            if (downloaded.isEmpty() || installed.isEmpty()) return true;
+            return installed.containsAll(downloaded);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** SHA-256 of every certificate a package carries, or null when they cannot be read. */
+    private Set<String> certificates(String pathOrPackage, boolean archive) throws Exception {
+        PackageManager pm = getContext().getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+        PackageInfo info = archive
+                ? pm.getPackageArchiveInfo(pathOrPackage, flags)
+                : pm.getPackageInfo(pathOrPackage, flags);
+        if (info == null) return null;
+        Signature[] signatures;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            SigningInfo signing = info.signingInfo;
+            if (signing == null) return null;
+            signatures = signing.hasMultipleSigners()
+                    ? signing.getApkContentsSigners()
+                    : signing.getSigningCertificateHistory();
+        } else {
+            signatures = info.signatures;
+        }
+        if (signatures == null || signatures.length == 0) return null;
+        Set<String> out = new HashSet<>();
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (Signature signature : signatures) {
+            digest.reset();
+            byte[] hash = digest.digest(signature.toByteArray());
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) hex.append(String.format("%02X", b));
+            out.add(hex.toString());
+        }
+        return out;
+    }
+
+    /** The download that cannot be installed is of no use to anyone; the screen offers the link instead. */
+    private void discardDownload() {
+        try {
+            File target = new File(new File(getContext().getCacheDir(), "update"), APK_NAME);
+            if (target.exists()) target.delete();
+        } catch (Exception e) {
+            /* nothing to clean up, or nothing we may clean */
         }
     }
 }
