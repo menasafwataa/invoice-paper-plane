@@ -13,6 +13,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
 import { pingInstall } from "@/lib/install-ping";
+import { hydrateLicense } from "@/lib/license";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
@@ -186,6 +187,9 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    // The licence is restored from the phone's own store before anything reads it, so an update (or a
+    // WebView storage reset) does not ask for the activation code again.
+    void hydrateLicense();
     initTheme();
     registerServiceWorker();
     // Inside the app, a request the WebView cannot make is repeated by the phone itself.

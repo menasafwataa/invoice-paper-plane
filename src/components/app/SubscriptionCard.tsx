@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BadgeCheck, Copy, ExternalLink, Lock, MessageCircle, Send, Sparkles } from "lucide-react";
@@ -24,7 +24,9 @@ import {
   daysLeft,
   deviceFingerprint,
   FEATURE_LABELS,
+  licenseHydrated,
   saveLicense,
+  subscribeLicense,
   verifyCode,
 } from "@/lib/license";
 
@@ -66,7 +68,10 @@ const SUPPORT_WHATSAPP = "+201227525066";
  * بيلاقيهم اللي بيفتح نافذة التفعيل جوّاها.
  */
 export function SubscriptionCard() {
-  const [license, setLicense] = useState(() => activeLicense());
+  // The licence can also arrive after the first paint: it is restored from the phone's own store
+  // when the WebView's storage lost it (see hydrateLicense). Subscribing redraws the card then.
+  const license = useSyncExternalStore(subscribeLicense, activeLicense, activeLicense);
+  const ready = useSyncExternalStore(subscribeLicense, licenseHydrated, licenseHydrated);
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,7 +91,6 @@ export function SubscriptionCard() {
       return;
     }
     saveLicense(result.license);
-    setLicense(result.license);
     setOpen(false);
     setCode("");
     toast.success(
@@ -123,6 +127,17 @@ export function SubscriptionCard() {
   };
 
   const left = license ? daysLeft(license) : 0;
+
+  // One frame of «النسخة المجانية» before the stored licence is read is the same picture as the bug
+  // he reported, so the card waits instead of guessing.
+  if (!ready) {
+    return (
+      <div className="rounded-xl border border-border bg-card p-3" aria-busy="true">
+        <p className="text-sm font-bold">{t("النسخة المدفوعة")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t("بنتأكد من التفعيل…")}</p>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -360,7 +375,6 @@ export function SubscriptionCard() {
               className="text-destructive"
               onClick={() => {
                 clearLicense();
-                setLicense(null);
                 setOpen(false);
                 toast.success(t("اتلغى التفعيل على الجهاز ده"));
               }}

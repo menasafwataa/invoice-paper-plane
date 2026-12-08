@@ -203,16 +203,86 @@ export async function verifyCode(
   return { ok: true, license: { code, expires, phone, device } };
 }
 
-export function savedLicense(): License | null {
+/**
+ * The durable copy of the licence.
+ *
+ * localStorage lives inside the WebView. It is the only place the licence used to be, so anything
+ * that resets the WebView's storage (a fresh install over an uninstalled app, a storage wipe, a
+ * failed write) silently dropped the paid version and asked for the code again. The same licence is
+ * now also written to SharedPreferences through the small LicenseStore plugin, which belongs to the
+ * app itself and survives updates. Neither copy needs the network, so an offline open keeps it.
+ */
+const NATIVE_PLUGIN = "LicenseStore";
+
+type CapacitorLike = {
+  isNativePlatform?: () => boolean;
+  nativePromise?: (p: string, m: string, o?: unknown) => Promise<unknown>;
+};
+
+function nativeBridge(): CapacitorLike | undefined {
+  if (typeof window === "undefined") return undefined;
+  const cap = (window as unknown as { Capacitor?: CapacitorLike }).Capacitor;
+  return cap?.isNativePlatform?.() && typeof cap.nativePromise === "function" ? cap : undefined;
+}
+
+/** The stored licence object, parsed once per stored value so its identity is stable for React. */
+let lastRaw: string | null | undefined;
+let lastLicense: License | null = null;
+
+function readRaw(): string | null {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return null;
-    const lic = JSON.parse(raw) as License;
-    if (!lic?.expires || !lic.code) return null;
-    return lic;
+    return localStorage.getItem(STORE_KEY);
   } catch {
     return null;
   }
+}
+
+function storedSnapshot(): License | null {
+  const raw = readRaw();
+  if (raw !== lastRaw) {
+    lastRaw = raw;
+    try {
+      const lic = raw ? (JSON.parse(raw) as License) : null;
+      lastLicense = lic?.expires && lic.code ? lic : null;
+    } catch {
+      lastLicense = null;
+    }
+  }
+  return lastLicense;
+}
+
+const listeners = new Set<() => void>();
+
+/**
+ * Whether the durable copy has been read yet. The screens wait for this instead of drawing the free
+ * card for a frame and then switching: a flash of «النسخة المجانية» looks exactly like the bug this
+ * fixes. There is no native store in a browser, so the flag starts true there.
+ */
+let hydrated = typeof window === "undefined" || !nativeBridge();
+
+export function licenseHydrated(): boolean {
+  return hydrated;
+}
+
+/** Lets the screens that show the licence redraw when it is restored, saved or cleared. */
+export function subscribeLicense(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function announce(): void {
+  lastRaw = undefined;
+  for (const listener of listeners) {
+    try {
+      listener();
+    } catch {
+      // a listener that throws must not stop the others
+    }
+  }
+}
+
+export function savedLicense(): License | null {
+  return storedSnapshot();
 }
 
 /** الترخيص الشغّال دلوقتي، أو null لو مجاني/منتهي. */
@@ -232,11 +302,15 @@ export function featureUnlocked(feature: PaidFeature): boolean {
 }
 
 export function saveLicense(lic: License): void {
+  const raw = JSON.stringify(lic);
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(lic));
+    localStorage.setItem(STORE_KEY, raw);
   } catch {
-    // مساحة مش متاحة: التفعيل هيتطلب الكود تاني، والبيانات مش بتتأثر.
+    // مساحة مش متاحة: النسخة الدائمة تحت لسه بتتكتب، فالترخيص مش بيضيع.
   }
+  const cap = nativeBridge();
+  if (cap) void cap.nativePromise?.(NATIVE_PLUGIN, "set", { value: raw }).catch(() => undefined);
+  announce();
 }
 
 export function clearLicense(): void {
@@ -244,6 +318,53 @@ export function clearLicense(): void {
     localStorage.removeItem(STORE_KEY);
   } catch {
     // مفيش حاجة متخزنة.
+  }
+  const cap = nativeBridge();
+  if (cap) void cap.nativePromise?.(NATIVE_PLUGIN, "clear", {}).catch(() => undefined);
+  announce();
+}
+
+/**
+ * Puts the licence back after the WebView's own storage lost it, and keeps the durable copy in step
+ * with the one the app is using. It runs once at startup, needs no network, and never shows anything.
+ *
+ * The restored code is verified against this phone's fingerprint before it is accepted, so a backup
+ * restored onto a different phone does not carry the paid version with it.
+ */
+export async function hydrateLicense(): Promise<void> {
+  const cap = nativeBridge();
+  if (!cap) {
+    if (!hydrated) {
+      hydrated = true;
+      announce();
+    }
+    return;
+  }
+  try {
+    const local = storedSnapshot();
+    if (local) {
+      const raw = JSON.stringify(local);
+      const stored = (await cap.nativePromise?.(NATIVE_PLUGIN, "get", {})) as { value?: string } | undefined;
+      if ((stored?.value ?? "") !== raw) {
+        await cap.nativePromise?.(NATIVE_PLUGIN, "set", { value: raw });
+      }
+      return;
+    }
+    const stored = (await cap.nativePromise?.(NATIVE_PLUGIN, "get", {})) as { value?: string } | undefined;
+    const raw = (stored?.value ?? "").trim();
+    if (!raw) return;
+    const previous = JSON.parse(raw) as License;
+    if (!previous?.code) return;
+    const checked = await verifyCode(previous.code);
+    if (!checked.ok) return;
+    saveLicense(checked.license);
+  } catch {
+    // A phone that cannot answer is a phone with no durable copy: the app keeps working as it did.
+  } finally {
+    if (!hydrated) {
+      hydrated = true;
+      announce();
+    }
   }
 }
 
