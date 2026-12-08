@@ -44,7 +44,6 @@ import {
   writeStoredPurchasePrice,
 } from "@/lib/purchase-price";
 import {
-  customerCreditStatus,
   fetchPurchaseLines,
   invoiceQuery,
   invoicesQuery,
@@ -70,7 +69,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
-import { userFacingError, withDeadline } from "@/lib/offline-errors";
+import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   balancesTrusted,
@@ -1760,19 +1759,12 @@ function NewInvoice() {
     let queuedUid: string | null = null;
     let creditOverride: { name: string; projected: number; limit: number } | null = null;
     if (!isQuote && type === "credit_sale" && selected) {
-      // A rep's screens hide the limit and the opening balance, so ask the database for the real ones.
-      let limit = Number(selected.credit_limit);
-      let current = balance;
-      if (!isAdmin) {
-        // The limit is a real check, so it still asks the server — but a phone that says it is
-        // online while nothing goes through must not hold the save: after 2.5 seconds the invoice
-        // is saved with the limit the device already knows.
-        const real = await withDeadline(customerCreditStatus(selected.id), 2500);
-        if (real) {
-          limit = real.credit_limit;
-          current = real.balance;
-        }
-      }
+      // Nothing about this sale is asked of the server before it is saved. The limit and the balance
+      // are the ones the device already holds for this customer: a rep's screen hides them, and a
+      // customer whose limit is not on the device is not questioned at all — the invoice is saved
+      // and the server's own figure is picked up in the background afterwards.
+      const limit = Number(selected.credit_limit);
+      const current = balance;
       if (limit > 0) {
         const projected = current + (total - paidNow) - extraPaid;
         if (projected > limit + 0.004) {
