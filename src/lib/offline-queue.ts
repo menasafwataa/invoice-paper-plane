@@ -89,7 +89,9 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     ...(orderId ? { orderId } : {}),
     ...(quotationId ? { quotationId } : {}),
   };
-  write(userId, [...readQueue(userId), entry]);
+  // The same key is the same save: parking it twice (before the request, and again after a failure)
+  // must leave one entry, never two sends.
+  write(userId, [...readQueue(userId).filter((q) => q.localId !== entry.localId), entry]);
   return entry;
 }
 

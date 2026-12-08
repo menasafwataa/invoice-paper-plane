@@ -26,7 +26,7 @@ import {
   searchInvoicesByNumber,
   savePaidParts,
 } from "@/lib/data";
-import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
@@ -67,6 +67,8 @@ import {
 } from "@/lib/data";
 import { isOnline } from "@/lib/offline-errors";
 import { isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
+import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   balancesTrusted,
@@ -1737,6 +1739,7 @@ function NewInvoice() {
       );
       return;
     }
+    let queuedUid: string | null = null;
     let creditOverride: { name: string; projected: number; limit: number } | null = null;
     if (!isQuote && type === "credit_sale" && selected) {
       // A rep's screens hide the limit and the opening balance, so ask the database for the real ones.
@@ -1906,9 +1909,23 @@ function NewInvoice() {
       lastAttempt.current = editing
         ? null
         : { payload, items, extra: oldBalancePayment ?? undefined };
+      // A new invoice is on the device BEFORE the request leaves: if the app is killed while the
+      // request is in the air, or the answer never comes back, the sale is still here and goes out
+      // again under the same key (the server returns the same invoice, never a second one).
+      if (!editing) {
+        queuedUid = await currentUserId();
+        if (queuedUid) {
+          enqueueInvoice(queuedUid, payload, items, Date.now(), oldBalancePayment ?? undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+        }
+      }
       const inv = editing
         ? await updateInvoice(editing.id, payload, items)
-        : await saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment);
+        : await withSaveDeadline(saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment));
+      // The server has it: it no longer waits on the device.
+      if (queuedUid) {
+        removeQueued(queuedUid, saveKey.current);
+        queuedUid = null;
+      }
       // save_invoice ignores the key it does not know, so the breakdown is written here, on the row
       // it just returned. A set, so a retry writes the same value; a failure costs the breakdown,
       // never the invoice or the money.
@@ -1916,7 +1933,7 @@ function NewInvoice() {
       // so correcting a price cannot restate how the customer paid.
       if (!editing) {
         try {
-          await savePaidParts(inv.id, partsToSave);
+          await withSaveDeadline(savePaidParts(inv.id, partsToSave));
         } catch {
           toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
         }
@@ -2010,11 +2027,22 @@ function NewInvoice() {
     } catch (e) {
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
       // the device under the same key, so sending it later cannot make a second invoice.
-      const queued = await keepFailedSave(e);
+      if (queuedUid && !editing && !isDefiniteRejection(e)) {
+        // No answer, a lost connection, a gateway error: the invoice is already parked on the device
+        // under its key. It is a saved sale, not a failure, and the list shows it at once.
+        toast.success(t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
+        beforeLeaveSaved();
+        navigate({ to: "/invoices" });
+        return;
+      }
+      if (queuedUid && !editing) removeQueued(queuedUid, saveKey.current);
+      const queued = queuedUid ? false : await keepFailedSave(e);
       if (queued)
         toast.success(
           t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
         );
+      // Only something the data itself cannot be accepted for ends here, and what he typed stays on screen.
+      else if (isDefiniteRejection(e)) toast.error(userFacingError(e) || t("الفاتورة ما اتقبلتش. راجع البيانات وحاول تاني."));
       else toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
       if (!queued && e instanceof Error && e.message) console.warn(e.message);
     } finally {

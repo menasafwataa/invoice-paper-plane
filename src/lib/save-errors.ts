@@ -63,3 +63,40 @@ export function saveErrorMessage(kind: SaveErrorKind, code?: string | null): str
       return code ? `تعذر الحفظ (${code})` : "تعذر الحفظ";
   }
 }
+
+/** How long a save waits for the server before the invoice is kept on the device instead. */
+export const SAVE_WAIT_MS = 8000;
+
+/** The server did not answer in time. The answer is unknown: the invoice may or may not be in. */
+export class SaveWaitError extends Error {
+  constructor() {
+    super("save timed out");
+  }
+}
+
+/** Runs a request but gives up waiting after ms. The request itself is not cancelled. */
+export function withSaveDeadline<T>(request: Promise<T>, ms: number = SAVE_WAIT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new SaveWaitError()), ms);
+    request.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * True only when the database itself refused the data (a rule, a missing value, a permission), so
+ * sending it again can never work. Everything else (a lost connection, a timeout, a gateway error,
+ * a response that never came) leaves the answer unknown, and the invoice stays on the device.
+ */
+export function isDefiniteRejection(e: unknown): boolean {
+  const code = String((e as { code?: unknown } | null)?.code ?? "").toUpperCase();
+  return /^(P0001|22\d{3}|23\d{3}|42\d{3}|PGRST20\d)$/.test(code);
+}
