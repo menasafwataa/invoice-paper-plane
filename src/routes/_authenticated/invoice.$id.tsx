@@ -7,6 +7,10 @@ import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, p
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { LINES_MIRROR_DAYS } from "@/lib/data";
+
+/** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
+const MIRROR_MONTHS = Math.max(1, Math.round(LINES_MIRROR_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
 import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
@@ -60,11 +64,13 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
       <div className="max-w-sm">
         <p className="text-lg font-bold text-foreground">
-          {older ? t("الفاتورة دي أقدم من ٩٠ يوم — بنودها محتاجة نت") : t("الفاتورة دي مش متحمّلة على الموبايل")}
+          {older
+            ? t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها محتاجة نت", { m: String(MIRROR_MONTHS) })
+            : t("الفاتورة دي مش متحمّلة على الموبايل")}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
           {older
-            ? t("البنود المحفوظة على الجهاز بترجع آخر ٩٠ يوم. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.")
+            ? t("البنود المحفوظة على الجهاز بترجع آخر {m} شهر. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.", { m: String(MIRROR_MONTHS) })
             : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
