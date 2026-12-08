@@ -140,6 +140,7 @@ import {
   useProductsWithPending,
   useWarehousesWithPending,
 } from "@/lib/pending";
+import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
@@ -1054,11 +1055,16 @@ function NewInvoice() {
       const fromAnyone = readStoredPurchasePrice(p.id);
       if (fromAnyone) return fromAnyone.price;
     }
+    // A return keeps the price of the sale it returns; everything else follows the one chain:
+    // the customer's list price, then what he last paid for the item, then the item's own price.
+    // A zero in the list or in his history means «not set», never «free».
     return (
       returnPrices.get(p.id) ??
-      listPriceMap.get(p.id) ??
-      partyPrices.get(p.id) ??
-      (Number(p[priceField]) || 0)
+      openingPrice({
+        listPrice: listPriceMap.get(p.id),
+        lastPaid: partyPrices.get(p.id),
+        itemPrice: Number(p[priceField]) || 0,
+      })
     );
   };
 
