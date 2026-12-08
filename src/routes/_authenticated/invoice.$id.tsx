@@ -5,12 +5,12 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
-import { InvoiceOfflineError, isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
-import { forgetInvoiceInMirror } from "@/lib/offline-cache";
+import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -212,11 +212,44 @@ function InvoiceDetail() {
   /** What the delete confirmation spells out: stock back, balance adjusted, separate payments stay. */
   const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${invoice.party_id ? ` ${t("وسيتعدل رصيد {party} كأن الفاتورة لم تحدث", { party: purchaseSide ? t("المورد") : t("العميل") })}.` : ""} ${t("أي دفعة منفصلة سُجلت في التحصيلات لا تُحذف")} — ${t("احذفها من التحصيلات لو كانت بالخطأ")}. ${t("هل أنت متأكد؟")}`;
 
+  /**
+   * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
+   * its sources is a copy from the device or still loading, which is right for the screen, but a
+   * paper that quietly lacks «حساب سابق» is a worse answer than waiting a second: so before the
+   * paper is made the sources are read from the server, fresh, and the balance is worked out from
+   * those. Offline, or when a source cannot be read live, the paper goes out without the lines and
+   * says so, never with a number that might be days old.
+   */
+  const balanceForPaper = async (): Promise<InvoiceBalance | undefined> => {
+    if (bal) return bal;
+    const side = purchaseSide ? "supplier" : "customer";
+    if (isOnline()) {
+      try {
+        const [pays, cust, supp, invs] = await Promise.all([
+          qc.fetchQuery({ ...paymentsQuery(), staleTime: 0 }),
+          qc.fetchQuery({ ...partiesQuery("customers"), staleTime: 0 }),
+          qc.fetchQuery({ ...partiesQuery("suppliers"), staleTime: 0 }),
+          invoice.party_id ? qc.fetchQuery({ ...partyInvoicesQuery(invoice.party_id), staleTime: 0 }) : Promise.resolve([]),
+        ]);
+        const keys = ["invoices", "payments", "customers", "suppliers"];
+        const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
+        if (!keys.some((k) => isNotLoaded(k) || fromCopy.has(k))) {
+          const p = (purchaseSide ? supp : cust).find((x) => x.id === invoice.party_id);
+          return invoiceBalance(invoice, Number(p?.opening_balance) || 0, invs, pays, side);
+        }
+      } catch {
+        /* falls through to the notice below */
+      }
+    }
+    if (invoice.party_id) toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الفاتورة هتطلع من غير حساب سابق"));
+    return undefined;
+  };
+
   const pdf = async () => {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -241,7 +274,7 @@ function InvoiceDetail() {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
@@ -270,7 +303,8 @@ function InvoiceDetail() {
     if (needLines()) return;
     setPrinting(true);
     try {
-      await printDoc(invoiceHtml(invoice, items, settings, bal), { text: invoiceText(invoice, settings, bal) });
+      const paperBal = await balanceForPaper();
+      await printDoc(invoiceHtml(invoice, items, settings, paperBal), { text: invoiceText(invoice, settings, paperBal) });
     } finally {
       setPrinting(false);
     }
