@@ -127,7 +127,7 @@ function AuthPage() {
       if (r.error === "offline") {
         setDetail(t("محتاج نت أول مرة بس عشان تبدأ. اتصل وجرّب تاني."));
       } else if (r.error === "disabled") {
-        markAutoTried();
+        // Not marked as tried: when the switch is turned on later, the next open enters by itself.
         setDetail(t("الدخول الفوري مش شغال دلوقتي. سجّل بالبريد الإلكتروني."));
       } else {
         setDetail(t("تعذر الدخول الفوري. سجّل بالبريد الإلكتروني."));

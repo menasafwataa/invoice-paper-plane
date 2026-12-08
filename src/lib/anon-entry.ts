@@ -38,7 +38,8 @@ export async function startAnonymousSession(): Promise<AnonEntry> {
   }
 }
 
-const AUTO_KEY = "anon-entry-auto";
+// v2: devices that opened the app while the switch was off had this marked and never retried.
+const AUTO_KEY = "anon-entry-auto-v2";
 
 /**
  * الدخول الفوري بيتجرب مرة واحدة بس على الجهاز. بعدها الشاشة العادية هي اللي بتظهر، عشان اللي
