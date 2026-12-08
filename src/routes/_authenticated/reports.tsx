@@ -148,7 +148,7 @@ function Reports() {
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
       (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
         [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
-        [t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
+        [r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
       ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
@@ -294,11 +294,11 @@ function Reports() {
           <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} />
         ))}
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}</p>
+          <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.grossProfit)}</p>
         </Link>
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}</p>
+          <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
           <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
         </Link>
       </div>
