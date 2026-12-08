@@ -99,6 +99,14 @@ function InvoiceDetail() {
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
 
+  // These two read the offline stores, and they must run on every render of this screen: the loading
+  // and "not found" branches below return early, so calling them after those returns gave the screen
+  // one set of hooks on its first paint and a different set once the invoice arrived — React's
+  // "rendered more hooks than during the previous render" (#310), which is why the error page's
+  // «إعادة المحاولة» then opened the same invoice perfectly.
+  const partyInvoicesMissing = useNotLoaded("invoices");
+  const partyInvoicesFromCopy = useServedSavedAt("invoices") !== undefined;
+
   // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
   // the number, date and customer is the first thing he sees, even when the screen he came from was
   // scrolled down (a converted order, a long list).
@@ -159,11 +167,11 @@ function InvoiceDetail() {
   };
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
-  const partyInvoicesMissing = useNotLoaded("invoices");
+
   // The party's invoices answered from the copy on the device, not from the server. That copy can be
   // days old, so the balance line stays off: a wrong «الرصيد السابق» on a customer's invoice, or in
   // the message he sends him, is money. A dash is not.
-  const partyInvoicesFromCopy = useServedSavedAt("invoices") !== undefined;
+
   const balanceReady =
     paymentsRead.data !== undefined &&
     customersRead.data !== undefined &&

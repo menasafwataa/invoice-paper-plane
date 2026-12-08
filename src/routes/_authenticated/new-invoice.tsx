@@ -76,6 +76,7 @@ import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } 
 import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import { collectibleOnEdit, formIsDirty, paidAmountOnSave } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
+import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
   formatDate,
   formatDateTime,
@@ -543,6 +544,14 @@ function NewInvoice() {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);
   const [pick, setPick] = useState<Product | null>(null);
+  // Lines whose price a person set by hand. A customer's price never overwrites one of those.
+  const chosenLines = useRef(new Set<string>());
+  const lineKey = (it: { product_id: string | null; product_name: string }) =>
+    it.product_id ?? it.product_name.trim().toLowerCase();
+  const markChosen = (idx: number) => {
+    const it = items[idx];
+    if (it) chosenLines.current.add(lineKey(it));
+  };
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
   const [payOpen, setPayOpen] = useState(false);
@@ -1012,6 +1021,27 @@ function NewInvoice() {
     );
   };
 
+  /**
+   * The customer's price reaches the lines the moment he is chosen, and a draft filled from an order
+   * gets priced at all — a customer's own order link carries no prices, so every line arrives at
+   * zero. A price somebody typed is never touched; that is what `chosenLines` is for.
+   */
+  useEffect(() => {
+    if (editing || source) return;
+    setItems((cur) =>
+      repriceUntouchedLines(
+        cur,
+        (id) => {
+          const p = products.find((x) => x.id === id);
+          return p ? priceFor(p) : 0;
+        },
+        (id) => Number(products.find((x) => x.id === id)?.[priceField]) || 0,
+        (it) => chosenLines.current.has(lineKey(it)),
+      ),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partyId, partyPrices, listPriceMap, products, priceField, editing, source]);
+
   // الأمر الصوتي: الكلام بيتقرا لعميل وأصناف، وبعد ما العميل يتظبط السطور بتتحسب على قايمته.
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voicePending, setVoicePending] = useState<VoiceOrder | null>(null);
@@ -1127,6 +1157,8 @@ function NewInvoice() {
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
+    if (pickPrice.trim() !== "")
+      chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
     pushLine(
       known
         ? {
@@ -2289,7 +2321,7 @@ function NewInvoice() {
                         className="disc shrink-0 tabular-nums"
                         dir="ltr"
                         value={Number(it.discount) || 0}
-                        onValue={(v) => setDisc(idx, v)}
+                        onValue={(v) => { markChosen(idx); setDisc(idx, v); }}
                         aria-label={t("خصم ٪")}
                         placeholder="0"
                       />
@@ -2308,7 +2340,7 @@ function NewInvoice() {
                     return (
                       <button
                         type="button"
-                        onClick={() => setPrice(idx, last)}
+                        onClick={() => { markChosen(idx); setPrice(idx, last); }}
                         className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
                       >
                         {t("آخر سعر للعميل")}: {formatMoney(last)} — {t("دوس تحطه")}
@@ -2389,7 +2421,7 @@ function NewInvoice() {
                         type="button"
                         size="chip"
                         variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"}
-                        onClick={() => setUnit(idx, false)}
+                        onClick={() => { markChosen(idx); setUnit(idx, false); }}
                       >
                         {prod.unit}
                       </Button>
@@ -2397,7 +2429,7 @@ function NewInvoice() {
                         type="button"
                         size="chip"
                         variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"}
-                        onClick={() => setUnit(idx, true)}
+                        onClick={() => { markChosen(idx); setUnit(idx, true); }}
                       >
                         {prod.unit2_name} ({formatMoney(Number(prod.unit2_factor) || 0)})
                       </Button>
@@ -2409,7 +2441,7 @@ function NewInvoice() {
                     className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
                     dir="ltr"
                     value={Number(it.qty) || 0}
-                    onValue={(v) => setQty(idx, v)}
+                    onValue={(v) => { markChosen(idx); setQty(idx, v); }}
                     aria-label={t("الكمية")}
                   />
                 </td>
@@ -2432,6 +2464,7 @@ function NewInvoice() {
                     dir="ltr"
                     value={Number(it.price) || 0}
                     onValue={(v) => {
+                      markChosen(idx);
                       setPrice(idx, v);
                       const warn = priceVsCost(
                         v,
@@ -2473,14 +2506,21 @@ function NewInvoice() {
               {t("فيه تعديلات مش محفوظة")}
             </p>
           )}
-          <table className="items mb-2 w-full">
+          {/* Each number carries its own word. The strip used to be one bare figure beside
+              «الاجمالي» and a second bare figure beside it, so the piece count read as the money
+              total — and an invoice converted from a customer's order (every price zero) looked
+              like a total that disagreed with its own lines. */}
+          <table className="items mb-2 w-full" dir="rtl">
             <tbody>
               <tr className="tot">
-                <td className="whitespace-nowrap tabular-nums">{formatMoney(total)}</td>
-                <td style={{ width: 70 }} className="whitespace-nowrap tabular-nums">
-                  {formatMoney(qtyTotal)}
+                <td className="whitespace-nowrap tabular-nums">
+                  <span className="lbl block">{t("الاجمالي")}</span>
+                  <span className="block text-base">{formatMoney(total)}</span>
                 </td>
-                <td style={{ width: "40%" }}>{t("الاجمالي")}</td>
+                <td style={{ width: 92 }} className="whitespace-nowrap tabular-nums">
+                  <span className="lbl block">{t("القطع")}</span>
+                  <span className="block text-sm">{formatMoney(qtyTotal)}</span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -2811,6 +2851,7 @@ function NewInvoice() {
                       onClick={() => {
                         const idx = rowMenu;
                         if (idx === null) return;
+                        markChosen(idx);
                         setQty(idx, parseNumber(rowQty));
                         setPrice(idx, parseNumber(rowPrice));
                         setRowEdit(false);
