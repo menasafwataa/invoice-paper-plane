@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { linesCoverPeriod } from "./data";
-import { NEEDS_CONNECTION, NeedsConnectionError, isNetworkFailure } from "./offline-errors";
+import { NEEDS_CONNECTION, NeedsConnectionError, invoiceSendProblem, isNetworkFailure } from "./offline-errors";
 
 /**
  * The two questions every screen asks before it says anything: can the device answer this period,
@@ -32,5 +32,35 @@ describe("offline answers", () => {
 
   it("has words for both", () => {
     expect(NEEDS_CONNECTION.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * A refusal he can act on. Every one of these used to read «فشل الإرسال — بيحاول تاني لوحده»,
+ * which named neither the invoice nor the reason, and promised a retry that could never work.
+ */
+describe("why an invoice did not go", () => {
+  const code = (message: string, c?: string) => Object.assign(new Error(message), c ? { code: c } : {});
+
+  it("says the account is not allowed to write the invoice", () => {
+    expect(
+      invoiceSendProblem(code('new row violates row-level security policy for table "invoices"', "42501")),
+    ).toContain("صلاحية");
+  });
+
+  it("says the warehouse is not on the server", () => {
+    expect(invoiceSendProblem(code("invalid warehouse"))).toContain("مخزن");
+  });
+
+  it("says a return without its original needs a manager", () => {
+    expect(invoiceSendProblem(code("return without the original invoice needs a manager"))).toContain("مدير");
+  });
+
+  it("says the connection, not the invoice, when nothing arrived", () => {
+    expect(invoiceSendProblem(new Error("Failed to fetch"))).toContain("النت");
+  });
+
+  it("keeps a company problem a sign-in, not a refusal", () => {
+    expect(invoiceSendProblem(code("no company"))).toContain("شركة");
   });
 });
