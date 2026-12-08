@@ -857,13 +857,54 @@ async function fetchPartyItems(partyId: string): Promise<InvoiceItem[]> {
   return (data ?? []) as unknown as InvoiceItem[];
 }
 
+/** A row of the purchase-price lookup: one purchase line, with the invoice it came from. */
+export interface PurchasePriceRow {
+  id: string;
+  product_name: string;
+  unit: string;
+  qty: number;
+  price: number;
+  invoice_id: string;
+  invoices: { party_name: string | null; created_at: string };
+}
+
+/**
+ * The purchase-price lookup from the device: the same 90-day lines mirror the reports keep, read
+ * for purchase invoices whose line name matches. Without it the search said «لا توجد فواتير شراء
+ * بهذا الاسم» on a phone with no signal — a statement about his own history that was simply false.
+ */
+export async function purchasePricesFromDevice(name: string, userId?: string | null): Promise<PurchasePriceRow[]> {
+  const mirror = await readLinesMirror(userId);
+  if (!mirror) return [];
+  const q = name.trim().toLowerCase();
+  const out: PurchasePriceRow[] = [];
+  for (const inv of [...mirror.rows].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1))) {
+    if (inv.invoice_type !== "purchase") continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (!String(it.product_name ?? "").toLowerCase().includes(q)) continue;
+      out.push({
+        id: it.id ?? "",
+        product_name: it.product_name ?? "",
+        unit: it.unit ?? "",
+        qty: it.qty,
+        price: it.price,
+        invoice_id: inv.id,
+        invoices: { party_name: inv.party_name ?? null, created_at: String(inv.created_at ?? "") },
+      });
+      if (out.length >= 100) return out;
+    }
+  }
+  return out;
+}
+
 /** Past purchase prices for an item name, filtered on the server (the purchase-price lookup). */
 export const purchasePriceItemsQuery = (name: string) =>
   queryOptions({
     queryKey: ["purchase_price_items", name],
-    queryFn: async () => {
+    queryFn: async (): Promise<PurchasePriceRow[]> => {
       const q = name.trim();
       if (!q) return [];
+      if (isOfflineNow()) return purchasePricesFromDevice(q);
       const { data, error } = await supabase
         .from("invoice_items")
         .select(
@@ -872,16 +913,12 @@ export const purchasePriceItemsQuery = (name: string) =>
         .ilike("product_name", `%${q}%`)
         .eq("invoices.invoice_type", "purchase")
         .limit(100);
-      if (error) throw error;
-      return (data ?? []) as unknown as Array<{
-        id: string;
-        product_name: string;
-        unit: string;
-        qty: number;
-        price: number;
-        invoice_id: string;
-        invoices: { party_name: string | null; created_at: string };
-      }>;
+      if (error) {
+        // A connection that answers with an error still leaves the device copy: an empty answer
+        // would read as "you never bought this".
+        return purchasePricesFromDevice(q);
+      }
+      return (data ?? []) as unknown as PurchasePriceRow[];
     },
   });
 

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, parseQueue, readQueue } from "./offline-queue";
+import { purchasePricesFromDevice } from "./data";
+import { saveLinesFromQuery } from "./offline-cache";
 import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
@@ -71,6 +73,20 @@ describe("offline queue", () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
     expect(r).toEqual({ sent: 0, updated: 0, failed: 0, waiting: 0, repaired: 0, remaining: 1 });
+  });
+
+  it("the purchase-price lookup reads the device copy instead of saying there are none", async () => {
+    const rows = [
+      { id: "p1", invoice_type: "purchase", party_name: "مورد أ", created_at: "2026-12-01T10:00:00.000Z", invoice_items: [{ id: "l1", product_name: "سلك 2 مم", unit: "لفة", qty: 5, price: 320 }] },
+      { id: "s1", invoice_type: "cash_sale", party_name: "عميل", created_at: "2026-12-02T10:00:00.000Z", invoice_items: [{ id: "l2", product_name: "سلك 2 مم", unit: "لفة", qty: 1, price: 400 }] },
+    ] as never;
+    await saveLinesFromQuery(rows, null, "u1");
+    const found = await purchasePricesFromDevice("سلك", "u1");
+    // Only the purchase invoice: a sale line is not a price he bought at.
+    expect(found.map((r) => r.id)).toEqual(["l1"]);
+    expect(found[0]!.price).toBe(320);
+    expect(found[0]!.invoices.party_name).toBe("مورد أ");
+    expect(await purchasePricesFromDevice("مفيش", "u1")).toEqual([]);
   });
 
   it("ignores corrupt storage", () => {
