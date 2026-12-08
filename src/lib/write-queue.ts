@@ -9,7 +9,7 @@ import {
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
-import { rememberLogoFile } from "./share";
+import { rememberLogoFile, setPendingLogo } from "./share";
 import { currentUserId } from "./session";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
@@ -255,9 +255,12 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       await rememberLogoFile(path, file);
       await saveCompanyLogo(path);
       await dropPendingLogo(w.args.userId);
+      // The server now holds the picture the phone was printing from: the paper follows the path.
+      setPendingLogo(null);
       return;
     }
     case "logo_remove":
+      setPendingLogo(null);
       await saveCompanyLogo(null);
       // The account's own copy goes too: while it stays, the next settings load carries it back.
       await saveSettings({ logo_path: null });

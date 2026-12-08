@@ -48,6 +48,7 @@ import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { writeOrQueue } from "@/lib/write-queue";
 import { dropPendingLogo, getPendingLogo, putPendingLogo } from "@/lib/pending-logo";
+import { rememberPendingLogoFile, setPendingLogo } from "@/lib/share";
 import {
   getLogoSize,
   getPaper,
@@ -355,6 +356,9 @@ function SettingsPage() {
       // The picture stays on the device first: a shop with no signal still sets its logo, and the
       // upload runs behind it. The honest word comes only if the upload finally cannot go.
       await putPendingLogo(user.id, file);
+      // The paper uses this picture from now on, before any upload: a logo set with no signal still
+      // shows on the invoice printed five minutes later.
+      await rememberPendingLogoFile(file);
       setPendingLogoUrl(URL.createObjectURL(file));
       const how = await writeOrQueue({ op: "logo", args: { userId: user.id } });
       toast.success(
@@ -375,6 +379,7 @@ function SettingsPage() {
     try {
       // Off the screen at once; the server hears about it in the background.
       await dropPendingLogo(user.id);
+      setPendingLogo(null);
       setPendingLogoUrl(null);
       setLogoPath("");
       const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
