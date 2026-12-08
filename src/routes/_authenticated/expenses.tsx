@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
+import { dayKey } from "@/lib/accounting";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
@@ -91,7 +92,7 @@ function ExpensesPage() {
     );
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(doc(), `${t("المصروفات")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(doc(), `${t("المصروفات")}-${dayKey(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -99,7 +100,7 @@ function ExpensesPage() {
   };
   const csv = () =>
     downloadCsv(
-      `${t("المصروفات")}-${new Date().toISOString().slice(0, 10)}`,
+      `${t("المصروفات")}-${dayKey(new Date())}`,
       ([[t("التاريخ"), t("الوصف"), t("التصنيف"), t("المبلغ")]] as Array<Array<string | number>>).concat(
         shown.map((e) => [formatDateTime(e.created_at), e.description, e.category, Number(e.amount)]),
       ),

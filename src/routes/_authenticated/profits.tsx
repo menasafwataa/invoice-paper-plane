@@ -5,7 +5,9 @@ import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from
 import { toast } from "sonner";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
-import { buildReport, inRange, lineCost, lineHasCost, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, lineCost, lineHasCost, reportFromIso, type ReportRange,
+  dayKey,
+} from "@/lib/accounting";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -141,7 +143,7 @@ function ProfitsLoaded() {
     (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${dayKey(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));

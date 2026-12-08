@@ -3,7 +3,9 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
-import { balancesTrusted, displayedBalance } from "@/lib/accounting";
+import { balancesTrusted, displayedBalance,
+  dayKey,
+} from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -57,7 +59,7 @@ function Accounts() {
   const pdfAll = async () => {
     try {
       const { store, sections } = summary();
-      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${dayKey(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
