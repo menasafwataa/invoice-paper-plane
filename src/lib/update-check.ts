@@ -144,6 +144,35 @@ export function installOutcome(
   return at !== attempt.installedAt ? "installed" : "notinstalled";
 }
 
+/** What Android said about the last install, when it went through a PackageInstaller session. */
+export interface InstallReport {
+  status?: string;
+  code?: number;
+  message?: string;
+}
+
+/**
+ * What the install attempt came to, using the two facts Android will give: its own status for the
+ * session it ran, and the installed copy's lastUpdateTime.
+ *
+ * Android's status is the answer when there is one — it can name the signing refusal outright. The
+ * copy's lastUpdateTime settles the rest. When neither can be read the verdict is "unknown", and the
+ * screen stays silent: it must never tell a man with live invoices to start over on a guess.
+ */
+export function installVerdict(
+  attempt: InstallAttempt | null,
+  report: InstallReport | null | undefined,
+  now: { lastUpdateTime?: number } | null | undefined,
+): "installed" | "notinstalled" | "signature" | "unknown" {
+  const status = report?.status;
+  if (status === "incompatible") return "signature";
+  if (status === "success") return "installed";
+  const copy = installOutcome(attempt, now);
+  if (copy !== "unknown") return copy;
+  if (status && status !== "none" && status !== "pending") return "notinstalled";
+  return "unknown";
+}
+
 /**
  * What an install answer from the app means for the screen.
  *

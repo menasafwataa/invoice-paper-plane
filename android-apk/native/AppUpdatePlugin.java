@@ -1,7 +1,11 @@
 package com.almandoub.app;
 
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
@@ -18,8 +22,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -53,6 +59,15 @@ public class AppUpdatePlugin extends Plugin {
     private static final String APK_NAME = "almandoub-update.apk";
     /** Anything smaller than this is an error page, not the app. The APK is about 10 MB. */
     private static final long SMALLEST_APK = 4L * 1024 * 1024;
+
+    /** Where the installer's answer is kept, so it outlives the app restart an install causes. */
+    static final String PREFS = "almandoub-update";
+    private static final String KEY_STATUS = "install-status";
+    private static final String KEY_CODE = "install-code";
+    private static final String KEY_MESSAGE = "install-message";
+    private static final String KEY_AT = "install-at";
+    static final String ACTION_INSTALL_STATUS = "com.almandoub.app.INSTALL_STATUS";
+    static final String EXTRA_SESSION = "session";
 
     /** The download is signed with a key that cannot go over the copy installed here. */
     private static class SigningMismatch extends Exception {
@@ -144,6 +159,46 @@ public class AppUpdatePlugin extends Plugin {
     }
 
     /**
+     * What Android said about the last install this app handed over.
+     *
+     * "incompatible" is the signing refusal, read from Android rather than guessed at; "blocked" is
+     * Play Protect or a device policy; "aborted" is him backing out of the sheet; "storage" is a full
+     * phone. Anything else is "failed", with Android's own message alongside it.
+     */
+    @PluginMethod
+    public void installStatus(PluginCall call) {
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSObject out = new JSObject();
+        out.put("status", statusName(prefs.getInt(KEY_STATUS, -1)));
+        out.put("code", prefs.getInt(KEY_CODE, 0));
+        out.put("message", prefs.getString(KEY_MESSAGE, ""));
+        out.put("at", prefs.getLong(KEY_AT, 0));
+        call.resolve(out);
+    }
+
+    /** Called from InstallResultReceiver, which runs in this app's own process. */
+    static void storeResult(Context context, int status, int code, String message) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_STATUS, status)
+                .putInt(KEY_CODE, code)
+                .putString(KEY_MESSAGE, message)
+                .putLong(KEY_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    private static String statusName(int status) {
+        if (status < 0) return "none";
+        if (status == PackageInstaller.STATUS_SUCCESS) return "success";
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) return "pending";
+        if (status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) return "incompatible";
+        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) return "aborted";
+        if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) return "blocked";
+        if (status == PackageInstaller.STATUS_FAILURE_STORAGE) return "storage";
+        return "failed";
+    }
+
+    /**
      * This app's own page in Settings, which is where a copy signed with another key is removed before
      * the new one is installed from a file.
      */
@@ -204,9 +259,21 @@ public class AppUpdatePlugin extends Plugin {
                     @Override
                     public void run() {
                         try {
+                            startSession(apk);
+                            JSObject out = new JSObject();
+                            out.put("started", true);
+                            out.put("reported", true);
+                            call.resolve(out);
+                            return;
+                        } catch (Exception e) {
+                            // The session is how the app learns what happened. When it cannot be used,
+                            // the old hand-off still installs the file; it just cannot say why not.
+                        }
+                        try {
                             openInstaller(apk);
                             JSObject out = new JSObject();
                             out.put("started", true);
+                            out.put("reported", false);
                             call.resolve(out);
                         } catch (Exception e) {
                             call.reject("the installer did not open: " + e.getMessage());
@@ -215,6 +282,45 @@ public class AppUpdatePlugin extends Plugin {
                 });
             }
         }).start();
+    }
+
+    /**
+     * Installs through a PackageInstaller session, which is the only way Android tells an app what
+     * happened to the file it handed over: success, the signing refusal, a cancel, a block, no space.
+     */
+    private void startSession(File apk) throws Exception {
+        PackageManager pm = getContext().getPackageManager();
+        PackageInstaller installer = pm.getPackageInstaller();
+        if (installer == null) throw new Exception("this phone has no package installer");
+        PackageInstaller.SessionParams params =
+                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(getContext().getPackageName());
+        int sessionId = installer.createSession(params);
+        PackageInstaller.Session session = installer.openSession(sessionId);
+        try {
+            InputStream in = new FileInputStream(apk);
+            OutputStream out = session.openWrite(APK_NAME, 0, apk.length());
+            try {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                session.fsync(out);
+            } finally {
+                out.close();
+                in.close();
+            }
+        } finally {
+            session.close();
+        }
+        // A result from an earlier attempt must not answer this one.
+        storeResult(getContext(), -1, 0, "");
+        Intent status = new Intent(getContext(), InstallResultReceiver.class)
+                .setAction(ACTION_INSTALL_STATUS)
+                .putExtra(EXTRA_SESSION, sessionId);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
+        PendingIntent pending = PendingIntent.getBroadcast(getContext(), sessionId, status, flags);
+        installer.commit(sessionId, pending.getIntentSender());
     }
 
     private void openInstaller(File apk) {

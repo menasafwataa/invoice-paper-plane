@@ -8,6 +8,7 @@ import {
   entryInHtml,
   installOutcome,
   installRefusal,
+  installVerdict,
   newestRelease,
   noteInstallStarted,
   unfinishedInstall,
@@ -314,5 +315,38 @@ describe("an install the phone will not take", () => {
     expect(installOutcome(attempt, null)).toBe("unknown");
     expect(installOutcome(attempt, {})).toBe("unknown");
     expect(installOutcome(null, { lastUpdateTime: 5 })).toBe("unknown");
+  });
+});
+
+describe("what Android's own status adds", () => {
+  const attempt = { build: "b", installedAt: 1_700_000_000_000 };
+  const unchanged = { lastUpdateTime: 1_700_000_000_000 };
+  const replaced = { lastUpdateTime: 1_700_000_000_001 };
+
+  it("names the signing refusal from Android instead of guessing it", () => {
+    expect(installVerdict(attempt, { status: "incompatible", code: -25 }, replaced)).toBe("signature");
+  });
+
+  it("takes success as success", () => {
+    expect(installVerdict(attempt, { status: "success" }, unchanged)).toBe("installed");
+  });
+
+  it("treats a cancel as a plain install that did not happen", () => {
+    expect(installVerdict(attempt, { status: "aborted" }, unchanged)).toBe("notinstalled");
+  });
+
+  it("still answers when the copy cannot be read but Android named a failure", () => {
+    expect(installVerdict(attempt, { status: "blocked" }, null)).toBe("notinstalled");
+  });
+
+  it("stays quiet when neither Android nor the copy says anything", () => {
+    expect(installVerdict(attempt, { status: "pending" }, null)).toBe("unknown");
+    expect(installVerdict(attempt, { status: "none" }, {})).toBe("unknown");
+    expect(installVerdict(attempt, null, null)).toBe("unknown");
+  });
+
+  it("lets the copy decide when Android only says the sheet is up", () => {
+    expect(installVerdict(attempt, { status: "pending" }, replaced)).toBe("installed");
+    expect(installVerdict(attempt, { status: "pending" }, unchanged)).toBe("notinstalled");
   });
 });
