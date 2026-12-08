@@ -5,7 +5,7 @@ import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
-import { stockSign } from "./accounting";
+import { invoiceStockMovements, productDeltas, transferStockMovements, warehouseDeltas, warehouseStockKey } from "./local-ledger";
 import type { PartyBalances } from "./accounting";
 import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, StockTransfer, Warehouse } from "./types";
 
@@ -147,14 +147,9 @@ export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
 export function applyPendingStock(products: Product[], pending: PendingInvoice[]): Product[] {
   if (pending.length === 0) return products;
-  const delta = new Map<string, number>();
-  for (const inv of pending) {
-    const sign = stockSign(inv.invoice_type);
-    for (const it of inv.invoice_items ?? []) {
-      if (!it.product_id) continue;
-      delta.set(it.product_id, (delta.get(it.product_id) ?? 0) + sign * Number(it.qty) * (Number(it.unit_factor) || 1));
-    }
-  }
+  const delta = productDeltas(
+    pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+  );
   return products.map((p) => (delta.has(p.id) ? { ...p, qty: Number(p.qty) + (delta.get(p.id) ?? 0) } : p));
 }
 
@@ -516,18 +511,20 @@ export function pendingTransfers(writes: QueuedWrite[]): PendingTransfer[] {
  */
 export function applyPendingTransfers(stock: ProductStock[], transfers: PendingTransfer[]): ProductStock[] {
   if (transfers.length === 0) return stock;
-  const key = (warehouse: string, product: string) => `${warehouse}:${product}`;
+  const delta = warehouseDeltas(
+    transfers.flatMap((t) => transferStockMovements(t.from, t.to, t.productId, t.qty)),
+  );
   const rows = new Map<string, ProductStock>();
-  for (const row of stock) rows.set(key(row.warehouse_id, row.product_id), { ...row });
-  for (const t of transfers) {
-    const src = rows.get(key(t.from, t.productId));
-    if (src) rows.set(key(t.from, t.productId), { ...src, qty: Number(src.qty) - t.qty });
-    const dst = rows.get(key(t.to, t.productId));
-    rows.set(key(t.to, t.productId), {
-      product_id: t.productId,
-      warehouse_id: t.to,
-      qty: (dst ? Number(dst.qty) : 0) + t.qty,
-    });
+  for (const row of stock) rows.set(warehouseStockKey(row.warehouse_id, row.product_id), { ...row });
+  for (const [k, change] of delta) {
+    const row = rows.get(k);
+    if (row) {
+      rows.set(k, { ...row, qty: Number(row.qty) + change });
+      continue;
+    }
+    // A warehouse that had no line for this item yet: the transfer brings the first quantity in.
+    const [warehouseId, productId] = k.split(":");
+    rows.set(k, { product_id: productId as string, warehouse_id: warehouseId as string, qty: change });
   }
   return [...rows.values()];
 }
