@@ -681,6 +681,12 @@ function SettingsPage() {
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
+                    // The picture has to be uploaded, so the connection is knowable before the try:
+                    // say it here instead of failing at the end of an upload that cannot start.
+                    if (!isOnline()) {
+                      toast.error(t("الشعار محتاج نت عشان يترفع — جرّب لما الشبكة ترجع"));
+                      return;
+                    }
                     setLogoBusy(true);
                     try {
                       const uploaded = await uploadLogo(user.id, f);
@@ -696,7 +702,7 @@ function SettingsPage() {
                     } catch (e) {
                       toast.error(
                         isNetworkFailure(e)
-                          ? t(NEEDS_CONNECTION)
+                          ? t("الشعار محتاج نت عشان يترفع — جرّب لما الشبكة ترجع")
                           : t("تعذر رفع الشعار — تأكد أن التخزين مفعّل"),
                       );
                     } finally {
@@ -726,6 +732,10 @@ function SettingsPage() {
                       variant="ghost"
                       className="text-destructive"
                       onClick={async () => {
+                        if (!isOnline()) {
+                          toast.error(t("شيل الشعار محتاج نت — جرّب لما الشبكة ترجع"));
+                          return;
+                        }
                         setLogoBusy(true);
                         try {
                           await saveCompanyLogo(null);
@@ -736,7 +746,9 @@ function SettingsPage() {
                           await qc.invalidateQueries({ queryKey: ["settings"] });
                           toast.success(t("اتشال الشعار"));
                         } catch (e) {
-                          toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر شيل الشعار"));
+                          toast.error(
+                            isNetworkFailure(e) ? t("شيل الشعار محتاج نت — جرّب لما الشبكة ترجع") : t("تعذر شيل الشعار"),
+                          );
                         } finally {
                           setLogoBusy(false);
                         }
