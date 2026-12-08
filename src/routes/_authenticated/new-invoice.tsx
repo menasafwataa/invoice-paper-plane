@@ -50,6 +50,7 @@ import {
   returnInvoicesQuery,
   lineTotal,
   partiesQuery,
+  partyInvoicesQuery,
   partyItemsQuery,
   paymentsQuery,
   productsQuery,
@@ -64,11 +65,15 @@ import {
   updateInvoice,
   warehousesQuery,
 } from "@/lib/data";
+import { isOnline } from "@/lib/offline-errors";
+import { isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   balancesTrusted,
   dayKey,
   displayedBalance,
+  invoiceBalance,
+  type InvoiceBalance,
   lastPartyNetPrices,
   lastPartyPrices,
   liveLineCost,
@@ -1509,6 +1514,34 @@ function NewInvoice() {
     );
   };
 
+  /**
+   * The account lines for the sheet of the form on screen: the party's balance read from the server
+   * now, plus this invoice. Offline, or when the read comes from the copy on the device, there is no
+   * number (a wrong «حساب سابق» is money) and the sheet says «الرصيد غير متاح» instead of dropping the line.
+   */
+  const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined> => {
+    if (!inv.party_id) return undefined;
+    if (isOnline()) {
+      try {
+        const [pays, cust, supp, invs] = await Promise.all([
+          qc.fetchQuery({ ...paymentsQuery(), staleTime: 0 }),
+          qc.fetchQuery({ ...partiesQuery("customers"), staleTime: 0 }),
+          qc.fetchQuery({ ...partiesQuery("suppliers"), staleTime: 0 }),
+          qc.fetchQuery({ ...partyInvoicesQuery(inv.party_id), staleTime: 0 }),
+        ]);
+        const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
+        if (!["invoices", "payments", "customers", "suppliers"].some((k) => isNotLoaded(k) || fromCopy.has(k))) {
+          const p = (isPurchase ? supp : cust).find((x) => x.id === inv.party_id);
+          return invoiceBalance({ ...inv, created_at: editing?.created_at ?? new Date().toISOString() }, Number(p?.opening_balance) || 0, invs, pays, partyType);
+        }
+      } catch {
+        /* falls through to the notice below */
+      }
+    }
+    toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الورقة هتطلع بـ «الرصيد غير متاح»"));
+    return undefined;
+  };
+
   const doPrint = async () => {
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
@@ -1517,8 +1550,9 @@ function NewInvoice() {
     if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
-      await printDoc(invoiceHtml(inv, items, settings, undefined, "a4"), {
-        text: invoiceText(inv, settings),
+      const bal = await draftBalance(inv);
+      await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
+        text: invoiceText(inv, settings, bal),
       });
     } catch {
       toast.error(t("تعذر فتح الطباعة"));
@@ -1533,8 +1567,9 @@ function NewInvoice() {
     if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
+      const bal = await draftBalance(inv);
       const { file } = await sharePdf(
-        invoiceHtml(inv, items, settings, undefined, "a4"),
+        invoiceHtml(inv, items, settings, bal, "a4"),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(inv.number) || t("جديدة") }),
         "a4",
       );

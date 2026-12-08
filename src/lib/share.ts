@@ -227,7 +227,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
     `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
     (invoice.notes ? `\n${t("ملاحظات:")} ${invoice.notes}` : "") +
-    (bal ? `\n${t("حساب سابق:")} ${formatMoney(bal.previous)}` : "") +
+    (bal ? `\n${t("حساب سابق:")} ${formatMoney(bal.previous)}` : invoice.party_id ? `\n${t("حساب سابق:")} ${t("الرصيد غير متاح")}` : "") +
     `\n${t("الباقي:")} ${formatMoney(bal ? bal.current : (invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return") ? 0 : Number(invoice.total) - Number(invoice.paid_amount))} ${settings?.currency || ""}` +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
@@ -361,7 +361,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     // A4 / PDF / share follow the old program's sheet, which Mena picked: previous account, the
     // invoice, the two added up, paid, and the account now.
-    bal ? row(`${t("الحساب السابق")} ${sheetSide(previous, purchaseSide)}`, money(previous)) : "",
+    bal ? row(`${t("الحساب السابق")} ${sheetSide(previous, purchaseSide)}`, money(previous)) : invoice.party_id ? row(t("الحساب السابق"), t("الرصيد غير متاح")) : "",
     row(t("اجمالي الفاتورة"), money(invoice.total)),
     bal ? row(t("الاجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
@@ -542,7 +542,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
     kv(t("اجمالي الفاتورة"), money(invoice.total)),
     isReturn ? "" : kv(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? kv(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
+    bal ? kv(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : invoice.party_id ? kv(t("حساب سابق"), t("الرصيد غير متاح")) : "",
     `<div class="kv rem"><div class="k">${bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي")}</div><div class="v">${pnum(money(left))}</div></div>`,
   ].join("");
 
