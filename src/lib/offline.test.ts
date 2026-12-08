@@ -157,6 +157,15 @@ describe("offline queue", () => {
     expect(r.sent).toBe(1);
   });
 
+  it("a session that expired is not a refusal: the invoice waits, it is not parked", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue("u1", async () => { throw new Error("not authenticated"); }, () => true);
+    expect(r).toMatchObject({ failed: 0, waiting: 1, stuck: 0, remaining: 1 });
+    const entry = readQueue("u1")[0]!;
+    expect(entry.lastError).toBeUndefined();
+    expect(entry.stuck).toBeUndefined();
+  });
+
   it("ignores corrupt storage", () => {
     expect(parseQueue("{bad")).toEqual([]);
     expect(parseSnapshot("nope")).toEqual({});

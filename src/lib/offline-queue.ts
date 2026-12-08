@@ -1,5 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { invoiceSendProblem, isNetworkFailure, rawProblem } from "./offline-errors";
+import { invoiceSendProblem, isNetworkFailure, isSessionProblem, rawProblem } from "./offline-errors";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
@@ -244,9 +244,9 @@ export async function flushQueue(
         write(userId, queue);
         updated++;
       } catch (e) {
-        // A lost connection is not a refusal: the edit stays queued and is tried again, with nothing
-        // on the card telling him his work is wrong.
-        if (isNetworkFailure(e)) {
+        // A lost connection, or a session that needs signing in again, is not a refusal: the edit
+        // stays queued and is tried again, with nothing on the card telling him his work is wrong.
+        if (isNetworkFailure(e) || isSessionProblem(e)) {
           waiting++;
           queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
           write(userId, queue);
@@ -274,9 +274,9 @@ export async function flushQueue(
       write(userId, queue);
       sent++;
     } catch (e) {
-      // The connection, not the invoice. Nothing is wrong with the sale and nothing is shown as
-      // wrong: it stays queued and the next beat tries again.
-      if (isNetworkFailure(e)) {
+      // The connection, or a session that expired, not the invoice. Nothing is wrong with the sale
+      // and nothing is shown as wrong: it stays queued and the next beat tries again.
+      if (isNetworkFailure(e) || isSessionProblem(e)) {
         waiting++;
         queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
         write(userId, queue);

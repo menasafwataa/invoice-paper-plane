@@ -167,6 +167,16 @@ export function isThenable(e: unknown): boolean {
 }
 
 /**
+ * The server said the caller is not signed in, or has no company yet. That is not a verdict on the
+ * invoice: a fresh sign-in fixes it, so it must never be counted as a refusal and parked.
+ */
+export function isSessionProblem(e: unknown): boolean {
+  const err = e as { message?: unknown; code?: unknown } | null;
+  const text = `${String(err?.message ?? (typeof e === "string" ? e : ""))} ${String(err?.code ?? "")}`;
+  return /not authenticated|no company|jwt expired|invalid claim/i.test(text);
+}
+
+/**
  * What the server actually said, kept beside the Arabic line so a failure that repeats can be read
  * and reported without anyone guessing: the message plus its code, trimmed. Never a stack.
  */
@@ -196,6 +206,10 @@ export function invoiceSendProblem(e: unknown): string {
     [/invalid original invoice/i, "الفاتورة الأصلية للمرتجع مش صح"],
     [/price cannot be negative/i, "سعر بالسالب"],
     [/not a member|no company/i, "الحساب مش مربوط بشركة"],
+    [/not authenticated|jwt expired/i, "الجلسة انتهت — سجّل دخول والفاتورة هتتبعت لوحدها"],
+    [/invoice needs at least one item/i, "الفاتورة مفيش فيها ولا بند"],
+    [/invoice has returns and cannot be edited/i, "الفاتورة عليها مرتجعات ومينفعش تتعدل"],
+    [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
   ];
   for (const [re, text] of known) if (re.test(raw)) return text;
   return userFacingError(e);
