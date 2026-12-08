@@ -42,6 +42,97 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   }));
 }
 
+/**
+ * What one invoice does to its party's balance. The same rule the balance function and the statement
+ * use, in one place, so the queued overlay cannot invent a fourth version of it.
+ */
+export function invoiceEffect(inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">): { side: "customer" | "supplier"; amount: number } | null {
+  const total = Number(inv.total) || 0;
+  const paid = Number(inv.paid_amount) || 0;
+  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paid };
+  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paid };
+  if (inv.invoice_type === "sale_return") return { side: "customer", amount: -total };
+  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: -total };
+  return null;
+}
+
+/** The row a server invoice becomes once a queued edit is applied to it. */
+export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice {
+  const edited = q.invoice;
+  const total = Number(edited.total) || 0;
+  const extras = edited.extra_charges ?? [];
+  return {
+    ...inv,
+    invoice_type: edited.invoice_type,
+    party_id: edited.party_id ?? null,
+    party_name: edited.party_name ?? null,
+    party_phone: inv.party_phone ?? null,
+    subtotal: Number(edited.subtotal) || 0,
+    discount: Number(edited.discount) || 0,
+    extra_charges: extras,
+    extra_total: extras.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    total,
+    // A cash sale is paid in full by definition; anything else keeps what the edit says.
+    paid_amount: edited.invoice_type === "cash_sale" ? total : Number(edited.paid_amount) || 0,
+    notes: edited.notes ?? null,
+    ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
+    warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,
+    created_at: edited.created_at ?? inv.created_at,
+    invoice_items: q.items,
+    pending: true as const,
+    localId: q.localId,
+    lastError: q.lastError,
+  };
+}
+
+/**
+ * Every invoice the phone knows about: the ones still waiting to be sent, then the server's with the
+ * queued edits applied and the queued deletes taken out. A queued edit shows its new figures at once
+ * instead of waiting for the sync: the app has to move with no signal.
+ */
+export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice[], writes: QueuedWrite[]): Invoice[] {
+  const deleted = new Set(
+    writes.filter((w) => w.op === "invoice_delete").map((w) => (w as Extract<QueuedWrite, { op: "invoice_delete" }>).args.id),
+  );
+  const updates = new Map<string, QueuedInvoice>();
+  for (const q of queue) if (q.kind === "update" && q.invoiceId) updates.set(q.invoiceId, q);
+  const rows = server
+    .filter((i) => !deleted.has(i.id))
+    .map((i) => {
+      const q = updates.get(i.id);
+      return q ? asEditedInvoice(i, q) : i;
+    });
+  return [...pendingAsInvoices(queue), ...rows];
+}
+
+/** Vouchers with the queued edits applied and the queued deletes taken out. */
+export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[]): Payment[] {
+  const patches = new Map<string, Partial<Payment>>();
+  const deleted = new Set<string>();
+  for (const w of writes) {
+    if (w.op === "payment_update") patches.set(w.args.id, w.args.patch as Partial<Payment>);
+    else if (w.op === "payment_delete") deleted.add(w.args.id);
+  }
+  const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
+  const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
+  const rows = server.filter((p) => !deleted.has(p.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
+/** Expenses with the queued edits applied and the queued deletes taken out. */
+export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[]): Expense[] {
+  const patches = new Map<string, Partial<Expense>>();
+  const deleted = new Set<string>();
+  for (const w of writes) {
+    if (w.op === "expense_update") patches.set(w.args.id, w.args.patch as Partial<Expense>);
+    else if (w.op === "expense_delete") deleted.add(w.args.id);
+  }
+  const withPatch = (e: Expense) => (patches.has(e.id) ? { ...e, ...patches.get(e.id) } : e);
+  const created = pendingAsExpenses(writes).filter((e) => !deleted.has(e.id)).map(withPatch);
+  const rows = server.filter((e) => !deleted.has(e.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
 export function applyPendingStock(products: Product[], pending: PendingInvoice[]): Product[] {
   if (pending.length === 0) return products;
@@ -108,7 +199,7 @@ export function usePendingQuotationIds(): Set<string> {
 }
 
 /** The queued invoices of the signed-in user; updates when the queue changes. */
-export function usePendingInvoices(): PendingInvoice[] {
+export function usePendingQueue(): QueuedInvoice[] {
   const [uid, setUid] = useState<string | null>(null);
   const [queue, setQueue] = useState<QueuedInvoice[]>([]);
   useEffect(() => {
@@ -128,18 +219,25 @@ export function usePendingInvoices(): PendingInvoice[] {
     window.addEventListener("oqueue-change", read);
     return () => window.removeEventListener("oqueue-change", read);
   }, [uid]);
+  return queue;
+}
+
+/** The queued invoices as rows the screens can show. */
+export function usePendingInvoices(): PendingInvoice[] {
+  const queue = usePendingQueue();
   return useMemo(() => pendingAsInvoices(queue), [queue]);
 }
 
-/** Server invoices plus the ones still waiting to be sent. */
+/** Server invoices with every queued write laid over them: new, edited and deleted. */
 export function useInvoicesWithPending(): Invoice[] {
   const { data } = useSuspenseQuery(invoicesQuery());
-  const pending = usePendingInvoices();
-  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedInvoiceWrites(data, queue, writes), [data, queue, writes]);
 }
 
 /** The writes waiting on the device, kept live so a queued row shows up the moment it is made. */
-function useQueuedWrites(): QueuedWrite[] {
+export function usePendingWrites(): QueuedWrite[] {
   const [uid, setUid] = useState<string | null>(null);
   const [writes, setWrites] = useState<QueuedWrite[]>([]);
   useEffect(() => {
@@ -182,12 +280,12 @@ export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
 }
 
 export function usePendingPayments(): Payment[] {
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(() => pendingAsPayments(writes), [writes]);
 }
 
 export function usePendingExpenses(): Expense[] {
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(() => pendingAsExpenses(writes), [writes]);
 }
 
@@ -202,7 +300,7 @@ export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
 }
 
 export function usePendingWarehouses(): Warehouse[] {
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(() => pendingAsWarehouses(writes), [writes]);
 }
 
@@ -215,7 +313,7 @@ export function useWarehousesWithPending(): Warehouse[] {
 
 /** Counted quantities from approved stocktakes that have not reached the server yet. */
 export function usePendingStockCounts(): Map<string, number> {
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(() => {
     const map = new Map<string, number>();
     for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
@@ -226,44 +324,70 @@ export function usePendingStockCounts(): Map<string, number> {
 /** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */
 export function usePaymentsWithPending(): Payment[] {
   const { data } = useSuspenseQuery(paymentsQuery());
-  const pending = usePendingPayments();
-  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedPaymentWrites(data, writes), [data, writes]);
 }
 
 /** Every expense, including the ones still on the device. */
 export function useExpensesWithPending(): Expense[] {
   const { data } = useSuspenseQuery(expensesQuery());
-  const pending = usePendingExpenses();
-  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedExpenseWrites(data, writes), [data, writes]);
 }
 
 /** Server party balances plus the effect of invoices still queued on the device. */
 export function usePartyBalanceMap(): PartyBalances {
   const { data: server } = useSuspenseQuery(partyBalancesQuery());
-  const pending = usePendingInvoices();
-  const pendingPayments = usePendingPayments();
+  const { data: serverInvoices } = useSuspenseQuery(invoicesQuery());
+  const { data: serverPayments } = useSuspenseQuery(paymentsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
   return useMemo(() => {
     const map = new Map<string, number>();
     for (const r of server.rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
-    const add = (type: "customer" | "supplier", partyId: string, delta: number) => {
+    const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
+      if (!partyId || !delta) return;
       const key = `${type}:${partyId}`;
       map.set(key, (map.get(key) ?? 0) + delta);
     };
-    for (const inv of pending) {
-      if (!inv.party_id) continue;
-      const bump = (type: "customer" | "supplier", delta: number) => add(type, inv.party_id!, delta);
-      if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") bump("customer", Number(inv.total) - Number(inv.paid_amount));
-      else if (inv.invoice_type === "purchase") bump("supplier", Number(inv.total) - Number(inv.paid_amount));
-      else if (inv.invoice_type === "sale_return") bump("customer", -Number(inv.total));
-      else if (inv.invoice_type === "purchase_return") bump("supplier", -Number(inv.total));
+    const bump = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">, partyId: string | null | undefined, sign: 1 | -1) => {
+      const e = invoiceEffect(inv);
+      if (e) add(e.side, partyId, sign * e.amount);
+    };
+    // Invoices written on the device move the balance at once, not when the signal returns.
+    for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
+    // An edit to an invoice already on the server moves it by the difference between the two states.
+    const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
+    for (const q of queue) {
+      if (q.kind !== "update" || !q.invoiceId) continue;
+      const before = invoiceById.get(q.invoiceId);
+      if (!before) continue;
+      const after = asEditedInvoice(before, q);
+      bump(before, before.party_id, -1);
+      bump(after, after.party_id, 1);
     }
-    // Money collected or paid on the device lowers the balance the same way it will once it is sent.
-    for (const pay of pendingPayments) {
+    const paymentById = new Map(serverPayments.map((p) => [p.id, p]));
+    for (const w of writes) {
+      if (w.op === "invoice_delete") {
+        const gone = invoiceById.get(w.args.id);
+        if (gone) bump(gone, gone.party_id, -1);
+      } else if (w.op === "payment_update") {
+        const old = paymentById.get(w.args.id);
+        if (!old) continue;
+        const next = Number((w.args.patch as { amount?: number }).amount ?? old.amount) || 0;
+        add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, (Number(old.amount) || 0) - next);
+      } else if (w.op === "payment_delete") {
+        const old = paymentById.get(w.args.id);
+        if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, Number(old.amount) || 0);
+      }
+    }
+    // A voucher written on the device lowers the balance the same way it will once it is sent.
+    for (const pay of pendingAsPayments(writes)) {
       if (!pay.party_id) continue;
       add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, -Number(pay.amount));
     }
     return { map, withOpening: server.withOpening };
-  }, [server, pending, pendingPayments]);
+  }, [server, serverInvoices, serverPayments, queue, writes]);
 }
 
 /** Products with queued invoices' stock effect applied. */
@@ -318,14 +442,14 @@ export function applyPendingStops(products: Product[], stops: Map<string, string
 
 /** The queued item writes of the signed-in user; updates when the queue changes. */
 export function usePendingProducts(): PendingProduct[] {
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(() => pendingAsProducts(writes), [writes]);
 }
 
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const pending = usePendingInvoices();
-  const writes = useQueuedWrites();
+  const writes = usePendingWrites();
   return useMemo(
     () => applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
     [data, pending, writes],

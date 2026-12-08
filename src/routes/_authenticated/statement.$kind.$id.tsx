@@ -24,7 +24,10 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import {applyQueuedInvoiceWrites,
+  applyQueuedPaymentWrites,
+  usePendingQueue,
+  usePendingWrites,} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
@@ -63,16 +66,16 @@ function Statement() {
   // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
   const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
   const ownPayments = useSuspenseQuery(partyPaymentsQuery(params.id));
-  const pendingInvoices = usePendingInvoices();
-  const pendingPayments = usePendingPayments();
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  // Queued creates, edits and deletes count here at once: the statement moves with the phone.
   const invoices = useMemo(
-    () => [...pendingInvoices.filter((i) => i.party_id === params.id), ...(ownInvoices.data ?? [])],
-    [pendingInvoices, ownInvoices.data, params.id],
+    () => applyQueuedInvoiceWrites(ownInvoices.data ?? [], queue, writes).filter((i) => i.party_id === params.id),
+    [ownInvoices.data, queue, writes, params.id],
   );
-  // Vouchers still on the device are vouchers: the statement reads them too.
   const payments = useMemo(
-    () => [...pendingPayments.filter((p) => p.party_id === params.id), ...(ownPayments.data ?? [])],
-    [pendingPayments, ownPayments.data, params.id],
+    () => applyQueuedPaymentWrites(ownPayments.data ?? [], writes).filter((p) => p.party_id === params.id),
+    [ownPayments.data, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
