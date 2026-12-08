@@ -2,7 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
-  setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
+  setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
@@ -57,6 +57,8 @@ export type WriteOp =
   | { op: "price_list_default"; args: { id: string } }
   /** One item's price inside a list, typed in a shop with no signal. */
   | { op: "list_price"; args: { listId: string; productId: string; price: number } }
+  /** Stock moved between two warehouses on the device: the quantities move here first. */
+  | { op: "transfer"; args: { from: string; to: string; productId: string; qty: number } }
   /** A rep's target for the month, set by the owner. */
   | {
       op: "target";
@@ -160,6 +162,10 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // The same flag set again on the same list is the same state, so a replay changes nothing.
     case "price_list_default": return setDefaultPriceList(w.args.id).then(() => undefined);
     case "list_price": return setListPrice(w.args.listId, w.args.productId, w.args.price).then(() => undefined);
+    // The entry's own id is the server's request id: the same transfer sent again is answered as done
+    // and moves nothing, so a retry whose answer was lost can never move the stock twice.
+    case "transfer":
+      return transferStock(w.args.from, w.args.to, w.args.productId, w.args.qty, clientId).then(() => undefined);
     // An upsert of the same numbers: a replay writes the same row.
     case "target":
       return setMemberTarget(w.args.companyId, w.args.userId, w.args.month, w.args.target, w.args.pct, w.args.salary).then(
