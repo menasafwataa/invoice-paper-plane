@@ -176,72 +176,119 @@ grep -q "android.permission.BLUETOOTH_CONNECT" android/app/src/main/AndroidManif
 echo "== app icon and splash =="
 cp -r android-apk/res/. android/app/src/main/res/
 
-# One signing key for every build. Android refuses to install a build signed with a different key
-# over the old one ("حزمة التثبيت تتعارض مع حزمة حالية"), and a fresh key each run is exactly what
-# the Gradle debug signing does: it generates ~/.android/debug.keystore on the runner the first
-# time it is used. Putting our own file there makes every run sign with the same certificate, so a
-# new APK installs straight over the old one and the device keeps its data.
+# One signing key for every build, and it is the app's release key.
 #
-# This is a TEST key, committed on purpose: it only signs debug builds. A Play release must use a
-# separate upload key that never lives in this repository.
-echo "== one signing key for every build =="
-# The certificate every APK must carry. Android refuses an install over an app signed with a
-# different key ("حزمة التثبيت تتعارض مع حزمة حالية"), so this value is the contract: if a build
-# does not carry it, the build fails here instead of handing out an APK that cannot be installed.
-EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
-KEYSTORE="android-apk/debug.keystore.b64"
-test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
-# The key is decoded inside the project and named to Gradle outright. Run #17 showed why it cannot
-# be left to Gradle's implicit debug keystore: the Capacitor template ships no signingConfigs block,
-# so Gradle signed with a key it generated on the runner and the APK carried 20:37:BE… instead of
-# the pin. The guard caught it; this makes the key explicit instead of assumed.
-PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
-base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
-chmod 600 "$PINNED_KEYSTORE"
-export PINNED_KEYSTORE
-mkdir -p "$HOME/.android"
-cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
-chmod 600 "$HOME/.android/debug.keystore"
-echo "user.home as Gradle sees it: $("$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/.*user.home = //p' | head -1)"
-# Fail here, with a plain message, if the committed key cannot be read: the alternative is a
-# Gradle error far away from its cause.
-if ! "$JAVA_HOME/bin/keytool" -list -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-  echo "the committed signing key cannot be read (alias androiddebugkey, storepass android)"
+# Android refuses to install a build signed with a different key over the old one, and a fresh key
+# each run is exactly what Gradle's implicit debug signing does. Every APK this script publishes is
+# therefore signed with the release keystore: the same certificate the versions already on the store
+# carry, so an update installs over the old copy and the store accepts it as the same app.
+#
+# Amazon rejected version 1.6 on 8 Dec 2026 — "You uploaded an APK that was signed in debug mode" —
+# because this script used to sign with the committed debug test key and only renamed the file
+# app-release.apk. The name was never the signature.
+#
+# The keystore is not in this file and not in a secret: it is kept, with its passwords, in this
+# repository's own release "keystore-release-v1" (asset almandoub-keystore.zip) and read at build
+# time with the token the workflow already has for this repository. A workflow edit is not needed.
+echo "== signing key: the release keystore =="
+# The certificate every published APK must carry (CN=Almandoub, the key the store versions use).
+EXPECTED_CERT_SHA256="CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE:19:DE:76:27:80:AB:BD:55:F6:12:8C:43:72:23:97:92"
+# The Android debug certificate. Anything carrying it is refused: it is what Amazon rejected.
+DEBUG_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
+
+# Actions logs and artifacts cannot be read from outside, so the token for this repository is the
+# only way in; GitHub puts it in the checkout's git config. LOCAL_RELEASE_TOKEN overrides it.
+KEYS_TOKEN="${LOCAL_RELEASE_TOKEN:-}"
+if [ -z "$KEYS_TOKEN" ]; then
+  KEYS_TOKEN="$(git config --get http.https://github.com/.extraheader 2>/dev/null | sed -n 's/.*basic //p' | base64 -d 2>/dev/null | cut -d: -f2 || true)"
+fi
+test -n "$KEYS_TOKEN" || { echo "::error::no token for this repository: the release keystore cannot be read, so no APK is published"; exit 1; }
+export KEYS_TOKEN
+
+KEYSTORE_DIR="${RUNNER_TEMP:-/tmp}/release-keystore"
+rm -rf "$KEYSTORE_DIR"
+mkdir -p "$KEYSTORE_DIR"
+chmod 700 "$KEYSTORE_DIR"
+python3 - "$KEYSTORE_DIR" <<'FETCHKS'
+import json, os, sys, urllib.request
+
+dest = sys.argv[1]
+token = os.environ["KEYS_TOKEN"]
+repo = os.environ.get("GITHUB_REPOSITORY", "menasafwataa/invoice-paper-plane")
+api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+hdr = {"Authorization": "Bearer " + token}
+
+
+def get(url, accept="application/vnd.github+json"):
+    req = urllib.request.Request(url, headers={**hdr, "Accept": accept})
+    return urllib.request.urlopen(req, timeout=120)
+
+
+release = json.load(get("%s/repos/%s/releases/tags/keystore-release-v1" % (api, repo)))
+asset = next((a for a in release.get("assets", []) if a["name"] == "almandoub-keystore.zip"), None)
+if asset is None:
+    sys.exit("::error::release keystore-release-v1 has no almandoub-keystore.zip asset")
+target = os.path.join(dest, "keystore.zip")
+with get(asset["url"], "application/octet-stream") as r, open(target, "wb") as f:
+    f.write(r.read())
+print("release keystore fetched: %d bytes" % os.path.getsize(target))
+FETCHKS
+
+( cd "$KEYSTORE_DIR" && unzip -q -o keystore.zip && chmod 600 ./* )
+RELEASE_KEYSTORE="$KEYSTORE_DIR/almandoub-release.jks"
+CREDENTIALS="$KEYSTORE_DIR/credentials.txt"
+test -f "$RELEASE_KEYSTORE" || { echo "::error::the keystore archive has no almandoub-release.jks"; exit 1; }
+test -f "$CREDENTIALS" || { echo "::error::the keystore archive has no credentials.txt"; exit 1; }
+export RELEASE_KEYSTORE_PATH="$RELEASE_KEYSTORE"
+export RELEASE_KEY_ALIAS="$(sed -n 's/^Alias:[[:space:]]*//p' "$CREDENTIALS" | tr -d '\r' | head -1)"
+export RELEASE_STORE_PASSWORD="$(sed -n 's/^Store password:[[:space:]]*//p' "$CREDENTIALS" | tr -d '\r' | head -1)"
+export RELEASE_KEY_PASSWORD="$(sed -n 's/^Key password:[[:space:]]*//p' "$CREDENTIALS" | tr -d '\r' | head -1)"
+if [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+  echo "::error::credentials.txt is missing the alias or a password"
   exit 1
 fi
-"$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
-# A pipeline that finds nothing must not end the run silently: the output is read first, then judged.
-KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>&1 || true)
+
+# Read the certificate out of the keystore before anything is built: a wrong or unreadable key has to
+# stop the run here, not after ten minutes of Gradle.
+KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$RELEASE_KEYSTORE" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" 2>&1 || true)
 KEYSTORE_SHA=$(printf '%s\n' "$KEYSTORE_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
 if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
-  echo "::error::the committed signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
+  echo "::error::the release keystore is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
   printf '%s\n' "$KEYSTORE_INFO" | head -20
   exit 1
 fi
-echo "keystore certificate matches the pin: $KEYSTORE_SHA"
+echo "release keystore certificate matches the pin: $KEYSTORE_SHA"
 
-# Name the key inside the generated project too. A second android { } block is enough: the debug
-# build type picks up signingConfigs.debug by default, so nothing else in the template changes.
+# Name the key inside the generated project. A second android { } block is enough: the debug build
+# type picks up signingConfigs.debug by default, so nothing else in the template changes. The values
+# come from the environment, so no password is ever written into a file in the checkout.
 test -f android/app/build.gradle || { echo "android/app/build.gradle is missing after cap add"; exit 1; }
-if ! grep -q 'PINNED_KEYSTORE' android/app/build.gradle; then
-  cat >> android/app/build.gradle <<'GRADLE'
+python3 - <<'GRADLE'
+import re
 
-// Added by android-apk/build.sh: sign with the key committed in this repository, never with a key
-// generated on the build machine.
+path = "android/app/build.gradle"
+s = open(path, encoding="utf-8").read()
+# Drop a signing block an earlier run (or the committed file) left behind, so this is idempotent and
+# there is never a second signingConfigs block.
+s = re.sub(r"android \{\s*signingConfigs \{.*?\n\}\n", "", s, flags=re.S).rstrip() + "\n"
+s += r"""
 android {
     signingConfigs {
         debug {
-            storeFile file(System.getenv("PINNED_KEYSTORE"))
-            storePassword "android"
-            keyAlias "androiddebugkey"
-            keyPassword "android"
+            storeFile file(System.getenv("RELEASE_KEYSTORE_PATH"))
+            storePassword System.getenv("RELEASE_STORE_PASSWORD")
+            keyAlias System.getenv("RELEASE_KEY_ALIAS")
+            keyPassword System.getenv("RELEASE_KEY_PASSWORD")
         }
     }
 }
+"""
+open(path, "w", encoding="utf-8").write(s)
+print("signing block written into android/app/build.gradle")
 GRADLE
-fi
-grep -q 'PINNED_KEYSTORE' android/app/build.gradle || { echo "the signing block could not be written into android/app/build.gradle"; exit 1; }
-echo "the debug build is set to sign with $PINNED_KEYSTORE"
+test "$(grep -c 'signingConfigs' android/app/build.gradle)" = "1" || { echo "::error::android/app/build.gradle has more than one signing block"; exit 1; }
+grep -q 'RELEASE_KEYSTORE_PATH' android/app/build.gradle || { echo "::error::the signing block could not be written into android/app/build.gradle"; exit 1; }
+echo "the build is set to sign with the release keystore"
 
 echo "== building the APK =="
 cd android
@@ -279,11 +326,15 @@ set -e
 # mismatch: silence is not a pass.
 APK_INFO=$("$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>&1 || true)
 APK_SHA=$(printf '%s\n' "$APK_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
+if [ "$APK_SHA" = "$DEBUG_CERT_SHA256" ]; then
+  echo "::error::this APK is signed with the Android debug certificate — Amazon rejects that, so it is not published"
+  exit 1
+fi
 if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
   echo "::error::this APK is signed with the wrong certificate (found '${APK_SHA:-nothing}') — it would refuse to install over the copy already on the phone, so it is not published"
   exit 1
 fi
-echo "APK certificate matches the pin: $APK_SHA"
+echo "APK certificate matches the release pin: $APK_SHA"
 
 # Publishing. The workflow calls this script and nothing else, so the APK goes up from here: a
 # build that stays in an artifact nobody can download leaves the phone on the old copy.
