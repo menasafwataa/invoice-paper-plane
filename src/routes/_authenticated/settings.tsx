@@ -39,6 +39,7 @@ import {
   installStatsQuery,
   settingsQuery,
   teamQuery,
+  saveCompanyLogo,
   uploadLogo,
 } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
@@ -279,6 +280,10 @@ function SettingsPage() {
   // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
   const { data: adsTeam } = useQuery(teamQuery());
   const isOwner = adsTeam?.me?.role === "owner";
+  // The logo is one per company, so only the owner or a manager sets it. With no company at all
+  // (a one-man account) there is nobody else to print it, and the field stays available.
+  const canEditLogo =
+    !adsTeam?.me || adsTeam.me.role === "owner" || adsTeam.me.role === "manager";
   const [storeName, setStoreName] = useState(s.store_name ?? "");
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
@@ -388,7 +393,6 @@ function SettingsPage() {
         currency_code: currencyCode || null,
         whatsapp_country_code: countryCode.replace(/\D/g, "") || "20",
         invoice_footer: footer.trim() || null,
-        logo_path: logoPath || null,
         pricing_mode: pricingMode,
         rep_name: repName.trim() || null,
         rep_phone: repPhone.trim() || null,
@@ -599,7 +603,8 @@ function SettingsPage() {
                   placeholder="20"
                 />
               </Field>
-              <Field label={t("شعار الشركة (يظهر على الفاتورة المطبوعة وPDF)")}>
+              {canEditLogo && (
+              <Field label={t("شعار الشركة (يظهر على كل الفواتير المطبوعة وPDF لكل المستخدمين)")}>
                 <input
                   ref={logoRef}
                   type="file"
@@ -614,8 +619,12 @@ function SettingsPage() {
                       // Keep the picture itself on the phone now, so every later print (thermal
                       // included, offline included) carries it without asking the network again.
                       await rememberLogoFile(uploaded, f);
+                      // Saved on the spot and on the company, not on this account: a rep prints the
+                      // same invoice from his own phone and must get the logo without setting it up.
+                      await saveCompanyLogo(uploaded);
                       setLogoPath(uploaded);
-                      toast.success(t("تم رفع الشعار — احفظ الإعدادات"));
+                      await qc.invalidateQueries({ queryKey: ["settings"] });
+                      toast.success(t("اتحفظ الشعار — هيظهر على كل الفواتير المطبوعة"));
                     } catch (e) {
                       toast.error(
                         isNetworkFailure(e)
@@ -648,13 +657,26 @@ function SettingsPage() {
                       type="button"
                       variant="ghost"
                       className="text-destructive"
-                      onClick={() => setLogoPath("")}
+                      onClick={async () => {
+                        setLogoBusy(true);
+                        try {
+                          await saveCompanyLogo(null);
+                          setLogoPath("");
+                          await qc.invalidateQueries({ queryKey: ["settings"] });
+                          toast.success(t("اتشال الشعار"));
+                        } catch (e) {
+                          toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر شيل الشعار"));
+                        } finally {
+                          setLogoBusy(false);
+                        }
+                      }}
                     >
                       {t("إزالة")}
                     </Button>
                   )}
                 </div>
               </Field>
+              )}
             </Section>
 
             <Section
