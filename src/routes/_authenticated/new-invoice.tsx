@@ -50,7 +50,6 @@ import {
   returnInvoicesQuery,
   lineTotal,
   partiesQuery,
-  partyInvoicesQuery,
   partyItemsQuery,
   paymentsQuery,
   productsQuery,
@@ -65,8 +64,7 @@ import {
   updateInvoice,
   warehousesQuery,
 } from "@/lib/data";
-import { isOnline } from "@/lib/offline-errors";
-import { isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { copyAsOf } from "@/lib/paper-balance";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -74,7 +72,6 @@ import {
   balancesTrusted,
   dayKey,
   displayedBalance,
-  invoiceBalance,
   type InvoiceBalance,
   lastPartyNetPrices,
   lastPartyPrices,
@@ -1523,24 +1520,23 @@ function NewInvoice() {
    */
   const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined> => {
     if (!inv.party_id) return undefined;
-    if (isOnline()) {
-      try {
-        const [pays, cust, supp, invs] = await Promise.all([
-          qc.fetchQuery({ ...paymentsQuery(), staleTime: 0 }),
-          qc.fetchQuery({ ...partiesQuery("customers"), staleTime: 0 }),
-          qc.fetchQuery({ ...partiesQuery("suppliers"), staleTime: 0 }),
-          qc.fetchQuery({ ...partyInvoicesQuery(inv.party_id), staleTime: 0 }),
-        ]);
-        const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
-        if (!["invoices", "payments", "customers", "suppliers"].some((k) => isNotLoaded(k) || fromCopy.has(k))) {
-          const p = (isPurchase ? supp : cust).find((x) => x.id === inv.party_id);
-          return invoiceBalance({ ...inv, created_at: editing?.created_at ?? new Date().toISOString() }, Number(p?.opening_balance) || 0, invs, pays, partyType);
-        }
-      } catch {
-        /* falls through to the notice below */
-      }
+    // From the balances already on the device (the same figure the save dialog shows), never from
+    // the server: «حساب سابق» is the balance without this invoice, then this invoice's effect.
+    if (selected && selected.id === inv.party_id && !balancesMissing) {
+      const isRet = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return";
+      const own = editing
+        ? editing.invoice_type === "sale_return" || editing.invoice_type === "purchase_return"
+          ? -(Number(editing.total) || 0)
+          : (Number(editing.total) || 0) - (Number(editing.paid_amount) || 0)
+        : 0;
+      const previous = balance - own;
+      const total = Number(inv.total) || 0;
+      const remaining = isRet ? 0 : total - (Number(inv.paid_amount) || 0);
+      const effect = isRet ? -total : remaining;
+      const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
+      return { previous, effect, remaining, current: previous + effect, ...(asOf ? { asOf } : {}) };
     }
-    toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الورقة هتطلع بـ «الرصيد غير متاح»"));
+    toast.error(t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح»"));
     return undefined;
   };
 

@@ -228,6 +228,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
     (invoice.notes ? `\n${t("ملاحظات:")} ${invoice.notes}` : "") +
     (bal ? `\n${t("حساب سابق:")} ${formatMoney(bal.previous)}` : invoice.party_id ? `\n${t("حساب سابق:")} ${t("الرصيد غير متاح")}` : "") +
+    (bal?.asOf ? `\n${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}` : "") +
     `\n${t("الباقي:")} ${formatMoney(bal ? bal.current : (invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return") ? 0 : Number(invoice.total) - Number(invoice.paid_amount))} ${settings?.currency || ""}` +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
@@ -366,6 +367,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     bal ? row(t("الاجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
     row(bal ? `${t("الحساب الحالي")} ${sheetSide(bal.current, purchaseSide)}` : t("الباقي"), money(left), true),
+    bal?.asOf ? row(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <table class="sheet"><thead><tr><td><div class="hd">
@@ -544,6 +546,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     isReturn ? "" : kv(t("المدفوع"), money(invoice.paid_amount)),
     bal ? kv(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : invoice.party_id ? kv(t("حساب سابق"), t("الرصيد غير متاح")) : "",
     `<div class="kv rem"><div class="k">${bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي")}</div><div class="v">${pnum(money(left))}</div></div>`,
+    bal?.asOf ? kv(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
 
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
