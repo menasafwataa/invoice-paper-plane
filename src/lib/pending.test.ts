@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStops, applyPendingStock, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts, pendingStops } from "./pending";
+import { applyPendingStops, applyPendingStock, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
-import type { Product } from "./types";
+import type { Invoice, Payment, Product } from "./types";
 
 const q = (type: string, total: number, paid: number, qty: number): QueuedInvoice =>
   ({
@@ -84,5 +84,69 @@ describe("stopping an item on the device", () => {
 
   it("leaves the list alone when nothing is waiting", () => {
     expect(applyPendingStops(products, pendingStops([]))).toBe(products);
+  });
+});
+
+describe("queued writes move the figures at once", () => {
+  const serverInvoice = (over: Partial<Invoice> = {}) =>
+    ({
+      id: "i1",
+      number: "CR-00001",
+      invoice_type: "credit_sale",
+      party_id: "c1",
+      party_name: "عميل",
+      subtotal: 100,
+      discount: 0,
+      extra_charges: [],
+      extra_total: 0,
+      total: 100,
+      paid_amount: 0,
+      notes: null,
+      stock_applied: true,
+      ref_invoice_id: null,
+      warehouse_id: null,
+      created_at: "2026-12-08T08:00:00.000Z",
+      invoice_items: [],
+      ...over,
+    }) as unknown as Invoice;
+
+  const write = (op: string, args: unknown) =>
+    ({ qid: "W1", clientId: "x", createdAt: 1, attempts: 0, op, args }) as unknown as QueuedWrite;
+
+  it("a queued edit replaces the invoice's figures instead of waiting for the sync", () => {
+    const edit = { ...q("credit_sale", 40, 10, 2), localId: "U1", kind: "update" as const, invoiceId: "i1" };
+    const rows = applyQueuedInvoiceWrites([serverInvoice()], [edit as unknown as QueuedInvoice], []);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0]?.total)).toBe(40);
+    expect(Number(rows[0]?.paid_amount)).toBe(10);
+  });
+
+  it("a queued delete takes the invoice out, and the balance with it", () => {
+    const rows = applyQueuedInvoiceWrites([serverInvoice()], [], [write("invoice_delete", { id: "i1" })]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("a queued voucher edit changes the amount, and a queued delete removes the row", () => {
+    const pay = {
+      id: "p1",
+      party_type: "customer",
+      party_id: "c1",
+      party_name: "عميل",
+      amount: 100,
+      notes: null,
+      method: null,
+      reference: null,
+      created_at: "2026-12-08T08:00:00.000Z",
+    } as unknown as Payment;
+    const edited = applyQueuedPaymentWrites([pay], [write("payment_update", { id: "p1", patch: { amount: 30 } })]);
+    expect(Number(edited[0]?.amount)).toBe(30);
+    const gone = applyQueuedPaymentWrites([pay], [write("payment_delete", { id: "p1" })]);
+    expect(gone).toHaveLength(0);
+  });
+
+  it("a queued invoice is counted once, not twice", () => {
+    const rows = applyQueuedInvoiceWrites([serverInvoice()], [q("credit_sale", 50, 0, 1)], []);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => Number(r.total) === 50)).toHaveLength(1);
   });
 });
