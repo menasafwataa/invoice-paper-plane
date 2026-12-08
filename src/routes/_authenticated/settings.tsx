@@ -45,7 +45,7 @@ import {
 } from "@/lib/data";
 import { queueSettings, settleSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
-import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import {
   getLogoSize,
   getPaper,
@@ -85,6 +85,7 @@ const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
@@ -139,6 +140,13 @@ const SECTIONS = [
     sub: "اللغة والمظهر والعملة",
     icon: SlidersHorizontal,
     tile: "bg-tile-1",
+  },
+  {
+    key: "account",
+    title: "حسابك",
+    sub: "اربط بريدك عشان بياناتك ما تضيعش",
+    icon: UserCog,
+    tile: "bg-tile-2",
   },
   {
     key: "company",
@@ -441,6 +449,43 @@ function SettingsPage() {
     }
   };
 
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  /**
+   * ربط بريد بالحساب اللي على الجهاز. الحساب بيفضل هو هو (نفس الشركة ونفس الفواتير) وبس بيتضاف له
+   * بريد يقدر يدخل بيه من أي موبايل. سوبابيز بيبعت لينك تأكيد، والبريد ما بيتأكدش غير لما المستخدم
+   * يضغط عليه.
+   */
+  const attachContact = async () => {
+    const email = accountEmail.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      toast.error(t("اكتب بريد إلكتروني صحيح"));
+      return;
+    }
+    const password = accountPassword.trim();
+    if (password && password.length < 6) {
+      toast.error(t("كلمة السر لازم 6 حروف على الأقل"));
+      return;
+    }
+    if (!isOnline()) {
+      toast.error(t(NEEDS_CONNECTION));
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser(password ? { email, password } : { email });
+      if (error) throw error;
+      toast.success(t("بعتنالك لينك تأكيد على البريد. اضغط عليه وبياناتك تبقى مربوطة بحسابك."));
+      setAccountEmail("");
+      setAccountPassword("");
+    } catch {
+      toast.error(t("تعذر ربط البريد. جرّب تاني."));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
   const current = SECTIONS.find((x) => x.key === sec);
   return (
     <div>
@@ -567,6 +612,53 @@ function SettingsPage() {
           </Section>
         )}
 
+        {sec === "account" && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-card p-3 text-sm">
+              <p className="font-bold">{t("الحساب الحالي")}</p>
+              <p className="mt-1 text-muted-foreground" dir="ltr">
+                {user.email || user.phone || t("حساب على الجهاز ده بس")}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("الحساب اللي على الجهاز ده بيتفتح من الجهاز ده بس. لو مسحت البرنامج أو غيّرت الموبايل، اربط بريد (أو رقم) هنا الأول عشان ترجع لشغلك.")}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-3">
+              <p className="font-bold">{t("اربط بريد إلكتروني")}</p>
+              <Label className="mt-2" htmlFor="account-email">
+                {t("البريد الإلكتروني")}
+              </Label>
+              <Input
+                id="account-email"
+                type="email"
+                dir="ltr"
+                inputMode="email"
+                autoComplete="email"
+                value={accountEmail}
+                onChange={(e) => setAccountEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+              <Label className="mt-3" htmlFor="account-password">
+                {t("كلمة سر (اختياري)")}
+              </Label>
+              <Input
+                id="account-password"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                value={accountPassword}
+                onChange={(e) => setAccountPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+              <Button className="mt-3 w-full" disabled={accountBusy} onClick={() => void attachContact()}>
+                {accountBusy ? t("جاري الربط…") : t("اربط الحساب")}
+              </Button>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("هنبعتلك لينك تأكيد على البريد. بياناتك وفواتيرك بتفضل زي ما هي، وما بيتعملش حساب جديد.")}
+              </p>
+            </div>
+          </div>
+        )}
         {sec === "company" && (
           <>
             <Section
