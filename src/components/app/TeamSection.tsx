@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
 import { Copy, RefreshCw, Users } from "lucide-react";
-import { ensureJoinCodes, joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { ensureJoinCodes, joinCompany, regenerateJoinCodes, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
+import { applyTeamPending, usePendingWrites } from "@/lib/pending";
 import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
@@ -18,7 +19,11 @@ const ROLE_LABEL: Record<MemberRole, string> = { owner: "المالك", manager:
 /** Company name, role, join codes and team members. Admin actions show for owner/manager only. */
 export function TeamSection() {
   // Quiet if the team tables are not installed yet (older database) or while loading.
-  const { data } = useQuery(teamQuery());
+  const { data: server } = useQuery(teamQuery());
+  const writes = usePendingWrites();
+  // What was changed here shows here at once: a removed member is gone, a new name is written, a new
+  // role is read — even with no connection.
+  const data = useMemo(() => (server ? applyTeamPending(server, writes) : server), [server, writes]);
   if (!data) return null;
   return <TeamBody data={data} />;
 }
@@ -43,6 +48,20 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       toast.success(ok);
       if (afterAll) await qc.invalidateQueries();
       else await refresh();
+    } catch (e) {
+      toast.error((e as Error)?.message || t("تعذر تنفيذ العملية"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // A change made on the device: it reads done here now, and the queue sends it in the background.
+  const runQueued = async (w: Parameters<typeof writeOrQueue>[0], ok: string) => {
+    setBusy(true);
+    try {
+      const how = await writeOrQueue(w);
+      toast.success(how === "queued" ? t("{msg} — على الموبايل، هيتبعت لوحده", { msg: ok }) : ok);
+      await refresh();
     } catch (e) {
       toast.error((e as Error)?.message || t("تعذر تنفيذ العملية"));
     } finally {
@@ -94,7 +113,13 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       {isAdmin && company && (
         <div className="flex gap-2">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("اسم الشركة")} />
-          <Button variant="outline" disabled={busy || !name.trim() || name.trim() === company.name} onClick={() => run(() => renameCompany(company.id, name.trim()), t("تم الحفظ"))}>{t("حفظ")}</Button>
+          <Button
+            variant="outline"
+            disabled={busy || !name.trim() || name.trim() === company.name}
+            onClick={() => void runQueued({ op: "company_name", args: { companyId: company.id, name: name.trim() } }, t("تم الحفظ"))}
+          >
+            {t("حفظ")}
+          </Button>
         </div>
       )}
 
@@ -149,8 +174,8 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
               <span>{m.display_name || m.rep_code || m.user_id.slice(0, 6)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span></span>
               {isOwner && m.user_id !== me.user_id && (
                 <span className="flex gap-1">
-                  {m.role === "rep" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setMemberRole(m.user_id, "manager"), t("تمت الترقية"))}>{t("اجعله مديراً")}</Button>}
-                  {m.role === "manager" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => setMemberRole(m.user_id, "rep"), t("تم التعديل"))}>{t("اجعله مندوباً")}</Button>}
+                  {m.role === "rep" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "manager" } }, t("تمت الترقية"))}>{t("اجعله مديراً")}</Button>}
+                  {m.role === "manager" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "rep" } }, t("تم التعديل"))}>{t("اجعله مندوباً")}</Button>}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setToTransfer(m.user_id)}>{t("نقل الملكية")}</Button>
                   <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
                   <span className="flex w-full items-center gap-1">
@@ -177,7 +202,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
         </ul>
       )}
 
-      <ConfirmDialog open={!!toRemove} onOpenChange={(o) => !o && setToRemove(null)} title={t("إزالة عضو")} description={t("سيفقد العضو الوصول لبيانات الشركة.")} confirmLabel={t("إزالة")} onConfirm={() => toRemove && run(() => removeMember(toRemove), t("تمت الإزالة"))} />
+      <ConfirmDialog open={!!toRemove} onOpenChange={(o) => !o && setToRemove(null)} title={t("إزالة عضو")} description={t("سيفقد العضو الوصول لبيانات الشركة.")} confirmLabel={t("إزالة")} onConfirm={() => toRemove && void runQueued({ op: "member_remove", args: { userId: toRemove } }, t("تمت الإزالة"))} />
       <ConfirmDialog open={!!toTransfer} onOpenChange={(o) => !o && setToTransfer(null)} title={t("نقل الملكية")} description={t("ستصبح مديراً وينتقل دور المالك لهذا العضو. لا يمكنك التراجع بنفسك.")} confirmLabel={t("نقل")} onConfirm={() => toTransfer && run(() => transferOwnership(toTransfer), t("تم نقل الملكية"))} />
     </section>
   );

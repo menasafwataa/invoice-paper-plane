@@ -393,6 +393,35 @@ export function useOrdersWithPending(): Order[] {
   return useMemo(() => mergeOrders(data, pending, writes), [data, pending, writes]);
 }
 
+/**
+ * The team on screen: a member removed here is gone at once, a role changed here reads changed, and
+ * a company renamed here shows its new name — all before the server has heard any of it.
+ */
+export function applyTeamPending<
+  T extends { members: Array<{ user_id: string; role: string }>; company: { id: string; name: string } | null },
+>(team: T, writes: QueuedWrite[]): T {
+  if (writes.length === 0) return team;
+  const removed = new Set<string>();
+  const roles = new Map<string, string>();
+  let name: string | null = null;
+  let companyId: string | null = null;
+  for (const w of writes) {
+    if (w.op === "member_remove") removed.add(w.args.userId);
+    else if (w.op === "member_role") roles.set(w.args.userId, w.args.role);
+    else if (w.op === "company_name") {
+      name = w.args.name;
+      companyId = w.args.companyId;
+    }
+  }
+  if (!removed.size && !roles.size && name === null) return team;
+  const members = team.members
+    .filter((m) => !removed.has(m.user_id))
+    .map((m) => (roles.has(m.user_id) ? { ...m, role: roles.get(m.user_id) as typeof m.role } : m));
+  const company =
+    team.company && name !== null && team.company.id === companyId ? { ...team.company, name } : team.company;
+  return { ...team, members, company };
+}
+
 /** Quotations on the screen, minus the ones deleted on the device in this same tap. */
 export function useQuotationsWithPending(): Quotation[] {
   const { data } = useSuspenseQuery(quotationsQuery());

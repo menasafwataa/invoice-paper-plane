@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
+import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -250,5 +250,36 @@ describe("deleting on the device", () => {
     );
     expect(merged.map((o) => o.id)).toEqual(["o4", "o1", "o3"]);
     expect(merged[2]?.status).toBe("canceled");
+  });
+});
+
+describe("the team changed on the device", () => {
+  const w = (op: string, args: Record<string, unknown>) =>
+    ({ op, args, qid: "W1", clientId: "c1", createdAt: 1, attempts: 0 }) as unknown as QueuedWrite;
+  const team = () => ({
+    me: { user_id: "u1", role: "owner" },
+    members: [
+      { user_id: "u1", role: "owner" },
+      { user_id: "u2", role: "rep" },
+      { user_id: "u3", role: "rep" },
+    ],
+    company: { id: "co1", name: "الاسم القديم" },
+  });
+
+  it("drops a removed member, shows the new role and the new name before the server hears", () => {
+    const out = applyTeamPending(team(), [
+      w("member_remove", { userId: "u2" }),
+      w("member_role", { userId: "u3", role: "manager" }),
+      w("company_name", { companyId: "co1", name: "الاسم الجديد" }),
+    ]);
+    expect(out.members.map((m) => m.user_id)).toEqual(["u1", "u3"]);
+    expect(out.members[1]?.role).toBe("manager");
+    expect(out.company.name).toBe("الاسم الجديد");
+    expect(out.me.role).toBe("owner");
+  });
+
+  it("leaves the team alone when nothing is waiting", () => {
+    const before = team();
+    expect(applyTeamPending(before, [])).toBe(before);
   });
 });

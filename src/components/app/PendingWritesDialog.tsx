@@ -223,5 +223,11 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("حذف طلبية") };
     case "order_cancel":
       return { label: t("إلغاء طلبية") };
+    case "company_name":
+      return { label: `${t("اسم الشركة")} — ${w.args.name}` };
+    case "member_role":
+      return { label: t("تغيير دور عضو") };
+    case "member_remove":
+      return { label: t("إزالة عضو") };
   }
 }

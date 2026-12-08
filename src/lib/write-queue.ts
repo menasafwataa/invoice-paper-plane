@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
-  deleteQuotation, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
+  deleteQuotation, deleteRow, removeMember, renameCompany, saveCheque, saveExpense, savePayment, savePriceList, setMemberRole,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
@@ -54,6 +54,12 @@ export type WriteOp =
   | { op: "order_delete"; args: { id: string } }
   /** A recorded order cancelled on the device: it keeps its place in the list, without the work. */
   | { op: "order_cancel"; args: { id: string } }
+  /** The company's name, changed in a shop with no signal. */
+  | { op: "company_name"; args: { companyId: string; name: string } }
+  /** A member's role changed on the device. */
+  | { op: "member_role"; args: { userId: string; role: Parameters<typeof setMemberRole>[1] } }
+  /** A member removed on the device: the list drops him at once, the server hears later. */
+  | { op: "member_remove"; args: { userId: string } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   /** A cheque he took or wrote in a shop with no signal. */
@@ -232,6 +238,17 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     // Setting the same status again is the same state, so a replayed cancel changes nothing.
     case "order_cancel": return cancelOrder(w.args.id);
+    case "company_name": return renameCompany(w.args.companyId, w.args.name);
+    // Setting the same role again is the same state, so a replayed change moves nothing.
+    case "member_role": return setMemberRole(w.args.userId, w.args.role);
+    // Removing a member who is already gone (a replay) is the state we wanted.
+    case "member_remove":
+      try {
+        return await removeMember(w.args.userId);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
     case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
