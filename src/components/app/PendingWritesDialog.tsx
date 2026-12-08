@@ -229,5 +229,9 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("تغيير دور عضو") };
     case "member_remove":
       return { label: t("إزالة عضو") };
+    case "logo":
+      return { label: t("شعار الشركة") };
+    case "logo_remove":
+      return { label: t("شيل الشعار") };
   }
 }
