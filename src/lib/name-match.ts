@@ -22,3 +22,19 @@ export function uniqueByName<T extends { name: string }>(items: T[], typed: stri
   const hits = items.filter((p) => nameKey(p.name) === key);
   return hits.length === 1 ? hits[0] : undefined;
 }
+
+/**
+ * Names that belong to more than one item. Two rows that read the same to a person - spacing, hamza
+ * forms, ة/ه, ى/ي - are one item to him, and a picker that shows both without a word looks broken.
+ * The picker keeps both (each row has its own stock and cost) but marks them, so a real duplicate is
+ * seen and merged instead of being hidden.
+ */
+export function duplicateNameKeys<T extends { name: string }>(items: T[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const it of items) {
+    const key = nameKey(it.name);
+    if (!key) continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, n]) => n > 1).map(([k]) => k));
+}

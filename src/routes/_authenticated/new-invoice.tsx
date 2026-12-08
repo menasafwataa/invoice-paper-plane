@@ -29,7 +29,7 @@ import {
 import { enqueueInvoice, enqueueInvoiceUpdate, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
-import { nameKey, uniqueByName } from "@/lib/name-match";
+import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
 import { rememberInvoice } from "@/lib/invoice-cache";
 import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
 import {
@@ -974,6 +974,9 @@ function NewInvoice() {
   const exact = parties.find((p) => p.name.toLowerCase() === q);
 
   const ps = productSearch.trim().toLowerCase();
+  // Two rows with the same name read as one item to him. The list keeps both - each has its own
+  // stock and cost - and marks them so the duplicate is seen and merged, not silently picked.
+  const duplicatedNames = useMemo(() => duplicateNameKeys(products), [products]);
   const productMatches = ps
     ? products
         .filter(
@@ -2311,6 +2314,9 @@ function NewInvoice() {
                     <p className="text-sm font-semibold">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {t("متوفر:")} {formatStockQty(p)} {t("• سعر:")} {formatMoney(priceFor(p))}
+                      {duplicatedNames.has(nameKey(p.name)) && (
+                        <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
+                      )}
                     </p>
                   </button>
                 </li>
