@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { logoScale, textScale } from "@/lib/print-settings";
 import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
 import { paginate } from "./pdf-pages";
+import { readLogos, saveLogo } from "./logo-store";
 
 /** Public URL of the company logo (the branding bucket is public). */
 export function logoPublicUrl(path: string | null | undefined): string | null {
@@ -30,6 +31,21 @@ export function logoPublicUrl(path: string | null | undefined): string | null {
  */
 const logoBytes = new Map<string, string>();
 
+/** Reads the logo the phone already holds into memory, so a print needs no network at all. */
+export async function hydrateLogoCache(): Promise<void> {
+  try {
+    for (const row of await readLogos()) logoBytes.set(row.url, row.dataUrl);
+  } catch {
+    // A phone that cannot read its own storage prints the logo the way it did before.
+  }
+}
+
+/** Keeps the bytes on the device from now on: memory for this run, storage for the next one. */
+function keepLogo(url: string, dataUrl: string): void {
+  logoBytes.set(url, dataUrl);
+  void saveLogo(url, dataUrl).catch(() => undefined);
+}
+
 export async function warmLogo(path: string | null | undefined): Promise<void> {
   const url = logoPublicUrl(path);
   if (!url || url.startsWith("data:") || logoBytes.has(url)) return;
@@ -45,11 +61,48 @@ export async function warmLogo(path: string | null | undefined): Promise<void> {
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
       });
-      logoBytes.set(url, dataUrl);
+      keepLogo(url, dataUrl);
       return;
     } catch {
       // No bytes this time: the plain URL still goes into the page and the capture tries again.
     }
+  }
+}
+
+/**
+ * The logo the moment it is chosen: the bytes are in the app's hands already, so they are kept right
+ * away instead of being fetched again later. The print then carries the logo even if the phone never
+ * sees the network again.
+ */
+export async function rememberLogoFile(path: string | null | undefined, file: File): Promise<void> {
+  const url = logoPublicUrl(path);
+  if (!url) return;
+  try {
+    keepLogo(url, await shrinkToDataUrl(file, 512));
+  } catch {
+    // A phone that cannot read the picture still uploaded it; the print falls back to fetching it.
+  }
+}
+
+/** A logo is printed at 40-64px high, so the bytes kept for printing are cut down to that size. */
+async function shrinkToDataUrl(file: File, maxWidth: number): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, maxWidth / Math.max(1, bitmap.width));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    // White behind it: a logo with a transparent background must not print as a black box.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap.close?.();
   }
 }
 
@@ -971,7 +1024,14 @@ async function inlineImages(root: HTMLElement): Promise<void> {
         img.src = dataUrl;
         await img.decode?.().catch(() => undefined);
       } catch {
-        img.remove();
+        // The network did not give us the picture; the bytes kept on the phone still print it.
+        const kept = logoBytes.get(src);
+        if (kept) {
+          img.src = kept;
+          await img.decode?.().catch(() => undefined);
+        } else {
+          img.remove();
+        }
       }
     }),
   );

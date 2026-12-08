@@ -71,7 +71,7 @@ import { hashPin } from "@/lib/pin";
 import { clearOfflineMirror } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
-import { openWhatsapp } from "@/lib/share";
+import { openWhatsapp, rememberLogoFile } from "@/lib/share";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
 import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
@@ -610,7 +610,11 @@ function SettingsPage() {
                     if (!f) return;
                     setLogoBusy(true);
                     try {
-                      setLogoPath(await uploadLogo(user.id, f));
+                      const uploaded = await uploadLogo(user.id, f);
+                      // Keep the picture itself on the phone now, so every later print (thermal
+                      // included, offline included) carries it without asking the network again.
+                      await rememberLogoFile(uploaded, f);
+                      setLogoPath(uploaded);
                       toast.success(t("تم رفع الشعار — احفظ الإعدادات"));
                     } catch (e) {
                       toast.error(
