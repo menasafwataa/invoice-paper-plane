@@ -29,6 +29,11 @@ export interface QueuedInvoice {
   extraPayment?: QueuedPayment;
   /** The invoice itself already reached the server; only the extra payment is left to send. */
   invoiceSent?: boolean;
+  /**
+   * The order this invoice was made from. The order is marked invoiced when the invoice lands, so a
+   * sale made with no signal cannot be invoiced a second time from the same order.
+   */
+  orderId?: string;
 }
 
 export interface QueuedPayment {
@@ -70,7 +75,7 @@ function write(userId: string, q: QueuedInvoice[]) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
 }
 
-export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string): QueuedInvoice {
+export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string, orderId?: string): QueuedInvoice {
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -79,6 +84,7 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     items,
     attempts: 0,
     ...(extraPayment ? { extraPayment } : {}),
+    ...(orderId ? { orderId } : {}),
   };
   write(userId, [...readQueue(userId), entry]);
   return entry;

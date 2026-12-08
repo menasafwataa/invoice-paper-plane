@@ -56,6 +56,33 @@ export function applyPendingStock(products: Product[], pending: PendingInvoice[]
   return products.map((p) => (delta.has(p.id) ? { ...p, qty: Number(p.qty) + (delta.get(p.id) ?? 0) } : p));
 }
 
+/**
+ * The orders whose invoice is still on the device. Converting one of them again would make a second
+ * invoice for the same sale, so the orders screen holds them until the queue sends them.
+ */
+export function usePendingOrderIds(): Set<string> {
+  const [uid, setUid] = useState<string | null>(null);
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () =>
+      setIds(readQueue(uid).filter((q) => !!q.orderId && !q.invoiceSent).map((q) => q.orderId as string));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return useMemo(() => new Set(ids), [ids]);
+}
+
 /** The queued invoices of the signed-in user; updates when the queue changes. */
 export function usePendingInvoices(): PendingInvoice[] {
   const [uid, setUid] = useState<string | null>(null);
