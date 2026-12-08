@@ -17,7 +17,7 @@ describe("an invoice just saved on the phone opens on the phone", () => {
   it("puts its lines with it, so the paper is never a total with no items", () => {
     const seed = SAVE.slice(SAVE.indexOf('qc.setQueryData(["invoice", inv.id]'));
     expect(seed.slice(0, 200)).toContain("invoice_items: savedLines");
-    expect(SAVE).toContain("const savedLines = items.map((it) => ({");
+    expect(SAVE).toContain("const savedLines = savedItems.map((it) => ({");
   });
 
   it("does it before the screen moves to the invoice", () => {

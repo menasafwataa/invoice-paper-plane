@@ -1686,7 +1686,9 @@ function NewInvoice() {
       toast.error(t("الكمية يجب أن تكون أكبر من صفر"));
       return;
     }
-    if (items.some((it) => !(it.price > 0))) {
+    // A free line the promotion added by itself is not a price he forgot to type: asking about it
+    // on every invoice with a bonus made him confirm something he never chose.
+    if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
       if (!window.confirm(t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"))) return;
     }
     if (isSale || type === "purchase_return") {
@@ -1804,6 +1806,17 @@ function NewInvoice() {
         navigate({ to: "/quotations" });
         return;
       }
+      // The cost every line goes out with, frozen now. The server snapshots the item's card cost when
+      // the line lands, but a queued invoice can land hours later, after a purchase moved the price,
+      // and the copy on the device needs the cost to show the profit straight away — a free bonus
+      // line costs exactly what a sold one does. A line that already carries its cost (an edit, a
+      // return) keeps it. A purchase is not frozen: its cost is the price he is paying.
+      const savedItems = isSale
+        ? items.map((it) => ({
+            ...it,
+            unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+          }))
+        : items;
       const methodLabel =
         isSale && method !== "cash" && method !== "credit"
           ? t("طريقة التحصيل: {label}", {
@@ -1871,11 +1884,11 @@ function NewInvoice() {
         // screens show the edited figures now, so the receipt he prints matches what he saved.
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now(), editedParts);
+          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts);
           const merged = {
             ...editing,
             ...payload,
-            invoice_items: items.map((it) => ({
+            invoice_items: savedItems.map((it) => ({
               ...it,
               total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
             })),
@@ -1906,7 +1919,7 @@ function NewInvoice() {
                       : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
                 }
               : undefined;
-          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          enqueueInvoice(uid, payload, savedItems, Date.now(), extra, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
@@ -1940,14 +1953,14 @@ function NewInvoice() {
         (number ? ` — ${t("فاتورة")} ${invoiceNo(number)}` : "");
       lastAttempt.current = editing
         ? null
-        : { payload, items, extra: oldBalancePayment ?? undefined };
+        : { payload, items: savedItems, extra: oldBalancePayment ?? undefined };
       // A new invoice is on the device BEFORE the request leaves: if the app is killed while the
       // request is in the air, or the answer never comes back, the sale is still here and goes out
       // again under the same key (the server returns the same invoice, never a second one).
       if (!editing) {
         queuedUid = await currentUserId();
         if (queuedUid) {
-          enqueueInvoice(queuedUid, payload, items, Date.now(), oldBalancePayment ?? undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          enqueueInvoice(queuedUid, payload, savedItems, Date.now(), oldBalancePayment ?? undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
           // The sale is on the device: that IS the save. The screen closes now and the send goes out
           // in the background (the queue sends it, retries it, and tells him when it has landed), so
           // nothing here waits on the network. The same key makes a repeat harmless.
@@ -1965,10 +1978,10 @@ function NewInvoice() {
       }
       // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
-      if (editing) editAttempt.current = { payload, items };
+      if (editing) editAttempt.current = { payload, items: savedItems };
       const inv = editing
-        ? await withSaveDeadline(updateInvoice(editing.id, payload, items))
-        : await withSaveDeadline(saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment));
+        ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
+        : await withSaveDeadline(saveInvoiceOnce(payload, savedItems, saveKey.current, oldBalancePayment));
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
         removeQueued(queuedUid, saveKey.current);
@@ -1999,7 +2012,7 @@ function NewInvoice() {
       // key, and without it a just-created invoice asks the server for its own lines and dies on a
       // connection that is not there — the invoice he made a second ago, refusing to open.
       // The lines go with it: a header with a total and no items prints as a real, empty invoice.
-      const savedLines = items.map((it) => ({
+      const savedLines = savedItems.map((it) => ({
         ...it,
         total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
       }));
