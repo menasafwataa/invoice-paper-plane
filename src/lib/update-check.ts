@@ -1,38 +1,59 @@
 /**
- * "Is there a newer copy of the app?" — asked of the public releases page, never of a server of ours.
+ * "Is there a newer copy of the app?" — asked in two ways, because the app arrives in two ways.
  *
- * The build stamps its own time into the bundle (VITE_BUILD_TIME, set by android-apk/build.sh). The
- * download page is one release whose APK is replaced on every build, and replacing an asset does not
- * move the release's publish date, so the release notes carry the build stamp itself
- * ("build: 2026-12-04T14:11:28Z", written by android-apk/publish-release.py). That line is what this
- * copy compares against, and a release that declares no build says nothing at all: its publish date
- * is the day the release was first made, which is not a build time.
+ * In the APK the newer copy is a build published on the public download page, and the answer comes
+ * from GitHub, never from a server of ours. The build stamps its own time into the bundle
+ * (VITE_BUILD_TIME, set by android-apk/build.sh), the release notes carry the build the release holds
+ * ("build: 2026-12-04T14:11:28Z", written by android-apk/publish-release.py), and a release that
+ * declares no build says nothing at all.
  *
- * Publishing is the whole act: no version number to bump, no list to maintain.
+ * In the browser there is nothing to install: a publish re-hashes every file, so the name of the
+ * script that boots the app changes on every deploy. This copy knows its own script's name, asks the
+ * site for the page it is serving now, and reads the name in it. A different name is a newer copy
+ * already live, and a reload is the whole update.
  *
- * It asks on every launch, because a rep who is a version behind should be told every time until he
- * updates. "Later" silences it for that session only (sessionStorage dies with the app), so the next
- * launch asks again. The check runs after the first paint and never blocks the screen, and nothing
- * here speaks when there is no connection: an update check that fails is not news.
+ * Neither check blocks anything, and neither speaks when there is no connection: an update check that
+ * fails is not news. "Later" silences it for that session only (sessionStorage dies with the app), so
+ * the next launch asks again.
  */
 
+import { isNativeApp } from "./native-bridge";
+
 const REPO = "menasafwataa/Almandoub-app";
-const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const LIST_API = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
 const DISMISS_KEY = "update-dismissed:session";
 /** The runner's clock and GitHub's are not the same clock. A few minutes either way is not a release. */
 const GRACE_MS = 10 * 60 * 1000;
 const FETCH_WAIT_MS = 8000;
+const PAGE_WAIT_MS = 6000;
+
+/** How the newer copy arrives: an installed file, or a reload. */
+export type UpdateChannel = "app" | "web";
 
 export interface UpdateInfo {
   tag: string;
   name: string;
   url: string;
   /**
-   * The build the release declares, as an ISO instant. It is what "newer" is measured by, and what a
-   * dismissal is remembered against: a release tag never changes (the download page is one release
-   * forever), so remembering a dismissal by tag would silence every update after the first "later".
+   * What "newer" was measured by: the build instant a release declares, or the name of the script
+   * that boots the newer page. It is also what a dismissal is remembered against, because a release
+   * tag never changes while its build does.
    */
   build: string;
+  channel: UpdateChannel;
+  /** The Android version code the release tag carries (vc11-release → 11), when it carries one. */
+  versionCode?: number;
+}
+
+interface Release {
+  tag_name?: string;
+  name?: string;
+  html_url?: string;
+  published_at?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  body?: string;
+  assets?: Array<{ name?: string; browser_download_url?: string }>;
 }
 
 /** When this copy of the app was built, or NaN for a build that did not say. */
@@ -69,38 +90,72 @@ export function declaredBuild(notes: string | undefined | null): number {
   return stamp ? Date.parse(stamp) : NaN;
 }
 
-/** The release as GitHub describes it, or null when it cannot be read. Never throws. */
-async function fetchLatest(): Promise<UpdateInfo | null> {
+/** The version code a release tag carries (`vc11-release` → 11), or -1 for a tag that carries none. */
+export function versionCodeOf(tag: string | undefined): number {
+  const match = /^vc(\d+)/i.exec(tag ?? "");
+  return match?.[1] ? Number(match[1]) : -1;
+}
+
+/** The APK a release offers, or its page when it offers no file this app can install. */
+function apkUrl(release: Release): string | null {
+  const apk = (release.assets ?? []).find((asset) =>
+    (asset.name ?? "").toLowerCase().endsWith(".apk"),
+  );
+  return apk?.browser_download_url ?? release.html_url ?? null;
+}
+
+/**
+ * The newest release that can answer the question, or null.
+ *
+ * Newest by the build the release declares, because that is the question being asked: is there a copy
+ * newer than the one running here. The version code is only a tie-break, and the order GitHub returns
+ * them is no guide at all — every release on the download page was created in the same second (one
+ * script made them all), so "the latest release" is decided by a tie-break nobody promises to keep,
+ * and a release whose APK was replaced is not the newest release even though its build is the newest
+ * build. A release that does not say which build it holds cannot answer at all, and is skipped rather
+ * than guessed at.
+ */
+export function newestRelease(list: Release[]): Release | null {
+  const usable = list.filter(
+    (release) =>
+      release &&
+      !release.draft &&
+      !release.prerelease &&
+      !Number.isNaN(declaredBuild(release.body)) &&
+      Boolean(apkUrl(release)),
+  );
+  if (usable.length === 0) return null;
+  const built = (release: Release) => declaredBuild(release.body);
+  const newest = usable.sort(
+    (a, b) => built(b) - built(a) || versionCodeOf(b.tag_name) - versionCodeOf(a.tag_name),
+  )[0];
+  return newest ?? null;
+}
+
+/** The newest release on the download page as an answer, or null when it cannot be read. Never throws. */
+async function fetchNewest(): Promise<UpdateInfo | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FETCH_WAIT_MS);
   try {
-    const res = await fetch(API, { signal: stop.signal, headers: { Accept: "application/vnd.github+json" } });
+    const res = await fetch(LIST_API, {
+      signal: stop.signal,
+      headers: { Accept: "application/vnd.github+json" },
+    });
     if (!res.ok) return null;
-    const body = (await res.json()) as {
-      tag_name?: string;
-      name?: string;
-      html_url?: string;
-      published_at?: string;
-      draft?: boolean;
-      prerelease?: boolean;
-      body?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string }>;
-    };
-    if (!body || body.draft || body.prerelease) return null;
-    const apk = (body.assets ?? []).find((a) => (a.name ?? "").toLowerCase().endsWith(".apk"));
-    const url = apk?.browser_download_url ?? body.html_url;
-    if (!url) return null;
-    const declared = declaredBuild(body.body);
-    // A release that does not say which build it is says nothing. Its publish date is not a build
-    // time: it is the day the release was first made and it does not move when the APK is replaced,
-    // so reading it here is at best useless and at worst a "there is an update" for a phone that is
-    // already on the newest copy.
-    if (Number.isNaN(declared)) return null;
+    const body = (await res.json()) as Release | Release[];
+    const release = newestRelease(Array.isArray(body) ? body : [body]);
+    if (!release) return null;
+    const url = apkUrl(release);
+    const declared = declaredBuild(release.body);
+    if (!url || Number.isNaN(declared)) return null;
+    const versionCode = versionCodeOf(release.tag_name);
     return {
-      tag: body.tag_name ?? "",
-      name: body.name || body.tag_name || "",
+      tag: release.tag_name ?? "",
+      name: release.name || release.tag_name || "",
       url,
       build: new Date(declared).toISOString(),
+      channel: "app",
+      ...(versionCode >= 0 ? { versionCode } : {}),
     };
   } catch {
     return null;
@@ -110,8 +165,8 @@ async function fetchLatest(): Promise<UpdateInfo | null> {
 }
 
 /**
- * A newer release than this copy, or null. Silent by construction: no connection, no build stamp,
- * a refused request and an up-to-date app all answer the same way.
+ * A newer build on the download page than this copy, or null. Silent by construction: no connection,
+ * no build stamp, a refused request and an up-to-date app all answer the same way.
  */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
@@ -121,11 +176,78 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
 
   // Asked every launch, never remembered between them: a phone that is a version behind is told so
   // each time it opens until it updates.
-  const latest = await fetchLatest();
+  const latest = await fetchNewest();
   if (!latest) return null;
 
   const published = Date.parse(latest.build);
   if (Number.isNaN(published) || published <= built + GRACE_MS) return null;
   if (dismissedBuild() === latest.build) return null;
   return latest;
+}
+
+/** The script that boots the copy on this screen, or null. Its name changes on every publish. */
+export function runningEntry(
+  doc: Document | undefined = typeof document === "undefined" ? undefined : document,
+): string | null {
+  const src = doc?.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute("src");
+  return src ? src : null;
+}
+
+/**
+ * Just the hashed file name. The same file is written "/assets/index-abc.js" in one place and with the
+ * whole host in front in another; comparing those two strings would announce an update on every check.
+ */
+function entryFile(src: string): string {
+  return src.split("/").pop() ?? src;
+}
+
+/** The same script name, read out of the page a server just sent. */
+export function entryInHtml(html: string): string | null {
+  if (typeof DOMParser !== "undefined") {
+    try {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const src = doc.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute("src");
+      if (src) return src;
+    } catch {
+      /* fall through to the plain search below */
+    }
+  }
+  const match = /<script[^>]*\bsrc="([^"]*\/assets\/[^"]+\.js)"/i.exec(html);
+  return match?.[1] ?? null;
+}
+
+/**
+ * A newer build already live on this site, or null.
+ *
+ * The page is asked for with a marker the service worker lets straight through to the network
+ * (public/sw.js): a cached copy would answer with the build that is already running, which is the one
+ * answer that is always wrong here.
+ */
+export async function checkWebBuild(): Promise<UpdateInfo | null> {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return null;
+  if (isNativeApp()) return null;
+  if (!navigator.onLine) return null;
+  const mine = runningEntry();
+  // A page that cannot say which build it is cannot be told it is old.
+  if (!mine) return null;
+
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), PAGE_WAIT_MS);
+  try {
+    const res = await fetch(`${window.location.origin}/?update=${Date.now()}`, {
+      signal: stop.signal,
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { Accept: "text/html" },
+    });
+    if (!res.ok) return null;
+    const served = entryInHtml(await res.text());
+    if (!served || entryFile(served) === entryFile(mine)) return null;
+    if (dismissedBuild() === served) return null;
+    return { tag: "", name: "", url: window.location.href, build: served, channel: "web" };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }

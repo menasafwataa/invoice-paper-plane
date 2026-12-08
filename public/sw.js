@@ -27,7 +27,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== RUNTIME && k !== FONTS).map((k) => caches.delete(k)));
+      await Promise.all(
+        keys.filter((k) => k !== RUNTIME && k !== FONTS).map((k) => caches.delete(k)),
+      );
       await self.clients.claim();
     })(),
   );
@@ -73,7 +75,8 @@ async function precacheShell() {
   );
 }
 
-const isFont = (url) => url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
+const isFont = (url) =>
+  url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
@@ -88,6 +91,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
+
+  // The update check asks for the page itself to learn whether a new build is live. That answer has
+  // to be the network's, never a copy saved here, and it is not worth keeping.
+  if (url.searchParams.has("update")) return;
 
   if (req.mode === "navigate") {
     event.respondWith(networkFirstPage(req));

@@ -1,41 +1,126 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
 import { Download, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { openExternal } from "@/lib/native-bridge";
-import { checkForUpdate, dismissUpdate, type UpdateInfo } from "@/lib/update-check";
+import { isNativeApp, openExternal } from "@/lib/native-bridge";
+import { checkForUpdate, checkWebBuild, dismissUpdate, type UpdateInfo } from "@/lib/update-check";
 import { t } from "@/lib/i18n";
 
+/** The first look happens after the first paint: it must never stand between the rep and his invoices. */
+const FIRST_LOOK_MS = 3000;
+/** An app left open all day still hears about a publish; a phone that just opened does not ask twice. */
+const LOOK_AGAIN_MS = 15 * 60 * 1000;
+
 /**
- * "There is a newer copy" — a modal that waits for him, and only for him.
+ * Screens a reload cannot cost him anything on: lists and reports, where nothing is half-typed.
  *
- * This screen used to be a dialog that closed itself: it lost focus, or he touched the page behind it,
- * and it was gone before his finger reached the button. Nothing here closes on its own. No timer, no
- * outside tap, no Escape, no redraw: it stays in front of the app until he taps "نزّل التحديث" or
- * "لاحقاً", and those are the only two ways out.
+ * This is an allow list on purpose. A screen that is not named here keeps the notice and waits for
+ * him, because the one thing this app may never do is throw away an invoice he was typing.
+ */
+const SAFE_SCREENS = [
+  "/",
+  "/invoices",
+  "/parties",
+  "/products",
+  "/orders",
+  "/reports",
+  "/notifications",
+  "/activity",
+  "/profits",
+  "/inventory",
+  "/visits",
+  "/expenses",
+  "/accounts",
+  "/price-lists",
+  "/quotations",
+  "/pricing",
+  "/warehouses",
+  "/custody",
+  "/install-stats",
+  "/item-search",
+  "/profit-rank",
+  "/product-movement",
+  "/uncosted",
+  "/activation-requests",
+];
+
+/** Nothing to lose: a list screen, nothing open on top of it. */
+export function safeToReload(
+  pathname: string,
+  doc: Document | undefined = typeof document === "undefined" ? undefined : document,
+): boolean {
+  if (doc?.querySelector('[role="dialog"][data-state="open"]')) return false;
+  return SAFE_SCREENS.some((screen) =>
+    screen === "/" ? pathname === "/" : pathname === screen || pathname.startsWith(`${screen}/`),
+  );
+}
+
+/**
+ * "There is a newer copy" — said differently in the two ways the app arrives.
  *
- * "لاحقاً" is remembered for this session only (sessionStorage): the next launch asks again, because a
- * phone that is a version behind should keep hearing it until it updates.
+ * In the browser the newer copy is already live on the site and there is nothing to install, so this
+ * is a thin bar, not a dialog, and it usually needs no tap at all: the page reloads itself the moment
+ * he leaves it (switching to WhatsApp, locking the phone) while he is on a list screen. He comes back
+ * to the new build and never saw anything happen. If he stays on a screen where he is typing, the bar
+ * waits instead — a reload there would throw away his invoice, which is the one thing this app may
+ * never do — and it applies itself the next time he leaves the app from a list screen.
  *
- * The check itself runs after the first paint: it must never stand between the rep and his invoices,
- * and with no connection there is simply nothing to say.
+ * In the APK a newer copy is a file that has to be installed, so it is the dialog it has always been:
+ * it waits for him and opens the download page, because Android cannot install it without him.
+ *
+ * Either way "لاحقاً" is remembered for this session only (sessionStorage), so the next launch asks
+ * again: a phone that is a version behind should keep hearing it until it updates.
  */
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const shown = useRef<string | null>(null);
+  const open = useRef<UpdateInfo | null>(null);
+  open.current = update;
+  const { pathname } = useLocation();
+  const here = useRef(pathname);
+  here.current = pathname;
 
   useEffect(() => {
     let alive = true;
-    const timer = setTimeout(() => {
-      void checkForUpdate()
-        .then((found) => {
-          if (alive && found) setUpdate(found);
-        })
-        .catch(() => undefined);
-    }, 3000);
+    const look = async () => {
+      const found = await (isNativeApp() ? checkForUpdate() : checkWebBuild());
+      if (!alive || !found || shown.current === found.build) return;
+      shown.current = found.build;
+      setUpdate(found);
+    };
+    const first = setTimeout(() => {
+      if (alive) void look().catch(() => undefined);
+    }, FIRST_LOOK_MS);
+    const again = setInterval(() => {
+      if (alive && !open.current) void look().catch(() => undefined);
+    }, LOOK_AGAIN_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && alive && !open.current)
+        void look().catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      clearTimeout(timer);
+      clearTimeout(first);
+      clearInterval(again);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
+
+  // The zero-tap path: he is not looking at the page, and there is nothing on it to lose.
+  useEffect(() => {
+    if (!update || update.channel !== "web") return;
+    const apply = () => {
+      if (!document.hidden) return;
+      if (!safeToReload(here.current)) return;
+      dismissUpdate(update.build);
+      window.location.reload();
+    };
+    // Already away when the newer build was noticed: apply it now, not at the next hide.
+    apply();
+    document.addEventListener("visibilitychange", apply);
+    return () => document.removeEventListener("visibilitychange", apply);
+  }, [update]);
 
   if (!update) return null;
 
@@ -43,6 +128,19 @@ export function UpdatePrompt() {
     dismissUpdate(update.build);
     setUpdate(null);
   };
+
+  if (update.channel === "web") {
+    // No button on purpose: the page updates itself. This line is only here for the case where the
+    // reload has to wait for him, and it says so rather than asking him for anything.
+    return (
+      <div
+        role="status"
+        className="mb-1 rounded-md bg-info/10 px-3 py-1.5 text-center text-xs font-semibold text-info"
+      >
+        {t("نزلت نسخة أحدث من البرنامج — هتتطبق لوحدها أول ما تسيب الشاشة")}
+      </div>
+    );
+  }
 
   const install = () => {
     openExternal(update.url);
@@ -77,7 +175,9 @@ export function UpdatePrompt() {
         </div>
 
         <DialogDescription className="text-start text-[15px] leading-7 text-muted-foreground text-pretty">
-          {t("نزلت نسخة أحدث من البرنامج (المندوب 1.0). نزّلها وثبتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.")}
+          {t(
+            "نزلت نسخة أحدث من البرنامج. نزّلها وثبتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.",
+          )}
         </DialogDescription>
 
         <div className="flex flex-col gap-2 pt-1">
