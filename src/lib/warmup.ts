@@ -23,6 +23,7 @@ import {
   visitsQuery,
   warehousesQuery,
   warmLinesMirror,
+  priceListPricesQuery,
 } from "./data";
 import type { OfflineKey } from "./offline-cache";
 import { isNotLoaded, servedCopiesSnapshot } from "./offline-cache";
@@ -100,6 +101,8 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "targets", label: "التارجت", ensure: (qc) => qc.ensureQueryData(targetsQuery()) },
   { key: "advances", label: "العهدة", ensure: (qc) => qc.ensureQueryData(advancesQuery()) },
   { key: "notifications", label: "التنبيهات", ensure: (qc) => qc.ensureQueryData(notificationsQuery()) },
+  // A price list has to price a sale with no signal: the whole table is small and is kept once.
+  { key: "price_list_prices", label: "أسعار القوايم", ensure: (qc) => qc.ensureQueryData(priceListPricesQuery()) },
   { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
   { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
   // The last 90 days of invoices with their items, so an invoice opens offline without having been
