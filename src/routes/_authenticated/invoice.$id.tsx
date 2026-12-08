@@ -15,6 +15,8 @@ import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
+import { retryQueued } from "@/lib/offline-queue";
+import { storedUserId } from "@/lib/auth-session";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
@@ -422,9 +424,32 @@ function InvoiceDetail() {
       )}
 
       {isLocal && (
-        <p className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          {t("الفاتورة محفوظة على الجهاز وبتتبعت لوحدها. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}
-        </p>
+        <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p>{t("الفاتورة محفوظة على الجهاز وبتتبعت لوحدها. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}</p>
+          {/* A send that has not succeeded yet stays quiet here. Only one that stopped trying says
+              why, in his words, with the server's own text under it so it can be read out. */}
+          {localInvoice?.lastError && (
+            <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
+              <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
+                {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {localInvoice.lastError}
+              </p>
+              {localInvoice.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{localInvoice.lastErrorRaw}</p>}
+              {localInvoice.stuck && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    const uid = storedUserId();
+                    if (uid) retryQueued(uid, localInvoice.localId);
+                  }}
+                >
+                  {t("جرّب تاني")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       )}
       <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
         {!hasReturns && (

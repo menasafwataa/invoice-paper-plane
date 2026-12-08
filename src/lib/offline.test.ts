@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, parseQueue, readQueue } from "./offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, MAX_SEND_FAILURES, parseQueue, readQueue, retryQueued } from "./offline-queue";
 import { LINES_MIRROR_DAYS, purchasePricesFromDevice, warmLinesMirror } from "./data";
 import { readLinesMirror, saveLinesFromQuery, writeLinesMirror } from "./offline-cache";
 import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
@@ -25,17 +25,19 @@ describe("offline queue", () => {
     const order: number[] = [];
     const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
     expect(order).toEqual([1, 2]);
-    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, waiting: 0, repaired: 0, remaining: 0 });
+    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, waiting: 0, repaired: 0, stuck: 0, remaining: 0 });
   });
 
   it("keeps a failed entry with its error and continues", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     enqueueInvoice("u1", inv(2), [], 2000);
     const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
-    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, waiting: 0, repaired: 0, remaining: 1 });
+    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, waiting: 0, repaired: 0, stuck: 0, remaining: 1 });
     const left = readQueue("u1");
     expect(left[0]!.attempts).toBe(1);
     expect(left[0]!.lastError).toBe("فشل الإرسال — بيحاول تاني لوحده");
+    // The server's own words are kept beside the Arabic line, so a repeat can be read out.
+    expect(left[0]!.lastErrorRaw).toBe("rejected");
   });
 
   it("a lost connection is not a refusal: the invoice waits with nothing shown as wrong", async () => {
@@ -72,7 +74,7 @@ describe("offline queue", () => {
   it("does nothing while offline", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
-    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, waiting: 0, repaired: 0, remaining: 1 });
+    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, waiting: 0, repaired: 0, stuck: 0, remaining: 1 });
   });
 
   it("the purchase-price lookup reads the device copy instead of saying there are none", async () => {
@@ -117,6 +119,42 @@ describe("offline queue", () => {
     // Same window, same rows: nothing was claimed on an empty answer.
     expect(after?.fromIso).toBe(before?.fromIso);
     expect(after?.rows.length).toBe(1);
+  });
+
+  it("an invoice the server keeps refusing stops trying and waits for him", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const refuse = async () => {
+      throw new Error("new row violates row-level security policy");
+    };
+    let last = await flushQueue("u1", refuse, () => true);
+    for (let i = 1; i < MAX_SEND_FAILURES; i++) last = await flushQueue("u1", refuse, () => true);
+    expect(last.stuck).toBe(1);
+    const entry = readQueue("u1")[0]!;
+    expect(entry.stuck).toBe(true);
+    expect(entry.failures).toBe(MAX_SEND_FAILURES);
+    // The reason is his, and the server's own sentence is kept under it.
+    expect(entry.lastError).toBe("فشل الإرسال — بيحاول تاني لوحده");
+    expect(entry.lastErrorRaw).toContain("row-level security");
+    // A stuck invoice is not tried again behind his back.
+    const quiet = await flushQueue("u1", refuse, () => true);
+    expect(quiet).toMatchObject({ failed: 0, stuck: 0, remaining: 1 });
+  });
+
+  it("«جرّب تاني» puts a stuck invoice back in the queue with a clean slate", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const refuse = async () => {
+      throw new Error("boom");
+    };
+    for (let i = 0; i < MAX_SEND_FAILURES; i++) await flushQueue("u1", refuse, () => true);
+    expect(readQueue("u1")[0]!.stuck).toBe(true);
+    expect(retryQueued("u1", readQueue("u1")[0]!.localId)).toBe(true);
+    const after = readQueue("u1")[0]!;
+    expect(after.stuck).toBeUndefined();
+    expect(after.lastError).toBeUndefined();
+    expect(after.lastErrorRaw).toBeUndefined();
+    expect(after.failures).toBe(0);
+    const r = await flushQueue("u1", async () => undefined, () => true);
+    expect(r.sent).toBe(1);
   });
 
   it("ignores corrupt storage", () => {
