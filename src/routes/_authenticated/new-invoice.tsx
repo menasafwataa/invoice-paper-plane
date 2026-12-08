@@ -2695,7 +2695,9 @@ function NewInvoice() {
                   : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
               </Button>
             )}
-            {editing && collectible && (
+            {/* Hidden while a receipt is a separate row from the invoice's own paid amount: the same
+                money typed in «المدفوع» and recorded here would be counted twice. */}
+            {false && editing && collectible && (
               <div className="flex shrink-0 flex-col items-center gap-0.5">
                 <Button
                   size="icon"
