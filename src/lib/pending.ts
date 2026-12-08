@@ -494,6 +494,22 @@ export function applyPendingStops(products: Product[], stops: Map<string, string
   return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
 }
 
+/** Sale prices typed in bulk and still on the device: the list shows the new price at once. */
+export function pendingSalePrices(writes: QueuedWrite[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const w of writes) {
+    if (w.op !== "sale_prices") continue;
+    for (const [id, price] of Object.entries(w.args.prices)) m.set(id, Number(price));
+  }
+  return m;
+}
+
+/** The price on screen is the price that will be sent, not the one the server still has. */
+export function applyPendingSalePrices(products: Product[], prices: Map<string, number>): Product[] {
+  if (prices.size === 0) return products;
+  return products.map((p) => (prices.has(p.id) ? { ...p, sale_price: prices.get(p.id) as number } : p));
+}
+
 /** The queued item writes of the signed-in user; updates when the queue changes. */
 export function usePendingProducts(): PendingProduct[] {
   const writes = usePendingWrites();
@@ -505,7 +521,11 @@ export function useProductsWithPending(): Product[] {
   const pending = usePendingInvoices();
   const writes = usePendingWrites();
   return useMemo(
-    () => applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+    () =>
+      applyPendingSalePrices(
+        applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+        pendingSalePrices(writes),
+      ),
     [data, pending, writes],
   );
 }

@@ -5,8 +5,9 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Calculator } from "lucide-react";
-import { invoicesQuery, partiesQuery, productsQuery, settingsQuery, updateSalePrices } from "@/lib/data";
-import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { invoicesQuery, partiesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { useProductsWithPending } from "@/lib/pending";
+import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -33,7 +34,9 @@ export const Route = createFileRoute("/_authenticated/pricing")({
 });
 
 function Pricing() {
-  const { data: products } = useSuspenseQuery(productsQuery());
+  // Including the prices typed on the device and not sent yet: the screen never shows a price it
+  // has already replaced.
+  const products = useProductsWithPending();
   const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
@@ -50,13 +53,17 @@ function Pricing() {
   const saveAll = async () => {
     setSaving(true);
     const prices = Object.fromEntries(Object.entries(edits).map(([id, v]) => [id, v]));
-    const failed = await updateSalePrices(prices);
-    await qc.invalidateQueries({ queryKey: ["products"] });
-    setSaving(false);
-    if (failed) toast.error(!navigator.onLine ? t(NEEDS_CONNECTION) : t("تعذر حفظ بعض الأسعار"));
-    else {
+    try {
+      // On the device first: a price sheet is filled in a shop as often as not, and a price typed
+      // here must not be lost because the signal went.
+      const how = await writeOrQueue({ op: "sale_prices", args: { prices } });
       setEdits({});
-      toast.success(t("تم حفظ أسعار البيع"));
+      toast.success(how === "queued" ? t("الأسعار اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ أسعار البيع"));
+      void qc.invalidateQueries({ queryKey: ["products"] });
+    } catch {
+      toast.error(t("تعذر حفظ الأسعار — راجعها وحاول تاني"));
+    } finally {
+      setSaving(false);
     }
   };
 
