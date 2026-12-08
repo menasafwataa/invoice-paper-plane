@@ -1,0 +1,113 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { installStatsQuery, teamQuery } from "@/lib/data";
+import { installStats } from "@/lib/install-stats";
+import { formatDateLong } from "@/lib/format";
+import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
+import { t } from "@/lib/i18n";
+
+/**
+ * How many phones have the app, and how many opened it this week.
+ *
+ * This screen belongs to the owner (and a manager he trusts). It is not linked from anywhere else,
+ * it names no phone and no shop, and nothing in the app tells anyone that a count is being kept.
+ * The rows behind it are one per phone per version, so a phone that updated is still one phone.
+ */
+export const Route = createFileRoute("/_authenticated/install-stats")({
+  head: () => ({
+    meta: [
+      { title: "الأجهزة — المندوب" },
+      { name: "description", content: "عدد الأجهزة اللي فتحت البرنامج، والنشطة آخر ٧ أيام." },
+      { property: "og:title", content: "الأجهزة — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: InstallStatsPage,
+});
+
+function InstallStatsPage() {
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const role = team?.me?.role;
+  const allowed = role === "owner" || role === "manager";
+  // The database refuses the read to anyone else, so this only saves a pointless round trip.
+  const { data: rows, isPending, isError } = useQuery({
+    ...installStatsQuery(),
+    enabled: allowed,
+  });
+  const stats = rows ? installStats(rows) : null;
+
+  return (
+    <div>
+      <PageHeader back title={t("الأجهزة")} />
+      {!allowed ? (
+        <EmptyState>{t("الشاشة دي لصاحب الحساب بس")}</EmptyState>
+      ) : isPending ? (
+        <div className="space-y-2" aria-busy="true">
+          <div className="h-24 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
+        </div>
+      ) : isError ? (
+        // A refused or failed read is not a zero: saying «0» would be a number he cannot trust.
+        <EmptyState>{t("مش قادر أقرأ الأرقام دلوقتي — افتح الشاشة تاني وانت متصل")}</EmptyState>
+      ) : !stats ? (
+        <EmptyState>
+          {t("لسه مفيش أجهزة مسجّلة — الرقم بيظهر أول ما جهاز يفتح البرنامج وهو متصل")}
+        </EmptyState>
+      ) : (
+        <>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            <Card className="text-center">
+              <p className="text-xs text-muted-foreground">{t("أجهزة فتحت البرنامج")}</p>
+              <p className="mt-1 text-3xl font-bold tabular-nums" dir="ltr">
+                {stats.devices}
+              </p>
+            </Card>
+            <Card className="text-center">
+              <p className="text-xs text-muted-foreground">{t("نشطة آخر ٧ أيام")}</p>
+              <p className="mt-1 text-3xl font-bold tabular-nums" dir="ltr">
+                {stats.active7}
+              </p>
+            </Card>
+          </div>
+          {stats.lastOpen && (
+            <p className="mb-3 text-center text-xs text-muted-foreground">
+              {t("آخر فتح:")} {formatDateLong(stats.lastOpen)}
+            </p>
+          )}
+
+          <p className="lbl mb-1">{t("الإصدارات")}</p>
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead className="bg-secondary text-xs">
+                <tr>
+                  <th className="px-3 py-2 text-start font-bold">{t("الإصدار")}</th>
+                  <th className="px-3 py-2 text-center font-bold">{t("أجهزة")}</th>
+                  <th className="px-3 py-2 text-center font-bold">{t("آخر فتح")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.versions.map((v) => (
+                  <tr key={v.version} className="border-t border-border">
+                    <td className="px-3 py-2 font-semibold" dir="ltr" title={v.version}>
+                      {v.short}
+                    </td>
+                    <td className="px-3 py-2 text-center tabular-nums" dir="ltr">
+                      {v.devices}
+                    </td>
+                    <td className="px-3 py-2 text-center text-xs text-muted-foreground">
+                      {v.lastSeen ? formatDateLong(v.lastSeen) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
+            {t("الرقم ده من البرنامج نفسه: كل جهاز بيسجّل معرّف عشوائي وإصدار البرنامج وآخر مرة فتح. مفيش أسماء عملاء ولا بيانات شغل.")}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

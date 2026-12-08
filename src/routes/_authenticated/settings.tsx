@@ -60,6 +60,7 @@ import {
   type SizeStep,
 } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
+import { installStats } from "@/lib/install-stats";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
@@ -320,18 +321,7 @@ function SettingsPage() {
   const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
   // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
   // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.
-  const deviceStats = useMemo(() => {
-    if (!installRows || installRows.length === 0) return null;
-    const devices = new Set<string>();
-    const versions = new Set<string>();
-    let lastOpen = "";
-    for (const r of installRows) {
-      devices.add(r.device_id);
-      versions.add(r.app_version || "—");
-      if (r.last_seen_at > lastOpen) lastOpen = r.last_seen_at;
-    }
-    return { devices: devices.size, versions: versions.size, lastOpen: lastOpen || null };
-  }, [installRows]);
+  const deviceStats = useMemo(() => installStats(installRows ?? []), [installRows]);
   const [confirmAccount, setConfirmAccount] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
@@ -1059,27 +1049,17 @@ function SettingsPage() {
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
                 </div>
-                {deviceStats && (
-                  <>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-muted-foreground">{t("الأجهزة")}</span>
-                      <span className="text-xs tabular-nums" dir="ltr">
-                        {deviceStats.devices}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-muted-foreground">{t("الإصدارات")}</span>
-                      <span className="text-xs tabular-nums" dir="ltr">
-                        {deviceStats.versions}
-                      </span>
-                    </div>
-                    {deviceStats.lastOpen && (
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-muted-foreground">{t("آخر فتح")}</span>
-                        <span className="text-xs">{formatDateLong(deviceStats.lastOpen)}</span>
-                      </div>
-                    )}
-                  </>
+                {canSeeDevices && (
+                  <Link
+                    to="/install-stats"
+                    className="-mx-1 flex items-center justify-between gap-3 rounded-lg px-1 py-1 hover:bg-secondary"
+                  >
+                    <span className="text-muted-foreground">{t("الأجهزة")}</span>
+                    <span className="flex items-center gap-1 text-xs tabular-nums" dir="ltr">
+                      {deviceStats ? deviceStats.devices : "—"}
+                      <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+                    </span>
+                  </Link>
                 )}
               </div>
             </Section>
