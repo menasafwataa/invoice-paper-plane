@@ -24,7 +24,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  * So the typed text lives here, untouched, until he leaves the field; the number goes up on every
  * keystroke so the totals keep up, and on blur the box shows the number again.
  */
-export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, className, ...rest }: Props) {
+export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, onFocus, className, ...rest }: Props) {
   const [text, setText] = useState<string | null>(null);
   // A number changed from somewhere else (the line menu, a copy, a promotion) must show here even
   // while the box still holds what he typed: otherwise the row keeps the old price on screen while
@@ -50,6 +50,14 @@ export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, clas
         // Arabic-Indic digits, "12,50" and "١٢٫٥" are all accepted; the text stays as typed.
         setText(e.target.value);
         onValue(parseNumber(e.target.value));
+      }}
+      onFocus={(e) => {
+        // Tapping a box that already holds a number selects the whole figure, so the first digit he
+        // types replaces it instead of being tacked on: 1,250 tapped then 3 becomes 3, not 31,250.
+        // A second tap lands inside the box, where the browser places the caret, so part of the
+        // number can still be corrected. An empty box selects nothing and the keyboard is ready.
+        if (e.target.value) e.target.select();
+        onFocus?.(e);
       }}
       onBlur={(e) => {
         setText(null);
