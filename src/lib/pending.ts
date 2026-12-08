@@ -5,7 +5,16 @@ import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
-import { invoiceStockMovements, productDeltas, transferStockMovements, warehouseDeltas, warehouseStockKey } from "./local-ledger";
+import {
+  invoiceStockMovements,
+  productDeltas,
+  queuedDeleteMovements,
+  queuedTransferMovements,
+  transferStockMovements,
+  warehouseDeltas,
+  warehouseStockKey,
+  type StockMovement,
+} from "./local-ledger";
 import type { PartyBalances } from "./accounting";
 import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, StockTransfer, Warehouse } from "./types";
 
@@ -145,11 +154,13 @@ export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[
 }
 
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
-export function applyPendingStock(products: Product[], pending: PendingInvoice[]): Product[] {
-  if (pending.length === 0) return products;
-  const delta = productDeltas(
-    pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
-  );
+export function applyPendingStock(products: Product[], pending: PendingInvoice[], writes: QueuedWrite[] = []): Product[] {
+  const movements = [
+    ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ...queuedDeleteMovements(writes),
+  ];
+  if (movements.length === 0) return products;
+  const delta = productDeltas(movements);
   return products.map((p) => (delta.has(p.id) ? { ...p, qty: Number(p.qty) + (delta.get(p.id) ?? 0) } : p));
 }
 
@@ -510,10 +521,16 @@ export function pendingTransfers(writes: QueuedWrite[]): PendingTransfer[] {
  * looking at is the shelf the server will have once the queue lands, not the one before the move.
  */
 export function applyPendingTransfers(stock: ProductStock[], transfers: PendingTransfer[]): ProductStock[] {
-  if (transfers.length === 0) return stock;
-  const delta = warehouseDeltas(
+  return applyWarehouseMovements(
+    stock,
     transfers.flatMap((t) => transferStockMovements(t.from, t.to, t.productId, t.qty)),
   );
+}
+
+/** The per-warehouse stock with any set of movements applied: transfers and deleted invoices alike. */
+export function applyWarehouseMovements(stock: ProductStock[], movements: StockMovement[]): ProductStock[] {
+  if (movements.length === 0) return stock;
+  const delta = warehouseDeltas(movements);
   const rows = new Map<string, ProductStock>();
   for (const row of stock) rows.set(warehouseStockKey(row.warehouse_id, row.product_id), { ...row });
   for (const [k, change] of delta) {
@@ -565,7 +582,10 @@ export function useTransfersWithPending(): PendingTransferRow[] {
 export function useStockWithPending(): ProductStock[] {
   const { data } = useSuspenseQuery(stockQuery());
   const writes = usePendingWrites();
-  return useMemo(() => applyPendingTransfers(data, pendingTransfers(writes)), [data, writes]);
+  return useMemo(
+    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes)]),
+    [data, writes],
+  );
 }
 
 /** The price list chosen on the device, while the change is still on its way to the server. */
@@ -680,7 +700,7 @@ export function useProductsWithPending(): Product[] {
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
-          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending, writes), pendingAsProducts(writes)), pendingStops(writes)),
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),

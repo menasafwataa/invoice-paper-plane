@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
+import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
@@ -227,10 +228,21 @@ function InvoiceDetail() {
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
   const doDelete = async () => {
+    // Knowable on the device: an invoice that has returns cannot be deleted. Refused here, at the
+    // tap, instead of after the row has already gone from his screen.
+    if (hasReturns) {
+      toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
+      return;
+    }
     setBusy(true);
     try {
-      // With no connection the delete waits on the device; the stock goes back when it reaches the server.
-      const outcome = await writeOrQueue({ op: "invoice_delete", args: { id: invoice.id } });
+      // The shelf goes back up on the device now, and the reversal travels with the delete so it is
+      // still right after a restart, when the invoice row itself is no longer on the phone.
+      const stock = reverseStockMovements(invoiceStockMovements(invoice, items));
+      const outcome = await writeOrQueue({
+        op: "invoice_delete",
+        args: { id: invoice.id, ...(stock.length ? { stock } : {}) },
+      });
       // The row is gone on the server: take it out of the lists already on the phone and refresh
       // the totals in the background. This used to wait for a full refetch of every invoice and
       // payment, which is what made deleting an invoice feel like a download.
@@ -238,7 +250,11 @@ function InvoiceDetail() {
       forgetInvoice(qc, invoice.id);
       void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
       refreshAfterInvoiceChange(qc);
-      toast.success(outcome === "queued" ? t("هتتحذف أول ما النت يرجع") : t("تم حذف الفاتورة وإرجاع الكميات للمخزون"));
+      toast.success(
+        outcome === "queued"
+          ? t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها")
+          : t("تم حذف الفاتورة وإرجاع الكميات للمخزون"),
+      );
       navigate({ to: "/invoices", replace: true });
     } catch (e) {
       const msg = (e as Error)?.message ?? "";

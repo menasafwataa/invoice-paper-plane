@@ -205,3 +205,20 @@ describe("transfers still on the device", () => {
     expect(out.find((r) => r.warehouse_id === "w2")?.qty).toBe(10);
   });
 });
+
+describe("an invoice deleted on the device", () => {
+  it("puts its stock back on the shelf before the server hears about it", () => {
+    const products = [{ id: "p1", qty: 10 } as unknown as Product];
+    const writes = [
+      {
+        qid: "W1",
+        clientId: "c1",
+        createdAt: 1,
+        attempts: 0,
+        op: "invoice_delete",
+        args: { id: "i1", stock: [{ productId: "p1", warehouseId: "w1", qty: 4, source: "invoice_delete" }] },
+      } as unknown as QueuedWrite,
+    ];
+    expect(applyPendingStock(products, [], writes)[0]?.qty).toBe(14);
+  });
+});

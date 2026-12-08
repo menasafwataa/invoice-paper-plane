@@ -131,8 +131,9 @@ describe("offline queue", () => {
     const entry = readQueue("u1")[0]!;
     expect(entry.stuck).toBe(true);
     expect(entry.failures).toBe(MAX_SEND_FAILURES);
-    // The reason is his, and the server's own sentence is kept under it.
-    expect(entry.lastError).toBe("فشل الإرسال — بيحاول تاني لوحده");
+    // The reason is his, and the server's own sentence is kept under it. A permission refusal used to
+    // read «فشل الإرسال — بيحاول تاني لوحده», which promised a retry that could never work.
+    expect(entry.lastError).toContain("صلاحية");
     expect(entry.lastErrorRaw).toContain("row-level security");
     // A stuck invoice is not tried again behind his back.
     const quiet = await flushQueue("u1", refuse, () => true);
