@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameKey, uniqueByName } from "./name-match";
+import { duplicateNameKeys, nameKey, uniqueByName } from "./name-match";
 
 describe("name matching", () => {
   it("ة/ه, ي/ى and alef forms read as the same name", () => {
@@ -15,5 +15,17 @@ describe("name matching", () => {
     expect(uniqueByName(items, "بامية بسمة")?.id).toBe(1);
     expect(uniqueByName([...items, { name: "بامية بسمة", id: 3 }], "بامية بسمة")).toBeUndefined();
     expect(uniqueByName(items, "")).toBeUndefined();
+  });
+});
+
+describe("duplicateNameKeys", () => {
+  it("marks names that read the same, even when the letters differ", () => {
+    const dup = duplicateNameKeys([{ name: "وراك اطياب" }, { name: "وراك أطياب" }, { name: "بسطرمة" }]);
+    expect(dup.has(nameKey("وراك اطياب"))).toBe(true);
+    expect(dup.has(nameKey("بسطرمة"))).toBe(false);
+  });
+
+  it("says nothing when every name is different", () => {
+    expect(duplicateNameKeys([{ name: "أ" }, { name: "ب" }]).size).toBe(0);
   });
 });
