@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/pending";
+import { retryQueued } from "@/lib/offline-queue";
+import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
@@ -324,7 +326,30 @@ function InvoicesPage() {
                   ? `${t("الرقم:")} ${invoiceNo(inv.number)} — ${t("هتتبعت لوحدها")}`
                   : t("ستُرسل وتأخذ رقمها تلقائيا عند عودة الإنترنت")}
               </p>
-              {(inv as PendingInvoice).lastError && <p className="text-[11px] text-destructive">{(inv as PendingInvoice).lastError}</p>}
+              {(inv as PendingInvoice).lastError && (
+                <div className="mt-1">
+                  <p className={`text-[11px] ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
+                    {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {(inv as PendingInvoice).lastError}
+                  </p>
+                  {(inv as PendingInvoice).lastErrorRaw && (
+                    <p dir="ltr" className="mt-0.5 text-[10px] text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>
+                  )}
+                  {(inv as PendingInvoice).stuck && (
+                    <button
+                      type="button"
+                      className="mt-1 text-[11px] font-semibold text-primary underline"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const uid = storedUserId();
+                        if (uid) retryQueued(uid, inv.id);
+                      }}
+                    >
+                      {t("جرّب تاني")}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>

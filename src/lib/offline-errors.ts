@@ -167,6 +167,21 @@ export function isThenable(e: unknown): boolean {
 }
 
 /**
+ * What the server actually said, kept beside the Arabic line so a failure that repeats can be read
+ * and reported without anyone guessing: the message plus its code, trimmed. Never a stack.
+ */
+export function rawProblem(e: unknown): string {
+  const err = e as { message?: unknown; code?: unknown; details?: unknown } | null;
+  const parts = [
+    String(err?.message ?? (typeof e === "string" ? e : "")).trim(),
+    typeof err?.code === "string" && err.code.trim() ? `(${err.code.trim()})` : "",
+    String(err?.details ?? "").trim(),
+  ].filter(Boolean);
+  const text = parts.join(" ") || "no message from the server";
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}
+
+/**
  * Why a queued invoice did not go, in his words. A server refusal is a real answer and has to say
  * what is wrong with this invoice; «راجعها وحاول لاحقاً» told him nothing he could act on.
  */

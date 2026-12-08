@@ -1,5 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { invoiceSendProblem, isNetworkFailure } from "./offline-errors";
+import { invoiceSendProblem, isNetworkFailure, rawProblem } from "./offline-errors";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
@@ -23,7 +23,18 @@ export interface QueuedInvoice {
   invoice: NewInvoice;
   items: InvoiceItem[];
   attempts: number;
+  /** The reason in his words, shown on the invoice itself. */
   lastError?: string;
+  /** What the server actually said, kept so a repeated failure can be read out and reported. */
+  lastErrorRaw?: string;
+  /** How many times the server refused it. A connection that never answered does not count. */
+  failures?: number;
+  /**
+   * Refused too many times to be worth another silent try: it stops retrying by itself and waits for
+   * him, with its reason on the invoice. Without this an invoice the server will never take keeps
+   * saying «بيحاول تاني لوحده» forever and nobody ever finds out why.
+   */
+  stuck?: boolean;
   /** Money paid above the invoice total: recorded as a payment against the old balance. */
   extraPayment?: QueuedPayment;
   /** The invoice itself already reached the server; only the extra payment is left to send. */
@@ -147,6 +158,9 @@ export function queuedUpdateFor(queue: QueuedInvoice[], invoiceId: string): Queu
   return queue.find((q) => q.kind === "update" && q.invoiceId === invoiceId);
 }
 
+/** How many refusals make an invoice stop trying by itself and ask for him. */
+export const MAX_SEND_FAILURES = 5;
+
 export interface FlushResult {
   /** New invoices that reached the server. */
   sent: number;
@@ -158,6 +172,8 @@ export interface FlushResult {
   waiting: number;
   /** A device invoice number the server would not take was dropped, so the invoice goes again by itself. */
   repaired: number;
+  /** Refused for the last time this pass: it has stopped retrying and is waiting for him. */
+  stuck: number;
   remaining: number;
 }
 
@@ -170,6 +186,19 @@ export interface FlushResult {
 function clearedOfError(q: QueuedInvoice): QueuedInvoice {
   const { lastError: _gone, ...rest } = q;
   return { ...rest, attempts: q.attempts + 1 };
+}
+
+/** The entry with the server's refusal on it, and the count that eventually stops the silent loop. */
+function refused(q: QueuedInvoice, e: unknown): QueuedInvoice {
+  const failures = (q.failures ?? 0) + 1;
+  return {
+    ...q,
+    attempts: q.attempts + 1,
+    failures,
+    lastError: invoiceSendProblem(e),
+    lastErrorRaw: rawProblem(e),
+    stuck: failures >= MAX_SEND_FAILURES,
+  };
 }
 
 /** The entry without the device number it was given, so the server numbers it itself. */
@@ -200,8 +229,11 @@ export async function flushQueue(
   let failed = 0;
   let waiting = 0;
   let repaired = 0;
+  let stuck = 0;
   for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
+    // Already refused for the last time: it waits for him, not for another silent attempt.
+    if (entry.stuck) continue;
     // An edit needs the invoice's server id and an update call. Without one it waits rather than
     // going out as a new invoice, which would double what the customer owes.
     if (entry.kind === "update") {
@@ -221,8 +253,9 @@ export async function flushQueue(
           break;
         }
         failed++;
-        const why = invoiceSendProblem(e);
-        queue = queue.map((q) => (q.localId === entry.localId ? ({ ...q, attempts: q.attempts + 1, lastError: why } as QueuedInvoice) : q));
+        const after = refused(entry, e);
+        if (after.stuck) stuck++;
+        queue = queue.map((q) => (q.localId === entry.localId ? after : q));
         write(userId, queue);
         if (!isOnline()) break;
       }
@@ -258,12 +291,29 @@ export async function flushQueue(
         continue;
       }
       failed++;
-      queue = queue.map((q) => (q.localId === entry.localId ? { ...q, attempts: q.attempts + 1, lastError: invoiceSendProblem(e) } : q));
+      const after = refused(entry, e);
+      if (after.stuck) stuck++;
+      queue = queue.map((q) => (q.localId === entry.localId ? after : q));
       write(userId, queue);
       if (!isOnline()) break;
     }
   }
-  return { sent, updated, failed, waiting, repaired, remaining: queue.length };
+  return { sent, updated, failed, waiting, repaired, stuck, remaining: queue.length };
+}
+
+/**
+ * Tries a stuck invoice again by itself: the count and the reason are cleared, and the next beat
+ * sends it. He presses this when he has fixed whatever the reason named.
+ */
+export function retryQueued(userId: string, localId: string): boolean {
+  const q = readQueue(userId);
+  const i = q.findIndex((x) => x.localId === localId);
+  const entry = q[i];
+  if (!entry) return false;
+  const { lastError: _e, lastErrorRaw: _r, stuck: _s, ...rest } = entry;
+  q[i] = { ...rest, failures: 0, attempts: 0 };
+  write(userId, q);
+  return true;
 }
 
 export function removeQueued(userId: string, localId: string) {

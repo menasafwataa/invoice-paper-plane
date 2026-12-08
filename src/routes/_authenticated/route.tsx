@@ -356,19 +356,10 @@ function AppLayout() {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
-        // Three different things used to read as one failure. A number the server would not take is
-        // already repaired and on its way again; an invoice that never reached the server is not his
-        // mistake and says so; only a real refusal names what is wrong with that invoice.
-        if (r.repaired > 0) toast.success(t("{n} فاتورة رقمها اترفض — بتتبعت لوحدها برقم جديد", { n: r.repaired }));
-        if (r.waiting > 0) toast.info(t("{n} فاتورة مستنية النت — محفوظة على الجهاز وهتتبعت لوحدها", { n: r.waiting }));
-        if (r.failed > 0) {
-          const why = readQueue(user.id).find((q) => q.lastError)?.lastError;
-          toast.error(
-            why
-              ? t("تعذر إرسال {n} فاتورة — {why}", { n: r.failed, why })
-              : t("تعذر إرسال {n} فاتورة — السبب مش معروف، الفواتير محفوظة على الجهاز", { n: r.failed }),
-          );
-        }
+        // The queue is background work: waiting for the network, or a refusal it is still retrying,
+        // is not news he should get in his face while he is selling. Only an invoice that has
+        // stopped trying and needs him speaks, once, and its reason is written on the invoice.
+        if (r.stuck > 0) toast.error(t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — السبب مكتوب عليها", { n: r.stuck }));
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
         // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
         // when the save came back, and now that saves are queued it starts when the queue has sent it.
@@ -379,8 +370,19 @@ function AppLayout() {
           toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
           await qc.invalidateQueries();
         }
-        // A refusal or a lost connection both stay on the device and are tried again; nothing is dropped.
-        if (w.failed > 0) toast.error(t("{n} حركة لسه ما وصلتش — محفوظة على الجهاز وبتحاول تاني", { n: w.failed }));
+        // A refusal or a lost connection both stay on the device and are tried again; nothing is
+        // dropped. Same rule as the invoices: a send still trying is not news, so only a movement
+        // that has failed over and over speaks, and it says why.
+        const stuckWrites = readWrites(user.id).filter((x) => x.attempts >= 5);
+        if (stuckWrites.length > 0) {
+          toast.error(
+            t("{n} حركة مش بتوصل ومحتاجة تدخل منك — {why}", {
+              n: stuckWrites.length,
+              // The server's own words: a generic «فشل» is exactly what he asked us to stop showing.
+              why: String(stuckWrites[0]?.lastError ?? "").slice(0, 140) || t("السبب مش معروف"),
+            }),
+          );
+        }
       } finally {
         flushing = false;
         count();

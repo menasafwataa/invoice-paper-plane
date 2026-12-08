@@ -9,7 +9,15 @@ import type { PartyBalances } from "./accounting";
 import type { Expense, Invoice, Payment, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
-export type PendingInvoice = Invoice & { pending: true; localId: string; lastError?: string | undefined };
+export type PendingInvoice = Invoice & {
+  pending: true;
+  localId: string;
+  lastError?: string | undefined;
+  /** What the server said, in its own words, for the line under the reason. */
+  lastErrorRaw?: string | undefined;
+  /** It stopped retrying and is waiting for him. */
+  stuck?: boolean | undefined;
+};
 
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   // An edit is not a new invoice: it changes one that is already on the server.
@@ -18,6 +26,8 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     localId: q.localId,
     pending: true as const,
     lastError: q.lastError,
+    lastErrorRaw: q.lastErrorRaw,
+    stuck: q.stuck,
     number: q.invoice.number ?? null,
     invoice_type: q.invoice.invoice_type,
     party_id: q.invoice.party_id,
