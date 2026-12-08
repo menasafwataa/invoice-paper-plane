@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingStops } from "./pending";
+import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
-import type { Invoice, Payment, Product } from "./types";
+import type { Invoice, Order, Payment, Product } from "./types";
 
 const q = (type: string, total: number, paid: number, qty: number): QueuedInvoice =>
   ({
@@ -220,5 +220,35 @@ describe("an invoice deleted on the device", () => {
       } as unknown as QueuedWrite,
     ];
     expect(applyPendingStock(products, [], writes)[0]?.qty).toBe(14);
+  });
+});
+
+describe("deleting on the device", () => {
+  const queued = (op: string, id: string) =>
+    ({ op, args: { id }, qid: `W-${id}`, clientId: `c-${id}`, createdAt: 1, attempts: 0 }) as unknown as QueuedWrite;
+  const order = (id: string) => ({ id, status: "open" }) as unknown as Order;
+
+  it("takes the row off the screen before the server hears about it", () => {
+    const rows = [{ id: "a" }, { id: "b" }];
+    expect(applyDeletes(rows, new Set(["a"])).map((r) => r.id)).toEqual(["b"]);
+    // Nothing deleted: the very same list comes back, not a copy of it.
+    expect(applyDeletes(rows, new Set())).toBe(rows);
+  });
+
+  it("keeps each kind of delete apart", () => {
+    const writes = [queued("category_delete", "c1"), queued("order_delete", "o1"), queued("price_list_delete", "p1")];
+    expect([...pendingDeletedIds(writes, "category_delete")]).toEqual(["c1"]);
+    expect([...pendingDeletedIds(writes, "order_delete")]).toEqual(["o1"]);
+    expect([...pendingDeletedIds(writes, "quotation_delete")]).toEqual([]);
+  });
+
+  it("drops a deleted order and shows a cancelled one as cancelled", () => {
+    const merged = mergeOrders(
+      [order("o1"), order("o2"), order("o3")],
+      [order("o4")],
+      [queued("order_delete", "o2"), queued("order_cancel", "o3")],
+    );
+    expect(merged.map((o) => o.id)).toEqual(["o4", "o1", "o3"]);
+    expect(merged[2]?.status).toBe("canceled");
   });
 });

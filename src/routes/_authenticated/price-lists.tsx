@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { writeOrQueue } from "@/lib/write-queue";
 import { usePriceListPricesWithPending, usePriceListsWithPending } from "@/lib/pending";
 import {
-  deletePriceList,
   ensureDefaultPriceList,
   priceListPricesQuery,
   priceListsQuery,
@@ -136,9 +135,10 @@ function PriceListsPage() {
   const remove = async (list: PriceList) => {
     setBusy(true);
     try {
-      await deletePriceList(list.id);
+      // The list leaves the screen now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "price_list_delete", args: { id: list.id } });
       await refresh();
-      toast.success(t("اتحذفت القايمة"));
+      toast.success(how === "queued" ? t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها") : t("اتحذفت القايمة"));
     } catch (error) {
       toast.error(
         errorHint(error) || t("مقدرتش أحذف القايمة"),

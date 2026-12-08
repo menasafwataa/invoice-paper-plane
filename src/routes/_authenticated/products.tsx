@@ -3,7 +3,7 @@ import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, productsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
@@ -348,11 +348,16 @@ function ProductsPage() {
 
   const removeCat = async (c: ProductCategory) => {
     try {
-      await deleteCategoryRow(c.id);
+      // The category leaves the screen now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "category_delete", args: { id: c.id } });
       await qc.invalidateQueries({ queryKey: ["product_categories"] });
       await qc.invalidateQueries({ queryKey: ["products"] });
       if (cat === c.id) setCat("");
-      toast.success(t("تم حذف القسم — أصنافه بقت «بدون قسم»"));
+      toast.success(
+        how === "queued"
+          ? t("اتحذف من الموبايل — أصنافه بقت «بدون قسم» وهيتشال من السيرفر لوحده")
+          : t("تم حذف القسم — أصنافه بقت «بدون قسم»"),
+      );
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحذف"));
     }

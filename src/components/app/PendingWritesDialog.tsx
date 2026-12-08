@@ -213,5 +213,15 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: `${t("قائمة أسعار")} — ${w.args.name}` };
     case "sale_prices":
       return { label: t("أسعار بيع") };
+    case "category_delete":
+      return { label: t("حذف قسم") };
+    case "price_list_delete":
+      return { label: t("حذف قائمة أسعار") };
+    case "quotation_delete":
+      return { label: t("حذف عرض سعر") };
+    case "order_delete":
+      return { label: t("حذف طلبية") };
+    case "order_cancel":
+      return { label: t("إلغاء طلبية") };
   }
 }

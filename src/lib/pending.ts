@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
+import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
@@ -16,7 +16,7 @@ import {
   type StockMovement,
 } from "./local-ledger";
 import type { PartyBalances } from "./accounting";
-import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, StockTransfer, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -151,6 +151,23 @@ export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[
   const created = pendingAsExpenses(writes).filter((e) => !deleted.has(e.id)).map(withPatch);
   const rows = server.filter((e) => !deleted.has(e.id)).map(withPatch);
   return [...created, ...rows];
+}
+
+/**
+ * The rows deleted on the device and not sent yet: the row leaves the screen in the same tap it was
+ * deleted in, whether the connection is there or not.
+ */
+export function pendingDeletedIds(
+  writes: QueuedWrite[],
+  op: "category_delete" | "price_list_delete" | "quotation_delete" | "order_delete",
+): Set<string> {
+  const ids = new Set<string>();
+  for (const w of writes) if (w.op === op) ids.add(w.args.id);
+  return ids;
+}
+
+export function applyDeletes<T extends { id: string }>(rows: T[], ids: Set<string>): T[] {
+  return ids.size === 0 ? rows : rows.filter((r) => !ids.has(r.id));
 }
 
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
@@ -354,10 +371,33 @@ export function usePendingOrders(): Order[] {
 }
 
 /** Every order, including the ones still on the device. */
+/**
+ * Every order on screen: the ones taken on the device first, then the server's, minus the ones
+ * deleted here, with the cancels that are still on their way already applied.
+ */
+export function mergeOrders(server: Order[], pending: Order[], writes: QueuedWrite[]): Order[] {
+  const deleted = pendingDeletedIds(writes, "order_delete");
+  const canceled = new Set(
+    writes.filter((w): w is Extract<QueuedWrite, { op: "order_cancel" }> => w.op === "order_cancel").map((w) => w.args.id),
+  );
+  const mark = (o: Order): Order => (canceled.has(o.id) && o.status !== "canceled" ? { ...o, status: "canceled" } : o);
+  const fresh = applyDeletes(pending, deleted).map(mark);
+  const rows = applyDeletes(server, deleted).map(mark);
+  return fresh.length ? [...fresh, ...rows] : rows;
+}
+
 export function useOrdersWithPending(): Order[] {
   const { data } = useSuspenseQuery(ordersQuery());
   const pending = usePendingOrders();
-  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
+  const writes = usePendingWrites();
+  return useMemo(() => mergeOrders(data, pending, writes), [data, pending, writes]);
+}
+
+/** Quotations on the screen, minus the ones deleted on the device in this same tap. */
+export function useQuotationsWithPending(): Quotation[] {
+  const { data } = useSuspenseQuery(quotationsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyDeletes(data, pendingDeletedIds(writes, "quotation_delete")), [data, writes]);
 }
 
 export function usePendingWarehouses(): Warehouse[] {
@@ -599,8 +639,9 @@ export function usePriceListsWithPending(): PriceList[] {
   const { data } = useSuspenseQuery(priceListsQuery());
   const writes = usePendingWrites();
   return useMemo(() => {
+    const rows = applyDeletes(data, pendingDeletedIds(writes, "price_list_delete"));
     const id = pendingDefaultList(writes);
-    return id ? data.map((l) => ({ ...l, is_default: l.id === id })) : data;
+    return id ? rows.map((l) => ({ ...l, is_default: l.id === id })) : rows;
   }, [data, writes]);
 }
 
@@ -650,8 +691,11 @@ export function useCategoriesWithPending(): ProductCategory[] {
   const { data } = useSuspenseQuery(categoriesQuery());
   const writes = usePendingWrites();
   return useMemo(() => {
-    const pending = pendingAsCategories(writes);
-    return pending.length ? [...data, ...pending] : data;
+    const deleted = pendingDeletedIds(writes, "category_delete");
+    // A category made and then deleted on the device never has to be sent at all.
+    const pending = applyDeletes(pendingAsCategories(writes), deleted);
+    const rows = applyDeletes(data, deleted);
+    return pending.length ? [...rows, ...pending] : rows;
   }, [data, writes]);
 }
 
