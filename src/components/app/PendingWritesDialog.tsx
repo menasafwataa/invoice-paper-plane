@@ -171,6 +171,8 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       };
     case "quotation":
       return { label: t("عرض سعر") };
+    case "order":
+      return { label: `${t("طلبية")} — ${w.args.payload.customer_name ?? ""}` };
     case "product":
       return { label: `${t("صنف")} — ${w.args.payload.name ?? ""}` };
     case "product_delete":

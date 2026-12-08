@@ -2295,7 +2295,7 @@ export async function saveOrder(o: {
   delivery_date: string | null;
   status?: Order["status"];
   notes: string | null;
-}): Promise<Order | null> {
+}, insertId?: string): Promise<Order | null> {
   const payload: Record<string, unknown> = {
     customer_id: o.customer_id,
     customer_name: o.customer_name,
@@ -2305,6 +2305,9 @@ export async function saveOrder(o: {
     notes: o.notes,
   };
   if (o.status) payload["status"] = o.status;
+  // A row made on the device keeps the id it was given there: the queue sends it again under the
+  // same id, so a retry whose answer was lost can never make a second order.
+  if (!o.id && insertId) payload["id"] = insertId;
   const write = () => {
     const q = o.id
       ? fromAny("orders").update(payload).eq("id", o.id)

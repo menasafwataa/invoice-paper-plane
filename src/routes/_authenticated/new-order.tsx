@@ -22,9 +22,9 @@ import {
   priceListPricesForQuery,
   priceListsQuery,
   productsQuery,
-  saveOrder,
   settingsQuery,
 } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
 import { formatMoney, parseNumber } from "@/lib/format";
@@ -193,21 +193,27 @@ function NewOrder() {
     return true;
   };
 
-  const save = async (): Promise<string | null> => {
+  const save = async (): Promise<"saved" | "queued" | null> => {
     if (!valid()) return null;
     setBusy(true);
     try {
-      const saved = await saveOrder({
-        customer_id: customerId,
-        customer_name: customerName.trim() || null,
-        customer_phone: customerPhone,
-        items,
-        delivery_date: due || null,
-        notes: notes.trim() || null,
+      // On the device first: an order taken at a customer's door with no signal is the whole point.
+      const how = await writeOrQueue({
+        op: "order",
+        args: {
+          payload: {
+            customer_id: customerId,
+            customer_name: customerName.trim() || null,
+            customer_phone: customerPhone,
+            items,
+            delivery_date: due || null,
+            notes: notes.trim() || null,
+          },
+        },
       });
-      toast.success(t("تم حفظ الطلبية"));
+      toast.success(how === "queued" ? t("الطلبية اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ الطلبية"));
       void qc.invalidateQueries({ queryKey: ["orders"] });
-      return saved?.id ?? null;
+      return how;
     } catch {
       toast.error(t("تعذر الحفظ"));
       return null;
@@ -217,15 +223,22 @@ function NewOrder() {
   };
 
   const saveAndClose = async () => {
-    const id = await save();
-    if (id) void navigate({ to: "/orders" });
+    const how = await save();
+    if (how) void navigate({ to: "/orders" });
   };
 
   /** نسخ الطلبية لفاتورة: بتتحفظ الأول، وبعدها الفاتورة بتفتح بنفس العميل والبنود. */
   const copyToInvoice = async () => {
-    const id = await save();
-    if (!id) return;
-    void navigate({ to: "/new-invoice", search: { type: "sale", order: id } as never });
+    const how = await save();
+    if (!how) return;
+    // The invoice screen reads the order from the server, so an order that is still on the device
+    // cannot become an invoice yet: it waits in the orders list until it has been sent.
+    if (how === "queued") {
+      toast(t("الطلبية على الموبايل — حوّلها لفاتورة من قائمة الطلبيات بعد ما تتبعت"));
+      void navigate({ to: "/orders" });
+      return;
+    }
+    void navigate({ to: "/orders" });
   };
 
   const docHtml = () =>

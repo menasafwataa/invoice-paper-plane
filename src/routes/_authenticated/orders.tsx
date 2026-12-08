@@ -3,10 +3,12 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
-import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
-import { usePendingOrderIds } from "@/lib/pending";
+import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
+import { currentUserId } from "@/lib/session";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -114,7 +116,10 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
 }
 
 function Orders() {
-  const { data: orders } = useSuspenseQuery(ordersQuery());
+  // Including the ones still on the device: an order taken with no signal is in this list at once.
+  const orders = useOrdersWithPending();
+  const pendingOrders = usePendingOrders();
+  const pendingIds = useMemo(() => new Set(pendingOrders.map((o) => o.id)), [pendingOrders]);
   // Orders that arrived since he last opened this screen. Opening it clears the badge; the rows
   // stay marked for this visit so he can see which ones they were.
   const { unseen, markSeen } = useOrdersSeen(orders);
@@ -222,6 +227,11 @@ function Orders() {
   };
 
   const cancel = async (o: Order) => {
+    // Still on the device: the server has never heard of it, so there is nothing to cancel there.
+    if (pendingIds.has(o.id)) {
+      toast.error(t("الطلبية دي لسه على الموبايل — امسحها من هنا أو استنى لما تتبعت"));
+      return;
+    }
     if (!window.confirm(t("إلغاء الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
     setBusy(o.id);
     try {
@@ -237,6 +247,13 @@ function Orders() {
 
   const remove = async (o: Order) => {
     if (!window.confirm(t("حذف الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
+    // An order that never reached the server is dropped from the device, not asked of the server.
+    if (pendingIds.has(o.id)) {
+      const uid = await currentUserId();
+      if (uid && dropPendingOrder(uid, o.id)) toast.success(t("اتمسحت الطلبية من الموبايل"));
+      else toast.error(t("تعذر الحذف"));
+      return;
+    }
     try {
       await deleteOrder(o.id);
       await qc.invalidateQueries({ queryKey: ["orders"] });
@@ -311,7 +328,14 @@ function Orders() {
           <div key={o.id} className={`rounded-xl border p-3.5 shadow-card ${done || canceled ? "border-dashed border-border bg-secondary/40" : "border-border bg-card"}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>{invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}</p>
+                <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>
+                  {invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}
+                  {pendingIds.has(o.id) ? (
+                    <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
+                      {t("على الموبايل — هتتبعت")}
+                    </span>
+                  ) : null}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))}
                 </p>
@@ -521,16 +545,38 @@ function OrderEditor({
     }
     setBusy(true);
     try {
-      await saveOrder({
-        ...(order ? { id: order.id } : {}),
+      const payload = {
         customer_id: customerId,
         customer_name: customerName.trim() || null,
         customer_phone: customerPhone,
         items,
         delivery_date: due || null,
         notes: notes.trim() || null,
+      };
+      // Editing an order that is still on the device corrects it in place: sending it as an update
+      // would ask the server to change a row it has never seen.
+      if (order) {
+        const uid = await currentUserId();
+        if (uid && replaceQueuedOrder(uid, order.id, payload)) {
+          toast.success(t("اتعدلت الطلبية على الموبايل — هتتبعت لوحدها"));
+          onSaved();
+          return;
+        }
+      }
+      const how = await writeOrQueue({
+        op: "order",
+        args: {
+          ...(order ? { id: order.id } : {}),
+          payload,
+        },
       });
-      toast.success(order ? t("تم تعديل الطلبية") : t("تم حفظ الطلبية"));
+      toast.success(
+        how === "queued"
+          ? t("الطلبية اتحفظت على الموبايل — هتتبعت لوحدها")
+          : order
+            ? t("تم تعديل الطلبية")
+            : t("تم حفظ الطلبية"),
+      );
       onSaved();
     } catch {
       toast.error(t("تعذر الحفظ"));
