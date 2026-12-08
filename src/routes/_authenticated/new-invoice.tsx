@@ -1898,11 +1898,17 @@ function NewInvoice() {
         // the server has it, so this runs after the screen has moved on: a slow visit write can never
         // hold «جاري الحفظ» or the confirmation. The saved invoice carries the customer the database
         // created for a newly typed name.
-        void recordVisitForInvoice({
-          invoice_type: inv.invoice_type,
-          party_id: inv.party_id,
-          party_name: inv.party_name ?? "",
-        })
+        // The visit belongs to the invoice's own day, not to the moment it was typed: an invoice
+        // dated back to yesterday would otherwise count as a visit today, and «زيارات اليوم»
+        // would credit him for a customer he saw yesterday.
+        void recordVisitForInvoice(
+          {
+            invoice_type: inv.invoice_type,
+            party_id: inv.party_id,
+            party_name: inv.party_name ?? "",
+          },
+          new Date(inv.created_at),
+        )
           .then((wrote) => {
             if (wrote) void qc.invalidateQueries({ queryKey: ["visits"] });
           })
