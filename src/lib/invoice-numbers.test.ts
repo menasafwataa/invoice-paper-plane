@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { BLOCK_SIZE, REFILL_BELOW, addBlock, formatInvoiceNumber, numberQueuedInvoices, numbersLeft, readBlocks, takeInvoiceNumber } from "./invoice-numbers";
+import { BLOCK_SIZE, REFILL_BELOW, RESERVE_STEP, addBlock, formatInvoiceNumber, numberQueuedInvoices, numbersLeft, readBlocks, refillNumbers, takeInvoiceNumber } from "./invoice-numbers";
 import { enqueueInvoice, enqueueInvoiceUpdate, readQueue } from "./offline-queue";
 import type { NewInvoice } from "./data";
 
@@ -94,5 +94,44 @@ describe("the block held on the device", () => {
     expect(BLOCK_SIZE).toBeGreaterThanOrEqual(500);
     expect(REFILL_BELOW).toBeGreaterThanOrEqual(250);
     expect(REFILL_BELOW).toBeLessThan(BLOCK_SIZE);
+  });
+});
+
+describe("topping the block up from the server", () => {
+  it("asks in steps of the server's own limit until the phone holds a full block", async () => {
+    const asked: number[] = [];
+    let next = 1;
+    await refillNumbers(uid, async (count) => {
+      asked.push(count);
+      const first = next;
+      next += count;
+      return { first, last: next - 1 };
+    });
+    expect(numbersLeft(uid)).toBe(BLOCK_SIZE);
+    // The database refuses more than 200 in one call, so no call may ask for more.
+    expect(Math.max(...asked)).toBeLessThanOrEqual(200);
+    expect(asked.length).toBeGreaterThan(1);
+  });
+
+  it("keeps what it already reserved when a later call fails", async () => {
+    let calls = 0;
+    await refillNumbers(uid, async (count) => {
+      calls += 1;
+      if (calls === 2) throw new Error("no connection");
+      const first = 1 + (calls - 1) * count;
+      return { first, last: first + count - 1 };
+    });
+    // The first step stays on the phone: 200 numbers still print invoices.
+    expect(numbersLeft(uid)).toBe(RESERVE_STEP);
+  });
+
+  it("does nothing while it still holds more than the refill line", async () => {
+    addBlock(uid, 1, REFILL_BELOW + 10);
+    let asked = 0;
+    await refillNumbers(uid, async () => {
+      asked += 1;
+      return null;
+    });
+    expect(asked).toBe(0);
   });
 });
