@@ -1106,6 +1106,10 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
+    // The same inlining the thermal capture does: a picture the canvas cannot read is dropped from
+    // the shot, so the PDF lost the logo while the receipt kept it. Here the bytes are put into the
+    // document first — from the network, or from the copy this phone already keeps.
+    await inlineImages(page);
     await document.fonts?.ready;
     await waitForImages(page);
     // The sheet is the paper: if the drawing still needs more room than the paper gives it, the paper
