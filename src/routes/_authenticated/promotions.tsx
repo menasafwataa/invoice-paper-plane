@@ -8,6 +8,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { isStopped } from "@/lib/types";
 import { promoActive, promoLabel } from "@/lib/promotions";
 import { parseNumber } from "@/lib/format";
+import { dayKey } from "@/lib/accounting";
 import { NumberField } from "@/components/app/NumberField";
 import { DateField } from "@/components/app/DateField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -31,7 +32,9 @@ export const Route = createFileRoute("/_authenticated/promotions")({
   component: Promotions,
 });
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+// The local day: `toISOString` is UTC, so before 2 AM in Cairo it still says yesterday and an
+// offer that starts today reads as not started yet.
+const todayStr = () => dayKey(new Date());
 type Kind = "percent" | "amount" | "bonus";
 
 function Promotions() {
