@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkForUpdate, declaredBuild, dismissUpdate } from "./update-check";
+import {
+  checkForUpdate,
+  checkWebBuild,
+  declaredBuild,
+  dismissUpdate,
+  entryInHtml,
+  newestRelease,
+  versionCodeOf,
+} from "./update-check";
 
 const RELEASE = {
   tag_name: "v2.0.0",
@@ -27,12 +35,22 @@ describe("update check", () => {
   });
 
   it("says nothing when the release is older than this copy", async () => {
-    vi.stubGlobal("fetch", answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z", body: "build: 2025-12-01T09:00:00Z" }));
+    vi.stubGlobal(
+      "fetch",
+      answer({
+        ...RELEASE,
+        published_at: "2025-12-01T10:00:00Z",
+        body: "build: 2025-12-01T09:00:00Z",
+      }),
+    );
     expect(await checkForUpdate()).toBeNull();
   });
 
   it("announces a release whose notes declare a build after this copy was built", async () => {
-    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }),
+    );
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
     expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
@@ -47,7 +65,10 @@ describe("update check", () => {
   });
 
   it("silences this session once dismissed", async () => {
-    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }),
+    );
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
     dismissUpdate(found!.build);
@@ -55,9 +76,15 @@ describe("update check", () => {
   });
 
   it("asks again for a newer build even though the tag never changes", async () => {
-    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }));
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }),
+    );
     dismissUpdate((await checkForUpdate())!.build);
-    vi.stubGlobal("fetch", answer({ ...RELEASE, body: "build: 2026-12-05T09:00:00Z\ncommit: bbbbbbb" }));
+    vi.stubGlobal(
+      "fetch",
+      answer({ ...RELEASE, body: "build: 2026-12-05T09:00:00Z\ncommit: bbbbbbb" }),
+    );
     expect((await checkForUpdate())?.build).toBe("2026-12-05T09:00:00.000Z");
   });
 
@@ -77,9 +104,9 @@ describe("update check", () => {
   });
 
   it("reads the build stamp the release notes declare", () => {
-    expect(declaredBuild("آخر نسخة من برنامج المندوب.\n\nbuild: 2026-12-04T14:11:28Z\ncommit: 210f344")).toBe(
-      Date.parse("2026-12-04T14:11:28Z"),
-    );
+    expect(
+      declaredBuild("آخر نسخة من برنامج المندوب.\n\nbuild: 2026-12-04T14:11:28Z\ncommit: 210f344"),
+    ).toBe(Date.parse("2026-12-04T14:11:28Z"));
     expect(Number.isNaN(declaredBuild("آخر نسخة، مبنية من الكود"))).toBe(true);
     expect(Number.isNaN(declaredBuild(undefined))).toBe(true);
   });
@@ -89,7 +116,11 @@ describe("update check", () => {
     // copy built after the build it offers must stay quiet even though the release looks old.
     vi.stubGlobal(
       "fetch",
-      answer({ ...RELEASE, published_at: "2026-12-01T10:00:00Z", body: "build: 2025-11-01T09:00:00Z\ncommit: aaaaaaa" }),
+      answer({
+        ...RELEASE,
+        published_at: "2026-12-01T10:00:00Z",
+        body: "build: 2025-11-01T09:00:00Z\ncommit: aaaaaaa",
+      }),
     );
     expect(await checkForUpdate()).toBeNull();
   });
@@ -97,7 +128,11 @@ describe("update check", () => {
   it("announces the release when its notes declare a build newer than this copy", async () => {
     vi.stubGlobal(
       "fetch",
-      answer({ ...RELEASE, published_at: "2025-12-01T10:00:00Z", body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344" }),
+      answer({
+        ...RELEASE,
+        published_at: "2025-12-01T10:00:00Z",
+        body: "build: 2026-12-04T14:11:28Z\ncommit: 210f344",
+      }),
     );
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
@@ -109,6 +144,105 @@ describe("update check", () => {
     const spy = answer(RELEASE);
     vi.stubGlobal("fetch", spy);
     expect(await checkForUpdate()).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("which release is the newest", () => {
+  const release = (tag: string, body: string, published: string) => ({
+    ...RELEASE,
+    tag_name: tag,
+    body,
+    published_at: published,
+  });
+
+  it("takes the highest version code, not the order GitHub happens to return", () => {
+    const picked = newestRelease([
+      release("vc10-release", "build: 2026-12-08T10:59:41Z", "2026-12-07T22:13:24Z"),
+      release("vc11-release", "build: 2026-12-08T12:30:00Z", "2026-12-08T12:30:00Z"),
+      release("vc9-release", "build: 2026-12-06T07:44:26Z", "2026-12-06T07:46:28Z"),
+    ]);
+    expect(picked?.tag_name).toBe("vc11-release");
+  });
+
+  it("reads the version code out of the tag, and knows a tag that carries none", () => {
+    expect(versionCodeOf("vc11-release")).toBe(11);
+    expect(versionCodeOf("v1.0.0-amazon")).toBe(-1);
+    expect(versionCodeOf(undefined)).toBe(-1);
+  });
+
+  it("skips a release that does not say which build it holds, even when it is the newest", () => {
+    const picked = newestRelease([
+      release("vc11-release", "", "2026-12-08T12:30:00Z"),
+      release("vc10-release", "build: 2026-12-08T10:59:41Z", "2026-12-07T22:13:24Z"),
+    ]);
+    expect(picked?.tag_name).toBe("vc10-release");
+  });
+
+  it("answers with the newest version code from the list the API returns", async () => {
+    vi.stubEnv("VITE_BUILD_TIME", "2026-01-01T00:00:00Z");
+    vi.stubGlobal(
+      "fetch",
+      answer([
+        release("vc9-release", "build: 2026-12-06T07:44:26Z", "2026-12-06T07:46:28Z"),
+        release("vc11-release", "build: 2026-12-08T12:30:00Z", "2026-12-08T12:30:00Z"),
+      ]),
+    );
+    const found = await checkForUpdate();
+    expect(found?.versionCode).toBe(11);
+    expect(found?.channel).toBe("app");
+  });
+});
+
+describe("the web copy, which updates by reloading", () => {
+  const ENTRY = "/assets/index-aaaa1111.js";
+  const NEWER = "/assets/index-bbbb2222.js";
+  const page = (entry: string) =>
+    `<!doctype html><html><head><script type="module" crossorigin src="${entry}"></script></head><body></body></html>`;
+
+  beforeEach(() => {
+    document.head.innerHTML = `<script type="module" crossorigin src="${ENTRY}"></script>`;
+  });
+  afterEach(() => {
+    document.head.innerHTML = "";
+  });
+
+  it("reads the booting script out of a served page", () => {
+    expect(entryInHtml(page(NEWER))).toBe(NEWER);
+    expect(entryInHtml("<html><body>nothing</body></html>")).toBeNull();
+  });
+
+  it("says nothing when the site serves the same build", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => page(ENTRY) }));
+    expect(await checkWebBuild()).toBeNull();
+  });
+
+  it("announces the build the site serves when it is not the one running", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => page(NEWER) }));
+    const found = await checkWebBuild();
+    expect(found?.channel).toBe("web");
+    expect(found?.build).toBe(NEWER);
+  });
+
+  it("stays quiet with no connection, and never asks", async () => {
+    const spy = vi.fn();
+    vi.stubGlobal("fetch", spy);
+    vi.stubGlobal("navigator", { onLine: false });
+    expect(await checkWebBuild()).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("silences that build for the rest of the session once dismissed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => page(NEWER) }));
+    dismissUpdate(NEWER);
+    expect(await checkWebBuild()).toBeNull();
+  });
+
+  it("says nothing on a page that cannot say which build it is", async () => {
+    document.head.innerHTML = "";
+    const spy = vi.fn();
+    vi.stubGlobal("fetch", spy);
+    expect(await checkWebBuild()).toBeNull();
     expect(spy).not.toHaveBeenCalled();
   });
 });

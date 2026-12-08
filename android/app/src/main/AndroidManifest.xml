@@ -43,6 +43,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Updating itself: the app downloads the new APK and hands it to Android's installer. Without
+         this line Android refuses that hand-off outright. The phone asks once, separately, whether
+         the المندوب app may install apps ("تثبيت تطبيقات غير معروفة"). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Talking to a paired thermal receipt printer over Bluetooth Classic (SPP).
          Android 11 and below uses BLUETOOTH/BLUETOOTH_ADMIN; Android 12 and up uses the runtime
          BLUETOOTH_CONNECT permission instead, so the old two are capped at API 30. -->
