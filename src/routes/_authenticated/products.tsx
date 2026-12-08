@@ -149,6 +149,11 @@ function ProductsPage() {
       toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
       return;
     }
+    // A negative price or quantity is an impossible number: caught at the tap, on the device.
+    if ([form.cost_price, form.sale_price, form.qty, form.min_qty, form.unit2_price, form.unit2_factor].some((v) => parseNumber(v) < 0)) {
+      toast.error(t("في رقم بالسالب — صحّحه الأول"));
+      return;
+    }
     setSaving(true);
     const payload = {
       name: form.name.trim(),

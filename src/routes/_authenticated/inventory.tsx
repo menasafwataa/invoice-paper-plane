@@ -72,6 +72,10 @@ function Inventory() {
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) { setStocktake(false); return; }
+    if (changes.some((p) => !(Number(counts[p.id]) >= 0))) {
+      toast.error(t("في كمية بالسالب في الجرد — صحّحها الأول"));
+      return;
+    }
     setSaving(true);
     // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
     // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
