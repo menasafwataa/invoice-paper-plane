@@ -1516,11 +1516,17 @@ export class DuplicateNameError extends Error {}
 export class NotAllowedError extends Error {}
 
 /** Turns a database error into the two cases the screens can explain to him. */
-function explain(error: { code?: string | null; message?: string | null }): Error {
+function explain(error: { code?: string | null; message?: string | null; details?: string | null }): Error {
   const kind = saveErrorKind(error.code);
-  if (kind === "duplicate") return new DuplicateNameError(error.message ?? "duplicate");
-  // The server's English text is not what a shop owner can act on; the kind of refusal is.
-  return new Error(saveErrorMessage(kind, error.code));
+  const server = String(error.message ?? "").trim();
+  if (kind === "duplicate") return new DuplicateNameError(server || "duplicate");
+  // The server's English text is not what a shop owner can act on; the kind of refusal is. But a
+  // code nobody has mapped (P0001 is a RAISE from our own database function) keeps the server's own
+  // sentence: dropping it left «تعذر الحفظ (P0001)», which names nothing and cannot be acted on.
+  const err = new Error(saveErrorMessage(kind, error.code, server)) as Error & { code?: string; serverMessage?: string };
+  if (error.code) err.code = String(error.code);
+  if (server) err.serverMessage = server;
+  return err;
 }
 
 /**
