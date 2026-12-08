@@ -983,8 +983,10 @@ export async function deleteCheque(c: Cheque) {
     const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
     if (error) throw error;
   }
-  const { error } = await fromAny("cheques").delete().eq("id", c.id);
+  const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
@@ -1060,8 +1062,10 @@ export async function savePriceList(name: string, id?: string) {
 }
 
 export async function deletePriceList(id: string) {
-  const { error } = await fromAny("price_lists").delete().eq("id", id);
+  const { data, error } = await fromAny("price_lists").delete().eq("id", id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** قايمة واحدة افتراضية للشركة: تعليم واحدة بيشيل العلامة من الباقي. */
@@ -1835,8 +1839,10 @@ export async function setProductStopped(id: string, stoppedAt: string | null) {
 }
 
 export async function removeWarehouse(id: string) {
-  const { error } = await fromAny("warehouses").delete().eq("id", id);
+  const { data, error } = await fromAny("warehouses").delete().eq("id", id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** Per-warehouse stock rows. */
@@ -2101,8 +2107,10 @@ export async function saveQuotation(
 }
 
 export async function deleteQuotation(id: string) {
-  const { error } = await fromAny("quotations").delete().eq("id", id);
+  const { data, error } = await fromAny("quotations").delete().eq("id", id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** The owner's silent install counter: one row per phone, no shop data in it. */
@@ -2175,8 +2183,10 @@ export async function saveOrder(o: {
 }
 
 export async function deleteOrder(id: string) {
-  const { error } = await fromAny("orders").delete().eq("id", id);
+  const { data, error } = await fromAny("orders").delete().eq("id", id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /** A cancelled order keeps its place in the list but stops counting as work still waiting. */
@@ -2283,8 +2293,10 @@ export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { 
 }
 
 export async function deletePromotion(id: string) {
-  const { error } = await fromAny("promotions").delete().eq("id", id);
+  const { data, error } = await fromAny("promotions").delete().eq("id", id).select("id");
   if (error) throw error;
+  // No error and no row back: the server refused it, so it is not deleted.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 export const advancesQuery = () =>
