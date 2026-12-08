@@ -8,8 +8,8 @@ import {
   checkWebBuild,
   clearInstallStarted,
   dismissUpdate,
+  installOutcome,
   installRefusal,
-  installVerdict,
   noteInstallStarted,
   unfinishedInstall,
   type UpdateInfo,
@@ -190,23 +190,17 @@ export function UpdatePrompt() {
       if (document.visibilityState !== "visible") return;
       const attempt = unfinishedInstall();
       if (!attempt) return;
-      void Promise.all([
-        updateNative<{ lastUpdateTime?: number }>("installedAt").catch(() => null),
-        updateNative<{ status?: string }>("installStatus").catch(() => null),
-      ]).then(([now, report]) => {
-        if (!alive) return;
-        const verdict = installVerdict(attempt, report, now);
-        // Unreadable is not a reason to tell him anything: silence, and the update is offered again
-        // the next time the app looks.
-        if (verdict === "unknown") return;
-        clearInstallStarted();
-        if (verdict === "signature") {
-          setDownloaded(false);
-          setBlocked("signature");
-        } else if (verdict === "notinstalled") {
-          setBlocked("notinstalled");
-        }
-      });
+      void updateNative<{ lastUpdateTime?: number }>("installedAt")
+        .catch(() => null)
+        .then((now) => {
+          if (!alive) return;
+          const verdict = installOutcome(attempt, now);
+          // Unreadable is not a reason to tell him anything: silence, and the update is offered again
+          // the next time the app looks.
+          if (verdict === "unknown") return;
+          clearInstallStarted();
+          if (verdict === "notinstalled") setBlocked("notinstalled");
+        });
     };
     document.addEventListener("visibilitychange", resume);
     resume();
