@@ -234,7 +234,7 @@ function PaymentsPage() {
         await qc.invalidateQueries({ queryKey: ["payments"] });
         refreshAfterMoneyChange(qc);
       }
-      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
     }

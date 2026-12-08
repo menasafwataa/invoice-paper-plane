@@ -18,6 +18,7 @@ import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { startCostBackfill } from "@/lib/cost-backfill";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
@@ -343,7 +344,11 @@ function AppLayout() {
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
         if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
+        // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
+        // when the save came back, and now that saves are queued it starts when the queue has sent it.
+        const costEdited = readWrites(user.id).some((x) => x.op === "product" && !!x.args.id && Number((x.args.payload as { cost_price?: number }).cost_price) > 0);
         const w = await flushWrites(user.id);
+        if (w.sent > 0 && costEdited) void startCostBackfill(qc);
         if (w.sent > 0) {
           toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
           await qc.invalidateQueries();

@@ -163,7 +163,7 @@ function Custody() {
         setOpen(false);
         setAmount(0);
         setNote("");
-        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
         return;
       }
       setOpen(false);

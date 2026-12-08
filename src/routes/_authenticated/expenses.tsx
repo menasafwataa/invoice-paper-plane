@@ -175,7 +175,7 @@ function ExpensesPage() {
         }
         const wasEditing = !!editing;
         cancelEdit();
-        toast.success(wasEditing ? t("التعديل اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        toast.success(wasEditing ? t("التعديل اتحفظ على الجهاز وبيتبعت لوحده") : t("اتحفظ على الجهاز وبيتبعت لوحده"));
         interstitialAtBreak();
         return;
       }
@@ -196,7 +196,7 @@ function ExpensesPage() {
       const outcome = await writeOrQueue({ op: "expense_delete", args: { id: e.id } });
       if (outcome === "queued") {
         qc.setQueryData<Expense[]>(["expenses"], (old) => (old ?? []).filter((x) => x.id !== e.id));
-        toast.success(t("هيتحذف أول ما النت يرجع"));
+        toast.success(t("اتحذف على الجهاز وبيتبعت لوحده"));
         return;
       }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
