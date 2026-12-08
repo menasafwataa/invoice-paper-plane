@@ -404,6 +404,59 @@ export interface Report {
   uncostedSales: number;
 }
 
+export type ProfitLine = { item: InvoiceItem; qty: number; profit: number };
+export type DocumentProfit = {
+  /** Signed profit of the whole document: a sale adds, a return takes back. */
+  total: number;
+  /** The same total split over the lines that have a cost; what the items screen adds up. */
+  lines: ProfitLine[];
+  uncostedLines: number;
+  uncostedSales: number;
+};
+
+/**
+ * The profit of one sale or return, the only place it is worked out. The reports, «حسب الأصناف» and
+ * «حسب العميل» all read this, so a discount and a return move the same total on every screen.
+ *
+ * A sale: each costed line earns its total minus its cost, less its share of the invoice discount
+ * and plus its share of the extra charges, shared by line value. A line with no cost is out of the
+ * profit and takes its share with it, so a missing cost never drags the known lines down.
+ * A return: the lines' profit is taken back and so is the share of the original invoice's discount
+ * that the returned value represents. A return whose original is not at hand gets no share back.
+ */
+export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
+  const out: DocumentProfit = { total: 0, lines: [], uncostedLines: 0, uncostedSales: 0 };
+  const isReturn = inv.invoice_type === "sale_return";
+  const sign = isReturn ? -1 : 1;
+  const its = inv.invoice_items ?? [];
+  const value = its.reduce((sum, it) => sum + Number(it.total), 0);
+  // What the invoice adds on top of the lines (extras, less discount) for a sale; for a return,
+  // the discount share it earns back.
+  let adjust = 0;
+  if (isReturn) {
+    const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
+    if (orig && Number(orig.discount) > 0 && origValue > 0) adjust = Number(orig.discount) * Math.min(1, value / origValue);
+  } else {
+    adjust = (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0);
+  }
+  if (its.length === 0) {
+    out.total = adjust;
+    return out;
+  }
+  for (const it of its) {
+    if (!lineHasCost(it)) {
+      out.uncostedLines++;
+      out.uncostedSales += Number(it.total);
+      continue;
+    }
+    const share = value > 0 ? (adjust * Number(it.total)) / value : 0;
+    const profit = sign * (Number(it.total) - Number(it.qty) * lineCost(it)) + share;
+    out.lines.push({ item: it, qty: sign * Number(it.qty) * (Number(it.unit_factor) || 1), profit });
+    out.total += profit;
+  }
+  return out;
+}
+
 export function buildReport(
   invoices: Invoice[],
   expenses: Expense[],
@@ -448,39 +501,19 @@ export function buildReport(
         r.creditSales += total;
         r.creditOut += total - (Number(inv.paid_amount) || 0);
       }
-      // Profit on sales: line revenue minus cost, less any invoice discount. A line whose cost was
-      // never recorded is left out and counted: counting it would show the whole sale as profit.
-      for (const it of inv.invoice_items ?? []) {
-        if (!lineHasCost(it)) {
-          r.uncostedLines++;
-          r.uncostedSales += Number(it.total);
-          continue;
-        }
-        r.grossProfit += Number(it.total) - Number(it.qty) * lineCost(it);
-      }
-      r.grossProfit -= Number(inv.discount) || 0;
-      // Extra charges (delivery, loading...) are income on top of the items.
-      r.grossProfit += Number(inv.extra_total) || 0;
+      // One profit rule for every screen: see documentProfit.
+      const pr = documentProfit(inv);
+      r.grossProfit += pr.total;
+      r.uncostedLines += pr.uncostedLines;
+      r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
-      for (const it of inv.invoice_items ?? []) {
-        if (!lineHasCost(it)) {
-          r.uncostedLines++;
-          continue;
-        }
-        r.grossProfit -= Number(it.total) - Number(it.qty) * lineCost(it);
-      }
-      // The sale's profit was net of its invoice discount, so returning those lines earns that
-      // share of the discount back: add back the original discount in proportion to the returned
-      // lines. A full return restores the whole discount.
       const orig = inv.ref_invoice_id
         ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
         : undefined;
-      if (orig && Number(orig.discount) > 0) {
-        const origLines = (orig.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
-        const returned = (inv.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
-        if (origLines > 0) r.grossProfit += Number(orig.discount) * Math.min(1, returned / origLines);
-      }
+      const pr = documentProfit(inv, orig);
+      r.grossProfit += pr.total;
+      r.uncostedLines += pr.uncostedLines;
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
     } else if (inv.invoice_type === "purchase_return") {

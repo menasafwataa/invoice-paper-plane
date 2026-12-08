@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
 import { toast } from "sonner";
-import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { invoicesByIdsQuery, invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
-import { buildReport, inRange, lineCost, lineHasCost, reportFromIso, type ReportRange,
+import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
@@ -81,41 +81,50 @@ function ProfitsLoaded() {
     ] as Array<[string, number]>
   ).filter(([, value]) => Math.abs(value) > 0.004);
 
+  // A return dated in this period can point at a sale dated before it: that sale is fetched so the
+  // discount share the return earns back is the same one the reports use.
+  const refIds = useMemo(() => {
+    const have = new Set(invoices.map((i) => i.id));
+    const ids = new Set<string>();
+    for (const i of invoices) {
+      if (i.invoice_type === "sale_return" && i.ref_invoice_id && !have.has(i.ref_invoice_id)) ids.add(i.ref_invoice_id);
+    }
+    return [...ids].sort();
+  }, [invoices]);
+  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+
   const { byItem, byCustomer, uncosted } = useMemo(() => {
-    const costMap = new Map<string, number>();
-    for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
     const byItem = new Map<string, { sold: number; profit: number }>();
-    const byCustomer = new Map<string, { sales: number; profit: number }>();
+    const byCustomer = new Map<string, { name: string; sales: number; profit: number }>();
     let uncosted = 0;
     for (const inv of invoices) {
       if (!inRange(inv.created_at, range, new Date(), win)) continue;
       const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
       if (!sign) continue;
-      let invProfit = 0;
-      for (const it of inv.invoice_items ?? []) {
-        // No recorded cost: the sale is not profit, so the line is left out and counted.
-        if (!lineHasCost(it)) { uncosted++; continue; }
-        const cost = lineCost(it);
-        const lineProfit = Number(it.total) - Number(it.qty) * cost;
-        invProfit += lineProfit;
-        const cur = byItem.get(it.product_name) ?? { sold: 0, profit: 0 };
-        cur.sold += sign * Number(it.qty) * (Number(it.unit_factor) || 1);
-        cur.profit += sign * lineProfit;
-        byItem.set(it.product_name, cur);
+      const orig = sign < 0 && inv.ref_invoice_id ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id)) : undefined;
+      // The same rule the reports use: discount shared by line value, its share back on a return.
+      const pr = documentProfit(inv, orig);
+      uncosted += pr.uncostedLines;
+      for (const l of pr.lines) {
+        const cur = byItem.get(l.item.product_name) ?? { sold: 0, profit: 0 };
+        cur.sold += l.qty;
+        cur.profit += l.profit;
+        byItem.set(l.item.product_name, cur);
       }
-      // Invoice-level discount reduces the customer's profit; extra charges raise it.
-      invProfit = invProfit - sign * (Number(inv.discount) || 0) + sign * (Number(inv.extra_total) || 0);
-      const key = inv.party_name || t("نقدي");
-      const c = byCustomer.get(key) ?? { sales: 0, profit: 0 };
+      // Two customers with one name are two customers: the id decides, the name is only shown.
+      const key = inv.party_id ? `id:${inv.party_id}` : `name:${inv.party_name || ""}`;
+      const c = byCustomer.get(key) ?? { name: inv.party_name || t("نقدي"), sales: 0, profit: 0 };
       c.sales += sign * Number(inv.total);
-      c.profit += sign * invProfit;
+      c.profit += pr.total;
       byCustomer.set(key, c);
     }
     return { byItem, byCustomer, uncosted };
-  }, [invoices, products, range, win]);
+  }, [invoices, range, win, refInvoices]);
 
   const items = [...byItem.entries()].sort((a, b) => b[1].profit - a[1].profit);
-  const customers = [...byCustomer.entries()].sort((a, b) => b[1].profit - a[1].profit);
+  const customers: Array<[string, { sales: number; profit: number }]> = [...byCustomer.values()]
+    .sort((a, b) => b.profit - a.profit)
+    .map((c) => [c.name, c]);
   const totalProfit = (tab === "items" ? items : customers).reduce((s, [, v]) => s + v.profit, 0);
   const rangeLabel = periodLabelOf(period);
   const shown = tab === "items" ? items : customers;
@@ -173,7 +182,7 @@ function ProfitsLoaded() {
         </Link>
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}</p>
+        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
       </div>
       {discountRows.length > 0 && (
