@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { dataEpochQuery, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, markOrderInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -263,11 +263,14 @@ function AppLayout() {
       flushing = true;
       startedAt = Date.now();
       const before = readQueue(user.id);
+      // The invoice each queued entry turned into, so the order it came from can be marked invoiced.
+      const savedByLocalId = new Map<string, string>();
       try {
         const r = await flushQueue(
           user.id,
           (inv, items, localId, payment) =>
             saveInvoiceOnce(inv, items, localId, payment).then(async (saved) => {
+              savedByLocalId.set(localId, saved.id);
               // The breakdown rides in the payload, which save_invoice ignores, so it is written here
               // on the row that came back: a parked invoice lands with its methods too.
               try {
@@ -291,6 +294,16 @@ function AppLayout() {
         if (pendingVisits.length > 0) {
           void Promise.allSettled(pendingVisits.map((q) => recordVisitForInvoice(q.invoice, new Date(q.createdAt)))).then((results) => {
             if (results.some((r) => r.status === "fulfilled" && r.value)) void qc.invalidateQueries({ queryKey: ["visits"] });
+          });
+        }
+        // An order invoiced with no signal is done now that its invoice landed: without this the
+        // order kept its «حوّلها لفاتورة» button and a second tap invoiced the same sale twice.
+        const sentOrders = before.filter((q) => q.orderId && savedByLocalId.has(q.localId));
+        if (sentOrders.length > 0) {
+          void Promise.allSettled(
+            sentOrders.map((q) => markOrderInvoiced(q.orderId as string, savedByLocalId.get(q.localId) as string)),
+          ).then((results) => {
+            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["orders"] });
           });
         }
         if (r.updated > 0) {

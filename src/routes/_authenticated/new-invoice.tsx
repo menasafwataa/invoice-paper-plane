@@ -1815,7 +1815,7 @@ function NewInvoice() {
                       : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
                 }
               : undefined;
-          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current);
+          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current, order ?? undefined);
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );

@@ -6,6 +6,7 @@ import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, 
 import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
+import { usePendingOrderIds } from "@/lib/pending";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -131,6 +132,8 @@ function Orders() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
+  // A sale invoiced with no signal is already invoiced: its order waits for the queue, not for him.
+  const pendingOrderIds = usePendingOrderIds();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -207,6 +210,10 @@ function Orders() {
   const convert = async (o: Order) => {
     if (o.invoice_id) {
       toast.error(t("الطلبية دي اتعملت فاتورة قبل كده"));
+      return;
+    }
+    if (pendingOrderIds.has(o.id)) {
+      toast.error(t("فاتورة الطلبية دي لسه على الموبايل — هتترفع أول ما النت يرجع، وما ينفعش تتحوّل تاني"));
       return;
     }
     // The invoice screen is where the sale becomes an invoice: the whole invoice in front of him, and
@@ -334,7 +341,7 @@ function Orders() {
                 <CalendarDays className="size-3.5" /> {t("تعديل")}
               </Button>
               {orderState(o) === "open" ? (
-                <Button size="sm" className="gbtn h-8 gap-1" disabled={busy === o.id} onClick={() => void convert(o)}>
+                <Button size="sm" className="gbtn h-8 gap-1" disabled={busy === o.id || pendingOrderIds.has(o.id)} onClick={() => void convert(o)}>
                   <Truck className="size-3.5" /> {busy === o.id ? t("...") : t("حوّلها فاتورة")}
                 </Button>
               ) : o.invoice_id ? (
