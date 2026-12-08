@@ -34,7 +34,10 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
     warehouse_id: q.invoice.warehouse_id ?? null,
-    created_at: new Date(q.createdAt).toISOString(),
+    // The invoice's own day, which is the day it was written unless he dated it back. The queue's
+    // timestamp is only when it was made, and using it put an offline invoice on today's list and
+    // then moved it to another day the moment it synced.
+    created_at: q.invoice.created_at ?? new Date(q.createdAt).toISOString(),
     invoice_items: q.items.map((it) => ({ ...it, total: Number(it.total) || Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) / 100 })),
   }));
 }
