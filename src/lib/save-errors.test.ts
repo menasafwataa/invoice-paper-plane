@@ -22,3 +22,10 @@ describe("server refusals in the user's words", () => {
     expect(saveErrorMessage("unknown", null)).toBe("تعذر الحفظ");
   });
 });
+
+describe("a database behind the app", () => {
+  it("names the missing column instead of a bare refusal", () => {
+    expect(saveErrorKind("PGRST204")).toBe("missingColumn");
+    expect(saveErrorMessage("missingColumn", "PGRST204")).toContain("خانة");
+  });
+});

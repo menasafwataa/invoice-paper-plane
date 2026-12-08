@@ -12,6 +12,7 @@ export type SaveErrorKind =
   | "missingValue"
   | "refused"
   | "noTable"
+  | "missingColumn"
   | "noFunction"
   | "badReference"
   | "unknown";
@@ -28,6 +29,9 @@ export function saveErrorKind(code: string | null | undefined): SaveErrorKind {
     case "42P01":
     case "PGRST205":
       return "noTable";
+    case "PGRST204":
+      // PostgREST could not find a column this build sends: the database is behind the app.
+      return "missingColumn";
     case "42883":
     case "PGRST202":
       return "noFunction";
@@ -47,6 +51,8 @@ export function saveErrorMessage(kind: SaveErrorKind, code?: string | null): str
       return "مش مسموح بالحفظ ده على حسابك — كلّم صاحب الحساب.";
     case "noTable":
       return "الجدول ده لسه مش موجود على السيرفر — محتاج ملف الـ SQL بتاعه يتشغّل.";
+    case "missingColumn":
+      return "فيه خانة في الشاشة لسه مش موجودة على السيرفر — محتاج ملف الـ SQL بتاعها يتشغّل.";
     case "noFunction":
       return "الدالة دي لسه مش موجودة على السيرفر — محتاج ملف الـ SQL بتاعها يتشغّل.";
     case "badReference":

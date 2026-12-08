@@ -188,11 +188,14 @@ function PartiesPage() {
           args: { kind, id: editing?.id ?? null, payload },
         });
       } catch (e) {
-        // The code column only exists after its migration is applied: never let a missing
-        // column block saving the account itself.
+        // A column this build sends can be missing on a database that is behind the app. Losing the
+        // whole account over an optional field is worse than saving it without that field: drop the
+        // column PostgREST named and try once more.
         const msg = e instanceof Error ? e.message : String(e);
-        if (!/code/i.test(msg) || !/(schema cache|PGRST204|column)/i.test(msg)) throw e;
-        const { code: _dropped, ...rest } = payload as Record<string, unknown>;
+        const named = /['"]([a-z_]+)['"]\s+column/i.exec(msg)?.[1] ?? /column ['"]?([a-z_]+)['"]?/i.exec(msg)?.[1];
+        if (!named || !/(schema cache|PGRST204)/i.test(msg)) throw e;
+        const rest = { ...(payload as Record<string, unknown>) };
+        delete rest[named];
         outcome = await writeOrQueue({
           op: "party",
           args: { kind, id: editing?.id ?? null, payload: rest as never },
