@@ -24,6 +24,16 @@ describe("what the backup and support screens tell the user", () => {
     expect(tile.slice(0, 120)).toContain("على جهازك أو درايف");
   });
 
+  it("keeps the Drive card and its red error off the screen until Drive is wired up", async () => {
+    const source = await read("src/routes/_authenticated/backup.tsx");
+    expect(source).toContain("const DRIVE_READY = false;");
+    const flag = source.indexOf("{DRIVE_READY ? (");
+    const connect = source.indexOf('{t("اربط درايف")}');
+    expect(flag).toBeGreaterThan(-1);
+    expect(connect).toBeGreaterThan(flag);
+    expect(source).toContain("درايف جاي قريب");
+  });
+
   it("offers the support inbox next to WhatsApp and Facebook", async () => {
     const settings = await read("src/routes/_authenticated/settings.tsx");
     expect(settings).toContain('const SUPPORT_EMAIL = "almandoubapp@gmail.com";');
