@@ -182,7 +182,7 @@ describe("the logo on a thermal print", () => {
     const kept = { ...settings, logo_path: "company/kept-logo.png" } as AppSettings;
     await warmLogo(kept.logo_path);
 
-    const html = invoiceHtml(invoice, invoice.invoice_items, kept, undefined, "thermal80");
+    const html = invoiceHtml(invoice, invoice.invoice_items ?? [], kept, undefined, "thermal80");
     expect(html).toContain('src="data:image/png;base64,');
     expect(html).not.toContain("company/kept-logo.png");
 
@@ -196,7 +196,7 @@ describe("the logo on a thermal print", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, blob: async () => new Blob([]) })));
     const missing = { ...settings, logo_path: "company/missing.png", store_name: "شركة النور" } as AppSettings;
     await warmLogo(missing.logo_path);
-    const html = invoiceHtml(invoice, invoice.invoice_items, missing, undefined, "thermal80");
+    const html = invoiceHtml(invoice, invoice.invoice_items ?? [], missing, undefined, "thermal80");
     expect(html).toContain("شركة النور");
     vi.unstubAllGlobals();
   });
