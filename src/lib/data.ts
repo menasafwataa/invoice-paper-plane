@@ -814,11 +814,38 @@ export const invoicesByIdsQuery = (ids: string[]) =>
   });
 
 /** Lines of one party's invoices (price history for the new-invoice screen). */
+/**
+ * The picked party's invoice lines from the device: the same 90-day mirror the reports keep. Offline
+ * this is what «آخر سعر للعميل» reads, instead of an empty price history on a sale he is writing with
+ * no signal.
+ */
+async function partyItemsFromDevice(partyId: string): Promise<InvoiceItem[]> {
+  const mirror = await readLinesMirror();
+  if (!mirror) return [];
+  const out: InvoiceItem[] = [];
+  for (const inv of [...mirror.rows].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1))) {
+    if (inv.party_id !== partyId) continue;
+    for (const it of inv.invoice_items ?? []) out.push({ ...it, invoice_id: inv.id } as InvoiceItem);
+  }
+  return out;
+}
+
 export const partyItemsQuery = (partyId: string) =>
   queryOptions({
     queryKey: ["party_items", partyId],
     queryFn: async (): Promise<InvoiceItem[]> => {
-      const { data, error } = await supabase
+      if (isOfflineNow()) return partyItemsFromDevice(partyId);
+      try {
+        return await fetchPartyItems(partyId);
+      } catch {
+        // A connection that says it is up and answers nothing: the device still has the history.
+        return partyItemsFromDevice(partyId);
+      }
+    },
+  });
+
+async function fetchPartyItems(partyId: string): Promise<InvoiceItem[]> {
+  const { data, error } = await supabase
         .from("invoice_items")
         .select("*, invoices!inner(party_id)")
         .eq("invoices.party_id", partyId)
@@ -826,10 +853,9 @@ export const partyItemsQuery = (partyId: string) =>
         // unordered 5,000 could stop before the newest invoice and hand back last year's price.
         .order("created_at", { referencedTable: "invoices", ascending: false })
         .limit(5000);
-      if (error) throw error;
-      return (data ?? []) as unknown as InvoiceItem[];
-    },
-  });
+  if (error) throw error;
+  return (data ?? []) as unknown as InvoiceItem[];
+}
 
 /** Past purchase prices for an item name, filtered on the server (the purchase-price lookup). */
 export const purchasePriceItemsQuery = (name: string) =>
