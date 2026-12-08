@@ -43,7 +43,7 @@ import {
   saveCompanyLogo,
   uploadLogo,
 } from "@/lib/data";
-import { queueSettings, settleSettings } from "@/lib/settings-sync";
+import { flushSettings, queueSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import {
@@ -353,21 +353,10 @@ function SettingsPage() {
     // The language is this phone's own setting: it changes now and is sent when it can be.
     qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
     await setLang(code);
-    // No connection: nothing to ask the server, and the patch is waiting to be sent already.
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      queueSettings(user.id, patch);
-      setLangBusy(false);
-      return;
-    }
-    try {
-      await saveSettings(patch);
-      settleSettings(user.id, patch);
-    } catch (e) {
-      if (isNetworkFailure(e)) queueSettings(user.id, patch);
-      else toast.error(t("تعذر حفظ الإعدادات"));
-    } finally {
-      setLangBusy(false);
-    }
+    // The server hears about it in the background: a phone setting never waits on a request.
+    queueSettings(user.id, patch);
+    void flushSettings(user.id);
+    setLangBusy(false);
   };
 
   const pickCurrency = (code: string) => {
@@ -416,26 +405,10 @@ function SettingsPage() {
       qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) =>
         old ? { ...old, ...patch } : old,
       );
-      // Saving a phone setting does not need the server: with no connection it is kept here and sent
-      // when the connection returns, and the answer is "saved" because it is.
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        queueSettings(user.id, patch);
-        if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
-        setCurrentPin("");
-        setNewPin("");
-        setNewPin2("");
-        toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
-        return;
-      }
-      try {
-        await saveSettings(patch);
-        settleSettings(user.id, patch);
-      } catch (e) {
-        if (!isNetworkFailure(e)) throw e;
-        queueSettings(user.id, patch);
-        toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
-        return;
-      }
+      // Nothing here waits on the server: the patch is on the device and the send happens in the
+      // background, so a preference saves with or without a connection.
+      queueSettings(user.id, patch);
+      void flushSettings(user.id);
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
       setCurrentPin("");
       setNewPin("");

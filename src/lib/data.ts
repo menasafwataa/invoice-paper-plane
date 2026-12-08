@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
+import { storedUserId } from "./auth-session";
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import {
@@ -1419,11 +1420,17 @@ export const settingsQuery = () =>
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
-  const { data: s } = await supabase.auth.getSession();
-  const user = s.session?.user ?? (await supabase.auth.getUser()).data.user;
-  if (!user) throw new Error("not signed in");
+  // Who is signed in is read from the device. Asking the auth API for it was a network round trip in
+  // the middle of saving a local preference, and on a phone that says it is online while nothing goes
+  // through that call is what held the save.
+  let uid = storedUserId();
+  if (!uid) {
+    const { data: s } = await supabase.auth.getSession();
+    uid = s.session?.user.id ?? (await supabase.auth.getUser()).data.user?.id ?? null;
+  }
+  if (!uid) throw new Error("not signed in");
   // fromAny: logo_path is newer than the generated Database types.
-  const { error } = await fromAny("app_settings").update(patch).eq("user_id", user.id);
+  const { error } = await fromAny("app_settings").update(patch).eq("user_id", uid);
   if (error) throw error;
 }
 
