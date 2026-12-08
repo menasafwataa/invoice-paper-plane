@@ -24,8 +24,13 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  * So the typed text lives here, untouched, until he leaves the field; the number goes up on every
  * keystroke so the totals keep up, and on blur the box shows the number again.
  */
-export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, onFocus, className, ...rest }: Props) {
+export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, onFocus, onMouseUp, className, ...rest }: Props) {
   const [text, setText] = useState<string | null>(null);
+  // Selecting inside the focus event is not enough on its own: the browser puts the caret inside the
+  // box after that event, which collapses the selection again. So the selection is set once more on
+  // the next frame, and the tap that follows is stopped from moving the caret. Measured in a browser,
+  // not assumed: focus alone left the caret at the end of 600 instead of selecting it.
+  const keepSelection = useRef(false);
   // A number changed from somewhere else (the line menu, a copy, a promotion) must show here even
   // while the box still holds what he typed: otherwise the row keeps the old price on screen while
   // the totals below it have already moved.
@@ -56,8 +61,24 @@ export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, onFo
         // types replaces it instead of being tacked on: 1,250 tapped then 3 becomes 3, not 31,250.
         // A second tap lands inside the box, where the browser places the caret, so part of the
         // number can still be corrected. An empty box selects nothing and the keyboard is ready.
-        if (e.target.value) e.target.select();
+        const el = e.target;
+        keepSelection.current = el.value !== "";
+        if (keepSelection.current) {
+          el.select();
+          const again = () => {
+            if (document.activeElement === el && el.selectionStart === el.selectionEnd) el.select();
+          };
+          if (typeof requestAnimationFrame === "function") requestAnimationFrame(again);
+          else setTimeout(again, 0);
+        }
         onFocus?.(e);
+      }}
+      onMouseUp={(e) => {
+        if (keepSelection.current) {
+          keepSelection.current = false;
+          e.preventDefault();
+        }
+        onMouseUp?.(e);
       }}
       onBlur={(e) => {
         setText(null);
