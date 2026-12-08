@@ -188,8 +188,16 @@ function InvoiceDetail() {
     !partyInvoicesMissing &&
     !partyInvoicesFromCopy &&
     (!invoice.party_id || partyInvoicesRead.data !== undefined);
+  // The opening balance comes from the customers/suppliers list, and any of these lists can be the
+  // copy saved on the phone rather than a live read. The balance is still worked out — it is the
+  // number he has — but it carries the day the oldest of them was saved, on the screen and on the
+  // paper, so an old number is never read as a fresh one.
+  const balAsOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
   const bal = balanceReady
-    ? invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer")
+    ? {
+        ...invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        ...(balAsOf ? { asOf: balAsOf } : {}),
+      }
     : undefined;
 
   const hasReturns = returns.length > 0;
@@ -396,6 +404,7 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
           <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings?.currency ?? ""}</span>
         </div>
+        {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
       </div>
       ) : (
         <p className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
