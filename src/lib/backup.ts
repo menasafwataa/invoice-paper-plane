@@ -234,6 +234,73 @@ export function partialBackupWarning(backup: object): string | null {
   return t("النسخة دي ناقصة — {parts}.", { parts: parts.join(" · ") });
 }
 
+/** The Arabic name of a table in a backup file, and the table's own name when it is one we do not know. */
+export const BACKUP_TABLE_LABELS: Record<string, string> = {
+  products: "الأصناف",
+  customers: "العملاء",
+  suppliers: "الموردين",
+  invoices: "الفواتير",
+  invoice_items: "بنود الفواتير",
+  payments: "السندات",
+  expenses: "المصروفات",
+  quotations: "عروض الأسعار",
+  customer_visits: "الزيارات",
+  cheques: "الشيكات",
+  price_lists: "قوائم الأسعار",
+  price_list_prices: "أسعار القوائم",
+  product_categories: "الأقسام",
+  warehouses: "المخازن",
+  product_stock: "أرصدة المخازن",
+  promotions: "العروض",
+  targets: "التارجت",
+  app_settings: "الإعدادات",
+  companies: "الشركة",
+  company_members: "أعضاء الفريق",
+  returns: "المرتجعات",
+};
+
+export function backupTableLabel(table: string): string {
+  const known = BACKUP_TABLE_LABELS[table];
+  return known ? t(known) : table;
+}
+
+/**
+ * What a backup file holds, read on the phone with no connection at all: the tables, how many
+ * records in each, the date the copy was taken, and whether it was complete when it was made.
+ * Nothing here touches the network, and nothing here changes a single row.
+ */
+export interface BackupInspection {
+  exportedAt: string | null;
+  version: number | null;
+  /** Every table in the file with its record count, the biggest first. */
+  tables: Array<{ table: string; rows: number }>;
+  totalRows: number;
+  complete: boolean | null;
+  /** The line a copy taken without a connection deserves, or null when it holds everything. */
+  warning: string | null;
+}
+
+export function inspectBackup(parsed: object): BackupInspection {
+  const data = parsed as Record<string, unknown>;
+  const meta = data["_meta"] as { exported_at?: unknown; version?: unknown; complete?: unknown } | null | undefined;
+  const tables: Array<{ table: string; rows: number }> = [];
+  let totalRows = 0;
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "_meta" || !Array.isArray(value)) continue;
+    tables.push({ table: key, rows: value.length });
+    totalRows += value.length;
+  }
+  tables.sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+  return {
+    exportedAt: typeof meta?.exported_at === "string" ? meta.exported_at : null,
+    version: typeof meta?.version === "number" ? meta.version : null,
+    tables,
+    totalRows,
+    complete: typeof meta?.complete === "boolean" ? meta.complete : null,
+    warning: partialBackupWarning(parsed),
+  };
+}
+
 export function skippedTablesWarning(skipped: string[]): string | null {
   if (skipped.length === 0) return null;
   return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
