@@ -345,6 +345,8 @@ export interface ActivityEntry {
   action: "create" | "update" | "delete";
   entity: string;
   entity_label: string | null;
+  /** What changed, when the screen that made the change could say it (e.g. نقدي ← آجل). */
+  note?: string | null;
   created_at: string;
 }
 

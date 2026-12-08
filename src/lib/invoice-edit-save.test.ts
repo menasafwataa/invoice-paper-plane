@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { collectibleOnEdit, formIsDirty, paidAmountOnSave } from "./invoice-edit-save";
+import {
+  balanceAfterEdit,
+  collectibleOnEdit,
+  formIsDirty,
+  paidAmountOnSave,
+  paidForKind,
+  storedKindOf,
+} from "./invoice-edit-save";
 
 describe("paidAmountOnSave", () => {
   it("keeps the invoice's own paid amount when editing", () => {
@@ -85,5 +92,156 @@ describe("formIsDirty", () => {
 
   it("notices a changed form", () => {
     expect(formIsDirty("a", "b")).toBe(true);
+  });
+});
+
+describe("storedKindOf", () => {
+  it("reads a sale from its own type", () => {
+    expect(storedKindOf({ invoice_type: "cash_sale" })).toBe("cash");
+    expect(storedKindOf({ invoice_type: "credit_sale", paid_amount: 900 })).toBe("credit");
+  });
+
+  it("reads a purchase from what was paid, because it has one type", () => {
+    expect(storedKindOf({ invoice_type: "purchase", paid_amount: 500 }, 500)).toBe("cash");
+    expect(storedKindOf({ invoice_type: "purchase", paid_amount: 200 }, 500)).toBe("credit");
+    expect(storedKindOf({ invoice_type: "purchase", paid_amount: 0 }, 0)).toBe("credit");
+  });
+
+  it("has no kind for a return", () => {
+    expect(storedKindOf({ invoice_type: "sale_return" })).toBeNull();
+    expect(storedKindOf(null)).toBeNull();
+  });
+});
+
+describe("paidForKind", () => {
+  it("pays a نقدي invoice in full and an آجل one not at all", () => {
+    expect(paidForKind("cash", 1250.5)).toBe(1250.5);
+    expect(paidForKind("credit", 1250.5)).toBe(0);
+  });
+
+  it("never sends a negative amount", () => {
+    expect(paidForKind("cash", -30)).toBe(0);
+  });
+});
+
+describe("paidAmountOnSave when نقدي/آجل changed", () => {
+  it("stops a نقدي invoice being paid when it becomes آجل", () => {
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "cash_sale", paid_amount: 800 },
+        paidNow: 800,
+        kind: "credit",
+        total: 800,
+      }),
+    ).toBe(0);
+  });
+
+  it("pays a credit sale in full when it becomes نقدي", () => {
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "credit_sale", paid_amount: 300 },
+        paidNow: 300,
+        kind: "cash",
+        total: 800,
+      }),
+    ).toBe(800);
+  });
+
+  it("does the same for a purchase, which carries the choice in what was paid", () => {
+    const purchase = { invoice_type: "purchase", paid_amount: 0 };
+    expect(
+      paidAmountOnSave({ isReturn: false, editing: purchase, paidNow: 0, kind: "cash", total: 900 }),
+    ).toBe(900);
+    const paidPurchase = { invoice_type: "purchase", paid_amount: 900 };
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: paidPurchase,
+        paidNow: 900,
+        kind: "credit",
+        total: 900,
+      }),
+    ).toBe(0);
+  });
+
+  it("keeps the stored amount when the choice did not change", () => {
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "credit_sale", paid_amount: 300 },
+        paidNow: 999,
+        kind: "credit",
+        total: 800,
+      }),
+    ).toBe(300);
+  });
+
+  it("still sends zero for a return, whatever the choice", () => {
+    expect(
+      paidAmountOnSave({
+        isReturn: true,
+        editing: { invoice_type: "sale_return", paid_amount: 0 },
+        paidNow: 0,
+        kind: "cash",
+        total: 800,
+      }),
+    ).toBe(0);
+  });
+});
+
+describe("balanceAfterEdit", () => {
+  const storedCash = { invoice_type: "cash_sale", total: 800, paid_amount: 800 };
+
+  it("adds the whole invoice to the debt when a paid one becomes آجل", () => {
+    expect(
+      balanceAfterEdit({
+        balance: 1200,
+        stored: storedCash,
+        next: { isReturn: false, total: 800, paid: 0 },
+      }),
+    ).toBe(2000);
+  });
+
+  it("takes the unpaid remainder off when an آجل invoice becomes نقدي", () => {
+    expect(
+      balanceAfterEdit({
+        balance: 1700,
+        stored: { invoice_type: "credit_sale", total: 800, paid_amount: 300 },
+        next: { isReturn: false, total: 800, paid: 800 },
+      }),
+      // The 1700 already holds this invoice's 500 unpaid: paying it leaves 1200 owed.
+    ).toBe(1200);
+  });
+
+  it("leaves the balance alone when nothing about the money changed", () => {
+    expect(
+      balanceAfterEdit({
+        balance: 1700,
+        stored: { invoice_type: "credit_sale", total: 800, paid_amount: 300 },
+        next: { isReturn: false, total: 800, paid: 300 },
+      }),
+    ).toBe(1700);
+  });
+
+  it("counts a corrected total once, not twice", () => {
+    expect(
+      balanceAfterEdit({
+        balance: 1700,
+        stored: { invoice_type: "credit_sale", total: 800, paid_amount: 0 },
+        next: { isReturn: false, total: 500, paid: 0 },
+      }),
+    ).toBe(1400);
+  });
+
+  it("handles a return on either side", () => {
+    expect(
+      balanceAfterEdit({
+        balance: 1000,
+        stored: { invoice_type: "sale_return", total: 200, paid_amount: 0 },
+        next: { isReturn: true, total: 300, paid: 0 },
+      }),
+    ).toBe(900);
   });
 });

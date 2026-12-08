@@ -8,15 +8,76 @@
  * statement; saving an edit sends the invoice's own figures back unchanged.
  */
 
-/** The paid amount an edit sends: the invoice's own figure, never the form's. */
+/** نقدي or آجل, the way the screen offers it. */
+export type PayKind = "cash" | "credit";
+
+/** What a نقدي invoice is paid: all of it. آجل owes the whole total, so nothing is paid. */
+export function paidForKind(kind: PayKind, total: number): number {
+  return kind === "cash" ? Math.max(Number(total) || 0, 0) : 0;
+}
+
+/**
+ * The نقدي/آجل an invoice is stored as. A sale says it with its own type; a purchase has one type in
+ * the database, so it is read from what was paid (paid in full is نقدي, anything less is آجل).
+ */
+export function storedKindOf(
+  inv: { invoice_type?: string | null; paid_amount?: number | string | null } | null,
+  total = 0,
+): PayKind | null {
+  if (!inv) return null;
+  if (inv.invoice_type === "cash_sale") return "cash";
+  if (inv.invoice_type === "credit_sale") return "credit";
+  if (inv.invoice_type === "purchase") {
+    const all = Number(total) || 0;
+    return all > 0 && (Number(inv.paid_amount) || 0) >= all - 0.004 ? "cash" : "credit";
+  }
+  return null;
+}
+
+/**
+ * The paid amount an edit sends: the invoice's own figure, never the form's — unless the screen
+ * changed نقدي/آجل, and then the money follows the choice, in full, both ways.
+ */
 export function paidAmountOnSave(input: {
   isReturn: boolean;
-  editing: { paid_amount?: number | string | null } | null;
+  editing: { paid_amount?: number | string | null; invoice_type?: string | null } | null;
   paidNow: number;
+  /** The choice on the screen now, when the screen offers one. */
+  kind?: PayKind;
+  total?: number;
 }): number {
   if (input.isReturn) return 0;
-  if (input.editing) return Math.max(Number(input.editing.paid_amount) || 0, 0);
+  if (input.editing) {
+    const stored = storedKindOf(input.editing, input.total);
+    if (input.kind && stored && input.kind !== stored) {
+      return paidForKind(input.kind, input.total ?? 0);
+    }
+    return Math.max(Number(input.editing.paid_amount) || 0, 0);
+  }
   return Math.max(Number(input.paidNow) || 0, 0);
+}
+
+/**
+ * The party's balance after an edit. The balance on the screen already holds the invoice as it is
+ * stored, so the edit takes its old effect out and puts the new one in: a نقدي invoice adds nothing,
+ * an آجل one adds what is still owed. Without this the line kept showing the invoice twice.
+ */
+export function balanceAfterEdit(input: {
+  balance: number;
+  stored: {
+    invoice_type?: string | null;
+    total?: number | string | null;
+    paid_amount?: number | string | null;
+  };
+  next: { isReturn: boolean; total: number; paid: number };
+}): number {
+  const storedTotal = Number(input.stored.total) || 0;
+  const storedPaid = Number(input.stored.paid_amount) || 0;
+  const storedReturn =
+    input.stored.invoice_type === "sale_return" || input.stored.invoice_type === "purchase_return";
+  const before = storedReturn ? -storedTotal : Math.max(storedTotal - storedPaid, 0);
+  const after = input.next.isReturn ? -input.next.total : Math.max(input.next.total - input.next.paid, 0);
+  return Math.round((input.balance - before + after) * 100) / 100;
 }
 
 /**

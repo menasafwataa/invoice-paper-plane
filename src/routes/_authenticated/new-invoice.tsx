@@ -74,7 +74,14 @@ import {
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
-import { collectibleOnEdit, formIsDirty, paidAmountOnSave } from "@/lib/invoice-edit-save";
+import {
+  balanceAfterEdit,
+  collectibleOnEdit,
+  formIsDirty,
+  paidAmountOnSave,
+  storedKindOf,
+  type PayKind,
+} from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
@@ -393,6 +400,14 @@ function NewInvoice() {
     editing?.invoice_type === "credit_sale" ? "credit" : "cash",
   );
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
+  /**
+   * نقدي/آجل as the screen has it now, and as the invoice is stored. A saved invoice can change it,
+   * a sale by its own type and a purchase by what was paid — so both kinds of invoice get the same
+   * choice, and the money follows it.
+   */
+  const screenKind: PayKind = isPurchase ? purchaseKind : saleKind;
+  const storedKind = storedKindOf(editing, Number(editing?.total) || 0);
+  const kindChanged = !!editing && !!storedKind && screenKind !== storedKind;
   const parties = isPurchase ? suppliers : customers;
   const partyType: "supplier" | "customer" = isPurchase ? "supplier" : "customer";
   const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
@@ -819,11 +834,28 @@ function NewInvoice() {
   // so anything beyond the old balance becomes a credit balance in the party's favor.
   const extraPaid =
     cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
-  const balanceAfter =
-    balance +
-    (type === "sale_return" || type === "purchase_return"
-      ? -total
-      : Math.max(total - paidNow, 0) - extraPaid);
+  // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
+  const paidToSave = paidAmountOnSave({
+    isReturn: isReturnType,
+    editing,
+    paidNow,
+    kind: screenKind,
+    total,
+  });
+  // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
+  // new one goes in; a new invoice only adds its own.
+  const balanceAfter = editing
+    ? balanceAfterEdit({
+        balance,
+        stored: editing,
+        next: { isReturn: isReturnType, total, paid: paidToSave },
+      })
+    : balance +
+      (type === "sale_return" || type === "purchase_return"
+        ? -total
+        : Math.max(total - paidNow, 0) - extraPaid);
+  /** What the change does to the party's balance: shown next to the choice, before it is saved. */
+  const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
 
   // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
   const { data: partyItems, isFetched: partyItemsFetched } = useQuery({
@@ -1722,8 +1754,9 @@ function NewInvoice() {
         discount: discountValue,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
-        // An edit keeps the money that was already recorded; «دفع» is the only place it moves.
-        paid_amount: paidAmountOnSave({ isReturn: isReturnType, editing, paidNow }),
+        // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
+        // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
+        paid_amount: paidToSave,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
@@ -1877,7 +1910,12 @@ function NewInvoice() {
       }
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
-      toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
+      if (editing && (inv as Invoice & { kind_change_failed?: boolean }).kind_change_failed) {
+        // The edit is saved and the invoice is still consistent; only the type did not move.
+        toast.error(t("اتحفظت الفاتورة — لكن نوعها (نقدي/آجل) لم يتغير. جرّب تاني."));
+      } else {
+        toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
+      }
       beforeLeaveSaved();
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
@@ -2110,6 +2148,44 @@ function NewInvoice() {
           />
         </div>
       </div>
+      {editing && !isQuote && !isReturnType && (
+        <div className="mb-2">
+          <p className="lbl">{t("نوع الفاتورة")}</p>
+          {/* The one place a saved invoice's نقدي/آجل changes. Both choices stay visible and one tap
+              switches; the money follows on save, in both directions. */}
+          <span className="flex gap-1.5">
+            <Button
+              type="button"
+              size="chip"
+              variant={screenKind === "cash" ? "chipActive" : "chip"}
+              onClick={() => (isPurchase ? setPurchaseKind("cash") : setSaleKind("cash"))}
+            >
+              {t("نقدي")}
+            </Button>
+            <Button
+              type="button"
+              size="chip"
+              variant={screenKind === "credit" ? "chipActive" : "chip"}
+              onClick={() => (isPurchase ? setPurchaseKind("credit") : setSaleKind("credit"))}
+            >
+              {t("آجل")}
+            </Button>
+          </span>
+          {kindChanged && balanceMove !== 0 && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {screenKind === "cash"
+                ? t("هتبقى مدفوعة بالكامل — {amount} هتتشال من رصيد {name}", {
+                    amount: formatMoney(Math.abs(balanceMove)),
+                    name: partyName.trim(),
+                  })
+                : t("هتبقى آجل — {amount} هتتحول دين على {name}", {
+                    amount: formatMoney(Math.abs(balanceMove)),
+                    name: partyName.trim(),
+                  })}
+            </p>
+          )}
+        </div>
+      )}
       {!noParty && selected && !balancesMissing && (
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>

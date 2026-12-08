@@ -1565,7 +1565,48 @@ export async function restorePreview(
   return data as { incoming: Record<string, number>; current: Record<string, number> };
 }
 
-/** Edits an invoice (number, type and date stay). Stock is corrected by the database. */
+/** A database function the phone calls before the SQL for it has been run. */
+function isMissingFunction(error: { code?: string | null; message?: string | null } | null): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  if (code === "42883" || code === "PGRST202") return true;
+  return /could not find the function|function [a-z_.]+\s*\([^)]*\) does not exist/i.test(error.message ?? "");
+}
+
+/**
+ * Turns a sale between نقدي and آجل.
+ *
+ * The type alone moves no money: the balance reads `total - paid_amount`, so a نقدي invoice is the
+ * one paid in full and an آجل one owes it all. Both move together here, in one write, and the
+ * activity log records which way it went.
+ */
+export async function setInvoiceKind(
+  id: string,
+  kind: "cash_sale" | "credit_sale",
+  total: number,
+): Promise<Invoice> {
+  const paid = kind === "cash_sale" ? Math.max(Number(total) || 0, 0) : 0;
+  const { data, error } = await callRpc("set_invoice_kind", { p_id: id, p_kind: kind });
+  if (!error) return data as Invoice;
+  // The function is newer than his database (the SQL has not been run yet). The same columns are
+  // written straight on the row: the invoice's own row policy allows it — update_invoice needs the
+  // same one — and the activity log records the update either way, without the note.
+  if (!isMissingFunction(error)) throw error;
+  const { data: row, error: rowError } = await fromAny("invoices")
+    .update({
+      invoice_type: kind,
+      paid_amount: paid,
+      // An invoice that is no longer paid has no way-of-payment split to show.
+      ...(kind === "cash_sale" ? {} : { paid_parts: null }),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (rowError) throw rowError;
+  return row as Invoice;
+}
+
+/** Edits an invoice (number and date stay). Stock is corrected by the database. */
 export async function updateInvoice(
   id: string,
   invoice: Partial<NewInvoice>,
@@ -1577,7 +1618,20 @@ export async function updateInvoice(
     p_items: invoiceLines(items),
   });
   if (error) throw error;
-  return data as unknown as Invoice;
+  const saved = data as unknown as Invoice;
+  const wanted = invoice.invoice_type;
+  // update_invoice writes the lines, the totals and the paid amount, and leaves the invoice's own
+  // type alone: a sale that came in as آجل stays آجل. The screen can change it now, so the type and
+  // the money move here, after the lines, in one call that writes both together.
+  const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
+  if (!sale(wanted) || !sale(saved.invoice_type) || wanted === saved.invoice_type) return saved;
+  try {
+    return await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", Number(saved.total) || 0);
+  } catch {
+    // The edit itself is saved; only the type did not move. The screen says exactly that instead of
+    // reporting a failed save, and the invoice is left consistent: its own type with its own money.
+    return { ...saved, kind_change_failed: true } as Invoice & { kind_change_failed?: boolean };
+  }
 }
 
 export async function deleteInvoice(id: string) {

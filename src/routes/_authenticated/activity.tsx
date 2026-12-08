@@ -108,6 +108,7 @@ function ActivityPage() {
                 {nameOf(e.actor)} {t(ACTION_LABEL[e.action])} {t(ENTITY_LABEL[e.entity] ?? e.entity)}
               </p>
               <p className="text-xs text-muted-foreground">{formatDateTime(e.created_at)}</p>
+              {e.note ? <p className="text-xs font-semibold text-foreground">{e.note}</p> : null}
             </div>
             <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive" : e.action === "update" ? "text-warning" : "text-success"}`}>
               {t(ACTION_LABEL[e.action])}
