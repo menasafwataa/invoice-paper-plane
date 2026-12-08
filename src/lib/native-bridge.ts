@@ -54,7 +54,11 @@ export async function nativeCallJson<T>(
  * They live in android-apk/native/AppUpdatePlugin.java.
  */
 export type UpdateMethod =
-  "installApk" | "installerSource" | "openInstallSettings" | "openStorePage";
+  | "installApk"
+  | "installerSource"
+  | "openInstallSettings"
+  | "openStorePage"
+  | "openAppSettings";
 
 export async function updateNative<T = void>(
   method: UpdateMethod,

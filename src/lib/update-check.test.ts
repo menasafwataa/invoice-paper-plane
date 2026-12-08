@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkForUpdate,
   checkWebBuild,
+  clearInstallStarted,
   declaredBuild,
   dismissUpdate,
   entryInHtml,
+  installRefusal,
   newestRelease,
+  noteInstallStarted,
+  unfinishedInstall,
   versionCodeOf,
 } from "./update-check";
 
@@ -267,5 +271,27 @@ describe("the web copy, which updates by reloading", () => {
     vi.stubGlobal("fetch", spy);
     expect(await checkWebBuild()).toBeNull();
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("an install the phone will not take", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("reads the app's answer as Android's one absolute refusal", () => {
+    expect(installRefusal({ signingMismatch: true })).toBe("signature");
+  });
+
+  it("says nothing when the installer opened", () => {
+    expect(installRefusal({ started: true })).toBeNull();
+    expect(installRefusal({})).toBeNull();
+    expect(installRefusal(null)).toBeNull();
+  });
+
+  it("remembers an install that was handed over, until it is read", () => {
+    expect(unfinishedInstall()).toBeNull();
+    noteInstallStarted("2026-12-08T11:29:10.000Z");
+    expect(unfinishedInstall()).toBe("2026-12-08T11:29:10.000Z");
+    clearInstallStarted();
+    expect(unfinishedInstall()).toBeNull();
   });
 });
