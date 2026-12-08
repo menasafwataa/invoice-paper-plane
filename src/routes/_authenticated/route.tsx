@@ -14,7 +14,7 @@ import { formatMoney } from "@/lib/format";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
-import { BLOCK_SIZE, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
+import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
@@ -324,8 +324,7 @@ function AppLayout() {
               return takeInvoiceNumber(user.id, inv.invoice_type, me?.rep_code ?? null);
             },
             reserve: async () => {
-              // One number of the block size, so the device never asks for a smaller block than it keeps.
-              const block = await reserveInvoiceNumbers(BLOCK_SIZE);
+              const block = await reserveInvoiceNumbers(RESERVE_STEP);
               if (block) addBlock(user.id, block.first, block.last);
             },
           },

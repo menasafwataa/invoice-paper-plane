@@ -24,6 +24,12 @@ const KEY = (userId: string) => `inumbers-v1:${userId}`;
  */
 export const BLOCK_SIZE = 1000;
 export const REFILL_BELOW = 500;
+/**
+ * What the server hands over in one call: reserve_invoice_numbers refuses anything over 200 with
+ * «count must be between 1 and 200». The device therefore tops up in steps of 200 until it holds a
+ * whole BLOCK_SIZE.
+ */
+export const RESERVE_STEP = 200;
 
 const PREFIX: Record<InvoiceType, string> = {
   cash_sale: "CS",
@@ -99,10 +105,17 @@ export async function refillNumbers(userId: string, reserve: (count: number) => 
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   refilling = true;
   try {
-    const block = await reserve(BLOCK_SIZE);
-    if (block) addBlock(userId, block.first, block.last);
+    // In steps of the server's own limit, until the phone holds a whole block. A step that fails
+    // keeps whatever was already reserved and stops: a phone with 400 numbers still prints, and the
+    // next opportunity tops it up.
+    for (let step = 0; step < Math.ceil(BLOCK_SIZE / RESERVE_STEP); step++) {
+      if (numbersLeft(userId) >= BLOCK_SIZE) break;
+      const block = await reserve(RESERVE_STEP);
+      if (!block) break;
+      addBlock(userId, block.first, block.last);
+    }
   } catch {
-    // Offline or refused: try again at the next opportunity.
+    // Offline or refused: the numbers it already has stay, and the next call tries again.
   } finally {
     refilling = false;
   }
