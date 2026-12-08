@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
-import { cancelOrder, deleteOrder, ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
@@ -227,17 +227,31 @@ function Orders() {
   };
 
   const cancel = async (o: Order) => {
-    // Still on the device: the server has never heard of it, so there is nothing to cancel there.
-    if (pendingIds.has(o.id)) {
-      toast.error(t("الطلبية دي لسه على الموبايل — امسحها من هنا أو استنى لما تتبعت"));
-      return;
-    }
     if (!window.confirm(t("إلغاء الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
     setBusy(o.id);
     try {
-      await cancelOrder(o.id);
+      // Still on the device: the cancel goes into the order that has not been sent yet, so the
+      // server never receives an order that was already cancelled here.
+      const uid = await currentUserId();
+      const edited =
+        pendingIds.has(o.id) && uid
+          ? replaceQueuedOrder(uid, o.id, {
+              customer_id: o.customer_id,
+              customer_name: o.customer_name,
+              customer_phone: o.customer_phone,
+              items: o.items,
+              delivery_date: o.delivery_date,
+              notes: o.notes,
+              status: "canceled",
+            })
+          : false;
+      if (edited) {
+        toast.success(t("اتلغت على الموبايل"));
+      } else {
+        const how = await writeOrQueue({ op: "order_cancel", args: { id: o.id } });
+        toast.success(how === "queued" ? t("اتلغت على الموبايل — هتتبعت لوحدها") : t("اتلغت الطلبية"));
+      }
       await qc.invalidateQueries({ queryKey: ["orders"] });
-      toast.success(t("اتلغت الطلبية"));
     } catch {
       toast.error(t("تعذر الإلغاء"));
     } finally {
@@ -255,8 +269,10 @@ function Orders() {
       return;
     }
     try {
-      await deleteOrder(o.id);
+      // It leaves the list now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "order_delete", args: { id: o.id } });
       await qc.invalidateQueries({ queryKey: ["orders"] });
+      toast.success(how === "queued" ? t("اتمسحت من الموبايل — هتتشال من السيرفر لوحدها") : t("اتمسحت الطلبية"));
     } catch {
       toast.error(t("تعذر الحذف"));
     }

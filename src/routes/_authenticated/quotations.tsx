@@ -3,7 +3,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
-import { deleteQuotation, quotationsQuery, settingsQuery } from "@/lib/data";
+import { quotationsQuery, settingsQuery } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
@@ -12,7 +13,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
-import { usePendingQuotationIds } from "@/lib/pending";
+import { usePendingQuotationIds, useQuotationsWithPending } from "@/lib/pending";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Quotation } from "@/lib/types";
@@ -34,7 +35,8 @@ export const Route = createFileRoute("/_authenticated/quotations")({
 });
 
 function Quotations() {
-  const { data: quotations } = useSuspenseQuery(quotationsQuery());
+  // Including the ones deleted on the device, which leave the list in the same tap.
+  const quotations = useQuotationsWithPending();
   const notLoaded = useNotLoaded("quotations");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
@@ -62,9 +64,10 @@ function Quotations() {
   };
   const remove = async (q: Quotation) => {
     try {
-      await deleteQuotation(q.id);
+      // The quotation leaves the screen now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "quotation_delete", args: { id: q.id } });
       await qc.invalidateQueries({ queryKey: ["quotations"] });
-      toast.success(t("تم الحذف"));
+      toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("تم الحذف"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
     }

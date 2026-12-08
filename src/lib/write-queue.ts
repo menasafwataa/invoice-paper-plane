@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
+  NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
+  deleteQuotation, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
@@ -43,6 +44,16 @@ export type WriteOp =
    * itself is gone from the phone by then.
    */
   | { op: "invoice_delete"; args: { id: string; stock?: StockMovement[] } }
+  /** A category deleted in a shop with no signal: its items go back to «بدون قسم» in the same tap. */
+  | { op: "category_delete"; args: { id: string } }
+  /** A price list deleted on the device. */
+  | { op: "price_list_delete"; args: { id: string } }
+  /** A quotation deleted on the device. */
+  | { op: "quotation_delete"; args: { id: string } }
+  /** A recorded order deleted on the device. */
+  | { op: "order_delete"; args: { id: string } }
+  /** A recorded order cancelled on the device: it keeps its place in the list, without the work. */
+  | { op: "order_cancel"; args: { id: string } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   /** A cheque he took or wrote in a shop with no signal. */
@@ -190,6 +201,37 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
         if (replay && /not found/i.test(String((e as Error)?.message ?? ""))) return;
         throw e;
       }
+    // A delete replayed after an answer was lost finds nothing left to delete, which is done.
+    case "category_delete":
+      try {
+        return await deleteCategoryRow(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "price_list_delete":
+      try {
+        return await deletePriceList(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "quotation_delete":
+      try {
+        return await deleteQuotation(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "order_delete":
+      try {
+        return await deleteOrder(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    // Setting the same status again is the same state, so a replayed cancel changes nothing.
+    case "order_cancel": return cancelOrder(w.args.id);
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
     case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
@@ -211,8 +253,8 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   const uid = await currentUserId();
   // The write is on the device first and the screen moves on at once; the queue sends it in the
   // background, retries it, and tells him when it has landed. Nothing here waits on the network.
-  // A delete of an invoice is the one exception: the server can refuse it (it has returns), and he
-  // must hear that before the invoice disappears from his screen.
+  // What the device can know for itself is refused before it gets here (an invoice with returns is
+  // refused at the tap), so the queue only carries writes that are his to make.
   if (uid) {
     writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
