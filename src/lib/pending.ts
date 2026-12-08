@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
+import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
+import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
@@ -494,6 +495,42 @@ export function applyPendingStops(products: Product[], stops: Map<string, string
   return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
 }
 
+/** Categories made on the device: they belong in the list and in every picker at once. */
+export function pendingAsCategories(writes: QueuedWrite[]): ProductCategory[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "category" }> => w.op === "category")
+    .map((w) => ({
+      id: w.args.id ?? w.clientId,
+      company_id: "",
+      name: w.args.name,
+      created_at: new Date(w.createdAt).toISOString(),
+    }));
+}
+
+export function useCategoriesWithPending(): ProductCategory[] {
+  const { data } = useSuspenseQuery(categoriesQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const pending = pendingAsCategories(writes);
+    return pending.length ? [...data, ...pending] : data;
+  }, [data, writes]);
+}
+
+/** Items moved to a category and still on the device, so the list regroups at once. */
+export function pendingCategoryMoves(writes: QueuedWrite[]): Map<string, string | null> {
+  const m = new Map<string, string | null>();
+  for (const w of writes) {
+    if (w.op !== "product_categories") continue;
+    for (const id of w.args.ids) m.set(id, w.args.categoryId);
+  }
+  return m;
+}
+
+export function applyPendingCategoryMoves(products: Product[], moves: Map<string, string | null>): Product[] {
+  if (moves.size === 0) return products;
+  return products.map((p) => (moves.has(p.id) ? { ...p, category_id: moves.get(p.id) ?? null } : p));
+}
+
 /** Sale prices typed in bulk and still on the device: the list shows the new price at once. */
 export function pendingSalePrices(writes: QueuedWrite[]): Map<string, number> {
   const m = new Map<string, number>();
@@ -523,7 +560,10 @@ export function useProductsWithPending(): Product[] {
   return useMemo(
     () =>
       applyPendingSalePrices(
-        applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+        applyPendingCategoryMoves(
+          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending), pendingAsProducts(writes)), pendingStops(writes)),
+          pendingCategoryMoves(writes),
+        ),
         pendingSalePrices(writes),
       ),
     [data, pending, writes],

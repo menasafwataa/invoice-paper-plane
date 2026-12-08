@@ -1,7 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
-  saveOrder, savePromotion, saveQuotation, setProductQty, setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices,
+  saveOrder, savePromotion, saveQuotation, setProductCategories, setProductQty, setProductStopped, updateCheque, updateExpense,
+  updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
@@ -47,7 +48,11 @@ export type WriteOp =
   | { op: "sale_prices"; args: { prices: Record<string, number> } }
   | { op: "warehouse"; args: { name: string; memberId: string | null } }
   /** A customer order taken at his door with no signal: it must not be lost or asked of the server. */
-  | { op: "order"; args: { id?: string; payload: Omit<Parameters<typeof saveOrder>[0], "id"> } };
+  | { op: "order"; args: { id?: string; payload: Omit<Parameters<typeof saveOrder>[0], "id"> } }
+  /** A category made or renamed in a shop with no signal. */
+  | { op: "category"; args: { id: string | null; name: string } }
+  /** Items moved to a category in one go. */
+  | { op: "product_categories"; args: { ids: string[]; categoryId: string | null } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -139,6 +144,10 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "price_list": return savePriceList(w.args.name, w.args.id);
     case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
+    case "category":
+      return upsertCategory(w.args.id, w.args.name, w.args.id ? undefined : clientId).then(() => undefined);
+    // Setting the same category again is harmless, so a replayed move changes nothing.
+    case "product_categories": return setProductCategories(w.args.ids, w.args.categoryId).then(() => undefined);
     case "order":
       return saveOrder(
         { ...w.args.payload, ...(w.args.id ? { id: w.args.id } : {}) },

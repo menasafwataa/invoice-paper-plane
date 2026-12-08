@@ -173,6 +173,10 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("عرض سعر") };
     case "order":
       return { label: `${t("طلبية")} — ${w.args.payload.customer_name ?? ""}` };
+    case "category":
+      return { label: `${t("قسم")} — ${w.args.name}` };
+    case "product_categories":
+      return { label: t("نقل أصناف لقسم ({n})", { n: w.args.ids.length }) };
     case "product":
       return { label: `${t("صنف")} — ${w.args.payload.name ?? ""}` };
     case "product_delete":

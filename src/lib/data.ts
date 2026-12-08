@@ -1800,13 +1800,15 @@ async function myCompanyId(): Promise<string | null> {
   return ((data ?? []) as Array<{ company_id: string }>)[0]?.company_id ?? null;
 }
 
-export async function upsertCategory(id: string | null, name: string) {
+export async function upsertCategory(id: string | null, name: string, insertId?: string) {
   // company_id is required on the table, and the insert used to leave it to the database. Sending it
   // here means a category saves even where that column has no default yet.
-  const payload: { name: string; company_id?: string } = { name: name.trim() };
+  const payload: { name: string; company_id?: string; id?: string } = { name: name.trim() };
   if (!id) {
     const companyId = await myCompanyId();
     if (companyId) payload.company_id = companyId;
+    // A category made on the device keeps the id it was given there: a retry cannot make a second one.
+    if (insertId) payload.id = insertId;
   }
   const { data, error } = id
     ? await fromAny("product_categories").update(payload).eq("id", id).select("id")
