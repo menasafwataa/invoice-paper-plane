@@ -300,7 +300,19 @@ function AppLayout() {
             }),
           undefined,
           (p) => savePayment(p),
-          (id, inv, items) => updateInvoice(id, inv, items),
+          (id, inv, items, paidParts) =>
+            updateInvoice(id, inv, items).then(async (saved) => {
+              // The edit moved what was paid: the split of methods moves with it, on the row that
+              // was just updated. A failure costs the split, never the edit.
+              if (paidParts !== undefined) {
+                try {
+                  await savePaidParts(id, paidParts);
+                } catch {
+                  /* the edit is in; the split is tried again only by the next edit */
+                }
+              }
+              return saved;
+            }),
         );
         if (r.sent === 1 && savedByLocalId.size === 1) {
           // The invoice he just made reached the server: one tap opens it to print or share.

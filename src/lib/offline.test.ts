@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { enqueueInvoice, flushQueue, parseQueue, readQueue } from "./offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, parseQueue, readQueue } from "./offline-queue";
 import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
@@ -145,5 +145,42 @@ describe("a copy served from the device says so", () => {
     offline(true);
     await withOfflineFallback("products", async () => [2]);
     expect(servedCopiesSnapshot().some((c) => c.key === "products")).toBe(false);
+  });
+});
+
+describe("a queued edit carries the split of what was paid", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("hands the split to the sender when the edit lands", async () => {
+    const parts = [{ method: "نقدي", amount: 115, reference: null }];
+    enqueueInvoiceUpdate("u1", "inv-1", inv(115), [], 1000, parts);
+    const calls: unknown[] = [];
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw new Error("no creates in this queue");
+      },
+      () => true,
+      undefined,
+      async (id, _i, _t, paid) => void calls.push({ id, paid }),
+    );
+    expect(calls).toEqual([{ id: "inv-1", paid: parts }]);
+    expect(r.updated).toBe(1);
+    expect(r.remaining).toBe(0);
+  });
+
+  it("sends no split when the edit did not move what was paid", async () => {
+    enqueueInvoiceUpdate("u1", "inv-1", inv(115), [], 1000);
+    let paid: unknown = "untouched";
+    await flushQueue(
+      "u1",
+      async () => {
+        throw new Error("no creates in this queue");
+      },
+      () => true,
+      undefined,
+      async (_id, _i, _t, parts) => void (paid = parts),
+    );
+    expect(paid).toBeUndefined();
   });
 });

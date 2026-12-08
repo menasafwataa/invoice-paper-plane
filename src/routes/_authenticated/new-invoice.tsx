@@ -1666,6 +1666,9 @@ function NewInvoice() {
 
   const save = async () => {
     savedOk.current = false;
+    // The split of methods after this edit, worked out once: undefined means the paid amount did not
+    // move, so the stored split stays as it is.
+    let editedParts: ReturnType<typeof partsAfterPaidChange>;
     if (items.length === 0) {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
@@ -1860,12 +1863,15 @@ function NewInvoice() {
           void ensureNumbers(numberUid, reserveInvoiceNumbers, me?.rep_code);
         }
       }
+      // An edit that moved the paid amount keeps the split of methods in step with it. Computed
+      // here so the device copy, the direct save and the queued edit all write the same thing.
+      editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
         // screens show the edited figures now, so the receipt he prints matches what he saved.
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now());
+          enqueueInvoiceUpdate(uid, editing.id, payload, items, Date.now(), editedParts);
           const merged = {
             ...editing,
             ...payload,
@@ -1975,7 +1981,6 @@ function NewInvoice() {
       // so correcting a price cannot restate how the customer paid.
       // An edit that moved the paid amount keeps the split in step with it, so the invoice never
       // shows methods that add up to a different figure than the one paid.
-      const editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
       if (editing && editedParts !== undefined) {
         try {
           await withSaveDeadline(savePaidParts(inv.id, editedParts));
@@ -2088,7 +2093,7 @@ function NewInvoice() {
       if (editing && editAttempt.current && !isDefiniteRejection(e)) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items);
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts);
           toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
