@@ -199,6 +199,41 @@ export function balanceSide(amount: number, purchaseSide: boolean): string {
   return owedToShop ? t("(لنا)") : t("(علينا)");
 }
 
+export interface AccountLine {
+  label: string;
+  value: string;
+  /** The last line, the one the eye lands on. */
+  strong?: boolean;
+}
+
+/**
+ * The four lines every output of an invoice carries, in this order and always together:
+ * الحساب السابق، اجمالي الفاتورة، المدفوع، الحساب الحالي. Print, PDF, share and the text for WhatsApp
+ * all read this one function, so no surface can drop or reorder a line. When the balance could not
+ * be worked out the two account lines stay and say «الرصيد غير متاح». With no customer at all there is
+ * no account: total, paid, and what is left of this invoice.
+ * A return has no paid line.
+ */
+export function accountLines(
+  invoice: Invoice,
+  bal: InvoiceBalance | undefined,
+  money: (n: number | string | null | undefined) => string,
+  side: (amount: number, purchaseSide: boolean) => string,
+): AccountLine[] {
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const unavailable = t("الرصيد غير متاح");
+  const withSide = (label: string, amount: number) => [label, side(amount, purchaseSide)].filter(Boolean).join(" ");
+  const out: AccountLine[] = [];
+  const hasParty = !!invoice.party_id;
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? money(bal.previous) : unavailable });
+  out.push({ label: t("اجمالي الفاتورة"), value: money(invoice.total) });
+  if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? money(bal.current) : unavailable, strong: true });
+  else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount)), strong: true });
+  return out;
+}
+
 /** The A4 sheet is read by the other party, like the old program's: «عليكم» is what they owe. */
 function sheetSide(amount: number, purchaseSide: boolean): string {
   if (purchaseSide) return balanceSide(amount, purchaseSide);
@@ -224,12 +259,11 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
     (promoSaved(items) > 0 ? `${t("وفّرت من عروض الكميات:")} ${formatMoney(promoSaved(items))}\n` : "") +
     invoiceExtras(invoice).map((e) => `${e.name}: ${formatMoney(e.amount)}\n`).join("") +
-    `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
-    `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
-    (invoice.notes ? `\n${t("ملاحظات:")} ${invoice.notes}` : "") +
-    (bal ? `\n${t("حساب سابق:")} ${formatMoney(bal.previous)}` : invoice.party_id ? `\n${t("حساب سابق:")} ${t("الرصيد غير متاح")}` : "") +
+    (invoice.notes ? `${t("ملاحظات:")} ${invoice.notes}\n` : "") +
+    accountLines(invoice, bal, (n) => `${formatMoney(n)}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, ""), balanceSide)
+      .map((l) => `${l.label}: ${l.value}`)
+      .join("\n") +
     (bal?.asOf ? `\n${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}` : "") +
-    `\n${t("الباقي:")} ${formatMoney(bal ? bal.current : (invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return") ? 0 : Number(invoice.total) - Number(invoice.paid_amount))} ${settings?.currency || ""}` +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -360,13 +394,12 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
-    // A4 / PDF / share follow the old program's sheet, which Mena picked: previous account, the
-    // invoice, the two added up, paid, and the account now.
-    bal ? row(`${t("الحساب السابق")} ${sheetSide(previous, purchaseSide)}`, money(previous)) : invoice.party_id ? row(t("الحساب السابق"), t("الرصيد غير متاح")) : "",
-    row(t("اجمالي الفاتورة"), money(invoice.total)),
-    bal ? row(t("الاجمالي"), money(previous + invoiceEffect)) : "",
-    isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    row(bal ? `${t("الحساب الحالي")} ${sheetSide(bal.current, purchaseSide)}` : t("الباقي"), money(left), true),
+    ...accountLines(invoice, bal, money, sheetSide).flatMap((l) => {
+      const out = [row(l.label, l.value, !!l.strong)];
+      // The old program's sheet adds previous account and invoice up, right under the invoice total.
+      if (bal && l.label === t("اجمالي الفاتورة")) out.push(row(t("الاجمالي"), money(previous + invoiceEffect)));
+      return out;
+    }),
     bal?.asOf ? row(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
@@ -542,10 +575,9 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
-    kv(t("اجمالي الفاتورة"), money(invoice.total)),
-    isReturn ? "" : kv(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? kv(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : invoice.party_id ? kv(t("حساب سابق"), t("الرصيد غير متاح")) : "",
-    `<div class="kv rem"><div class="k">${bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي")}</div><div class="v">${pnum(money(left))}</div></div>`,
+    ...accountLines(invoice, bal, money, balanceSide).map((l) =>
+      l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value),
+    ),
     bal?.asOf ? kv(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
 
