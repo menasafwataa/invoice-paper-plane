@@ -1799,8 +1799,10 @@ export async function addWarehouse(name: string, memberId: string | null, id?: s
 
 /** The counted quantity of one product, from an approved stocktake. */
 export async function setProductQty(id: string, qty: number) {
-  const { error } = await fromAny("products").update({ qty }).eq("id", id);
+  const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
   if (error) throw error;
+  // A server that refuses the row answers with no error and no rows: that is not a saved count.
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
