@@ -792,6 +792,10 @@ export async function warmLinesMirror(
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
       const rows = await fetchInvoicesWithLines(from);
+      // An empty answer is not a window. Widening the saved copy to a year on nothing would make
+      // the reports print a small total for a year the copy does not actually hold, which is the
+      // one thing worse than saying the copy is missing.
+      if (rows.length === 0 && (existing?.rows.length ?? 0) > 0) continue;
       await saveLinesFromQuery(rows, from, userId);
       return true;
     } catch {

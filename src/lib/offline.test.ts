@@ -108,6 +108,17 @@ describe("offline queue", () => {
     expect(LINES_MIRROR_DAYS).toBeGreaterThanOrEqual(366);
   });
 
+  it("an empty answer never widens a copy that already holds invoices", async () => {
+    const row = { id: "i1", invoice_type: "cash_sale", party_name: "x", created_at: "2026-12-01T10:00:00.000Z", invoice_items: [] } as never;
+    await writeLinesMirror("u1", [row], new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString());
+    const before = await readLinesMirror("u1");
+    await warmLinesMirror("u1");
+    const after = await readLinesMirror("u1");
+    // Same window, same rows: nothing was claimed on an empty answer.
+    expect(after?.fromIso).toBe(before?.fromIso);
+    expect(after?.rows.length).toBe(1);
+  });
+
   it("ignores corrupt storage", () => {
     expect(parseQueue("{bad")).toEqual([]);
     expect(parseSnapshot("nope")).toEqual({});
