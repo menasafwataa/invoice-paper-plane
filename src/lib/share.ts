@@ -263,7 +263,6 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     accountLines(invoice, bal, (n) => `${formatMoney(n)}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, ""), balanceSide)
       .map((l) => `${l.label}: ${l.value}`)
       .join("\n") +
-    (bal?.asOf ? `\n${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -400,7 +399,6 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       if (bal && l.label === t("اجمالي الفاتورة")) out.push(row(t("الاجمالي"), money(previous + invoiceEffect)));
       return out;
     }),
-    bal?.asOf ? row(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <table class="sheet"><thead><tr><td><div class="hd">
@@ -578,7 +576,6 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     ...accountLines(invoice, bal, money, balanceSide).map((l) =>
       l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value),
     ),
-    bal?.asOf ? kv(`${t("الأرقام من نسخة على الجهاز بتاريخ")} ${bal.asOf}`, "") : "",
   ].join("");
 
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
