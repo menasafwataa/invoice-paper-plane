@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStops, applyPendingStock, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsProducts, pendingStops } from "./pending";
+import { applyPendingStops, applyPendingStock, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -148,5 +148,33 @@ describe("queued writes move the figures at once", () => {
     const rows = applyQueuedInvoiceWrites([serverInvoice()], [q("credit_sale", 50, 0, 1)], []);
     expect(rows).toHaveLength(2);
     expect(rows.filter((r) => Number(r.total) === 50)).toHaveLength(1);
+  });
+});
+
+describe("orders taken on the device", () => {
+  it("are in the list before they reach the server, and carry no number yet", () => {
+    const w = {
+      qid: "W1",
+      clientId: "c-1",
+      createdAt: 1700000000000,
+      attempts: 0,
+      op: "order",
+      args: {
+        payload: {
+          customer_id: "c1",
+          customer_name: "عميل",
+          customer_phone: null,
+          items: [],
+          delivery_date: "2026-12-10",
+          notes: null,
+        },
+      },
+    } as unknown as QueuedWrite;
+    const [o] = pendingAsOrders([w]);
+    expect(o?.id).toBe("c-1");
+    expect(o?.number).toBeNull();
+    expect(o?.status).toBe("open");
+    expect(o?.customer_name).toBe("عميل");
+    expect(o?.delivery_date).toBe("2026-12-10");
   });
 });

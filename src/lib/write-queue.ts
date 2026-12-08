@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
-  savePromotion, saveQuotation, setProductQty, setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices,
+  saveOrder, savePromotion, saveQuotation, setProductQty, setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
@@ -45,7 +45,9 @@ export type WriteOp =
   | { op: "price_list"; args: { name: string; id?: string } }
   /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
   | { op: "sale_prices"; args: { prices: Record<string, number> } }
-  | { op: "warehouse"; args: { name: string; memberId: string | null } };
+  | { op: "warehouse"; args: { name: string; memberId: string | null } }
+  /** A customer order taken at his door with no signal: it must not be lost or asked of the server. */
+  | { op: "order"; args: { id?: string; payload: Omit<Parameters<typeof saveOrder>[0], "id"> } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -137,6 +139,11 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "price_list": return savePriceList(w.args.name, w.args.id);
     case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
+    case "order":
+      return saveOrder(
+        { ...w.args.payload, ...(w.args.id ? { id: w.args.id } : {}) },
+        w.args.id ? undefined : clientId,
+      ).then(() => undefined);
     case "invoice_delete":
       try {
         return await deleteInvoice(w.args.id);
@@ -195,6 +202,30 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
 /** True for a queued item write: the id is the row's id, or for a new item the id it will be created with. */
 function isThatProduct(w: QueuedWrite, id: string): w is Extract<QueuedWrite, { op: "product" }> {
   return w.op === "product" && (w.args.id === id || (w.args.id === null && w.clientId === id));
+}
+
+/**
+ * Corrects an order that has not reached the server yet, keeping the id it was queued under, so an
+ * edit made while it waits does not become an update to a row the server has never seen.
+ * Returns false when nothing was queued for that order.
+ */
+export function replaceQueuedOrder(
+  userId: string,
+  id: string,
+  payload: Omit<Parameters<typeof saveOrder>[0], "id">,
+): boolean {
+  const list = readWrites(userId);
+  const at = list.findIndex((w) => {
+    if (w.op !== "order") return false;
+    const args = (w as Extract<QueuedWrite, { op: "order" }>).args;
+    return args.id === id || w.clientId === id;
+  });
+  if (at < 0) return false;
+  const entry = list[at] as Extract<QueuedWrite, { op: "order" }>;
+  const next = [...list];
+  next[at] = { ...entry, args: { ...entry.args, payload } } as QueuedWrite;
+  writeAll(userId, next);
+  return true;
 }
 
 /**

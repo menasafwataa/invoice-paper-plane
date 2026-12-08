@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { expensesQuery, invoicesQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
+import { expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
-import { readWrites, type QueuedWrite } from "./write-queue";
+import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
 import type { PartyBalances } from "./accounting";
-import type { Expense, Invoice, Payment, Product, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Payment, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -307,6 +307,50 @@ export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
       const args = (w as Extract<QueuedWrite, { op: "warehouse" }>).args;
       return { id: w.clientId, name: args.name, kind: "vehicle" as const, member_id: args.memberId, created_at: new Date(w.createdAt).toISOString() };
     });
+}
+
+/** Orders made on the device: they belong in the list before they reach the server. */
+export function pendingAsOrders(writes: QueuedWrite[]): Order[] {
+  return writes
+    .filter((w) => w.op === "order")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "order" }>).args;
+      return {
+        id: args.id ?? w.clientId,
+        number: null,
+        customer_id: args.payload.customer_id,
+        customer_name: args.payload.customer_name,
+        customer_phone: args.payload.customer_phone,
+        items: args.payload.items,
+        delivery_date: args.payload.delivery_date,
+        status: (args.payload.status ?? "open") as Order["status"],
+        notes: args.payload.notes,
+        invoice_id: null,
+        created_at: new Date(w.createdAt).toISOString(),
+      };
+    });
+}
+
+/** Drops an order that never reached the server: there is nothing on the server to delete. */
+export function dropPendingOrder(userId: string, id: string): boolean {
+  const w = readWrites(userId).find((x) => {
+    if (x.op !== "order") return false;
+    const args = (x as Extract<QueuedWrite, { op: "order" }>).args;
+    return x.clientId === id || args.id === id;
+  });
+  return w ? dropWrite(userId, w.qid) : false;
+}
+
+export function usePendingOrders(): Order[] {
+  const writes = usePendingWrites();
+  return useMemo(() => pendingAsOrders(writes), [writes]);
+}
+
+/** Every order, including the ones still on the device. */
+export function useOrdersWithPending(): Order[] {
+  const { data } = useSuspenseQuery(ordersQuery());
+  const pending = usePendingOrders();
+  return useMemo(() => (pending.length ? [...pending, ...data] : data), [data, pending]);
 }
 
 export function usePendingWarehouses(): Warehouse[] {
