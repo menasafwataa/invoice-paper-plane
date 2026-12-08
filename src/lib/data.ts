@@ -1362,6 +1362,8 @@ export interface NewInvoice {
    * day it already has when the payload does not carry one.
    */
   created_at?: string;
+  /** The final number, taken on the device from a block the server reserved. The server keeps it as it is. */
+  number?: string;
 }
 
 function invoiceLines(items: InvoiceItem[]) {
@@ -1440,6 +1442,22 @@ export async function savePaidParts(invoiceId: string, parts: PaidPart[] | null 
   const value = parts && parts.length ? parts : null;
   const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId);
   if (error) throw error;
+}
+
+/**
+ * Reserves a block of invoice numbers for this user on the server. Null when the server does not
+ * have the function yet: the device then keeps numbering the old way (the number comes from the
+ * server after the invoice is sent), nothing breaks.
+ */
+export async function reserveInvoiceNumbers(count: number): Promise<{ first: number; last: number } | null> {
+  const { data, error } = await callRpc("reserve_invoice_numbers", { p_count: count });
+  if (error) {
+    if (isMissingFunction(error)) return null;
+    throw error;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as { first_seq?: number; last_seq?: number } | null;
+  if (!row || row.first_seq == null || row.last_seq == null) return null;
+  return { first: Number(row.first_seq), last: Number(row.last_seq) };
 }
 
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {

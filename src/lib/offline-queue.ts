@@ -96,6 +96,21 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
 }
 
 /**
+ * Gives a queued invoice the number it will keep, when it does not have one yet. Used when a block of
+ * numbers arrives after the invoice was already saved on the device, so the copy waiting to be sent
+ * carries the same number the paper shows. Never replaces a number that is already there.
+ */
+export function setQueuedNumber(userId: string, localId: string, number: string): boolean {
+  const q = readQueue(userId);
+  const i = q.findIndex((x) => x.localId === localId);
+  const entry = q[i];
+  if (!entry || entry.invoice.number) return false;
+  q[i] = { ...entry, invoice: { ...entry.invoice, number } };
+  write(userId, q);
+  return true;
+}
+
+/**
  * Queues an edit to an invoice that already exists on the server. One entry per invoice: editing
  * the same invoice twice before the connection returns leaves the last state, not two sends.
  */

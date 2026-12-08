@@ -1,0 +1,135 @@
+import type { InvoiceType } from "./types";
+import { readQueue, setQueuedNumber } from "./offline-queue";
+
+/**
+ * Invoice numbers taken on the device, from a block the server reserved for this user. The number is
+ * final the moment it is written on the invoice, so the paper that leaves the printer carries the
+ * same number the server will keep. Nothing here waits on the network when a sale is saved: the
+ * block is fetched in the background and a number is just the next one in it.
+ */
+export interface NumberBlock {
+  next: number;
+  last: number;
+}
+
+const KEY = (userId: string) => `inumbers-v1:${userId}`;
+/** A block is this big, and a new one is asked for when fewer than REFILL_BELOW numbers are left. */
+export const BLOCK_SIZE = 100;
+export const REFILL_BELOW = 50;
+
+const PREFIX: Record<InvoiceType, string> = {
+  cash_sale: "CS",
+  credit_sale: "CR",
+  purchase: "PU",
+  sale_return: "SR",
+  purchase_return: "PR",
+} as Record<InvoiceType, string>;
+
+/** The number the way the server writes it: [rep-]CS-00042. */
+export function formatInvoiceNumber(type: InvoiceType, seq: number, repCode?: string | null): string {
+  const digits = String(seq);
+  return `${repCode ? `${repCode}-` : ""}${PREFIX[type] ?? "PR"}-${digits.padStart(Math.max(5, digits.length), "0")}`;
+}
+
+function store(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readBlocks(userId: string): NumberBlock[] {
+  try {
+    const raw = store()?.getItem(KEY(userId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? (parsed as NumberBlock[]).filter((b) => Number.isFinite(b?.next) && Number.isFinite(b?.last) && b.next <= b.last)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBlocks(userId: string, blocks: NumberBlock[]) {
+  store()?.setItem(KEY(userId), JSON.stringify(blocks));
+}
+
+export function numbersLeft(userId: string): number {
+  return readBlocks(userId).reduce((n, b) => n + (b.last - b.next + 1), 0);
+}
+
+/** Adds a block the server just reserved. */
+export function addBlock(userId: string, first: number, last: number) {
+  if (!(Number.isFinite(first) && Number.isFinite(last)) || last < first) return;
+  writeBlocks(userId, [...readBlocks(userId), { next: first, last }]);
+}
+
+/**
+ * The next number, or null when the device has none left (no block yet, or it ran out offline).
+ * The number is used up when it is taken: a sale that is later refused keeps its number and never
+ * gives it to another invoice.
+ */
+export function takeInvoiceNumber(userId: string, type: InvoiceType, repCode?: string | null): string | null {
+  const blocks = readBlocks(userId);
+  const first = blocks[0];
+  if (!first) return null;
+  const seq = first.next;
+  const rest = first.next >= first.last ? blocks.slice(1) : [{ next: first.next + 1, last: first.last }, ...blocks.slice(1)];
+  writeBlocks(userId, rest);
+  return formatInvoiceNumber(type, seq, repCode);
+}
+
+let refilling = false;
+
+/**
+ * Asks the server for another block when the device is running low. Runs in the background and never
+ * throws: a failed or missing answer leaves the numbers it has, and the next call tries again.
+ */
+export async function refillNumbers(userId: string, reserve: (count: number) => Promise<{ first: number; last: number } | null>): Promise<void> {
+  if (refilling || numbersLeft(userId) >= REFILL_BELOW) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  refilling = true;
+  try {
+    const block = await reserve(BLOCK_SIZE);
+    if (block) addBlock(userId, block.first, block.last);
+  } catch {
+    // Offline or refused: try again at the next opportunity.
+  } finally {
+    refilling = false;
+  }
+}
+
+/**
+ * Gives a number to every invoice that is already saved on the device and still has none: it was
+ * saved before any block arrived. An edit is not a new invoice and keeps the number the server has.
+ */
+export function numberQueuedInvoices(userId: string, repCode?: string | null): number {
+  // Without the member's rep code the number would not be the one the server writes for him, and the
+  // server would refuse it. The invoice then keeps waiting for the server's own number instead.
+  if (repCode === undefined) return 0;
+  let given = 0;
+  for (const q of readQueue(userId)) {
+    if (q.kind === "update" || q.invoiceSent || q.invoice.number) continue;
+    if (numbersLeft(userId) === 0) break;
+    const number = takeInvoiceNumber(userId, q.invoice.invoice_type, repCode);
+    if (!number) break;
+    if (setQueuedNumber(userId, q.localId, number)) given += 1;
+  }
+  return given;
+}
+
+/**
+ * The one call the app makes: number what is already waiting, then top the block up in the
+ * background, then number anything that arrived while the block was being fetched. A save never
+ * calls this and never waits for it.
+ */
+export async function ensureNumbers(
+  userId: string,
+  reserve: (count: number) => Promise<{ first: number; last: number } | null>,
+  repCode?: string | null,
+): Promise<void> {
+  numberQueuedInvoices(userId, repCode);
+  await refillNumbers(userId, reserve);
+  numberQueuedInvoices(userId, repCode);
+}

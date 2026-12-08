@@ -319,7 +319,11 @@ function InvoicesPage() {
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
-              <p className="text-[11px] text-muted-foreground">{t("ستُرسل وتأخذ رقمها تلقائيا عند عودة الإنترنت")}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {inv.number
+                  ? `${t("الرقم:")} ${invoiceNo(inv.number)} — ${t("هتتبعت لوحدها")}`
+                  : t("ستُرسل وتأخذ رقمها تلقائيا عند عودة الإنترنت")}
+              </p>
               {(inv as PendingInvoice).lastError && <p className="text-[11px] text-destructive">{(inv as PendingInvoice).lastError}</p>}
             </div>
             <div className="flex flex-col items-end gap-1">
