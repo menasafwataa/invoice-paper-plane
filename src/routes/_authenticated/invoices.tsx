@@ -9,7 +9,7 @@ import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/li
 import { downloadCsv } from "@/lib/csv";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { DateField } from "@/components/app/DateField";
 import { Button } from "@/components/ui/button";
@@ -372,10 +372,19 @@ function InvoicesPage() {
 /** Past purchase prices for an item name, newest first, each linked to its invoice. */
 function PurchasePriceResults({ query }: { query: string }) {
   const q = query.trim();
+  const online = useOnlineNow();
   // The server filters: only the matching purchase lines come back, not the whole invoice history.
   const { data: rows = [], isFetching } = useQuery({ ...purchasePriceItemsQuery(q), enabled: q.length >= 2 });
   if (q.length < 2) return <p className="py-4 text-center text-sm text-muted-foreground">{t("اكتب اسم الصنف للبحث في فواتير الشراء")}</p>;
-  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">{isFetching ? t("جارٍ البحث...") : t("لا توجد فواتير شراء بهذا الاسم")}</p>;
+  // With no connection the answer comes from the device copy, so an empty list means "not in the
+  // last 90 days on this phone", not "you never bought it". Saying the second when the first is true
+  // is the kind of wrong that makes him stop trusting the search.
+  if (rows.length === 0)
+    return (
+      <p className="py-4 text-center text-sm text-muted-foreground">
+        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر ٩٠ يوم)") : t("لا توجد فواتير شراء بهذا الاسم")}
+      </p>
+    );
   return (
     <div className="mt-2 space-y-1.5">
       {rows.slice(0, 50).map((r) => (
