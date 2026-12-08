@@ -6,7 +6,7 @@ import { CheckCircle2, FileUp, Loader2, TriangleAlert, UploadCloud } from "lucid
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { partiesQuery, productsQuery, teamQuery } from "@/lib/data";
+import { ensureMyCompany, partiesQuery, productsQuery, teamQuery } from "@/lib/data";
 import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
 import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
@@ -47,6 +47,9 @@ function ImportLegacyPage() {
   const [progress, setProgress] = useState<RunProgress | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  // The company this import runs into: the account's own, or the one restore just created for a
+  // brand-new account.
+  const importCompany = useRef<string | null>(companyId);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const savedProgress = (() => {
@@ -74,15 +77,23 @@ function ImportLegacyPage() {
   };
 
   const onFile = async (file: File) => {
-    if (!companyId) {
-      toast.error(t("لا توجد شركة مرتبطة بالحساب"));
+    // Restore is the first thing a new account opens, and a brand-new account may have no company yet.
+    // It is created here instead of turning him away with «لا توجد شركة مرتبطة بالحساب».
+    let cid = companyId;
+    if (!cid) {
+      cid = await ensureMyCompany();
+      if (cid) await qc.invalidateQueries();
+    }
+    if (!cid) {
+      toast.error(t("مش قادر أجهّز شركة للحساب ده. اتأكد من النت وجرّب تاني."));
       return;
     }
+    importCompany.current = cid;
     setPhase("parsing");
     setFileName(file.name);
     try {
       const data = await parseBackup(await file.arrayBuffer(), file.name);
-      const built = buildPlan(data, { companyId, userId: user.id, existing });
+      const built = buildPlan(data, { companyId: cid, userId: user.id, existing });
       setPlan(built);
       setPhase("review");
     } catch (e) {
@@ -92,10 +103,12 @@ function ImportLegacyPage() {
   };
 
   const run = async () => {
-    if (!plan || !companyId) return;
+    if (!plan) return;
     setPhase("running");
     try {
-      await runImport(plan, companyId, storageKey, setProgress);
+      const cid = importCompany.current ?? companyId;
+      if (!cid) return;
+      await runImport(plan, cid, storageKey, setProgress);
       await qc.invalidateQueries();
       setLastError(null);
       setPhase("done");

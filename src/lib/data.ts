@@ -2462,6 +2462,24 @@ export const teamQuery = () =>
       ),
   });
 
+/**
+ * A company for this account, created if it has none.
+ *
+ * A fresh signup used to land with no company at all: the trigger that should give every account a
+ * one-person company was never attached to auth.users. The database function reads first and writes
+ * only when something is missing, so calling it on app open costs one cheap call and fixes an account
+ * that signed up while the trigger was absent.
+ */
+export async function ensureMyCompany(): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.rpc("ensure_my_company" as never);
+    if (error) return null;
+    return (data as string) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function joinCompany(code: string): Promise<MemberRole> {
   const { data, error } = await supabase.rpc(
     "join_company" as never,
