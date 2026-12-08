@@ -2824,11 +2824,24 @@ function NewInvoice() {
           </table>
           <div className="flex items-end gap-2">
             {editing ? (
-              // An edit saves like a form. Fixing a line must not walk him through a payment: the
-              // money it already holds is settled, and «دفع» next to it is a receipt of its own.
-              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
-                {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
-              </Button>
+              // An edit is a new invoice's screen: the money it carries (المدفوع، الخصم، المصاريف،
+              // الملاحظات، وطريقة الدفع) lives in the same «دفع» dialog, so it is reachable here too.
+              // Without this button the edit screen had no way at all to reach what was paid.
+              <div className="flex flex-1 gap-2">
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                  {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
+                </Button>
+                {canPay && (
+                  <Button
+                    variant="outline"
+                    className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                    onClick={() => setPayOpen(true)}
+                    disabled={saving}
+                  >
+                    <Wallet className="size-5" /> {t("دفع")}
+                  </Button>
+                )}
+              </div>
             ) : canPay ? (
               <Button
                 className="gbtn h-12 flex-1 gap-1 text-base"
