@@ -45,8 +45,18 @@ export function paidAmountOnSave(input: {
   /** The choice on the screen now, when the screen offers one. */
   kind?: PayKind;
   total?: number;
+  /**
+   * What he typed in the «المدفوع» box of the edit, or null when he left it alone. This is the
+   * invoice's own paid figure, the one the balance and the paper both read, so a figure typed here
+   * replaces it; it never adds to it, and it is held between nothing and the total.
+   */
+  editedPaid?: number | null;
 }): number {
   if (input.isReturn) return 0;
+  if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
+    const all = Math.max(Number(input.total) || 0, 0);
+    return Math.round(Math.min(Math.max(input.editedPaid, 0), all) * 100) / 100;
+  }
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
     if (input.kind && stored && input.kind !== stored) {

@@ -845,12 +845,19 @@ function NewInvoice() {
   const extraPaid =
     cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
+  // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
+  const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
+  const editedPaid =
+    paidBoxShown && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
+      ? Math.max(Number(paid) || 0, 0)
+      : null;
   const paidToSave = paidAmountOnSave({
     isReturn: isReturnType,
     editing,
     paidNow,
     kind: screenKind,
     total,
+    editedPaid,
   });
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
@@ -1771,7 +1778,11 @@ function NewInvoice() {
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
         // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
-        ...(editing ? {} : { paid_parts: partsToSave }),
+        ...(editing
+          ? editedPaid != null
+            ? { paid_parts: normalizePaidParts(null, paidToSave, { method: t(METHODS.find((m) => m.key === "cash")?.label ?? ""), amount: paidToSave }) }
+            : {}
+          : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
@@ -2224,6 +2235,25 @@ function NewInvoice() {
                   })}
             </p>
           )}
+        </div>
+      )}
+      {paidBoxShown && (
+        <div className="mb-2">
+          <p className="lbl">{isPurchase ? t("المدفوع للمورد") : t("المدفوع")}</p>
+          <NumberField
+            className="h-10 w-36 text-center"
+            value={paid}
+            onValue={setPaid}
+            placeholder="0"
+          />
+          {editedPaid != null && Number(paid) > total + 0.004 && (
+            <p className="mt-1 text-[11px] text-warning">
+              {t("المدفوع أكبر من الفاتورة — هيتسجل بقيمة الفاتورة، والزيادة سجّلها دفعة من كشف الحساب")}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("المتبقي على الفاتورة: {v}", { v: formatMoney(round2(Math.max(total - paidToSave, 0))) })}
+          </p>
         </div>
       )}
       {!noParty && selected && !balancesMissing && (
