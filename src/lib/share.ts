@@ -219,7 +219,8 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `${t("الصافي:")} ${formatMoney(invoice.total)} ${settings?.currency || ""}` +
     `\n${t("المدفوع:")} ${formatMoney(invoice.paid_amount)}` +
     (invoice.notes ? `\n${t("ملاحظات:")} ${invoice.notes}` : "") +
-    (bal ? `\n------------------------\n${t("حساب {party}", { party })}\n${t("الرصيد السابق:")} ${formatMoney(bal.previous)}\n${t("الباقي من الفاتورة:")} ${formatMoney(bal.remaining)}\n${t("الرصيد الحالي:")} ${formatMoney(bal.current)} ${settings?.currency || ""}` : "") +
+    (bal ? `\n${t("حساب سابق:")} ${formatMoney(bal.previous)}` : "") +
+    `\n${t("الباقي:")} ${formatMoney(bal ? bal.current : (invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return") ? 0 : Number(invoice.total) - Number(invoice.paid_amount))} ${settings?.currency || ""}` +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -342,16 +343,18 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
   const day = new Date(invoice.created_at);
   const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
+  // after this invoice when the party has one, and the unpaid part of the invoice when it does not.
+  const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
   const acc = [
-    bal ? row(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous), true) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
     Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     row(t("إجمالي الفاتورة"), money(invoice.total)),
-    bal ? row(t("الإجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current), true) : "",
+    bal ? row(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
+    row(bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي"), money(left), true),
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <table class="sheet"><thead><tr><td><div class="hd">
@@ -520,17 +523,16 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
 
   const kv = (label: string, value: string) => `<div class="kv"><div class="k">${label}</div><div class="v">${value}</div></div>`;
+  const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
   const accRows = [
-    bal ? kv(`${t("الحساب السابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
     Number(invoice.discount) > 0 || extras.length > 0 ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
     Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
     kv(t("اجمالي الفاتورة"), money(invoice.total)),
-    bal ? kv(t("الاجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : kv(t("المدفوع"), money(invoice.paid_amount)),
-    isReturn ? "" : `<div class="kv rem"><div class="k">${t("المتبقي")}</div><div class="v">${pnum(money(Math.max(0, Number(invoice.total) - Number(invoice.paid_amount))))}</div></div>`,
-    bal ? kv(`${t("الحساب الحالي")} ${balanceSide(bal.current, purchaseSide)}`, money(bal.current)) : "",
+    bal ? kv(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
+    `<div class="kv rem"><div class="k">${bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي")}</div><div class="v">${pnum(money(left))}</div></div>`,
   ].join("");
 
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");

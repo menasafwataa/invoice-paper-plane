@@ -88,8 +88,7 @@ describe("balance side labels", () => {
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
-    expect(html).toContain("الحساب الحالي");
-    expect(html).toMatch(/الحساب الحالي[^<]*\(علينا\)/);
+    expect(html).toMatch(/الباقي[^<]*\(علينا\)/);
   });
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
@@ -204,12 +203,27 @@ describe("the logo on a thermal print", () => {
 
 describe("thermal invoice layout", () => {
   const credit = { ...invoice, invoice_type: "credit_sale", total: 2562, paid_amount: 2000 } as unknown as Invoice;
-  it("shows المتبقي (total minus paid) on a credit sale, and not on a return", () => {
+  it("prints the totals in Mena's order: total, paid, previous account, what is left", () => {
+    const bal = { previous: 1200, effect: 562, remaining: 562, current: 1762 };
+    for (const paper of ["thermal58", "thermal80", "a4"] as const) {
+      const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, bal, paper);
+      const at = (label: string) => html.search(new RegExp(`>${label}`));
+      const order = [/[اإ]جمالي الفاتورة/, /المدفوع/, /حساب سابق/, /الباقي/].map((re) => html.search(re));
+      expect(order.every((i) => i >= 0), paper).toBe(true);
+      expect([...order].sort((a, b) => a - b), paper).toEqual(order);
+      expect(html, paper).toContain("1,762");
+      expect(html, paper).not.toContain("المتبقي");
+      expect(html, paper).not.toContain("الحساب الحالي");
+      void at;
+    }
+  });
+  it("without a party account, الباقي is the unpaid part of the invoice (562), and returns have no paid line", () => {
     const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
-    expect(html).toContain("المتبقي");
+    expect(html).toContain("الباقي");
     expect(html).toContain(">562<");
+    expect(html).not.toContain("حساب سابق");
     const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
-    expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المتبقي");
+    expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المدفوع");
   });
   it("keeps the header as real lines and fixes the number columns for 58mm", () => {
     const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
