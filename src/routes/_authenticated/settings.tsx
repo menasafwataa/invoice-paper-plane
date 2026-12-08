@@ -661,6 +661,9 @@ function SettingsPage() {
                         setLogoBusy(true);
                         try {
                           await saveCompanyLogo(null);
+                          // Clear the account's copy too: while it stays, the next settings load
+                          // carries it back onto the company and the logo returns after removal.
+                          await saveSettings({ logo_path: null });
                           setLogoPath("");
                           await qc.invalidateQueries({ queryKey: ["settings"] });
                           toast.success(t("اتشال الشعار"));
