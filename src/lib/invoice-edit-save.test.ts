@@ -245,3 +245,15 @@ describe("balanceAfterEdit", () => {
     ).toBe(900);
   });
 });
+
+describe("a paid figure typed on an edit", () => {
+  const credit = { invoice_type: "credit_sale", paid_amount: 0 };
+  it("replaces the stored paid amount, held between nothing and the total", () => {
+    expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: 1010 })).toBe(1010);
+    expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: 5000 })).toBe(1110);
+    expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: -5 })).toBe(0);
+  });
+  it("leaves the stored figure alone when nothing was typed", () => {
+    expect(paidAmountOnSave({ isReturn: false, editing: { ...credit, paid_amount: 300 }, paidNow: 0, kind: "credit", total: 1110, editedPaid: null })).toBe(300);
+  });
+});

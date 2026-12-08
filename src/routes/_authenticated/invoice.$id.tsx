@@ -351,7 +351,8 @@ function InvoiceDetail() {
         {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
             invoice and no method — the label says that instead of inventing one. */}
         {Number(invoice.paid_amount) > 0 && (
-          invoice.paid_parts?.length ? (
+          // A breakdown that no longer adds up to the paid amount (the amount was corrected) is not shown.
+          invoice.paid_parts?.length && Math.abs(invoice.paid_parts.reduce((n, p) => n + Number(p.amount || 0), 0) - Number(invoice.paid_amount)) < 0.01 ? (
             invoice.paid_parts.map((part, i) => (
               <p key={i} className="text-xs text-muted-foreground">
                 {part.method}
