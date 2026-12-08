@@ -156,13 +156,23 @@ describe("which release is the newest", () => {
     published_at: published,
   });
 
-  it("takes the highest version code, not the order GitHub happens to return", () => {
+  it("takes the newest build, not the order GitHub happens to return", () => {
     const picked = newestRelease([
+      release("vc9-release", "build: 2026-12-06T07:44:26Z", "2026-12-06T07:46:28Z"),
       release("vc10-release", "build: 2026-12-08T10:59:41Z", "2026-12-07T22:13:24Z"),
       release("vc11-release", "build: 2026-12-08T12:30:00Z", "2026-12-08T12:30:00Z"),
-      release("vc9-release", "build: 2026-12-06T07:44:26Z", "2026-12-06T07:46:28Z"),
     ]);
     expect(picked?.tag_name).toBe("vc11-release");
+  });
+
+  it("follows the newest build even when an older tag holds a higher version code", () => {
+    // The download page reuses one version code while a release is being fixed; the build stamp is
+    // what says which copy is the current one.
+    const picked = newestRelease([
+      release("vc12-release", "build: 2026-12-08T10:00:00Z", "2026-12-08T10:05:00Z"),
+      release("vc10-release", "build: 2026-12-08T13:40:00Z", "2026-12-08T13:45:00Z"),
+    ]);
+    expect(picked?.tag_name).toBe("vc10-release");
   });
 
   it("reads the version code out of the tag, and knows a tag that carries none", () => {
@@ -179,7 +189,7 @@ describe("which release is the newest", () => {
     expect(picked?.tag_name).toBe("vc10-release");
   });
 
-  it("answers with the newest version code from the list the API returns", async () => {
+  it("answers with the newest build from the list the API returns", async () => {
     vi.stubEnv("VITE_BUILD_TIME", "2026-01-01T00:00:00Z");
     vi.stubGlobal(
       "fetch",
@@ -214,6 +224,19 @@ describe("the web copy, which updates by reloading", () => {
 
   it("says nothing when the site serves the same build", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => page(ENTRY) }));
+    expect(await checkWebBuild()).toBeNull();
+  });
+
+  it("knows the same file written with a host in front is not a new build", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({
+          ok: true,
+          text: async () => page(`https://invoice-paper-plane.lovable.app${ENTRY}`),
+        }),
+    );
     expect(await checkWebBuild()).toBeNull();
   });
 

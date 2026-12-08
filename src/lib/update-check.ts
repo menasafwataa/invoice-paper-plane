@@ -107,11 +107,13 @@ function apkUrl(release: Release): string | null {
 /**
  * The newest release that can answer the question, or null.
  *
- * Newest by version code, not by the order GitHub returns them: every release on the download page
- * was created in the same second (one script made them all), so "the latest release" is decided by a
- * tie-break nobody promises to keep, and a release whose APK was replaced is not the newest release
- * even though its build is the newest build. A release that does not say which build it holds cannot
- * answer at all, and is skipped rather than guessed at.
+ * Newest by the build the release declares, because that is the question being asked: is there a copy
+ * newer than the one running here. The version code is only a tie-break, and the order GitHub returns
+ * them is no guide at all — every release on the download page was created in the same second (one
+ * script made them all), so "the latest release" is decided by a tie-break nobody promises to keep,
+ * and a release whose APK was replaced is not the newest release even though its build is the newest
+ * build. A release that does not say which build it holds cannot answer at all, and is skipped rather
+ * than guessed at.
  */
 export function newestRelease(list: Release[]): Release | null {
   const usable = list.filter(
@@ -123,12 +125,9 @@ export function newestRelease(list: Release[]): Release | null {
       Boolean(apkUrl(release)),
   );
   if (usable.length === 0) return null;
-  const published = (release: Release) => {
-    const at = Date.parse(release.published_at ?? "");
-    return Number.isFinite(at) ? at : 0;
-  };
+  const built = (release: Release) => declaredBuild(release.body);
   const newest = usable.sort(
-    (a, b) => versionCodeOf(b.tag_name) - versionCodeOf(a.tag_name) || published(b) - published(a),
+    (a, b) => built(b) - built(a) || versionCodeOf(b.tag_name) - versionCodeOf(a.tag_name),
   )[0];
   return newest ?? null;
 }
@@ -194,6 +193,14 @@ export function runningEntry(
   return src ? src : null;
 }
 
+/**
+ * Just the hashed file name. The same file is written "/assets/index-abc.js" in one place and with the
+ * whole host in front in another; comparing those two strings would announce an update on every check.
+ */
+function entryFile(src: string): string {
+  return src.split("/").pop() ?? src;
+}
+
 /** The same script name, read out of the page a server just sent. */
 export function entryInHtml(html: string): string | null {
   if (typeof DOMParser !== "undefined") {
@@ -235,7 +242,7 @@ export async function checkWebBuild(): Promise<UpdateInfo | null> {
     });
     if (!res.ok) return null;
     const served = entryInHtml(await res.text());
-    if (!served || served === mine) return null;
+    if (!served || entryFile(served) === entryFile(mine)) return null;
     if (dismissedBuild() === served) return null;
     return { tag: "", name: "", url: window.location.href, build: served, channel: "web" };
   } catch {
