@@ -217,6 +217,23 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
  * table made it in. Kept here, next to the file it describes, so the words and the reason cannot
  * drift apart.
  */
+/**
+ * A file built while the connection was down is not the whole book: some tables came from the phone's
+ * own copy and some could not be read at all. Anything that treats a backup as proof of safety - the
+ * delete guard, a restore he expects to be complete - asks this first.
+ */
+export function partialBackupWarning(backup: object): string | null {
+  const meta = (backup as { _meta?: { complete?: boolean; device?: string[]; missing?: string[] } })["_meta"];
+  if (!meta) return null;
+  const device = meta.device ?? [];
+  const missing = meta.missing ?? [];
+  if (meta.complete !== false && device.length === 0 && missing.length === 0) return null;
+  const parts: string[] = [];
+  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: device.join("، ") }));
+  return t("النسخة دي ناقصة — {parts}.", { parts: parts.join(" · ") });
+}
+
 export function skippedTablesWarning(skipped: string[]): string | null {
   if (skipped.length === 0) return null;
   return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });

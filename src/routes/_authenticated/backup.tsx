@@ -7,6 +7,7 @@ import {
   backupFile,
   listCloudBackups,
   listLocalBackups,
+  partialBackupWarning,
   previewRestore,
   readBackupFile,
   readCloudBackup,
@@ -71,7 +72,7 @@ function BackupPage() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ parsed: object; label: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
   const [counts, setCounts] = useState<{
     incoming: Record<string, number>;
     current: Record<string, number>;
@@ -221,7 +222,12 @@ function BackupPage() {
   const sendToDriveNow = async () => {
     setBusy("drive");
     try {
-      const { file, skipped } = await backupFile();
+      const { file, skipped, complete } = await backupFile();
+      if (!complete) {
+        // A short copy never leaves for the cloud as if it were the book.
+        toast.warning(t("النسخة ناقصة — مش هترفع على درايف. جرّب تاني والنت شغال."), { duration: 12_000 });
+        return;
+      }
       await saveLocalBackup(file);
       await uploadToDrive(file);
       const now = new Date().toISOString();
@@ -245,7 +251,7 @@ function BackupPage() {
     try {
       const parsed = await read();
       setCounts(await previewRestore(parsed));
-      setConfirm({ parsed, label });
+      setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
     } catch {
       toast.error(t("تعذر قراءة النسخة. تأكد إن الملف نسخة صحيحة."));
     } finally {
@@ -261,7 +267,9 @@ function BackupPage() {
     try {
       const parsed = await readBackupFile(file);
       setCounts(await previewRestore(parsed));
-      setConfirm({ parsed, label: file.name });
+      // A file taken without a connection restores what it has and nothing else; that is said before
+      // he taps «استرجاع», not discovered later.
+      setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed) });
     } catch {
       toast.error(t("الملف ده مش نسخة احتياطية صحيحة."));
     } finally {
@@ -525,6 +533,9 @@ function BackupPage() {
               <p className="text-[11px] font-semibold leading-relaxed text-warning">
                 {t("{n} فاتورة في النسخة رقمها موجود عندك بالفعل — هتتخطى هي وبنودها.", { n: String(counts?.conflicts?.["invoices_by_number"] ?? 0) })}
               </p>
+            )}
+            {confirm?.partial && (
+              <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
             )}
             <p className="font-bold">{t("هذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟")}</p>
           </div>
