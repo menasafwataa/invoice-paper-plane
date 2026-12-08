@@ -20,7 +20,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { pendingAsInvoices, usePendingQueue } from "@/lib/pending";
+import { applyQueuedPaymentWrites, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 
@@ -80,6 +80,7 @@ function InvoiceDetail() {
   // before it reaches the server. It is read from the queue, not from the server.
   const isLocal = /^L-/.test(id);
   const queue = usePendingQueue();
+  const writes = usePendingWrites();
   const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
   const invoice: Invoice | undefined = (isLocal ? localInvoice : invoiceRead.data) ?? undefined;
@@ -93,12 +94,19 @@ function InvoiceDetail() {
     ...partyInvoicesQuery(invoice?.party_id ?? ""),
     enabled: !!invoice?.party_id,
   });
-  // The queued invoice counts in its own party's balance the way a saved one does.
-  const partyInvoices = isLocal && localInvoice ? [localInvoice, ...(partyInvoicesRead.data ?? [])] : (partyInvoicesRead.data ?? []);
+  // The account block is worked out on the device, from the copy the phone holds: offline the query
+  // above answers from that same copy instead of the server, and this invoice and anything else
+  // still queued for the same party count in it the way they will once they land. A sale made a
+  // minute ago with no signal must not be missing from «الرصيد الحالي».
+  const queuedParty = invoice?.party_id
+    ? pendingAsInvoices(queue).filter((i) => i.party_id === invoice.party_id && i.id !== invoice.id)
+    : [];
+  const partyInvoices = [...(isLocal && localInvoice ? [localInvoice] : []), ...(partyInvoicesRead.data ?? []), ...queuedParty];
   const paymentsRead = useQuery(paymentsQuery());
   const customersRead = useQuery(partiesQuery("customers"));
   const suppliersRead = useQuery(partiesQuery("suppliers"));
-  const payments = paymentsRead.data ?? [];
+  // A voucher written on the device is part of the balance now, not after it syncs.
+  const payments = applyQueuedPaymentWrites(paymentsRead.data ?? [], writes);
   const customers = customersRead.data ?? [];
   const suppliers = suppliersRead.data ?? [];
   const qc = useQueryClient();
@@ -113,7 +121,6 @@ function InvoiceDetail() {
   // "rendered more hooks than during the previous render" (#310), which is why the error page's
   // «إعادة المحاولة» then opened the same invoice perfectly.
   const partyInvoicesMissing = useNotLoaded("invoices");
-  const partyInvoicesFromCopy = useServedSavedAt("invoices") !== undefined;
 
   // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
   // the number, date and customer is the first thing he sees, even when the screen he came from was
@@ -184,9 +191,11 @@ function InvoiceDetail() {
     paymentsRead.data !== undefined &&
     customersRead.data !== undefined &&
     suppliersRead.data !== undefined &&
-    // No saved copy of this party's invoices: the line stays off rather than reading as 0.
+    // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
+    // would print a balance that ignores money already paid.
+    !["payments", "customers", "suppliers"].some((k) => isNotLoaded(k)) &&
+    // No saved copy of this party's invoices at all: the line stays off rather than reading as 0.
     !partyInvoicesMissing &&
-    !partyInvoicesFromCopy &&
     (!invoice.party_id || partyInvoicesRead.data !== undefined);
   // The opening balance comes from the customers/suppliers list, and any of these lists can be the
   // copy saved on the phone rather than a live read. The balance is still worked out — it is the
@@ -408,7 +417,7 @@ function InvoiceDetail() {
       </div>
       ) : (
         <p className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
-          {t("حساب العميل بيتحسب أول ما بياناته توصل.")}
+          {t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
         </p>
       )}
 
