@@ -1,4 +1,4 @@
-import type { InvoiceItem } from "./types";
+import type { InvoiceItem, PaidPart } from "./types";
 import { isNetworkFailure, userFacingError } from "./offline-errors";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
@@ -36,6 +36,12 @@ export interface QueuedInvoice {
   orderId?: string;
   /** The quotation this invoice was made from, marked converted when the invoice lands. */
   quotationId?: string;
+  /**
+   * The split of what was paid, when this edit moved the paid amount. It is written on the invoice
+   * after the update lands, the same way a saved edit writes it: an edit that only fixes a price
+   * leaves the stored split alone, so it is absent here. Null clears it.
+   */
+  paidParts?: PaidPart[] | null;
 }
 
 export interface QueuedPayment {
@@ -114,7 +120,14 @@ export function setQueuedNumber(userId: string, localId: string, number: string)
  * Queues an edit to an invoice that already exists on the server. One entry per invoice: editing
  * the same invoice twice before the connection returns leaves the last state, not two sends.
  */
-export function enqueueInvoiceUpdate(userId: string, invoiceId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now()): QueuedInvoice {
+export function enqueueInvoiceUpdate(
+  userId: string,
+  invoiceId: string,
+  invoice: NewInvoice,
+  items: InvoiceItem[],
+  now = Date.now(),
+  paidParts?: PaidPart[] | null,
+): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
@@ -123,6 +136,7 @@ export function enqueueInvoiceUpdate(userId: string, invoiceId: string, invoice:
     invoice,
     items,
     attempts: 0,
+    ...(paidParts === undefined ? {} : { paidParts }),
   };
   const rest = readQueue(userId).filter((q) => !(q.kind === "update" && q.invoiceId === invoiceId));
   write(userId, [...rest, entry]);
@@ -149,7 +163,7 @@ export async function flushQueue(
   send: (inv: NewInvoice, items: InvoiceItem[], localId: string, payment?: QueuedPayment) => Promise<unknown>,
   isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine),
   sendPayment?: (p: QueuedPayment) => Promise<unknown>,
-  sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[]) => Promise<unknown>,
+  sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[], paidParts?: PaidPart[] | null) => Promise<unknown>,
 ): Promise<FlushResult> {
   let queue = readQueue(userId);
   let sent = 0;
@@ -162,7 +176,7 @@ export async function flushQueue(
     if (entry.kind === "update") {
       if (!sendUpdate || !entry.invoiceId) continue;
       try {
-        await sendUpdate(entry.invoiceId, entry.invoice, entry.items);
+        await sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts);
         queue = queue.filter((q) => q.localId !== entry.localId);
         write(userId, queue);
         updated++;
