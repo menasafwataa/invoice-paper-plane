@@ -145,5 +145,15 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("جرد صنف") };
     case "warehouse":
       return { label: `${t("مخزن")} — ${w.args.name}` };
+    case "cheque":
+      return { label: `${t("شيك")} — ${w.args.customer_name ?? ""}`, amount: Number(w.args.amount) };
+    case "cheque_update":
+      return { label: t("تعديل شيك"), amount: Number(w.args.patch.amount) };
+    case "promotion":
+      return { label: t("عرض") };
+    case "price_list":
+      return { label: `${t("قائمة أسعار")} — ${w.args.name}` };
+    case "sale_prices":
+      return { label: t("أسعار بيع") };
   }
 }

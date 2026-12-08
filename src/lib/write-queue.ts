@@ -1,7 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
-  NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveExpense, savePayment, saveQuotation,
-  setProductQty, setProductStopped, updateExpense, updatePayment, uploadReceipt, upsertParty, upsertProduct,
+  NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
+  savePromotion, saveQuotation, setProductQty, setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices,
+  uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { currentUserId } from "./session";
@@ -37,6 +38,13 @@ export type WriteOp =
   | { op: "invoice_delete"; args: { id: string } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
+  /** A cheque he took or wrote in a shop with no signal. */
+  | { op: "cheque"; args: Parameters<typeof saveCheque>[0] }
+  | { op: "cheque_update"; args: { id: string; patch: Parameters<typeof updateCheque>[1] } }
+  | { op: "promotion"; args: Parameters<typeof savePromotion>[0] }
+  | { op: "price_list"; args: { name: string; id?: string } }
+  /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
+  | { op: "sale_prices"; args: { prices: Record<string, number> } }
   | { op: "warehouse"; args: { name: string; memberId: string | null } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
@@ -122,6 +130,12 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     }
     case "visit": return addVisit(w.args, clientId);
     case "stock_count": return setProductQty(w.args.id, w.args.qty, w.args.base);
+    case "cheque": return saveCheque(w.args);
+    // Setting the same values again is harmless, so a replayed edit changes nothing.
+    case "cheque_update": return updateCheque(w.args.id, w.args.patch);
+    case "promotion": return savePromotion(w.args);
+    case "price_list": return savePriceList(w.args.name, w.args.id);
+    case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
     case "invoice_delete":
       try {

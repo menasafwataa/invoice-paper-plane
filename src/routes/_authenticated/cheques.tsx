@@ -5,6 +5,7 @@ import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { chequesQuery, collectCheque, deleteCheque, editCheque, partiesQuery, returnCheque, saveCheque, settingsQuery } from "@/lib/data";
 import { formatMoney, parseNumber } from "@/lib/format";
+import { writeOrQueue } from "@/lib/write-queue";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -184,8 +185,10 @@ function ChequesLoaded() {
     };
     setBusy("save");
     try {
-      if (editing) await editCheque(editing, draft);
-      else await saveCheque(draft);
+      // On the device first: the cheque is recorded even with no signal, and the server hears
+      // about it in the background.
+      if (editing) await writeOrQueue({ op: "cheque_update", args: { id: editing.id, patch: draft } });
+      else await writeOrQueue({ op: "cheque", args: draft });
       await refresh();
       setOpen(false);
       toast.success(editing ? t("اتعدل الشيك") : t("اتسجل الشيك"));
