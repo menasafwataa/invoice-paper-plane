@@ -48,7 +48,7 @@ describe("offline queue", () => {
     expect(readQueue("u1").every((q) => !q.lastError)).toBe(true);
   });
 
-  it("a device number the server refuses is dropped and the invoice goes again by itself", async () => {
+  it("a device number the server refuses is dropped and the invoice goes again right away", async () => {
     const number = "CS-10640";
     enqueueInvoice("u1", { ...inv(5), number }, [], 1000);
     const seen: (string | undefined)[] = [];
@@ -56,11 +56,9 @@ describe("offline queue", () => {
       seen.push(i.number);
       if (i.number) throw new Error("invoice number is not in your reserved range");
     };
-    const first = await flushQueue("u1", send, () => true);
-    expect(first).toMatchObject({ sent: 0, failed: 0, waiting: 0, repaired: 1, remaining: 1 });
-    expect(readQueue("u1")[0]!.invoice.number).toBeUndefined();
-    const second = await flushQueue("u1", send, () => true);
-    expect(second.sent).toBe(1);
+    // With no fresh number to hand, the device number is dropped and the server numbers it itself.
+    const r = await flushQueue("u1", send, () => true);
+    expect(r).toMatchObject({ sent: 1, failed: 0, waiting: 0, repaired: 1, remaining: 0 });
     expect(seen).toEqual([number, undefined]);
   });
 
@@ -164,6 +162,38 @@ describe("offline queue", () => {
     const entry = readQueue("u1")[0]!;
     expect(entry.lastError).toBeUndefined();
     expect(entry.stuck).toBeUndefined();
+  });
+
+  it("a number the server already used is replaced from the block, and the invoice goes now", async () => {
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    const seen: (string | undefined)[] = [];
+    const send = async (i: NewInvoice) => {
+      seen.push(i.number);
+      if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
+    };
+    let reserved = 0;
+    const r = await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-10644", reserve: async () => { reserved++; } });
+    expect(r).toMatchObject({ sent: 1, failed: 0, repaired: 1, stuck: 0, remaining: 0 });
+    expect(seen).toEqual(["CS-10640", "CS-10644"]);
+    expect(reserved).toBe(0);
+  });
+
+  it("a number outside the reserved block is replaced too, and a spent block is refilled first", async () => {
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10700" }, [], 1000);
+    const seen: (string | undefined)[] = [];
+    const send = async (i: NewInvoice) => {
+      seen.push(i.number);
+      if (i.number !== "CS-10740") throw new Error("invoice number is not in your reserved range");
+    };
+    let reserved = 0;
+    let handed = 0;
+    const r = await flushQueue("u1", send, () => true, undefined, undefined, {
+      next: () => (handed++ === 0 ? null : "CS-10740"),
+      reserve: async () => { reserved++; },
+    });
+    expect(reserved).toBe(1);
+    expect(r).toMatchObject({ sent: 1, failed: 0, repaired: 1 });
+    expect(seen).toEqual(["CS-10700", "CS-10740"]);
   });
 
   it("ignores corrupt storage", () => {

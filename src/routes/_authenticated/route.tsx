@@ -13,7 +13,7 @@ import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
-import { ensureNumbers } from "@/lib/invoice-numbers";
+import { addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
@@ -314,6 +314,19 @@ function AppLayout() {
               }
               return saved;
             }),
+          // A number the server refuses — used by a server-side save, outside the block, or invalid —
+          // is replaced from the device's own block and the invoice goes again in the same pass. Only
+          // when the block is spent is another one reserved, and only when that fails does it stop.
+          {
+            next: (inv) => {
+              const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+              return takeInvoiceNumber(user.id, inv.invoice_type, me?.rep_code ?? null);
+            },
+            reserve: async () => {
+              const block = await reserveInvoiceNumbers(100);
+              if (block) addBlock(user.id, block.first, block.last);
+            },
+          },
         );
         if (r.sent === 1 && savedByLocalId.size === 1) {
           // The invoice he just made reached the server: one tap opens it to print or share.
