@@ -57,9 +57,13 @@ describe("write queue", () => {
     expect(dropWrite("u1", "W-nope")).toBe(false);
   });
 
-  it("saves straight away when online", async () => {
-    expect(await writeOrQueue(pay)).toBe("saved");
-    expect(readWrites("u1")).toHaveLength(0);
+  it("is on the device at once and waits on nothing, even when online", async () => {
+    expect(await writeOrQueue(pay)).toBe("queued");
+    expect(readWrites("u1")).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+    // The queue sends it afterwards.
+    const r = await flushWrites("u1", () => true);
+    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
     expect(calls[0]!.id).toBeTruthy();
   });
 
@@ -83,10 +87,12 @@ describe("write queue", () => {
     expect(r.sent).toBe(1);
   });
 
-  it("a refusal from the server is thrown, never queued", async () => {
+  it("a refusal comes back on the send, stays on the device with its reason, and nothing is lost", async () => {
     behaviour = "refuse";
-    await expect(writeOrQueue(pay)).rejects.toThrow();
-    expect(readWrites("u1")).toHaveLength(0);
+    expect(await writeOrQueue(pay)).toBe("queued");
+    const r = await flushWrites("u1", () => true);
+    expect(r.failed).toBe(1);
+    expect(readWrites("u1")[0]!.lastError).toBeTruthy();
   });
 
   it("a refused queued write stays with its error and does not block the next one", async () => {
