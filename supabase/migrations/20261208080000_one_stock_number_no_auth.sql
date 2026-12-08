@@ -1,13 +1,13 @@
 -- رقم واحد للمخزون — النسخة اللي بتشتغل من محرر SQL من غير مستخدم مسجل.
 --
 -- ليه: النسخة الأولى كانت بتنادي public.my_company_id() جوه تعريف الدالة، والنداء ده بيحصل
--- لحظة تشغيل الدالة قبل أي فحص، فلما اتنفذت من المحرر (مفيش auth.uid) طلعت رسالة
+-- لحظة تشغيل الدالة قبل أي فحص، فلما اتنفذت من المحرر (مفيش جلسة) طلعت رسالة
 -- «Failed to check user auth status» والملف وقف.
 --
--- في النسخة دي:
---   • مفيش أي نداء على auth جوه التعريف.
---   • لو الملف بيتشغّل من التطبيق (مستخدم مسجل): الشركة بتتحدد من الجلسة، ولازم يكون مدير.
---   • لو بيتشغّل من محرر SQL (مفيش مستخدم): بيلف على كل الشركات، كل واحدة لوحدها.
+-- في النسخة دي مفيش أي نداء على الجلسة غير محمي:
+--   • _session_uid() بتحاول تقرا المستخدم، ولو البيئة رفضت (محرر SQL) بترجع null بدل ما ترمي.
+--   • من التطبيق (مستخدم مسجل): الشركة بتتحدد من الجلسة، ولازم يكون مدير.
+--   • من محرر SQL (مفيش مستخدم): بيلف على كل الشركات، كل واحدة لوحدها.
 --
 -- القاعدة: products.qty إجمالي الصنف في الشركة، وproduct_stock توزيعه على المخازن، ومجموع
 -- صفوفه لازم يساوي الإجمالي. الفرق اللي دخل من غير مخزن (فواتير مستوردة، وفواتير قديمة قبل
@@ -15,21 +15,41 @@
 --
 -- آمن لو اتشغّل أكتر من مرة: المرة التانية بتلاقي الفرق صفر ومش بتعمل حاجة.
 
+-- 0) المستخدم الحالي، أو null لو مفيش جلسة (محرر SQL). مفيش استثناء بيطلع لبره.
+create or replace function public._session_uid()
+returns uuid language plpgsql stable security definer set search_path = public as $$
+begin
+  begin
+    return auth.uid();
+  exception when others then
+    return null;
+  end;
+end;
+$$;
+revoke execute on function public._session_uid() from public, anon;
+grant execute on function public._session_uid() to authenticated;
+
 -- 1) فين الرقمين مختلفين؟ (النسخة القديمة من غير معامل بتتشال عشان ما يبقاش فيه اسمين لنفس الدالة)
 drop function if exists public.stock_drift();
 create or replace function public.stock_drift(p_company uuid default null)
 returns table (product_id uuid, company_id uuid, name text, qty numeric, in_warehouses numeric, diff numeric)
-language sql stable security definer set search_path = public as $$
-  with scope as (
-    -- من التطبيق: شركة المستخدم بس. من محرر SQL: الشركة المطلوبة، أو كل الشركات لو مفيش شركة.
-    select case when auth.uid() is null then p_company else public.my_company_id() end as cid
-  )
-  select p.id, p.company_id, p.name, coalesce(p.qty, 0),
-         coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0),
-         coalesce(p.qty, 0) - coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0)
-  from public.products p, scope
-  where (scope.cid is null or p.company_id = scope.cid)
-    and coalesce(p.qty, 0) <> coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := public._session_uid();
+  cid uuid := p_company;
+begin
+  -- من التطبيق: شركة المستخدم بس، ومش بيتقدر يبص على شركة تانية.
+  if uid is not null then
+    cid := public.my_company_id();
+  end if;
+  return query
+    select p.id, p.company_id, p.name, coalesce(p.qty, 0),
+           coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0),
+           coalesce(p.qty, 0) - coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0)
+    from public.products p
+    where (cid is null or p.company_id = cid)
+      and coalesce(p.qty, 0) <> coalesce((select sum(s.qty) from public.product_stock s where s.product_id = p.id), 0);
+end;
 $$;
 revoke execute on function public.stock_drift(uuid) from public, anon;
 grant execute on function public.stock_drift(uuid) to authenticated;
@@ -38,6 +58,7 @@ grant execute on function public.stock_drift(uuid) to authenticated;
 create or replace function public.reconcile_product_stock(p_company uuid default null)
 returns integer language plpgsql security definer set search_path = public as $$
 declare
+  uid uuid := public._session_uid();
   cid uuid := p_company;
   every_company boolean := false;
   r record;
@@ -45,7 +66,7 @@ declare
   d numeric;
   n integer := 0;
 begin
-  if auth.uid() is null then
+  if uid is null then
     -- من محرر SQL: كل الشركات (أو الشركة المطلوبة). مفيش أي اعتماد على الجلسة.
     every_company := true;
   else

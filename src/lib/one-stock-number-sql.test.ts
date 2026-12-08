@@ -32,10 +32,15 @@ describe("one stock number, runnable from the SQL editor", () => {
     expect(SQL).not.toContain("cid uuid := coalesce(p_company, public.my_company_id())");
   });
 
-  it("works with no signed-in user, and stays inside the company for one", () => {
-    expect(SQL).toContain("if auth.uid() is null then");
+  it("reads the session without letting a missing one throw", () => {
+    expect(SQL).toContain("create or replace function public._session_uid()");
+    expect(SQL).toContain("exception when others then");
+    expect(SQL).toContain("public._session_uid()");
+  });
+
+  it("stays inside the company for a signed-in user, and covers every company from the editor", () => {
     expect(SQL).toContain("public.is_company_admin(cid)");
-    expect(SQL).toContain("select case when auth.uid() is null then p_company else public.my_company_id() end as cid");
+    expect(SQL).toContain("every_company := true");
   });
 
   it("puts the difference on the main warehouse and runs once", () => {
