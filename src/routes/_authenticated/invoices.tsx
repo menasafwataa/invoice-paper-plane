@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
@@ -112,7 +113,7 @@ function InvoicesPage() {
       seen.add(row.id);
       merged.push(row);
     }
-    merged.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    merged.sort(compareNewest);
     return pendingInvoices.length ? [...pendingInvoices, ...merged] : merged;
   }, [allInvoices, firstPage, pendingInvoices]);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
@@ -181,9 +182,11 @@ function InvoicesPage() {
   // The order he picked. Newest first is how the list arrives, so it needs no sort.
   const sorted = useMemo(() => {
     const rows = [...filtered];
-    if (sort === "oldest") rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
-    else if (sort === "amountDesc") rows.sort((a, b) => Number(b.total) - Number(a.total));
-    else if (sort === "amountAsc") rows.sort((a, b) => Number(a.total) - Number(b.total));
+    if (sort === "oldest") rows.sort(compareOldest);
+    // Same amount: the newer invoice first, so the order does not depend on how the rows arrived.
+    else if (sort === "amountDesc") rows.sort((a, b) => Number(b.total) - Number(a.total) || compareNewest(a, b));
+    else if (sort === "amountAsc") rows.sort((a, b) => Number(a.total) - Number(b.total) || compareNewest(a, b));
+    else rows.sort(compareNewest);
     return rows;
   }, [filtered, sort]);
   const shownTotal = useMemo(() => round2(sorted.reduce((sum, inv) => sum + Number(inv.total), 0)), [sorted]);
