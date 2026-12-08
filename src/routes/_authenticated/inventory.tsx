@@ -68,6 +68,9 @@ function Inventory() {
   const [lowOnly, setLowOnly] = useState(!!lowParam);
   const [stocktake, setStocktake] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  // The quantity each item had on the screen when its count was first typed: the count is applied as
+  // a difference against it, so a sale that lands before the count reaches the server is kept.
+  const [bases, setBases] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
@@ -84,7 +87,7 @@ function Inventory() {
     let queued = 0;
     for (const p of changes) {
       try {
-        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0 } })) === "queued") queued++;
+        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty) } })) === "queued") queued++;
       } catch {
         failed++;
       }
@@ -92,6 +95,7 @@ function Inventory() {
     setSaving(false);
     void qc.invalidateQueries({ queryKey: ["products"] }).catch(() => undefined);
     setCounts({});
+    setBases({});
     setStocktake(false);
     if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
     else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
@@ -203,7 +207,7 @@ function Inventory() {
                 <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} {formatMoney(p.sale_price)}</p>
               </div>
               {stocktake ? (
-                <NumberField className="h-9 w-24 text-center" placeholder={formatMoney(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => setCounts((c) => ({ ...c, [p.id]: v }))} onClick={(e) => e.preventDefault()} />
+                <NumberField className="h-9 w-24 text-center" placeholder={formatMoney(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => { setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b)); setCounts((c) => ({ ...c, [p.id]: v })); }} onClick={(e) => e.preventDefault()} />
               ) : (
                 <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatMoney(p.qty)}</span>
               )}

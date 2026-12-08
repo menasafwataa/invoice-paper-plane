@@ -36,7 +36,7 @@ export type WriteOp =
   | { op: "visit"; args: Parameters<typeof addVisit>[0] }
   | { op: "invoice_delete"; args: { id: string } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
-  | { op: "stock_count"; args: { id: string; qty: number } }
+  | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   | { op: "warehouse"; args: { name: string; memberId: string | null } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
@@ -121,7 +121,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     }
     case "visit": return addVisit(w.args, clientId);
-    case "stock_count": return setProductQty(w.args.id, w.args.qty);
+    case "stock_count": return setProductQty(w.args.id, w.args.qty, w.args.base);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
     case "invoice_delete":
       try {
