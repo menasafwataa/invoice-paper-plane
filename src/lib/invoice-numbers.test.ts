@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { addBlock, formatInvoiceNumber, numberQueuedInvoices, numbersLeft, readBlocks, takeInvoiceNumber } from "./invoice-numbers";
+import { BLOCK_SIZE, REFILL_BELOW, addBlock, formatInvoiceNumber, numberQueuedInvoices, numbersLeft, readBlocks, takeInvoiceNumber } from "./invoice-numbers";
 import { enqueueInvoice, enqueueInvoiceUpdate, readQueue } from "./offline-queue";
 import type { NewInvoice } from "./data";
 
@@ -85,5 +85,14 @@ describe("invoice numbers taken on the device", () => {
     expect(numbersLeft(uid)).toBe(2);
     expect(numberQueuedInvoices(uid, null)).toBe(1);
     expect(readQueue(uid)[0]!.invoice.number).toBe("CS-00800");
+  });
+});
+
+describe("the block held on the device", () => {
+  it("is big enough that a shop with no signal still prints all day", () => {
+    // A block of 100 ran out in a morning. The phone keeps at least REFILL_BELOW numbers in hand.
+    expect(BLOCK_SIZE).toBeGreaterThanOrEqual(500);
+    expect(REFILL_BELOW).toBeGreaterThanOrEqual(250);
+    expect(REFILL_BELOW).toBeLessThan(BLOCK_SIZE);
   });
 });
