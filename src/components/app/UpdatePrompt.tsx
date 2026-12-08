@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { Download, X } from "lucide-react";
+import { Download, Store, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { isNativeApp, openExternal } from "@/lib/native-bridge";
+import { isNativeApp, openExternal, updateNative } from "@/lib/native-bridge";
 import { checkForUpdate, checkWebBuild, dismissUpdate, type UpdateInfo } from "@/lib/update-check";
 import { t } from "@/lib/i18n";
 
@@ -10,6 +10,12 @@ import { t } from "@/lib/i18n";
 const FIRST_LOOK_MS = 3000;
 /** An app left open all day still hears about a publish; a phone that just opened does not ask twice. */
 const LOOK_AGAIN_MS = 15 * 60 * 1000;
+
+/** Where a copy that came from a store can be updated from, when the store app is not installed. */
+const STORE_LINKS: Record<string, string> = {
+  amazon: "https://www.amazon.com/gp/mas/dl/android?p=com.almandoub.app",
+  play: "https://play.google.com/store/apps/details?id=com.almandoub.app",
+};
 
 /**
  * Screens a reload cannot cost him anything on: lists and reports, where nothing is half-typed.
@@ -56,33 +62,57 @@ export function safeToReload(
 }
 
 /**
- * "There is a newer copy" — said differently in the two ways the app arrives.
+ * "There is a newer copy" — and the one thing that puts it on the phone.
  *
- * In the browser the newer copy is already live on the site and there is nothing to install, so this
- * is a thin bar, not a dialog, and it usually needs no tap at all: the page reloads itself the moment
- * he leaves it (switching to WhatsApp, locking the phone) while he is on a list screen. He comes back
- * to the new build and never saw anything happen. If he stays on a screen where he is typing, the bar
- * waits instead — a reload there would throw away his invoice, which is the one thing this app may
- * never do — and it applies itself the next time he leaves the app from a list screen.
+ * The two ways the app arrives need two different updates, and this screen knows which one it is in:
  *
- * In the APK a newer copy is a file that has to be installed, so it is the dialog it has always been:
- * it waits for him and opens the download page, because Android cannot install it without him.
+ *   - the APK downloads the new build and hands it to Android's installer, which installs it over the
+ *     old copy with the data kept. Android shows its own confirm sheet; nothing here can skip that,
+ *     and nothing here pretends to. This is the dialog it has always been: it waits for him.
+ *   - the browser has nothing to install: the newer copy is already live on the site, so this is a
+ *     thin bar and usually needs no tap at all. The page reloads itself the moment he leaves it
+ *     (switching to WhatsApp, locking the phone) while he is on a list screen, and he comes back to
+ *     the new build without having seen anything happen. If he stays on a screen where he is typing,
+ *     the bar waits — a reload there would throw away his invoice — and it applies itself the next
+ *     time he leaves the app from a list screen.
+ *   - a copy that came from the Amazon Appstore or from Play is updated by that store: it cannot take
+ *     an APK signed for the download page, and the download page is always a build or two ahead of
+ *     what the store has published, so asking there every launch would nag every merchant forever
+ *     about an update the store does not have yet. Those copies are not asked at all.
  *
- * Either way "لاحقاً" is remembered for this session only (sessionStorage), so the next launch asks
- * again: a phone that is a version behind should keep hearing it until it updates.
+ * "لاحقاً" is remembered for this session only (sessionStorage), so the next launch asks again: a
+ * phone that is a version behind should keep hearing it until it updates.
  */
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [store, setStore] = useState("");
+  const [needsPermission, setNeedsPermission] = useState(false);
   const shown = useRef<string | null>(null);
   const open = useRef<UpdateInfo | null>(null);
   open.current = update;
+  const storeCopy = useRef<boolean | null>(null);
   const { pathname } = useLocation();
   const here = useRef(pathname);
   here.current = pathname;
 
+  /** Asked once: a copy that came from a store is that store's to update, not the download page's. */
+  const fromStore = useCallback(async () => {
+    if (storeCopy.current === null) {
+      try {
+        const answer = await updateNative<{ source?: string }>("installerSource");
+        storeCopy.current = answer?.source === "amazon" || answer?.source === "play";
+      } catch {
+        storeCopy.current = false;
+      }
+    }
+    return storeCopy.current;
+  }, []);
+
   useEffect(() => {
     let alive = true;
     const look = async () => {
+      if (isNativeApp() && (await fromStore())) return;
       const found = await (isNativeApp() ? checkForUpdate() : checkWebBuild());
       if (!alive || !found || shown.current === found.build) return;
       shown.current = found.build;
@@ -105,9 +135,10 @@ export function UpdatePrompt() {
       clearInterval(again);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [fromStore]);
 
-  // The zero-tap path: he is not looking at the page, and there is nothing on it to lose.
+  // The zero-tap path, in the browser only: he is not looking at the page, and there is nothing on it
+  // to lose. An installed APK cannot reload itself into a new build; it needs the installer.
   useEffect(() => {
     if (!update || update.channel !== "web") return;
     const apply = () => {
@@ -120,6 +151,20 @@ export function UpdatePrompt() {
     apply();
     document.addEventListener("visibilitychange", apply);
     return () => document.removeEventListener("visibilitychange", apply);
+  }, [update]);
+
+  // Where this copy came from decides what the button does, so it is asked before the button is drawn.
+  useEffect(() => {
+    if (!update || update.channel !== "app") return;
+    let alive = true;
+    void updateNative<{ source?: string }>("installerSource")
+      .then((answer) => {
+        if (alive && answer?.source) setStore(answer.source);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
   }, [update]);
 
   if (!update) return null;
@@ -142,11 +187,66 @@ export function UpdatePrompt() {
     );
   }
 
-  const install = () => {
-    openExternal(update.url);
+  const allowInstall = () => {
+    setNeedsPermission(false);
+    void updateNative("openInstallSettings").catch(() => undefined);
+  };
+
+  const install = async () => {
+    setBusy(true);
+    setNeedsPermission(false);
+    try {
+      const answer = await updateNative<{ started?: boolean; needsPermission?: boolean }>(
+        "installApk",
+        {
+          url: update.url,
+        },
+      );
+      if (answer?.needsPermission) {
+        setNeedsPermission(true);
+        return;
+      }
+      dismissUpdate(update.build);
+      setUpdate(null);
+    } catch {
+      // The installer could not be reached: the download page still works, so he is not left stuck.
+      openExternal(update.url);
+      dismissUpdate(update.build);
+      setUpdate(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openStore = () => {
+    void updateNative("openStorePage", { store }).catch(() => {
+      const link = STORE_LINKS[store];
+      if (link) openExternal(link);
+    });
     dismissUpdate(update.build);
     setUpdate(null);
   };
+
+  const atStore = store === "amazon" || store === "play";
+  const storeName = store === "play" ? t("جوجل بلاي") : t("متجر أمازون");
+  const body = atStore
+    ? t(
+        "نزلت نسخة أحدث من البرنامج. النسخة اللي على الموبايل جاية من {store}، والتحديث بييجي من المتجر نفسه.",
+        {
+          store: storeName,
+        },
+      )
+    : t(
+        "نزلت نسخة أحدث من البرنامج. اضغط تحديث، البرنامج هينزّل النسخة الجديدة ويثبتها فوق القديمة — بياناتك هتفضل زي ما هي.",
+      );
+  const primary = needsPermission ? allowInstall : atStore ? openStore : () => void install();
+  const primaryLabel = needsPermission
+    ? t("اسمح بالتثبيت")
+    : busy
+      ? t("بيتنزل…")
+      : atStore
+        ? t("افتح المتجر")
+        : t("حدّث دلوقتي");
 
   return (
     <Dialog open>
@@ -175,19 +275,26 @@ export function UpdatePrompt() {
         </div>
 
         <DialogDescription className="text-start text-[15px] leading-7 text-muted-foreground text-pretty">
-          {t(
-            "نزلت نسخة أحدث من البرنامج. نزّلها وثبتها فوق النسخة الحالية — بياناتك هتفضل زي ما هي.",
-          )}
+          {body}
         </DialogDescription>
+
+        {needsPermission && (
+          <div className="rounded-xl bg-warning px-3 py-2 text-start text-[13px] font-semibold leading-6 text-warning-foreground">
+            {t(
+              "أول مرة بس: أندرويد بيطلب إنك تسمح للمندوب بتثبيت التطبيقات. اضغط «اسمح بالتثبيت»، وبعدها ارجع واضغط تحديث.",
+            )}
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 pt-1">
           <button
             type="button"
-            onClick={install}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
+            onClick={primary}
+            disabled={busy}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90 disabled:opacity-70"
           >
-            <Download className="size-5" />
-            {t("نزّل التحديث")}
+            {atStore ? <Store className="size-5" /> : <Download className="size-5" />}
+            {primaryLabel}
           </button>
           <button
             type="button"
