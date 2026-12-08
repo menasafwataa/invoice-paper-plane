@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
+import { readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
 
 /**
  * What is still waiting on the device, and why.
@@ -25,11 +26,15 @@ export function PendingWritesDialog({
   onChanged: () => void;
 }) {
   const [rows, setRows] = useState<QueuedWrite[]>([]);
+  const [invoices, setInvoices] = useState<QueuedInvoice[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return undefined;
-    const read = () => setRows(readWrites(userId));
+    const read = () => {
+      setRows(readWrites(userId));
+      setInvoices(readQueue(userId));
+    };
     read();
     window.addEventListener("oqueue-change", read);
     return () => window.removeEventListener("oqueue-change", read);
@@ -50,8 +55,47 @@ export function PendingWritesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("حركات لسه ما وصلتش للسيرفر")}</DialogTitle>
+          <DialogTitle>{t("حاجات لسه ما وصلتش للسيرفر")}</DialogTitle>
         </DialogHeader>
+        {/* The invoices first: «1 فاتورة مستنية» with no name left him asking which one it was. */}
+        {invoices.length > 0 && (
+          <div className="mt-2 space-y-2">
+            {invoices.map((q) => (
+              <div key={q.localId} className="rounded-lg border border-border bg-card p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold">
+                    {q.invoice.party_name?.trim() || t("بدون عميل")}
+                    {q.invoice.number ? ` · ${q.invoice.number}` : ""}
+                  </p>
+                  <p className="text-xs font-bold">{formatMoney(Number(q.invoice.total) || 0)}</p>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  {formatDateTime(new Date(q.createdAt).toISOString())}
+                  {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
+                </p>
+                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{q.lastError}</p>}
+                {q.lastErrorRaw && (
+                  <p dir="ltr" className="mt-0.5 break-words text-[10px] text-muted-foreground">{q.lastErrorRaw}</p>
+                )}
+                <div className="mt-1.5 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      retryQueued(userId, q.localId);
+                      window.dispatchEvent(new Event("oqueue-flush"));
+                      setInvoices(readQueue(userId));
+                      onChanged();
+                    }}
+                  >
+                    {t("حاول تاني")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           {t("الحركات دي محفوظة على الجهاز وبتتحسب في الأرصدة. لو واحدة منها مرفوضة من السيرفر، امسحها أو صحّحها.")}
         </p>

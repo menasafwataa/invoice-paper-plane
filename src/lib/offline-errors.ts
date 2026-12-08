@@ -210,6 +210,15 @@ export function invoiceSendProblem(e: unknown): string {
     [/invoice needs at least one item/i, "الفاتورة مفيش فيها ولا بند"],
     [/invoice has returns and cannot be edited/i, "الفاتورة عليها مرتجعات ومينفعش تتعدل"],
     [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
+    // The server refused the row itself. «فشل الإرسال — بيحاول تاني لوحده» promised a retry that can
+    // never work and named nothing: these say what is wrong.
+    [/row-level security|permission denied|not authorized|42501/i, "السيرفر مش سامح للحساب ده يكتب الفاتورة — محتاجة صلاحية"],
+    [/violates foreign key|23503/i, "الفاتورة مربوطة بحاجة مش موجودة على السيرفر (مخزن أو عميل)"],
+    [/violates check constraint|not-null constraint|null value in column|23502/i, "فيه خانة ناقصة أو قيمة مش مقبولة في الفاتورة"],
+    [/duplicate key|23505/i, "الفاتورة متسجلة قبل كده على السيرفر"],
+    [/could not find the function|does not exist|42883|PGRST202/i, "دالة حفظ الفاتورة لسه مش متسطبة على السيرفر — محتاجة ملف SQL"],
+    [/PGRST204|column .* does not exist/i, "فيه خانة في الفاتورة لسه مش موجودة على السيرفر"],
+    [/fetch|network|timeout|load failed|abort|offline/i, "مستنية النت — هتتبعت لوحدها"],
   ];
   for (const [re, text] of known) if (re.test(raw)) return text;
   return userFacingError(e);
