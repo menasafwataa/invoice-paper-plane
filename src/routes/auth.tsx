@@ -11,6 +11,7 @@ import { Download } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
 import { storedSession } from "@/lib/auth-session";
+import { markAutoTried, shouldAutoEnter, startAnonymousSession } from "@/lib/anon-entry";
 import { claimActiveSession, readKicked, setKicked } from "@/lib/active-session";
 import { ANDROID_APK_URL, isNativeApp } from "@/lib/android-app";
 
@@ -110,6 +111,35 @@ function AuthPage() {
   // الجهاز ده كان مسجّل دخول وجهاز تاني سجّل بعده: بنقول السبب على شاشة الدخول نفسها.
   const [kicked, setWasKicked] = useState(() => readKicked());
 
+  // الدخول الفوري: أول مرة على الجهاز بندخل المستخدم على طول من غير إيميل ولا كود.
+  const [entering, setEntering] = useState(() => shouldAutoEnter() && !readKicked());
+  useEffect(() => {
+    if (!entering) return;
+    let alive = true;
+    void (async () => {
+      const r = await startAnonymousSession();
+      if (!alive) return;
+      if ("userId" in r) {
+        markAutoTried();
+        navigate({ to: safePath(search.redirect), replace: true });
+        return;
+      }
+      if (r.error === "offline") {
+        setDetail(t("محتاج نت أول مرة بس عشان تبدأ. اتصل وجرّب تاني."));
+      } else if (r.error === "disabled") {
+        markAutoTried();
+        setDetail(t("الدخول الفوري مش شغال دلوقتي. سجّل بالبريد الإلكتروني."));
+      } else {
+        setDetail(t("تعذر الدخول الفوري. سجّل بالبريد الإلكتروني."));
+      }
+      setEntering(false);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!kicked) return;
     setKicked(false);
@@ -166,6 +196,14 @@ function AuthPage() {
     }
   };
 
+  if (entering) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center px-5 text-center">
+        <img src={logo} alt="" width={72} height={72} className="rounded-2xl shadow-card" />
+        <p className="mt-4 text-sm text-muted-foreground">{t("جاري تجهيز حسابك…")}</p>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5 py-10">
       <div className="mb-8 flex flex-col items-center text-center">
