@@ -3,16 +3,16 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
-import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { chequesQuery, NotAllowedError, partiesQuery, paymentLinkQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment } from "@/lib/types";
-import { statementInRange, statementRows } from "@/lib/accounting";
-import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { invoicePaidTotal, statementInRange, statementRows } from "@/lib/accounting";
+import { formatDate, formatDateTime, formatMoney, invoiceNo, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -48,7 +48,10 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
     ],
   }),
   // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
-  validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
+  validateSearch: (search: Record<string, unknown>): { pay?: boolean; invoice?: string } => ({
+    ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}),
+    ...(typeof search["invoice"] === "string" && search["invoice"] ? { invoice: search["invoice"] } : {}),
+  }),
   loader: ({ context: { queryClient: qc }, params }) => {
     const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
     return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(settingsQuery())]);
@@ -81,7 +84,22 @@ function Statement() {
   const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
-  const { pay: openPay } = Route.useSearch();
+  const { pay: openPay, invoice: invoiceParam } = Route.useSearch();
+  // A receipt can be recorded against one invoice of this party. Offered only once the database has
+  // the column; left empty it is a plain receipt, exactly as before.
+  const linkRead = useQuery(paymentLinkQuery());
+  const [linkInvoice, setLinkInvoice] = useState(invoiceParam ?? "");
+  const linkable = useMemo(
+    () =>
+      linkRead.data
+        ? invoices
+            .filter((i) => i.invoice_type === (isSupplier ? "purchase" : "credit_sale") || (!isSupplier && i.invoice_type === "cash_sale"))
+            .map((i) => ({ inv: i, left: Math.round(((Number(i.total) || 0) - invoicePaidTotal(i, payments)) * 100) / 100 }))
+            .filter((x) => x.left > 0.004)
+            .sort((a, b) => b.inv.created_at.localeCompare(a.inv.created_at))
+        : [],
+    [linkRead.data, invoices, payments, isSupplier],
+  );
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
   // One collection can arrive in more than one way. Each part is a row with its own method, and all
   // the parts of one voucher share a group_id, so the voucher stays one document.
@@ -323,6 +341,7 @@ function Statement() {
           method: part.method,
           reference: needsReference(part.method) ? part.reference.trim() || null : null,
           group_id: groupId,
+          ...(linkInvoice && linkable.some((x) => x.inv.id === linkInvoice) ? { invoice_id: linkInvoice } : {}),
         } });
         if (outcome === "queued") queued = true;
       }
@@ -331,6 +350,7 @@ function Statement() {
       setPayOpen(false);
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
+      setLinkInvoice("");
       toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حفظ السند"));
       interstitialAtBreak();
     } catch {
@@ -462,6 +482,24 @@ function Statement() {
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
+            {!editing && linkable.length > 0 && (
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                {t("على فاتورة (اختياري)")}
+                <Select value={linkInvoice || "none"} onValueChange={(v) => setLinkInvoice(v === "none" ? "" : v)}>
+                  <SelectTrigger aria-label={t("على فاتورة")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">{t("بدون ربط بفاتورة")}</SelectItem>
+                    {linkable.map((x) => (
+                      <SelectItem key={x.inv.id} value={x.inv.id}>
+                        {`${invoiceNo(x.inv.number) || x.inv.id.slice(0, 6)} — ${t("المتبقي")} ${formatMoney(x.left)}`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            )}
             {parts.map((part, i) => (
               <div key={i} className="space-y-1.5 rounded-xl border border-border p-2">
                 <div className="flex items-center justify-between">

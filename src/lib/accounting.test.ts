@@ -701,3 +701,34 @@ describe("a statement and the party's balance agree", () => {
     expect(rows[rows.length - 1]!.balance).toBe(partyBalance("c1", 50, [a, b, r], payments, "customer"));
   });
 });
+
+describe("receipts recorded on an invoice", () => {
+  const mk = (o: Partial<Invoice>) => ({ id: "i", party_id: "c", invoice_type: "credit_sale", total: 1110, paid_amount: 0, created_at: "2026-12-08T10:00:00Z", ...o }) as unknown as Invoice;
+  const pay = (o: Partial<Payment>) => ({ id: Math.random().toString(), party_type: "customer", party_id: "c", amount: 0, created_at: "2026-12-09T10:00:00Z", ...o }) as unknown as Payment;
+  const earlier = mk({ id: "e", total: 2791, paid_amount: 0, created_at: "2026-12-01T10:00:00Z" });
+
+  it("with no linked receipt every figure is the one it was before the link existed", async () => {
+    const { invoicePaidTotal } = await import("./accounting");
+    const inv = mk({ paid_amount: 300 });
+    const others = [pay({ amount: 100, created_at: "2026-12-05T10:00:00Z" }), pay({ amount: 50 })];
+    expect(invoicePaidTotal(inv, others)).toBe(300);
+    const bal = invoiceBalance(inv, 0, [earlier, inv], others, "customer");
+    // previous = 2791 - the receipt dated before the invoice; effect = 1110 - 300; nothing else moves.
+    expect(bal).toEqual({ previous: 2691, effect: 810, remaining: 810, current: 3501 });
+  });
+  it("a receipt linked to it counts as paid, once: not again in the balance before it", async () => {
+    const { invoicePaidTotal } = await import("./accounting");
+    const inv = mk({ paid_amount: 0 });
+    const linked = [pay({ amount: 1010, invoice_id: "i", created_at: "2026-12-09T10:00:00Z" })];
+    expect(invoicePaidTotal(inv, linked)).toBe(1010);
+    expect(invoiceBalance(inv, 0, [earlier, inv], linked, "customer")).toEqual({ previous: 2791, effect: 100, remaining: 100, current: 2891 });
+    // the same receipt dated before the invoice is still not taken off the balance before it
+    const early = [pay({ amount: 1010, invoice_id: "i", created_at: "2026-12-02T10:00:00Z" })];
+    expect(invoiceBalance(inv, 0, [earlier, inv], early, "customer").previous).toBe(2791);
+  });
+  it("a receipt linked to another invoice still reduces this one's previous balance", () => {
+    const inv = mk({});
+    const toOther = [pay({ amount: 500, invoice_id: "e", created_at: "2026-12-02T10:00:00Z" })];
+    expect(invoiceBalance(inv, 0, [earlier, inv], toOther, "customer").previous).toBe(2291);
+  });
+});

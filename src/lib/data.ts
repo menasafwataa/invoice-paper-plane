@@ -1733,6 +1733,26 @@ export async function upsertParty(
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
+/**
+ * Whether the database has the column that links a receipt to an invoice. Until its SQL is run the
+ * screens do not offer the link, and nothing is written to a column that is not there. Asked once
+ * per start; a failed question counts as «not there».
+ */
+export const paymentLinkQuery = () =>
+  queryOptions({
+    queryKey: ["payment_link_available"],
+    queryFn: async (): Promise<boolean> => {
+      try {
+        const { error } = await fromAny("payments").select("invoice_id").limit(1);
+        return !error;
+      } catch {
+        return false;
+      }
+    },
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
 export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string }) {
   // fromAny: method and reference are newer than the generated Database types.
   const { error } = await fromAny("payments").insert(p);

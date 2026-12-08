@@ -10,7 +10,7 @@ import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, invoicePaidTotal, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -180,6 +180,9 @@ function InvoiceDetail() {
     !partyInvoicesMissing &&
     !partyInvoicesFromCopy &&
     (!invoice.party_id || partyInvoicesRead.data !== undefined);
+  // What the invoice shows as paid: what was paid with it plus the receipts recorded on it. With no
+  // receipt linked this is paid_amount, so every number stays as it was.
+  const shown: Invoice = { ...invoice, paid_amount: invoicePaidTotal(invoice, payments) };
   const bal = balanceReady
     ? invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer")
     : undefined;
@@ -220,8 +223,8 @@ function InvoiceDetail() {
    * those. Offline, or when a source cannot be read live, the paper goes out without the lines and
    * says so, never with a number that might be days old.
    */
-  const balanceForPaper = async (): Promise<InvoiceBalance | undefined> => {
-    if (bal) return bal;
+  const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice }> => {
+    if (bal) return { bal, inv: shown };
     const side = purchaseSide ? "supplier" : "customer";
     if (isOnline()) {
       try {
@@ -235,21 +238,27 @@ function InvoiceDetail() {
         const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
         if (!keys.some((k) => isNotLoaded(k) || fromCopy.has(k))) {
           const p = (purchaseSide ? supp : cust).find((x) => x.id === invoice.party_id);
-          return invoiceBalance(invoice, Number(p?.opening_balance) || 0, invs, pays, side);
+          return { bal: invoiceBalance(invoice, Number(p?.opening_balance) || 0, invs, pays, side), inv: { ...invoice, paid_amount: invoicePaidTotal(invoice, pays) } };
         }
       } catch {
         /* falls through to the notice below */
       }
     }
     if (invoice.party_id) toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الفاتورة هتطلع من غير حساب سابق"));
-    return undefined;
+    return { bal: undefined, inv: shown };
+  };
+
+  /** The A4 sheet, made after the balance and the receipts on this invoice are read. */
+  const paperHtml = async (): Promise<string> => {
+    const { bal: b, inv } = await balanceForPaper();
+    return invoiceHtml(inv, items, settings, b, "a4");
   };
 
   const pdf = async () => {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(await paperHtml(), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -274,7 +283,7 @@ function InvoiceDetail() {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(await paperHtml(), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
@@ -303,8 +312,8 @@ function InvoiceDetail() {
     if (needLines()) return;
     setPrinting(true);
     try {
-      const paperBal = await balanceForPaper();
-      await printDoc(invoiceHtml(invoice, items, settings, paperBal), { text: invoiceText(invoice, settings, paperBal) });
+      const { bal: paperBal, inv: paperInv } = await balanceForPaper();
+      await printDoc(invoiceHtml(paperInv, items, settings, paperBal), { text: invoiceText(paperInv, settings, paperBal) });
     } finally {
       setPrinting(false);
     }
@@ -347,7 +356,7 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
-        <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        <Line label={t("المدفوع")} value={formatMoney(shown.paid_amount)} valueClass="text-success" />
         {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
             invoice and no method — the label says that instead of inventing one. */}
         {Number(invoice.paid_amount) > 0 && (
@@ -370,7 +379,7 @@ function InvoiceDetail() {
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
         <Line label={t("الرصيد السابق:")} value={formatMoney(bal.previous)} />
         <Line label={t("قيمة الفاتورة:")} value={formatMoney(invoice.total)} />
-        <Line label={t("المدفوع:")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        <Line label={t("المدفوع:")} value={formatMoney(shown.paid_amount)} valueClass="text-success" />
         <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass="text-destructive" />
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
@@ -404,7 +413,7 @@ function InvoiceDetail() {
           <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); }}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) openWhatsapp(invoiceText(shown, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); }}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>

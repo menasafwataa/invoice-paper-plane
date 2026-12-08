@@ -257,3 +257,12 @@ describe("a paid figure typed on an edit", () => {
     expect(paidAmountOnSave({ isReturn: false, editing: { ...credit, paid_amount: 300 }, paidNow: 0, kind: "credit", total: 1110, editedPaid: null })).toBe(300);
   });
 });
+
+describe("a paid total typed on an edit that has receipts on it", () => {
+  it("writes the typed total minus the receipts, never below nothing", () => {
+    const base = { isReturn: false, editing: { invoice_type: "credit_sale", paid_amount: 0 }, paidNow: 0, kind: "credit" as const, total: 1110 };
+    expect(paidAmountOnSave({ ...base, editedPaid: 1010, linkedPaid: 400 })).toBe(610);
+    expect(paidAmountOnSave({ ...base, editedPaid: 300, linkedPaid: 400 })).toBe(0);
+    expect(paidAmountOnSave({ ...base, editedPaid: 1010, linkedPaid: 0 })).toBe(1010);
+  });
+});

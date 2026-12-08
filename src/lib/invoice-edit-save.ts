@@ -51,11 +51,17 @@ export function paidAmountOnSave(input: {
    * replaces it; it never adds to it, and it is held between nothing and the total.
    */
   editedPaid?: number | null;
+  /**
+   * Receipts already recorded on this invoice. The box shows them inside the paid total, but they
+   * live in their own rows, so what is written to the invoice is the typed total minus them.
+   */
+  linkedPaid?: number;
 }): number {
   if (input.isReturn) return 0;
   if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
     const all = Math.max(Number(input.total) || 0, 0);
-    return Math.round(Math.min(Math.max(input.editedPaid, 0), all) * 100) / 100;
+    const shown = Math.min(Math.max(input.editedPaid, 0), all);
+    return Math.round(Math.max(shown - Math.max(Number(input.linkedPaid) || 0, 0), 0) * 100) / 100;
   }
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);

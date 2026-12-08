@@ -753,6 +753,24 @@ export interface InvoiceBalance {
 }
 
 /** Party account as of an invoice: balance before it, its effect, and the balance right after it. */
+/**
+ * What was received against this invoice by receipts recorded on it. Shown next to what was paid
+ * with the invoice; never written into it, and never subtracted from a balance a second time (the
+ * balance already takes every receipt off once).
+ */
+export function linkedReceipts(invoiceId: string, payments: Payment[]): number {
+  let sum = 0;
+  for (const p of payments) if (p.invoice_id === invoiceId) sum += Number(p.amount) || 0;
+  return Math.round(sum * 100) / 100;
+}
+
+/** The paid total an invoice shows: paid with it, plus the receipts recorded on it. */
+export function invoicePaidTotal(invoice: Invoice, payments: Payment[]): number {
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  if (isReturn) return 0;
+  return Math.round(((Number(invoice.paid_amount) || 0) + linkedReceipts(invoice.id, payments)) * 100) / 100;
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -762,7 +780,9 @@ export function invoiceBalance(
 ): InvoiceBalance {
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const total = Number(invoice.total) || 0;
-  const paid = Number(invoice.paid_amount) || 0;
+  // A receipt recorded on this very invoice is part of what it shows as paid, so it is not taken off
+  // the balance before the invoice a second time below.
+  const paid = invoicePaidTotal(invoice, payments);
   const remaining = isReturn ? 0 : total - paid;
   const effect = isReturn ? -total : remaining;
   if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
@@ -772,7 +792,7 @@ export function invoiceBalance(
     invoice.party_id,
     opening,
     invoices.filter((i) => i.id !== invoice.id && before(i.created_at)),
-    payments.filter((p) => before(p.created_at)),
+    payments.filter((p) => before(p.created_at) && p.invoice_id !== invoice.id),
     partyType,
   );
   return { previous, effect, remaining, current: previous + effect };

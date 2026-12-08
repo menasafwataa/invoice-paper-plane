@@ -258,6 +258,12 @@ export interface Payment {
    * sharing one group_id, so it prints, edits and deletes as one receipt. Null = a whole voucher.
    */
   group_id?: string | null;
+  /**
+   * The invoice this receipt was recorded against, when it was. It counts as part of that invoice's
+   * paid total where that total is shown, and still reduces the party's balance exactly once, as any
+   * receipt does. Null for every receipt made before the link existed.
+   */
+  invoice_id?: string | null;
   created_by?: string;
 }
 

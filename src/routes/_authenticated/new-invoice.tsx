@@ -52,6 +52,7 @@ import {
   partiesQuery,
   partyItemsQuery,
   paymentsQuery,
+  paymentLinkQuery,
   productsQuery,
   promotionsQuery,
   notifyLargeInvoiceOnce,
@@ -71,6 +72,7 @@ import {
   displayedBalance,
   lastPartyNetPrices,
   lastPartyPrices,
+  linkedReceipts,
   liveLineCost,
   priceVsCost,
 } from "@/lib/accounting";
@@ -582,6 +584,9 @@ function NewInvoice() {
     const src = editing ?? copying ?? quoting;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
+  const [paidTouched, setPaidTouched] = useState(false);
+  const receiptsRead = useQuery({ ...paymentsQuery(), enabled: !!edit });
+  const payLinkRead = useQuery({ ...paymentLinkQuery(), enabled: !!edit });
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
   );
@@ -847,8 +852,13 @@ function NewInvoice() {
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
   // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
   const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
+  // The box shows what the invoice shows as paid: with it, plus receipts recorded on it. After the
+  // نقدي/آجل choice changed and nothing was typed, it starts from nothing paid, as the save will.
+  const linkedPaid = editing ? linkedReceipts(editing.id, receiptsRead.data ?? []) : 0;
+  const boxStart = editing ? (kindChanged ? 0 : (Number(editing.paid_amount) || 0) + linkedPaid) : 0;
+  const boxValue = paidTouched ? paid : boxStart;
   const editedPaid =
-    paidBoxShown && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
+    paidBoxShown && editing && paidTouched && Math.abs((Number(paid) || 0) - boxStart) > 0.004
       ? Math.max(Number(paid) || 0, 0)
       : null;
   const paidToSave = paidAmountOnSave({
@@ -858,6 +868,7 @@ function NewInvoice() {
     kind: screenKind,
     total,
     editedPaid,
+    linkedPaid,
   });
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
@@ -2025,7 +2036,7 @@ function NewInvoice() {
       inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return"
         ? "suppliers"
         : "customers";
-    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: inv.party_id }, search: { pay: true } });
+    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: inv.party_id }, search: { pay: true, invoice: inv.id } });
   };
 
   const selectParty = (p: Party) => {
@@ -2043,7 +2054,7 @@ function NewInvoice() {
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
   /** An edited invoice can still take money: a named party and something left to collect. */
-  const collectible = collectibleOnEdit(editing ?? null);
+  const collectible = collectibleOnEdit(editing ? { ...editing, paid_amount: (Number(editing.paid_amount) || 0) + linkedPaid } : null);
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
@@ -2242,17 +2253,25 @@ function NewInvoice() {
           <p className="lbl">{isPurchase ? t("المدفوع للمورد") : t("المدفوع")}</p>
           <NumberField
             className="h-10 w-36 text-center"
-            value={paid}
-            onValue={setPaid}
+            value={boxValue}
+            onValue={(v) => {
+              setPaidTouched(true);
+              setPaid(v);
+            }}
             placeholder="0"
           />
+          {linkedPaid > 0 && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("منها {v} سندات اتسجلت على الفاتورة دي", { v: formatMoney(linkedPaid) })}
+            </p>
+          )}
           {editedPaid != null && Number(paid) > total + 0.004 && (
             <p className="mt-1 text-[11px] text-warning">
               {t("المدفوع أكبر من الفاتورة — هيتسجل بقيمة الفاتورة، والزيادة سجّلها دفعة من كشف الحساب")}
             </p>
           )}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {t("المتبقي على الفاتورة: {v}", { v: formatMoney(round2(Math.max(total - paidToSave, 0))) })}
+            {t("المتبقي على الفاتورة: {v}", { v: formatMoney(round2(Math.max(total - paidToSave - linkedPaid, 0))) })}
           </p>
         </div>
       )}
@@ -2695,9 +2714,9 @@ function NewInvoice() {
                   : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
               </Button>
             )}
-            {/* Hidden while a receipt is a separate row from the invoice's own paid amount: the same
-                money typed in «المدفوع» and recorded here would be counted twice. */}
-            {false && editing && collectible && (
+            {/* Shown only when the receipt can be recorded ON this invoice (the column exists): it then
+                counts in the paid total shown, once, and the box above never holds it twice. */}
+            {editing && collectible && payLinkRead.data && (
               <div className="flex shrink-0 flex-col items-center gap-0.5">
                 <Button
                   size="icon"
