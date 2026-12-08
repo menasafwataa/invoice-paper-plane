@@ -23,3 +23,17 @@ export function openingPrice(args: {
   };
   return above(args.listPrice) ?? above(args.lastPaid) ?? (Number(args.itemPrice) || 0);
 }
+
+/**
+ * An order line's opening price. An order is a price quote the customer reads on WhatsApp before
+ * anything is invoiced, so it follows the invoice's chain exactly: the customer's list price, then
+ * what he last paid for the item, then the item's own price. Two chains would let the quote and the
+ * invoice disagree.
+ */
+export function orderPrice(args: {
+  listPrice?: number | null | undefined;
+  lastPaid?: number | null | undefined;
+  salePrice?: number | null | undefined;
+}): number {
+  return openingPrice({ listPrice: args.listPrice, lastPaid: args.lastPaid, itemPrice: args.salePrice });
+}

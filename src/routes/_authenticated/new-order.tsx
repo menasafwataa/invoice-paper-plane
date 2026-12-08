@@ -15,8 +15,18 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
-import { invoiceQuery, partiesQuery, partyInvoicesQuery, productsQuery, saveOrder, settingsQuery } from "@/lib/data";
+import {
+  invoiceQuery,
+  partiesQuery,
+  partyInvoicesQuery,
+  priceListPricesForQuery,
+  priceListsQuery,
+  productsQuery,
+  saveOrder,
+  settingsQuery,
+} from "@/lib/data";
 import { lastPartyPrices } from "@/lib/accounting";
+import { orderPrice } from "@/lib/pricing";
 import { formatMoney } from "@/lib/format";
 import { printDoc } from "@/lib/print-doc";
 import { orderHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -91,14 +101,40 @@ function NewOrder() {
     ...partyInvoicesQuery(customerId ?? ""),
     enabled: !!customerId,
   });
+  // الطلبية عرض سعر بيقراه العميل على واتساب، فلازم بنفس سلسلة الفاتورة بالظبط:
+  // سعر قايمته، ثم آخر سعر دفعّه للصنف، ثم سعر البيع. سلسلتين مختلفتين = رقمين مختلفين لنفس الصنف.
+  const listMode = settings.pricing_mode === "list";
+  const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
+  const chosenList = useMemo(
+    () =>
+      listMode
+        ? ((party as { price_list_id?: string | null } | null)?.price_list_id ??
+          priceLists.find((l) => l.is_default)?.id ??
+          null)
+        : null,
+    [listMode, party, priceLists],
+  );
+  const { data: listPrices = [] } = useQuery(priceListPricesForQuery(chosenList));
+  const listPriceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of listPrices)
+      if (!chosenList || row.list_id === chosenList) map.set(row.product_id, Number(row.price));
+    return map;
+  }, [listPrices, chosenList]);
+
   const lastPrices = useMemo(
     () =>
-      customerId && settings.pricing_mode === "party"
+      customerId && (settings.pricing_mode === "party" || settings.pricing_mode === "list")
         ? lastPartyPrices(customerId, partyInvoiceRows, ["cash_sale", "credit_sale"])
         : new Map<string, number>(),
     [customerId, partyInvoiceRows, settings.pricing_mode],
   );
-  const priceFor = (p: Product) => lastPrices.get(p.id) ?? (Number(p.sale_price) || 0);
+  const priceFor = (p: Product) =>
+    orderPrice({
+      listPrice: listPriceMap.get(p.id),
+      lastPaid: lastPrices.get(p.id),
+      salePrice: Number(p.sale_price) || 0,
+    });
 
   const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
   const pieces = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
