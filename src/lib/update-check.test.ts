@@ -6,6 +6,7 @@ import {
   declaredBuild,
   dismissUpdate,
   entryInHtml,
+  installOutcome,
   installRefusal,
   newestRelease,
   noteInstallStarted,
@@ -287,11 +288,31 @@ describe("an install the phone will not take", () => {
     expect(installRefusal(null)).toBeNull();
   });
 
-  it("remembers an install that was handed over, until it is read", () => {
+  it("remembers an install that was handed over, with the copy Android had at that moment", () => {
     expect(unfinishedInstall()).toBeNull();
-    noteInstallStarted("2026-12-08T11:29:10.000Z");
-    expect(unfinishedInstall()).toBe("2026-12-08T11:29:10.000Z");
+    noteInstallStarted("2026-12-08T11:29:10.000Z", 1_700_000_000_000);
+    expect(unfinishedInstall()).toEqual({
+      build: "2026-12-08T11:29:10.000Z",
+      installedAt: 1_700_000_000_000,
+    });
     clearInstallStarted();
     expect(unfinishedInstall()).toBeNull();
+  });
+
+  it("counts a replaced copy as an install that landed, whatever the app process did", () => {
+    const attempt = { build: "b", installedAt: 1_700_000_000_000 };
+    expect(installOutcome(attempt, { lastUpdateTime: 1_700_000_000_001 })).toBe("installed");
+  });
+
+  it("counts an unchanged copy as an install that did not happen", () => {
+    const attempt = { build: "b", installedAt: 1_700_000_000_000 };
+    expect(installOutcome(attempt, { lastUpdateTime: 1_700_000_000_000 })).toBe("notinstalled");
+  });
+
+  it("stays quiet when the copy cannot be read, instead of naming a cause it has not seen", () => {
+    const attempt = { build: "b", installedAt: 1_700_000_000_000 };
+    expect(installOutcome(attempt, null)).toBe("unknown");
+    expect(installOutcome(attempt, {})).toBe("unknown");
+    expect(installOutcome(null, { lastUpdateTime: 5 })).toBe("unknown");
   });
 });
