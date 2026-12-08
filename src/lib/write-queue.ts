@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
-  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setProductCategories, setProductQty,
+  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
@@ -56,7 +56,12 @@ export type WriteOp =
   /** Which price list the company prices from: one flag, and the others come off with it. */
   | { op: "price_list_default"; args: { id: string } }
   /** One item's price inside a list, typed in a shop with no signal. */
-  | { op: "list_price"; args: { listId: string; productId: string; price: number } };
+  | { op: "list_price"; args: { listId: string; productId: string; price: number } }
+  /** A rep's target for the month, set by the owner. */
+  | {
+      op: "target";
+      args: { companyId: string; userId: string; month: string; target: number; pct: number; salary: number };
+    };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -155,6 +160,11 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // The same flag set again on the same list is the same state, so a replay changes nothing.
     case "price_list_default": return setDefaultPriceList(w.args.id).then(() => undefined);
     case "list_price": return setListPrice(w.args.listId, w.args.productId, w.args.price).then(() => undefined);
+    // An upsert of the same numbers: a replay writes the same row.
+    case "target":
+      return setMemberTarget(w.args.companyId, w.args.userId, w.args.month, w.args.target, w.args.pct, w.args.salary).then(
+        () => undefined,
+      );
     case "order":
       return saveOrder(
         { ...w.args.payload, ...(w.args.id ? { id: w.args.id } : {}) },

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
 import { Copy, RefreshCw, Users } from "lucide-react";
-import { ensureJoinCodes, joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, setMemberTarget, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { ensureJoinCodes, joinCompany, regenerateJoinCodes, removeMember, renameCompany, setMemberRole, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
 import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
@@ -156,7 +157,18 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                     <NumberField className="h-8 w-20" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: v, pct: d[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0), salary: d[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0) } }))} />
                     <NumberField className="h-8 w-14" placeholder={t("عمولة٪")} value={targetDrafts[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: v, salary: d[m.user_id]?.salary ?? 0 } }))} />
                     <NumberField className="h-8 w-20" placeholder={t("المرتب")} value={targetDrafts[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: d[m.user_id]?.pct ?? 0, salary: v } }))} />
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => { const d = targetDrafts[m.user_id]; if (d && company) run(() => setMemberTarget(company.id, m.user_id, monthKey, d.target, d.pct, d.salary), t("تم حفظ الهدف")); }}>{t("حفظ الهدف")}</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+                      const d = targetDrafts[m.user_id];
+                      if (!d || !company) return;
+                      // On the device first: a target typed in the field must not wait on the signal.
+                      void run(async () => {
+                        const how = await writeOrQueue({
+                          op: "target",
+                          args: { companyId: company.id, userId: m.user_id, month: monthKey, target: d.target, pct: d.pct, salary: d.salary },
+                        });
+                        if (how === "queued") toast(t("الهدف اتحفظ على الموبايل — هيتبعت لوحده"));
+                      }, t("تم حفظ الهدف"));
+                    }}>{t("حفظ الهدف")}</Button>
                   </span>
                 </span>
               )}
