@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
+  backupTableLabel,
+  inspectBackup,
   listCloudBackups,
   listLocalBackups,
   partialBackupWarning,
@@ -17,7 +19,9 @@ import {
   saveLocalBackup,
   skippedTablesWarning,
   type BackupCopy,
+  type BackupInspection,
 } from "@/lib/backup";
+import { isOfflineNow } from "@/lib/offline-cache";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
@@ -75,6 +79,8 @@ function BackupPage() {
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
+  // The file read on the phone itself: what it holds, and whether the restore can run at all.
+  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean } | null>(null);
   const [counts, setCounts] = useState<{
     incoming: Record<string, number>;
     current: Record<string, number>;
@@ -252,6 +258,13 @@ function BackupPage() {
     setRestoring(id);
     try {
       const parsed = await read();
+      // What the file holds is read here, on the phone, before anything asks the server.
+      const offline = isOfflineNow();
+      setFileInfo({ label, info: inspectBackup(parsed), offline });
+      if (offline) {
+        toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
+        return;
+      }
       setCounts(await previewRestore(parsed));
       setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
     } catch (e) {
@@ -268,6 +281,13 @@ function BackupPage() {
     setRestoring("file");
     try {
       const parsed = await readBackupFile(file);
+      // The file he picked is on the phone: its tables and counts are read with no network at all.
+      const offline = isOfflineNow();
+      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline });
+      if (offline) {
+        toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
+        return;
+      }
       setCounts(await previewRestore(parsed));
       // A file taken without a connection restores what it has and nothing else; that is said before
       // he taps «استرجاع», not discovered later.
@@ -506,6 +526,44 @@ function BackupPage() {
         )}
         {!loaded && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
       </div>
+
+      {fileInfo && (
+        <div className="mt-3 rounded-xl border border-border bg-card p-3 text-xs shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold">{t("الملف اللي في إيدك")}</span>
+            <Button size="sm" variant="ghost" onClick={() => setFileInfo(null)}>
+              {t("قفل")}
+            </Button>
+          </div>
+          <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{fileInfo.label}</p>
+          <p className="mt-1 leading-relaxed">
+            {t("تاريخ النسخة:")}{" "}
+            <b>{fileInfo.info.exportedAt ? formatDateTime(fileInfo.info.exportedAt) : t("غير مكتوب في الملف")}</b>
+            {" — "}
+            {t("الجداول:")} <b>{fileInfo.info.tables.length}</b>
+            {" — "}
+            {t("السجلات:")} <b>{fileInfo.info.totalRows}</b>
+          </p>
+          <table className="mt-2 w-full">
+            <tbody>
+              {fileInfo.info.tables.map((row) => (
+                <tr key={row.table}>
+                  <td className="py-0.5 text-start">{backupTableLabel(row.table)}</td>
+                  <td className="py-0.5 text-center font-bold">{row.rows}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {fileInfo.info.warning && (
+            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">{fileInfo.info.warning}</p>
+          )}
+          {fileInfo.offline && (
+            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">
+              {t("الاسترجاع محتاج نت — الملف على الموبايل زي ما هو، ومفيش أي حاجة اتغيرت في بياناتك.")}
+            </p>
+          )}
+        </div>
+      )}
 
       <ConfirmDialog
         open={!!confirm}
