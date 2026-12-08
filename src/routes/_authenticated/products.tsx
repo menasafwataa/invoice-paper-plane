@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { isPendingProduct, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { dayKey } from "@/lib/accounting";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -352,7 +353,7 @@ function ProductsPage() {
   };
 
   const exportCsv = () =>
-    downloadCsv(`${t("الأصناف")}-${new Date().toISOString().slice(0, 10)}.csv`, [
+    downloadCsv(`${t("الأصناف")}-${dayKey(new Date())}.csv`, [
       [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
       ...shown.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
     ]);

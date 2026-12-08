@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, balancesTrusted, displayedBalance, type Aging } from "@/lib/accounting";
+import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
+  dayKey,
+} from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
@@ -154,7 +156,7 @@ function CollectionsLoaded() {
     );
   const pdfList = async () => {
     try {
-      const { result } = await sharePdf(listDoc(), `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(listDoc(), `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${dayKey(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -162,7 +164,7 @@ function CollectionsLoaded() {
   };
   const csvList = () => {
     downloadCsv(
-      `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${new Date().toISOString().slice(0, 10)}`,
+      `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${dayKey(new Date())}`,
       ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
         list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
       ),

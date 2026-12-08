@@ -28,7 +28,9 @@ import {
 } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balancesFromCopy, balancesTrusted, displayedBalance } from "@/lib/accounting";
+import { balancesFromCopy, balancesTrusted, displayedBalance,
+  dayKey,
+} from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -307,7 +309,7 @@ function PartiesPage() {
 
   const exportCsv = () =>
     downloadCsv(
-      `${isSupplier ? t("الموردين") : t("العملاء")}-${new Date().toISOString().slice(0, 10)}.csv`,
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${dayKey(new Date())}.csv`,
       [
         [
           t("الاسم"),

@@ -142,7 +142,7 @@ function Custody() {
     );
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(doc(), `${t("العهدة والسلف")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(doc(), `${t("العهدة والسلف")}-${localDay(new Date().toISOString())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));

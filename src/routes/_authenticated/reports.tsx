@@ -8,7 +8,9 @@ import { expensesQuery, invoicesByIdsQuery, invoicesWithLinesSinceQuery, payment
 import { supabase } from "@/integrations/supabase/client";
 import { usePendingInvoices } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
-import { buildReport, inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
+import { buildReport, inRange, reportFromIso, type ReportRange,
+  dayKey,
+} from "@/lib/accounting";
 import { profitRanking } from "@/lib/profit-rank";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -155,7 +157,7 @@ function Reports() {
 
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(reportDoc(), `${t("تقرير")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير")}-${dayKey(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
