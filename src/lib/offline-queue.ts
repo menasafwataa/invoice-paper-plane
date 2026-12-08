@@ -212,8 +212,25 @@ function withoutNumber(q: QueuedInvoice): QueuedInvoice {
  * The number is the app's idea, not his: a refused one is dropped and the invoice goes again by
  * itself, instead of parking a real sale on a message he cannot do anything about.
  */
-const numberRefused = (e: unknown): boolean =>
-  /invoice number|invalid number|number is not|رقم الفاتورة/i.test(String((e as { message?: string } | null)?.message ?? e ?? ""));
+const numberRefused = (e: unknown): boolean => {
+  const err = e as { message?: unknown; code?: unknown } | null;
+  const text = String(err?.message ?? (typeof e === "string" ? e : "") ?? "");
+  if (/invoice number|invalid number|reserved range|number is not|رقم الفاتورة/i.test(text)) return true;
+  // A number the server already used comes back as a plain duplicate, with no mention of numbering:
+  // 23505 on the invoice's number. Either way the number is the app's idea, not his, and it must not
+  // wedge the invoice.
+  return String(err?.code ?? "") === "23505" && /number|invoices/i.test(text);
+};
+
+/**
+ * Where a fresh number comes from when the server refuses the one the device picked: the next number
+ * in the device's own reserved block, and a new block when that block is spent. Supplied by the app,
+ * which owns the block and the server call that reserves another.
+ */
+export interface NumberSupply {
+  next: (invoice: NewInvoice) => string | null;
+  reserve: () => Promise<void>;
+}
 
 /** Sends queued invoices oldest first. Stops at the first network failure; a rejected invoice is kept with its error. */
 export async function flushQueue(
@@ -222,6 +239,7 @@ export async function flushQueue(
   isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine),
   sendPayment?: (p: QueuedPayment) => Promise<unknown>,
   sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[], paidParts?: PaidPart[] | null) => Promise<unknown>,
+  numbers?: NumberSupply,
 ): Promise<FlushResult> {
   let queue = readQueue(userId);
   let sent = 0;
@@ -230,7 +248,7 @@ export async function flushQueue(
   let waiting = 0;
   let repaired = 0;
   let stuck = 0;
-  for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
+  entries: for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     // Already refused for the last time: it waits for him, not for another silent attempt.
     if (entry.stuck) continue;
@@ -261,10 +279,14 @@ export async function flushQueue(
       }
       continue;
     }
+    // A number the server will not take is replaced and the invoice goes again right away: a number
+    // the device picked can never be the reason a real sale sits unsent.
+    let invoice = entry.invoice;
+    attempts: for (let attempt = 0; ; attempt++) {
     try {
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
-        await send(entry.invoice, entry.items, entry.localId, entry.extraPayment);
+        await send(invoice, entry.items, entry.localId, entry.extraPayment);
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
@@ -273,6 +295,7 @@ export async function flushQueue(
       queue = queue.filter((q) => q.localId !== entry.localId);
       write(userId, queue);
       sent++;
+      break attempts;
     } catch (e) {
       // The connection, or a session that expired, not the invoice. Nothing is wrong with the sale
       // and nothing is shown as wrong: it stays queued and the next beat tries again.
@@ -280,22 +303,42 @@ export async function flushQueue(
         waiting++;
         queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
         write(userId, queue);
-        break;
+        break entries;
       }
-      // A number the server refuses on an otherwise fine invoice: drop it and let the invoice go
-      // again with the server's own number, instead of parking a real sale forever.
-      if (numberRefused(e) && entry.invoice.number) {
-        repaired++;
-        queue = queue.map((q) => (q.localId === entry.localId ? withoutNumber(q) : q));
-        write(userId, queue);
-        continue;
+      // The number the device picked is refused — invalid, outside the block, or already used by a
+      // server-side save. Take the next free number from the device's own block and send it again on
+      // the spot; reserve another block first when this one is spent. Only when no number can be had
+      // does it count as a refusal, and then it says why.
+      if (numberRefused(e) && invoice.number) {
+        let fresh = numbers ? numbers.next(invoice) : null;
+        if (!fresh && numbers) {
+          await numbers.reserve();
+          fresh = numbers.next(invoice);
+        }
+        if (fresh) {
+          repaired++;
+          invoice = { ...invoice, number: fresh };
+          queue = queue.map((q) => (q.localId === entry.localId ? { ...q, invoice, attempts: q.attempts + 1 } : q));
+          write(userId, queue);
+          if (attempt < 2) continue;
+        } else {
+          // No number left anywhere: drop the number and let the server number it itself.
+          repaired++;
+          const dropped = withoutNumber(entry);
+          invoice = dropped.invoice;
+          queue = queue.map((q) => (q.localId === entry.localId ? dropped : q));
+          write(userId, queue);
+          if (attempt < 2) continue;
+        }
       }
       failed++;
       const after = refused(entry, e);
       if (after.stuck) stuck++;
       queue = queue.map((q) => (q.localId === entry.localId ? after : q));
       write(userId, queue);
-      if (!isOnline()) break;
+      if (!isOnline()) break entries;
+      break attempts;
+    }
     }
   }
   return { sent, updated, failed, waiting, repaired, stuck, remaining: queue.length };
