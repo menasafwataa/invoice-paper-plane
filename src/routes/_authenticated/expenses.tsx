@@ -137,25 +137,16 @@ function ExpensesPage() {
     }
     setSaving(true);
     try {
-      let receiptPath: string | null = null;
+      const receiptPath: string | null = null;
       let receiptKey: string | undefined;
       if (receipt) {
-        const { data: u } = await supabase.auth.getUser();
-        if (!u.user) throw new Error("not signed in");
-        try {
-          receiptPath = await uploadReceipt(u.user.id, receipt);
-        } catch (e) {
-          // No connection: the photo waits on the device with the expense and is uploaded with it.
-          // It used to block the expense itself, so a receipt taken in the street lost both.
-          if (!isNetworkFailure(e)) {
-            toast.error(t("تعذر رفع صورة الإيصال — تأكد أن التخزين مفعّل ثم حاول مرة أخرى"));
-            return;
-          }
-          receiptKey = newReceiptKey();
-          if (!(await putPendingReceipt(receiptKey, receipt))) {
-            toast.error(t("تعذر حفظ صورة الإيصال على الجهاز — جرّب من غير الصورة"));
-            return;
-          }
+        // The photo goes onto the device first, always. Uploading it here made saving an expense wait
+        // on a request that a weak connection answers slowly or not at all; the queue uploads it and
+        // then sends the expense with its path.
+        receiptKey = newReceiptKey();
+        if (!(await putPendingReceipt(receiptKey, receipt))) {
+          toast.error(t("تعذر حفظ صورة الإيصال على الجهاز — جرّب من غير الصورة"));
+          return;
         }
       }
       const patch = {
