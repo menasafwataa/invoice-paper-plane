@@ -1952,7 +1952,8 @@ export const notifyBackupKey = (companyId: string) => `notify-backup:${companyId
  */
 export async function notifyLargeInvoiceOnce(inv: {
   id: string;
-  number: number | null;
+  /** The invoice number as stored: a string, `CS-00012`. It is only printed, never counted. */
+  number: string | null;
   total: number;
   invoice_type: string;
 }): Promise<void> {
