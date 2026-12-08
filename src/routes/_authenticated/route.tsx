@@ -300,7 +300,14 @@ function AppLayout() {
           (p) => savePayment(p),
           (id, inv, items) => updateInvoice(id, inv, items),
         );
-        if (r.sent > 0) {
+        if (r.sent === 1 && savedByLocalId.size === 1) {
+          // The invoice he just made reached the server: one tap opens it to print or share.
+          const savedId = [...savedByLocalId.values()][0]!;
+          toast.success(t("اتبعتت الفاتورة"), {
+            duration: 15_000,
+            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId } }) },
+          });
+        } else if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
         }
         // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
@@ -356,6 +363,8 @@ function AppLayout() {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
+    // A save just parked an invoice: send it now, not on the next beat.
+    window.addEventListener("oqueue-flush", update);
     // The phone does not always announce that the network is back (a WebView can miss it), so the
     // queue is also tried on a slow beat while anything is waiting, and whenever the app returns.
     const retry = setInterval(() => {
@@ -371,6 +380,7 @@ function AppLayout() {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
       window.removeEventListener("oqueue-change", count);
+      window.removeEventListener("oqueue-flush", update);
     };
   }, [qc, user.id]);
 
