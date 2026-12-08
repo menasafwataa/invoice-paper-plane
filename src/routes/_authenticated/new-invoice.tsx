@@ -3375,7 +3375,10 @@ function NewInvoice() {
                 <NumberField
                   className="h-10 w-36 text-center"
                   readOnly={cashMode || paidSplit.length > 0}
-                  value={cashMode || paidSplit.length > 0 ? paidNow : paid}
+                  // The figure that will actually be saved, not the parts' sum: an edit keeps the
+                  // invoice's own paid amount, so showing the parts total here said 800 while the line
+                  // above it said المدفوع 700. One figure, the one that gets written.
+                  value={cashMode || paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
                   onValue={setPaid}
                   placeholder="0"
                 />
