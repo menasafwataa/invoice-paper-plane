@@ -105,6 +105,9 @@ function Inventory() {
   );
   const low = products.filter(isLowStock);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
+  // An item with quantity and no purchase price adds nothing to that total, so the figure would read
+  // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
+  const uncostedStock = products.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
 
   const reportRows = () => sorted(products).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
   const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), settings.currency, settings));
@@ -134,6 +137,13 @@ function Inventory() {
         </Link>
         <Link to="/products" className="block">
           <Stat label={t("قيمة المخزون")} value={productsMissing ? "—" : formatMoney(value)} />
+          {!productsMissing && uncostedStock.length > 0 && (
+            <p className="col-span-2 text-xs text-muted-foreground">
+              {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+                n: String(uncostedStock.length),
+              })}
+            </p>
+          )}
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
           <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />

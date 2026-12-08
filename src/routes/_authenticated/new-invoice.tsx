@@ -1669,9 +1669,15 @@ function NewInvoice() {
             it.product_id,
             (need.get(it.product_id) ?? 0) + it.qty * (Number(it.unit_factor) || 1),
           );
-      const short = [...need.entries()].filter(
-        ([pid, n]) => products.some((p) => p.id === pid) && n > have(pid) + 0.0001,
-      );
+      // Only an item that actually had stock can run short of it. A merchant who does not record his
+      // purchases sells from zero every day, and a question on every invoice is a warning he has to
+      // click through each time - not a check that helps him. A zero here means "never received", so
+      // the sale goes through quietly.
+      const short = [...need.entries()].filter(([pid, n]) => {
+        if (!products.some((p) => p.id === pid)) return false;
+        const available = have(pid);
+        return available > 0.0001 && n > available + 0.0001;
+      });
       if (
         short.length &&
         !window.confirm(
