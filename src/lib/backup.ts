@@ -400,7 +400,121 @@ export interface RestorePreview {
   conflicts?: Record<string, number>;
 }
 
+/**
+ * A restore needs the account's company to exist and him to be its owner. A brand-new account (or
+ * one that just came in through the instant entry) may not have had it made yet, and the database
+ * then refuses with a sentence nobody can act on. Making it first is harmless: it returns the
+ * existing one when there is one.
+ */
+async function ensureCompanyForRestore(): Promise<void> {
+  try {
+    await (supabase as unknown as RpcClient).rpc("ensure_my_company", {});
+  } catch {
+    /* the restore itself will say what is wrong */
+  }
+}
+
+/**
+ * The reason a restore or its preview failed, in words he can act on. The database's own sentence
+ * is kept at the end for anyone who has to look into it, never replaced by a generic line.
+ */
+export function restoreFailureReason(e: unknown): string {
+  const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
+  const m = raw.toLowerCase();
+  let why: string;
+  if (/invalid backup file|invalid backup|unexpected token|json/.test(m)) why = t("الملف مش نسخة احتياطية صالحة");
+  else if (/not authenticated|not signed in|jwt/.test(m)) why = t("لازم تسجل دخول الأول");
+  else if (/only the owner or a manager/.test(m)) why = t("الاسترجاع للمالك أو المدير بس، والحساب ده مش كده");
+  else if (/duplicate key|unique/.test(m)) why = t("في اسم مكرر في النسخة أو على الحساب");
+  else if (/timeout|statement|canceling|timed out/.test(m)) why = t("النسخة كبيرة والسيرفر اتأخر");
+  else if (/failed to fetch|network|load failed|offline|abort/.test(m)) why = t("مفيش اتصال بالنت");
+  else if (/could not find the function|schema cache|does not exist|42883|pgrst202/.test(m)) why = t("الاسترجاع مش متجهز على قاعدة البيانات لسه");
+  else why = t("سبب غير معروف");
+  return raw && why === t("سبب غير معروف") ? `${why}: ${raw.slice(0, 160)}` : why;
+}
+
+const MERGE_TABLES = ["products", "customers", "suppliers"] as const;
+
+const nameKey = (v: unknown): string => String(v ?? "").trim().toLowerCase();
+
+/** The names already on the account, per table; a table that cannot be read just adds nothing. */
+async function existingNames(table: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table as never).select("id,name").order("id").range(from, from + 999);
+      if (error) return out;
+      for (const r of (data ?? []) as Array<{ id: string; name: string | null }>) {
+        const k = nameKey(r.name);
+        if (k && !out.has(k)) out.set(k, r.id);
+      }
+      if ((data ?? []).length < 1000) break;
+    }
+  } catch {
+    /* nothing to merge against */
+  }
+  return out;
+}
+
+/**
+ * The database keeps one product, customer or supplier per name (ignoring case and spaces). A
+ * second row with the same name, inside the file or against what is already there, used to make the
+ * whole restore fail. Such a row is folded into the one that has the name, and every invoice, line,
+ * payment or visit that pointed at it is pointed at that one instead, so no figure is lost or moved.
+ */
+export function mergeDuplicateNames(
+  parsed: Record<string, unknown>,
+  existing: Record<string, Map<string, string>>,
+): { data: Record<string, unknown>; merged: Record<string, number> } {
+  const data: Record<string, unknown> = { ...parsed };
+  const remap = new Map<string, string>();
+  const merged: Record<string, number> = {};
+  for (const table of MERGE_TABLES) {
+    const rows = parsed[table];
+    if (!Array.isArray(rows)) continue;
+    const seen = new Map(existing[table] ?? []);
+    const existingIds = new Set(seen.values());
+    const kept: unknown[] = [];
+    for (const row of rows as Array<Record<string, unknown>>) {
+      const k = nameKey(row?.["name"]);
+      const rid = row?.["id"];
+      const id = typeof rid === "string" ? rid : null;
+      if (!k || (id && existingIds.has(id))) {
+        kept.push(row);
+        continue;
+      }
+      const owner = seen.get(k);
+      if (owner && owner !== id) {
+        if (id) remap.set(id, owner);
+        merged[table] = (merged[table] ?? 0) + 1;
+        continue;
+      }
+      if (id) seen.set(k, id);
+      kept.push(row);
+    }
+    data[table] = kept;
+  }
+  if (remap.size > 0) {
+    const point = (table: string, col: string) => {
+      const rows = data[table];
+      if (!Array.isArray(rows)) return;
+      data[table] = rows.map((row) => {
+        const v = (row as Record<string, unknown>)?.[col];
+        return typeof v === "string" && remap.has(v) ? { ...(row as object), [col]: remap.get(v) } : row;
+      });
+    };
+    point("invoices", "party_id");
+    point("payments", "party_id");
+    point("customer_visits", "customer_id");
+    point("invoice_items", "product_id");
+    point("price_list_prices", "product_id");
+    point("product_stock", "product_id");
+  }
+  return { data, merged };
+}
+
 export async function previewRestore(parsed: object): Promise<RestorePreview> {
+  await ensureCompanyForRestore();
   // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
   const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
   if (error) throw new Error(error.message ?? "preview failed");
@@ -417,10 +531,15 @@ export interface RestoreResult {
   extra: number;
   /** What the database refused because it was already there, per table. */
   skipped: Record<string, number>;
+  /** Rows folded into the one that already had the same name, per table. */
+  merged: Record<string, number>;
 }
 
-export async function restoreBackup(parsed: object): Promise<RestoreResult> {
+export async function restoreBackup(file: object): Promise<RestoreResult> {
   const client = supabase as unknown as RpcClient;
+  await ensureCompanyForRestore();
+  const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
+  const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
   let core = 0;
   let skipped: Record<string, number> = {};
   // restore_backup_v2 returns what went in and what was skipped. Until that migration is run, the
@@ -442,7 +561,7 @@ export async function restoreBackup(parsed: object): Promise<RestoreResult> {
   } catch {
     extra = 0;
   }
-  return { restored: core + extra, extra, skipped };
+  return { restored: core + extra, extra, skipped, merged };
 }
 
 /* ---------- bytes ---------- */

@@ -70,7 +70,7 @@ vi.mock("@/integrations/supabase/client", () => {
     },
     rpc(this: unknown, fn: string, args: Record<string, unknown>) {
       if (this !== client) throw new Error("rpc called detached");
-      rpcs.push({ fn, args });
+      if (fn !== "ensure_my_company") rpcs.push({ fn, args });
       if (fn === "restore_backup_v2") {
         return Promise.resolve(
           v2Missing
@@ -203,5 +203,28 @@ describe("backup in the app", () => {
 
   it("refuses a file id that is not a backup name", async () => {
     await expect(readCloudBackup("../other/x")).rejects.toThrow();
+  });
+});
+
+describe("restore failure reason and duplicate names", () => {
+  it("names the reason instead of a generic line", async () => {
+    const { restoreFailureReason } = await import("./backup");
+    expect(restoreFailureReason(new Error("only the owner or a manager can restore a backup"))).toContain("مالك");
+    expect(restoreFailureReason(new Error('duplicate key value violates unique constraint "products_company_name_uidx"'))).toContain("اسم مكرر");
+    expect(restoreFailureReason(new Error("Failed to fetch"))).toContain("النت");
+  });
+  it("folds a duplicate name into the one that has it and re-points what used it", async () => {
+    const { mergeDuplicateNames } = await import("./backup");
+    const { data, merged } = mergeDuplicateNames(
+      {
+        customers: [{ id: "c1", name: "محمود " }, { id: "c2", name: "محمود" }, { id: "c3", name: "علي" }],
+        invoices: [{ id: "i1", party_id: "c2" }, { id: "i2", party_id: "c3" }],
+      },
+      { products: new Map(), customers: new Map(), suppliers: new Map() },
+    );
+    expect(merged["customers"]).toBe(1);
+    expect((data["customers"] as unknown[]).length).toBe(2);
+    expect((data["invoices"] as Array<{ party_id: string }>)[0]!.party_id).toBe("c1");
+    expect((data["invoices"] as Array<{ party_id: string }>)[1]!.party_id).toBe("c3");
   });
 });

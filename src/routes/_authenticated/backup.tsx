@@ -13,6 +13,7 @@ import {
   readCloudBackup,
   readLocalBackup,
   restoreBackup,
+  restoreFailureReason,
   saveLocalBackup,
   skippedTablesWarning,
   type BackupCopy,
@@ -252,8 +253,8 @@ function BackupPage() {
       const parsed = await read();
       setCounts(await previewRestore(parsed));
       setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
-    } catch {
-      toast.error(t("تعذر قراءة النسخة. تأكد إن الملف نسخة صحيحة."));
+    } catch (e) {
+      toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
       setRestoring(null);
     }
@@ -270,8 +271,8 @@ function BackupPage() {
       // A file taken without a connection restores what it has and nothing else; that is said before
       // he taps «استرجاع», not discovered later.
       setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed) });
-    } catch {
-      toast.error(t("الملف ده مش نسخة احتياطية صحيحة."));
+    } catch (e) {
+      toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
       setRestoring(null);
     }
@@ -284,6 +285,10 @@ function BackupPage() {
       await qc.invalidateQueries();
       await refresh(true);
       toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      const mergedTotal = Object.values(r.merged ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      if (mergedTotal > 0) {
+        toast.warning(t("{n} اسم مكرر اتدمج مع اللي موجود، وحركاته اتربطت بيه", { n: String(mergedTotal) }), { duration: 12_000 });
+      }
       const skippedTotal = Object.values(r.skipped ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
       if (skippedTotal > 0) {
         const invoices = Number(r.skipped?.["invoices"] ?? 0);
@@ -295,11 +300,11 @@ function BackupPage() {
           { duration: 12_000 },
         );
       }
-    } catch {
-      toast.error(t("تعذر استرجاع النسخة. تأكد من الاتصال وصحة الملف."));
-    } finally {
       setConfirm(null);
       setCounts(null);
+    } catch (e) {
+      // The dialog stays open: he reads the reason and tries again without picking the file again.
+      toast.error(`${t("تعذر استرجاع النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     }
   };
 
