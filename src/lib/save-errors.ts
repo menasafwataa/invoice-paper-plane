@@ -42,8 +42,14 @@ export function saveErrorKind(code: string | null | undefined): SaveErrorKind {
   }
 }
 
-/** The Arabic line for a refusal. A duplicate is left to the caller, which has its own message. */
-export function saveErrorMessage(kind: SaveErrorKind, code?: string | null): string {
+/**
+ * The Arabic line for a refusal. A duplicate is left to the caller, which has its own message.
+ *
+ * `serverMessage` is what the database itself said. For a code nobody has mapped — P0001 is a
+ * RAISE from one of our own functions — that sentence is the only thing that names the cause, so it
+ * is kept instead of being replaced by «تعذر الحفظ» and a code.
+ */
+export function saveErrorMessage(kind: SaveErrorKind, code?: string | null, serverMessage?: string | null): string {
   switch (kind) {
     case "missingValue":
       return "السجل ناقصه قيمة مطلوبة (زي الشركة) — الحفظ ما تمش.";
@@ -59,8 +65,11 @@ export function saveErrorMessage(kind: SaveErrorKind, code?: string | null): str
       return "السجل مربوط بحاجة مش موجودة على السيرفر.";
     case "duplicate":
       return "الاسم موجود بالفعل — اختار اسم تاني.";
-    default:
+    default: {
+      const said = String(serverMessage ?? "").trim();
+      if (said) return `تعذر الحفظ: ${said.slice(0, 200)}`;
       return code ? `تعذر الحفظ (${code})` : "تعذر الحفظ";
+    }
   }
 }
 

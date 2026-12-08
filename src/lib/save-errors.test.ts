@@ -19,6 +19,10 @@ describe("server refusals in the user's words", () => {
   it("shows a code nobody has met yet, so a screenshot names it", () => {
     expect(saveErrorKind("XX000")).toBe("unknown");
     expect(saveErrorMessage("unknown", "XX000")).toBe("تعذر الحفظ (XX000)");
+    // A P0001 from our own function: the server's sentence is the only thing that names the cause.
+    expect(saveErrorMessage("unknown", "P0001", "رقم الفاتورة مش في النطاق المحجوز")).toBe(
+      "تعذر الحفظ: رقم الفاتورة مش في النطاق المحجوز",
+    );
     expect(saveErrorMessage("unknown", null)).toBe("تعذر الحفظ");
   });
 });
