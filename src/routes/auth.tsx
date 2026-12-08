@@ -111,34 +111,31 @@ function AuthPage() {
   // الجهاز ده كان مسجّل دخول وجهاز تاني سجّل بعده: بنقول السبب على شاشة الدخول نفسها.
   const [kicked, setWasKicked] = useState(() => readKicked());
 
-  // الدخول الفوري: أول مرة على الجهاز بندخل المستخدم على طول من غير إيميل ولا كود.
-  const [entering, setEntering] = useState(() => shouldAutoEnter() && !readKicked());
-  useEffect(() => {
-    if (!entering) return;
-    let alive = true;
-    void (async () => {
-      const r = await startAnonymousSession();
-      if (!alive) return;
-      if ("userId" in r) {
-        markAutoTried();
-        navigate({ to: safePath(search.redirect), replace: true });
-        return;
-      }
-      if (r.error === "offline") {
-        setDetail(t("محتاج نت أول مرة بس عشان تبدأ. اتصل وجرّب تاني."));
-      } else if (r.error === "disabled") {
-        // Not marked as tried: when the switch is turned on later, the next open enters by itself.
-        setDetail(t("الدخول الفوري مش شغال دلوقتي. سجّل بالبريد الإلكتروني."));
-      } else {
-        setDetail(t("تعذر الدخول الفوري. سجّل بالبريد الإلكتروني."));
-      }
-      setEntering(false);
-    })();
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // أول مرة على الجهاز: مفيش حساب ومفيش جلسة، فالزائر بيتسأل قبل ما يتعمل له حساب.
+  // الدخول الفوري بقى بضغطة منه مش لوحده: اللي بيفتح لينك البرنامج من برّه ما يشوفش شركة فاضية
+  // اسمها «مبيعاتي» كأنها بياناته، وهو أصلاً مش عارف هو فين.
+  const [firstRun, setFirstRun] = useState(() => shouldAutoEnter() && !readKicked());
+  const [entering, setEntering] = useState(false);
+
+  const startOnDevice = async () => {
+    setEntering(true);
+    setDetail(null);
+    const r = await startAnonymousSession();
+    if ("userId" in r) {
+      markAutoTried();
+      navigate({ to: safePath(search.redirect), replace: true });
+      return;
+    }
+    if (r.error === "offline") {
+      setDetail(t("محتاج نت أول مرة بس عشان تبدأ. اتصل وجرّب تاني."));
+    } else if (r.error === "disabled") {
+      // Not marked as tried: when the switch is turned on later, the next open enters by itself.
+      setDetail(t("الدخول الفوري مش شغال دلوقتي. سجّل بالبريد الإلكتروني."));
+    } else {
+      setDetail(t("تعذر الدخول الفوري. سجّل بالبريد الإلكتروني."));
+    }
+    setEntering(false);
+  };
 
   useEffect(() => {
     if (!kicked) return;
@@ -201,6 +198,42 @@ function AuthPage() {
       <div className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center px-5 text-center">
         <img src={logo} alt="" width={72} height={72} className="rounded-2xl shadow-card" />
         <p className="mt-4 text-sm text-muted-foreground">{t("جاري تجهيز حسابك…")}</p>
+      </div>
+    );
+  }
+  if (firstRun) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5 py-10 text-center">
+        <div className="flex flex-col items-center">
+          <img src={logo} alt="" width={72} height={72} className="size-18 rounded-2xl shadow-card" />
+          <h1 className="mt-4 text-3xl font-extrabold">{t("المندوب")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("برنامج مبيعات المندوب — فواتير، مخزون، وحسابات")}
+          </p>
+        </div>
+        <p className="mt-8 text-sm text-muted-foreground">
+          {t("لسه مفيش حساب على الجهاز ده. ابدأ على طول، أو سجّل دخول لو عندك حساب فيه شغلك.")}
+        </p>
+        {!online && (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+            {t("مفيش نت دلوقتي — أول مرة على الجهاز محتاجة اتصال بالإنترنت.")}
+          </div>
+        )}
+        <Button className="mt-6 w-full" onClick={() => void startOnDevice()}>
+          {t("ابدأ على الجهاز ده")}
+        </Button>
+        <Button
+          variant="outline"
+          className="mt-2 w-full"
+          onClick={() => {
+            markAutoTried();
+            setFirstRun(false);
+            setMode("signin");
+          }}
+        >
+          {t("عندي حساب — تسجيل الدخول")}
+        </Button>
+        {detail && <p className="mt-4 text-sm text-destructive">{detail}</p>}
       </div>
     );
   }
