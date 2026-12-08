@@ -201,3 +201,20 @@ describe("the logo on a thermal print", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("thermal invoice layout", () => {
+  const credit = { ...invoice, invoice_type: "credit_sale", total: 2562, paid_amount: 2000 } as unknown as Invoice;
+  it("shows المتبقي (total minus paid) on a credit sale, and not on a return", () => {
+    const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
+    expect(html).toContain("المتبقي");
+    expect(html).toContain(">562<");
+    const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
+    expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المتبقي");
+  });
+  it("keeps the header as real lines and fixes the number columns for 58mm", () => {
+    const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
+    expect(html).toContain('class="hdr"');
+    expect(html).toContain("width:46px");
+    expect(html).toContain('class="num');
+  });
+});
