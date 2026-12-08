@@ -158,6 +158,8 @@ export interface Quotation {
   extra_charges?: ExtraCharge[] | null;
   total: number;
   notes: string | null;
+  /** The invoice this quotation became. Set once, so it cannot be invoiced twice. */
+  invoice_id?: string | null;
   created_by?: string;
   created_at: string;
 }

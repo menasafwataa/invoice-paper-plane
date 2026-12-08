@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { dataEpochQuery, markOrderInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -304,6 +304,14 @@ function AppLayout() {
             sentOrders.map((q) => markOrderInvoiced(q.orderId as string, savedByLocalId.get(q.localId) as string)),
           ).then((results) => {
             if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["orders"] });
+          });
+        }
+        const sentQuotes = before.filter((q) => q.quotationId && savedByLocalId.has(q.localId));
+        if (sentQuotes.length > 0) {
+          void Promise.allSettled(
+            sentQuotes.map((q) => markQuotationInvoiced(q.quotationId as string, savedByLocalId.get(q.localId) as string)),
+          ).then((results) => {
+            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["quotations"] });
           });
         }
         if (r.updated > 0) {
