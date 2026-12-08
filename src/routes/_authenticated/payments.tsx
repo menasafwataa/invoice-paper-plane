@@ -60,6 +60,25 @@ export const Route = createFileRoute("/_authenticated/payments")({
   component: PaymentsPage,
 });
 
+/**
+ * One card per voucher: a collection split across methods is several payment rows sharing a
+ * group_id, and it is one receipt. The parts are sorted oldest first and the total is the sum of
+ * the parts, so nothing is counted twice.
+ */
+function groupVouchers(rows: Payment[]) {
+  const map = new Map<string, Payment[]>();
+  for (const p of rows) {
+    const key = p.group_id ? `g:${p.group_id}` : `p:${p.id}`;
+    const found = map.get(key);
+    if (found) found.push(p);
+    else map.set(key, [p]);
+  }
+  return [...map.values()].map((parts) => {
+    parts.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    return { parts, view: voucherView(parts) };
+  });
+}
+
 /** One voucher's paper: its parts summed into one amount, with each method named. */
 const voucherView = (parts: Payment[]): Payment => {
   if (parts.length < 2) return parts[0]!;
@@ -111,12 +130,19 @@ function PaymentsPage() {
 
   const s = search.trim().toLowerCase();
   const win = periodWindow(period);
-  const list = useMemo(() => {
+  // The period decides what the two cards add up; the side toggle and the search box only decide
+  // which rows are listed. Adding up the filtered list made «صرف للموردين» read 0.00 while the
+  // screen was on «قبض», and made typing a name shrink a total that is printed as the period's.
+  const periodRows = useMemo(() => {
     const from = win ? dayStart(win.from).getTime() : -Infinity;
     const to = win ? dayStart(win.to).getTime() + 86_400_000 - 1 : Infinity;
-    const rows = payments.filter((p) => {
+    return payments.filter((p) => {
       const at = new Date(p.created_at).getTime();
-      if (at < from || at > to) return false;
+      return at >= from && at <= to;
+    });
+  }, [payments, win?.from, win?.to]);
+  const list = useMemo(() => {
+    const rows = periodRows.filter((p) => {
       if (side !== "all" && p.party_type !== (side === "in" ? "customer" : "supplier")) return false;
       if (!s) return true;
       return [p.party_name, p.method, p.reference, p.notes, String(p.amount), formatMoney(Number(p.amount)), formatDateTime(p.created_at)]
@@ -130,28 +156,19 @@ function PaymentsPage() {
     else if (sort === "amountAsc") sorted.sort((a, b) => Number(a.amount) - Number(b.amount));
     else sorted.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
     return sorted;
-  }, [payments, side, s, sort, win?.from, win?.to]);
+  }, [periodRows, side, s, sort]);
 
   // One card per voucher. A split collection is one receipt here too: the parts that make it, the
   // total they add up to, and which of them are still on the phone. The totals below still read the
   // parts, so nothing is counted twice.
-  const vouchers = useMemo(() => {
-    const map = new Map<string, Payment[]>();
-    for (const p of list) {
-      const key = p.group_id ? `g:${p.group_id}` : `p:${p.id}`;
-      const found = map.get(key);
-      if (found) found.push(p);
-      else map.set(key, [p]);
-    }
-    return [...map.values()].map((parts) => {
-      parts.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
-      return { parts, view: voucherView(parts) };
-    });
-  }, [list]);
+  const vouchers = useMemo(() => groupVouchers(list), [list]);
+  // The paper is the period, not the view: it carries every voucher of the period with the two
+  // totals that go with them, so the sheet a rep hands over always adds up on its own.
+  const paperVouchers = useMemo(() => groupVouchers(periodRows), [periodRows]);
   const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
 
-  const inTotal = round2(list.filter((p) => p.party_type === "customer").reduce((sum, p) => sum + Number(p.amount), 0));
-  const outTotal = round2(list.filter((p) => p.party_type === "supplier").reduce((sum, p) => sum + Number(p.amount), 0));
+  const inTotal = round2(periodRows.filter((p) => p.party_type === "customer").reduce((sum, p) => sum + Number(p.amount), 0));
+  const outTotal = round2(periodRows.filter((p) => p.party_type === "supplier").reduce((sum, p) => sum + Number(p.amount), 0));
 
   const typeLabel = (p: Payment) => (p.party_type === "customer" ? t("سند قبض") : t("سند صرف"));
 
@@ -226,7 +243,7 @@ function PaymentsPage() {
   const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
   const listPages = () => {
     const per = 40;
-    const rows = vouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${formatMoney(Number(view.amount))}`] as [string, string]);
+    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${formatMoney(Number(view.amount))}`] as [string, string]);
     const totals: Array<[string, string]> = [[t("قبض من العملاء"), formatMoney(inTotal)], [t("صرف للموردين"), formatMoney(outTotal)]];
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
@@ -236,7 +253,7 @@ function PaymentsPage() {
   };
   const listText = () =>
     `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
-    vouchers.map(({ view }) => `${listLine(view)}: ${formatMoney(Number(view.amount))}`).join("\n") +
+    paperVouchers.map(({ view }) => `${listLine(view)}: ${formatMoney(Number(view.amount))}`).join("\n") +
     `\n------------------------\n${t("قبض من العملاء")}: ${formatMoney(inTotal)}\n${t("صرف للموردين")}: ${formatMoney(outTotal)}`;
 
   const row = (p: Payment, parts: Payment[] = [p]) => {
