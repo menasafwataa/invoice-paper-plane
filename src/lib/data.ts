@@ -2347,6 +2347,9 @@ export async function deleteMyData() {
   const { error } = await supabase.rpc("delete_my_data" as never);
   if (error) throw error;
   await bumpDataEpoch();
+  // The data is gone, the account is not: it must still have a company to work in. The function is
+  // a no-op when the company is there, so this only matters on a database that removed it.
+  await ensureMyCompany();
 }
 
 /**
