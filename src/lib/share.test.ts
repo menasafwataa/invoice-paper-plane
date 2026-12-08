@@ -221,7 +221,11 @@ describe("thermal invoice layout", () => {
     const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
     expect(html).toContain("الباقي");
     expect(html).toContain(">562<");
-    expect(html).not.toContain("حساب سابق");
+    // The balance could not be loaded: the line says so instead of vanishing.
+    expect(html).toContain("الرصيد غير متاح");
+    const none = { ...credit, party_id: null } as unknown as Invoice;
+    expect(invoiceHtml(none, none.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("حساب سابق");
+    expect(invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "a4")).toContain("الرصيد غير متاح");
     const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
     expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المدفوع");
   });
