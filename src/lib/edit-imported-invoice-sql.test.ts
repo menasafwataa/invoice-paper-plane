@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -11,10 +11,17 @@ import { describe, expect, it } from "vitest";
  * already came in with the old program's stock. Its edit must correct the lines and leave the shelf
  * alone. The file is the one that ships as a .txt for the SQL editor, so this is what he runs.
  */
-const SQL = readFileSync(
-  resolve(process.cwd(), "supabase/migrations/20261208020000_edit_keeps_imported_stock.sql"),
-  "utf8",
-);
+/** The newest migration that defines update_invoice: the definition the database ends up with. */
+const LATEST_EDIT = readdirSync(resolve(process.cwd(), "supabase/migrations"))
+  .filter((f) => f.endsWith(".sql"))
+  .sort()
+  .filter((f) =>
+    /CREATE OR REPLACE FUNCTION public\.update_invoice\(/i.test(
+      readFileSync(resolve(process.cwd(), "supabase/migrations", f), "utf8"),
+    ),
+  )
+  .pop() as string;
+const SQL = readFileSync(resolve(process.cwd(), "supabase/migrations", LATEST_EDIT), "utf8");
 const DELETE_SQL = readFileSync(
   resolve(process.cwd(), "supabase/migrations/20261203240000_delete_invoice_fix.sql"),
   "utf8",
@@ -51,5 +58,16 @@ describe("editing an invoice and stock", () => {
   it("agrees with delete_invoice, which already skips the reversal for those invoices", () => {
     expect(DELETE_SQL).toContain("IF v_inv.stock_applied THEN");
     expect(DELETE_SQL).toContain("PERFORM public._reverse_invoice_stock(p_id);");
+  });
+});
+
+describe("editing an invoice and its date", () => {
+  it("writes the day the edit carries, instead of keeping the old one", () => {
+    expect(SQL).toContain("created_at = v_when");
+    expect(SQL).toContain("p_invoice->>'created_at'");
+  });
+
+  it("falls back to the day it already has, and refuses a date in the future", () => {
+    expect(SQL).toMatch(/v_when > now\(\) \+ interval '1 day' THEN v_when := v_old\.created_at/);
   });
 });
