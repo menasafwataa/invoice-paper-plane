@@ -23,23 +23,54 @@ describe("offline queue", () => {
     const order: number[] = [];
     const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
     expect(order).toEqual([1, 2]);
-    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, remaining: 0 });
+    expect(r).toEqual({ sent: 2, updated: 0, failed: 0, waiting: 0, repaired: 0, remaining: 0 });
   });
 
   it("keeps a failed entry with its error and continues", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     enqueueInvoice("u1", inv(2), [], 2000);
     const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
-    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, remaining: 1 });
+    expect(r).toEqual({ sent: 1, updated: 0, failed: 1, waiting: 0, repaired: 0, remaining: 1 });
     const left = readQueue("u1");
     expect(left[0]!.attempts).toBe(1);
-    expect(left[0]!.lastError).toBe("rejected");
+    expect(left[0]!.lastError).toBe("فشل الإرسال — بيحاول تاني لوحده");
+  });
+
+  it("a lost connection is not a refusal: the invoice waits with nothing shown as wrong", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(2), [], 2000);
+    const r = await flushQueue("u1", async () => { throw new TypeError("Failed to fetch"); }, () => true);
+    expect(r).toMatchObject({ sent: 0, failed: 0, waiting: 1, repaired: 0, remaining: 2 });
+    expect(readQueue("u1").every((q) => !q.lastError)).toBe(true);
+  });
+
+  it("a device number the server refuses is dropped and the invoice goes again by itself", async () => {
+    const number = "CS-10640";
+    enqueueInvoice("u1", { ...inv(5), number }, [], 1000);
+    const seen: (string | undefined)[] = [];
+    const send = async (i: NewInvoice) => {
+      seen.push(i.number);
+      if (i.number) throw new Error("invoice number is not in your reserved range");
+    };
+    const first = await flushQueue("u1", send, () => true);
+    expect(first).toMatchObject({ sent: 0, failed: 0, waiting: 0, repaired: 1, remaining: 1 });
+    expect(readQueue("u1")[0]!.invoice.number).toBeUndefined();
+    const second = await flushQueue("u1", send, () => true);
+    expect(second.sent).toBe(1);
+    expect(seen).toEqual([number, undefined]);
+  });
+
+  it("a real refusal keeps a reason he can act on", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue("u1", async () => { throw new Error("invalid paid amount"); }, () => true);
+    expect(r.failed).toBe(1);
+    expect(readQueue("u1")[0]!.lastError).toBe("المدفوع أكبر من إجمالي الفاتورة");
   });
 
   it("does nothing while offline", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
-    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, remaining: 1 });
+    expect(r).toEqual({ sent: 0, updated: 0, failed: 0, waiting: 0, repaired: 0, remaining: 1 });
   });
 
   it("ignores corrupt storage", () => {
