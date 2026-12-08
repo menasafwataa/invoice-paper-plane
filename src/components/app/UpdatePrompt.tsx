@@ -24,9 +24,10 @@ const STORE_LINKS: Record<string, string> = {
  *     old copy with the data kept. Android shows its own confirm sheet; nothing here can skip that,
  *     and nothing here pretends to.
  *   - the browser has nothing to install: the newer copy is already live, and a reload is the update.
- *   - a copy that came from the Amazon Appstore or from Play is updated by that store and cannot take
- *     an APK signed for the download page, so the screen sends him to the store instead of handing
- *     him a file that would end in "لم يتم تثبيت التطبيق".
+ *   - a copy that came from the Amazon Appstore or from Play is updated by that store: it cannot take
+ *     an APK signed for the download page, and the download page is always a build or two ahead of
+ *     what the store has published, so asking there every launch would nag every merchant forever
+ *     about an update the store does not have yet. Those copies are not asked at all.
  *
  * This screen used to be a dialog that closed itself: it lost focus, or he touched the page behind it,
  * and it was gone before his finger reached the button. Nothing here closes on its own. No timer, no
@@ -41,10 +42,25 @@ export function UpdatePrompt() {
   const [store, setStore] = useState("");
   const [needsPermission, setNeedsPermission] = useState(false);
   const shown = useRef<string | null>(null);
+  const fromStore = useRef<boolean | null>(null);
   const open = useRef<UpdateInfo | null>(null);
   open.current = update;
 
+  /** Asked once: a copy that came from a store is that store's to update, not the download page's. */
+  const storeCopy = useCallback(async () => {
+    if (fromStore.current === null) {
+      try {
+        const answer = await updateNative<{ source?: string }>("installerSource");
+        fromStore.current = answer?.source === "amazon" || answer?.source === "play";
+      } catch {
+        fromStore.current = false;
+      }
+    }
+    return fromStore.current;
+  }, []);
+
   const look = useCallback(async () => {
+    if (isNativeApp() && (await storeCopy())) return;
     const found = isNativeApp() ? await checkForUpdate() : await checkWebBuild();
     if (!found || shown.current === found.build) return;
     shown.current = found.build;
@@ -70,7 +86,7 @@ export function UpdatePrompt() {
       clearInterval(again);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [look]);
+  }, [look, storeCopy]);
 
   // Where this copy came from decides what the button does, so it is asked before the button is drawn.
   useEffect(() => {
@@ -138,9 +154,9 @@ export function UpdatePrompt() {
     setUpdate(null);
   };
 
-  const fromStore = store === "amazon" || store === "play";
+  const atStore = store === "amazon" || store === "play";
   const storeName = store === "play" ? t("جوجل بلاي") : t("متجر أمازون");
-  const body = fromStore
+  const body = atStore
     ? t(
         "نزلت نسخة أحدث من البرنامج. النسخة اللي على الموبايل جاية من {store}، والتحديث بييجي من المتجر نفسه.",
         {
@@ -155,12 +171,12 @@ export function UpdatePrompt() {
           "نزلت نسخة أحدث من البرنامج. اضغط تحديث، البرنامج هينزّل النسخة الجديدة ويثبتها فوق القديمة — بياناتك هتفضل زي ما هي.",
         );
 
-  const primary = needsPermission ? allowInstall : fromStore ? openStore : () => void install();
+  const primary = needsPermission ? allowInstall : atStore ? openStore : () => void install();
   const primaryLabel = needsPermission
     ? t("اسمح بالتثبيت")
     : busy
       ? t("بيتنزل…")
-      : fromStore
+      : atStore
         ? t("افتح المتجر")
         : t("حدّث دلوقتي");
 
@@ -209,7 +225,7 @@ export function UpdatePrompt() {
             disabled={busy}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90 disabled:opacity-70"
           >
-            {fromStore ? <Store className="size-5" /> : <Download className="size-5" />}
+            {atStore ? <Store className="size-5" /> : <Download className="size-5" />}
             {primaryLabel}
           </button>
           <button
