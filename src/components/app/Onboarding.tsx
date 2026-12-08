@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BarChart3, ChevronLeft, HandCoins, Package, ShoppingCart, Store } from "lucide-react";
-import { saveSettings, settingsQuery } from "@/lib/data";
+import { settingsQuery } from "@/lib/data";
+import { flushSettings, queueSettings } from "@/lib/settings-sync";
+import { currentUserId } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
@@ -66,7 +68,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     setSaving(true);
     try {
       if (name) {
-        await saveSettings({ store_name: name });
+        // The name is this phone's own setting: it is kept here first and sent when it can be.
+        const uid = await currentUserId();
+        if (uid) {
+          queueSettings(uid, { store_name: name });
+          void flushSettings(uid).catch(() => undefined);
+        }
         await qc.invalidateQueries({ queryKey: settingsQuery().queryKey });
       }
     } catch {
