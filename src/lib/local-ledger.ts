@@ -67,6 +67,13 @@ export function queuedTransferMovements(writes: QueuedWrite[]): StockMovement[] 
     .flatMap((w) => transferStockMovements(w.args.from, w.args.to, w.args.productId, w.args.qty));
 }
 
+/** The stock reversals of the invoices deleted on the device and not yet removed on the server. */
+export function queuedDeleteMovements(writes: QueuedWrite[]): StockMovement[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "invoice_delete" }> => w.op === "invoice_delete")
+    .flatMap((w) => w.args.stock ?? []);
+}
+
 /** Every movement added up per item, across all warehouses. */
 export function productDeltas(movements: StockMovement[]): Map<string, number> {
   const delta = new Map<string, number>();

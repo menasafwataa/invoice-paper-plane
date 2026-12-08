@@ -8,6 +8,7 @@ import {
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { currentUserId } from "./session";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
+import type { StockMovement } from "./local-ledger";
 
 // Every screen that saves decides "the connection is down" the same way.
 export { isNetworkFailure };
@@ -36,7 +37,12 @@ export type WriteOp =
   | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } }
   | { op: "party_delete"; args: { kind: Parameters<typeof upsertParty>[0]; id: string } }
   | { op: "visit"; args: Parameters<typeof addVisit>[0] }
-  | { op: "invoice_delete"; args: { id: string } }
+  /**
+   * A deleted invoice. The stock it moved is carried with it, taken at the moment he confirmed, so
+   * the shelf goes back up on the device at once and stays right after a restart — the invoice row
+   * itself is gone from the phone by then.
+   */
+  | { op: "invoice_delete"; args: { id: string; stock?: StockMovement[] } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   /** A cheque he took or wrote in a shop with no signal. */
@@ -207,7 +213,7 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   // background, retries it, and tells him when it has landed. Nothing here waits on the network.
   // A delete of an invoice is the one exception: the server can refuse it (it has returns), and he
   // must hear that before the invoice disappears from his screen.
-  if (uid && w.op !== "invoice_delete") {
+  if (uid) {
     writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
     return "queued";
