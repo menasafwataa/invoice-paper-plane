@@ -440,7 +440,13 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
     adjust = (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0);
   }
   if (its.length === 0) {
-    out.total = adjust;
+    // An invoice with no lines — one imported from the old program — has no line revenue and no cost
+    // to weigh against it. Counting only its discount and extras as profit reported a loss that
+    // never happened: its discount lowered the profit while its sales were never in it. It is
+    // counted as uncosted instead, so the report names it and leaves it out of the profit, and the
+    // invoice keeps its place in every total.
+    out.uncostedLines += 1;
+    out.uncostedSales += Number(inv.total);
     return out;
   }
   for (const it of its) {

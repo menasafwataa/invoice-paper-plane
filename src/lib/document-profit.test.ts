@@ -26,4 +26,19 @@ describe("documentProfit", () => {
     expect(p.total).toBe(-(500 - 250) + 50);
     expect(buildReport([sale, ret], [], [], "all").grossProfit).toBe(documentProfit(sale).total + p.total);
   });
+
+  it("an invoice with no lines is left out of the profit and counted, not charged for its discount", () => {
+    // Imported from the old program: a total and a discount, no lines to weigh a cost against.
+    const imported = inv({ invoice_items: [], subtotal: 1000, discount: 100, total: 900 });
+    const p = documentProfit(imported);
+    expect(p.total).toBe(0);
+    expect(p.uncostedLines).toBe(1);
+    expect(p.uncostedSales).toBe(900);
+    // The report keeps the sale and its discount in the totals, and adds nothing to the profit.
+    const r = buildReport([imported], [], [], "all");
+    expect(r.sales).toBe(900);
+    expect(r.discounts).toBe(100);
+    expect(r.grossProfit).toBe(0);
+    expect(r.uncostedSales).toBe(900);
+  });
 });
