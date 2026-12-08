@@ -509,10 +509,12 @@ describe("report windows", () => {
   });
   it("a custom window includes both ends and nothing outside", () => {
     const win = { from: "2026-12-01", to: "2026-12-10" };
-    expect(inRange("2026-12-01T00:00:00+02:00", "custom", new Date(), win)).toBe(true);
-    expect(inRange("2026-12-10T23:59:00+02:00", "custom", new Date(), win)).toBe(true);
-    expect(inRange("2026-11-30T23:00:00+02:00", "custom", new Date(), win)).toBe(false);
-    expect(inRange("2026-12-11T00:00:00+02:00", "custom", new Date(), win)).toBe(false);
+    // Built from local calendar days, so the rule is checked the same way wherever the tests run.
+    const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m, d, h, min, 0, 0).toISOString();
+    expect(inRange(at(2026, 11, 1), "custom", new Date(), win)).toBe(true);
+    expect(inRange(at(2026, 11, 10, 23, 59), "custom", new Date(), win)).toBe(true);
+    expect(inRange(at(2026, 10, 30, 23, 0), "custom", new Date(), win)).toBe(false);
+    expect(inRange(at(2026, 11, 11), "custom", new Date(), win)).toBe(false);
   });
 });
 
