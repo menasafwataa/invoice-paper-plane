@@ -424,7 +424,7 @@ function SettingsPage() {
         setCurrentPin("");
         setNewPin("");
         setNewPin2("");
-        toast.success(t("اتحفظت على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+        toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
         return;
       }
       try {
@@ -433,7 +433,7 @@ function SettingsPage() {
       } catch (e) {
         if (!isNetworkFailure(e)) throw e;
         queueSettings(user.id, patch);
-        toast.success(t("اتحفظت على الجهاز — هتتبعت لوحدها أول ما النت يرجع"));
+        toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
         return;
       }
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");

@@ -90,7 +90,7 @@ function Inventory() {
     setCounts({});
     setStocktake(false);
     if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
-    else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) — هيتحدّث أول ما النت يرجع", { n: String(changes.length) }));
+    else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();

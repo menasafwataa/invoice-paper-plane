@@ -107,7 +107,7 @@ function WarehousesPage() {
       void qc.invalidateQueries({ queryKey: ["warehouses"] }).catch(() => undefined);
       setAddOpen(false);
       setWhName("");
-      toast.success(outcome === "queued" ? t("اتحفظ المخزن على الجهاز — هيتضاف أول ما النت يرجع") : t("تم إنشاء المخزن"));
+      toast.success(outcome === "queued" ? t("اتحفظ المخزن على الجهاز وبيتضاف لوحده") : t("تم إنشاء المخزن"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
     } finally {

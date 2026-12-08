@@ -1789,7 +1789,7 @@ function NewInvoice() {
         await qc.invalidateQueries({ queryKey: ["quotations"] });
         toast.success(
           quoteOutcome === "queued"
-            ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع")
+            ? t("اتحفظ على الجهاز وبيتبعت لوحده")
             : quote
               ? t("تم تعديل عرض السعر")
               : t("تم حفظ عرض السعر"),

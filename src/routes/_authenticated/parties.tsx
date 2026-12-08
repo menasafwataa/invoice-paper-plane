@@ -26,7 +26,9 @@ import {
   teamQuery,
   upsertParty,
 } from "@/lib/data";
-import { writeOrQueue } from "@/lib/write-queue";
+import { readWrites, writeOrQueue } from "@/lib/write-queue";
+import { currentUserId } from "@/lib/session";
+import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balancesFromCopy, balancesTrusted, displayedBalance,
   dayKey,
@@ -165,6 +167,17 @@ function PartiesPage() {
       toast.error(t("اكتب الاسم"));
       return;
     }
+    // Known on the device (the saved list and what still waits to be sent): refuse a duplicate here.
+    {
+      const uid = await currentUserId();
+      const waiting = uid
+        ? readWrites(uid).flatMap((w) => (w.op === "party" && w.args.kind === kind && w.args.id !== (editing?.id ?? null) ? [{ id: w.qid, name: String((w.args.payload as { name?: string }).name ?? "") }] : []))
+        : [];
+      if (nameTaken([...parties, ...waiting], form.name, editing?.id)) {
+        toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
+        return;
+      }
+    }
     setSaving(true);
     try {
       // A rep cannot set the opening balance or credit limit: leave them out so a save never overwrites them.
@@ -203,7 +216,7 @@ function PartiesPage() {
       }
       if (outcome === "queued") {
         setOpen(false);
-        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
         interstitialAtBreak();
         return;
       }
@@ -232,7 +245,7 @@ function PartiesPage() {
       const outcome = await writeOrQueue({ op: "party_delete", args: { kind, id: p.id } });
       if (outcome === "queued") {
         qc.setQueryData<Party[]>([kind], (old) => (old ?? []).filter((x) => x.id !== p.id));
-        toast.success(t("هيتحذف أول ما النت يرجع"));
+        toast.success(t("اتحذف على الجهاز وبيتبعت لوحده"));
         return;
       }
       await qc.invalidateQueries({ queryKey: [kind] });

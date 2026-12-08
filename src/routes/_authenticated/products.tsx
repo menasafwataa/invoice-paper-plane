@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { dayKey } from "@/lib/accounting";
@@ -143,6 +144,11 @@ function ProductsPage() {
       toast.error(t("اكتب اسم الصنف"));
       return;
     }
+    // Known on the device: refuse it here, before anything is written, not later from the queue.
+    if (nameTaken(products, form.name, editing?.id)) {
+      toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
+      return;
+    }
     setSaving(true);
     const payload = {
       name: form.name.trim(),
@@ -164,7 +170,7 @@ function ProductsPage() {
         const uid = await currentUserId();
         if (uid && replaceQueuedProduct(uid, editing.id, payload)) {
           setOpen(false);
-          toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+          toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
           interstitialAtBreak();
           return;
         }
@@ -172,7 +178,7 @@ function ProductsPage() {
       const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload } });
       if (outcome === "queued") {
         setOpen(false);
-        toast.success(t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع"));
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
         interstitialAtBreak();
         return;
       }
@@ -221,7 +227,7 @@ function ProductsPage() {
       const outcome = await writeOrQueue({ op: "product_delete", args: { id: p.id } });
       if (outcome === "queued") {
         qc.setQueryData<Product[]>(["products"], (old) => (old ?? []).filter((x) => x.id !== p.id));
-        toast.success(t("هيتحذف أول ما النت يرجع"));
+        toast.success(t("اتحذف على الجهاز وبيتبعت لوحده"));
         return;
       }
       await qc.invalidateQueries({ queryKey: ["products"] });
@@ -248,7 +254,7 @@ function ProductsPage() {
         args: { id: p.id, stoppedAt: stopping ? new Date().toISOString() : null, name: p.name },
       });
       if (outcome === "queued") {
-        toast.success(stopping ? t("اتوقف على الجهاز — هيتبعت أول ما النت يرجع") : t("هيرجع للبيع أول ما النت يرجع"));
+        toast.success(stopping ? t("اتوقف على الجهاز وبيتبعت لوحده") : t("رجع للبيع على الجهاز وبيتبعت لوحده"));
         return;
       }
       await qc.invalidateQueries({ queryKey: ["products"] });

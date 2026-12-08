@@ -236,7 +236,7 @@ function Statement() {
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
       await qc.invalidateQueries({ queryKey: ["payments"] });
       refreshAfterMoneyChange(qc);
-      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حذف السند"));
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
     }
@@ -293,7 +293,7 @@ function Statement() {
       await qc.invalidateQueries({ queryKey: ["payments"] });
       refreshAfterMoneyChange(qc);
       closeDialog();
-      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم تعديل السند"));
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم تعديل السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
     } finally {
@@ -331,7 +331,7 @@ function Statement() {
       setPayOpen(false);
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
-      toast.success(queued ? t("اتحفظ على الجهاز — هيتبعت لوحده أول ما النت يرجع") : t("تم حفظ السند"));
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حفظ السند"));
       interstitialAtBreak();
     } catch {
       toast.error(t("تعذر حفظ السند"));
