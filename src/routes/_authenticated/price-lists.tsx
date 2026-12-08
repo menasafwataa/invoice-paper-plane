@@ -13,7 +13,7 @@ import {
   setDefaultPriceList,
   setListPrice,
 } from "@/lib/data";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, parseNumber } from "@/lib/format";
 import { isStopped, type PriceList } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -144,8 +144,13 @@ function PriceListsPage() {
   };
 
   const setPrice = async (listId: string, productId: string, value: string) => {
-    const price = Number(value.replace(/,/g, ""));
-    if (!Number.isFinite(price) || price < 0) return;
+    // Arabic digits and «١٢٫٥» read the way they do everywhere else: Number() turned them into NaN
+    // (nothing saved, no word said) and read a comma decimal «12,5» as 125.
+    const price = parseNumber(value);
+    if (!/[0-9٠-٩۰-۹]/.test(value) || !Number.isFinite(price) || price < 0) {
+      toast.error(t("السعر مش مفهوم — اكتب رقم صحيح"));
+      return;
+    }
     try {
       await setListPrice(listId, productId, price);
       await refresh();

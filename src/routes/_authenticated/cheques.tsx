@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { chequesQuery, collectCheque, deleteCheque, editCheque, partiesQuery, returnCheque, saveCheque, settingsQuery } from "@/lib/data";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, parseNumber } from "@/lib/format";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -167,7 +167,7 @@ function ChequesLoaded() {
   const failure = (error: unknown, fallback: string) => toast.error(errorHint(error) || fallback, { duration: 8000 });
 
   const save = async () => {
-    const amount = Number(form.amount.replace(/,/g, ""));
+    const amount = parseNumber(form.amount);
     const missing = !form.customer_id ? t("اختار العميل") : !(amount > 0) ? t("اكتب مبلغ صحيح") : !form.due_date ? t("اختار تاريخ الاستحقاق") : null;
     if (missing) {
       toast.error(missing);
