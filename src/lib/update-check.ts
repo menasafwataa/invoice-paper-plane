@@ -81,26 +81,38 @@ export function dismissUpdate(build: string): void {
 
 const INSTALL_KEY = "update-install-started:session";
 
+/** What was true of the installed copy when the download went to Android's installer. */
+export interface InstallAttempt {
+  build: string;
+  /** PackageInfo.lastUpdateTime of the copy on the phone at the moment of the hand-off. */
+  installedAt: number;
+}
+
 /**
  * Remembered when a download has been handed to Android's installer.
  *
- * A successful install replaces the app, and Android kills the process running this code with it. So
- * a note that is still here the next time the app is looked at means the install did not happen: the
- * sheet was cancelled, or Android refused the file. The screen says which, once, instead of asking
- * again and again for an update that cannot go in.
+ * The baseline is the installed copy's own lastUpdateTime, because that is the one fact Android will
+ * give back afterwards. Nothing here is inferred from the app still running: an install that landed
+ * while this process survived would otherwise be reported as a failed one.
  */
-export function noteInstallStarted(build: string): void {
+export function noteInstallStarted(build: string, installedAt: number): void {
   try {
-    sessionStorage.setItem(INSTALL_KEY, build);
+    sessionStorage.setItem(INSTALL_KEY, JSON.stringify({ build, installedAt }));
   } catch {
-    /* nothing to do: the next screen is only a courtesy */
+    /* nothing to remember: the screen that follows is only a courtesy */
   }
 }
 
-/** The install the phone was handed and did not take, or null. Read once and then forgotten. */
-export function unfinishedInstall(): string | null {
+/** The install the phone was handed and has not accounted for, or null. */
+export function unfinishedInstall(): InstallAttempt | null {
   try {
-    return sessionStorage.getItem(INSTALL_KEY);
+    const raw = sessionStorage.getItem(INSTALL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<InstallAttempt> | null;
+    if (!parsed || typeof parsed.build !== "string" || typeof parsed.installedAt !== "number") {
+      return null;
+    }
+    return { build: parsed.build, installedAt: parsed.installedAt };
   } catch {
     return null;
   }
@@ -112,6 +124,24 @@ export function clearInstallStarted(): void {
   } catch {
     /* nothing to forget */
   }
+}
+
+/**
+ * What the install attempt came to, from the copy Android actually has.
+ *
+ * A later lastUpdateTime means the copy was replaced, so the update did land, and the screen stays
+ * quiet. The same value means it did not. Anything unreadable is "unknown", answered with silence: a
+ * screen that tells a man with live invoices on his phone to start over must never be a guess, and it
+ * must never name a cause it has not read.
+ */
+export function installOutcome(
+  attempt: InstallAttempt | null,
+  now: { lastUpdateTime?: number } | null | undefined,
+): "installed" | "notinstalled" | "unknown" {
+  if (!attempt) return "unknown";
+  const at = now?.lastUpdateTime;
+  if (typeof at !== "number") return "unknown";
+  return at !== attempt.installedAt ? "installed" : "notinstalled";
 }
 
 /**

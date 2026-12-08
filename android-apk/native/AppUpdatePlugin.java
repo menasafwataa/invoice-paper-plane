@@ -121,6 +121,29 @@ public class AppUpdatePlugin extends Plugin {
     }
 
     /**
+     * The copy Android has installed right now: its lastUpdateTime and version code.
+     *
+     * lastUpdateTime is the only fact Android gives an app about an install it handed over. Reading it
+     * before the hand-off and again afterwards says whether the copy was replaced, which is a fact,
+     * unlike guessing from the app still running.
+     */
+    @PluginMethod
+    public void installedAt(PluginCall call) {
+        try {
+            PackageInfo info = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0);
+            JSObject out = new JSObject();
+            out.put("lastUpdateTime", info.lastUpdateTime);
+            out.put("versionCode", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode()
+                    : info.versionCode);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("cannot read the installed copy: " + e.getMessage());
+        }
+    }
+
+    /**
      * This app's own page in Settings, which is where a copy signed with another key is removed before
      * the new one is installed from a file.
      */

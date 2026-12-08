@@ -58,7 +58,8 @@ export type UpdateMethod =
   | "installerSource"
   | "openInstallSettings"
   | "openStorePage"
-  | "openAppSettings";
+  | "openAppSettings"
+  | "installedAt";
 
 export async function updateNative<T = void>(
   method: UpdateMethod,

@@ -8,6 +8,7 @@ import {
   checkWebBuild,
   clearInstallStarted,
   dismissUpdate,
+  installOutcome,
   installRefusal,
   noteInstallStarted,
   unfinishedInstall,
@@ -92,8 +93,14 @@ export function safeToReload(
  * There is one update Android will not take at all: a build signed with a different key from the copy
  * on the phone. Every copy out there today was signed with one key, and a release signed with another
  * cannot be installed over it — not by any app, not with any permission. That case gets its own screen,
- * once, with the two things that actually fix it (a backup, then one uninstall and a fresh install)
- * instead of a tap that ends in "لم يتم تثبيت التطبيق" or a notice that never goes away.
+ * once, with the two things that actually fix it (a backup, then one uninstall and a fresh install),
+ * and it is only shown when the plugin has read both certificates and they really differ.
+ *
+ * An install that simply did not happen is a different thing and gets a different screen: no reason
+ * named, no uninstall, no backup lecture. Android tells the app nothing about what went wrong when the
+ * file goes through its own installer, so that screen asks for the message Android showed and offers
+ * the update again. Telling a man with live invoices to delete his app on a guess would be the worst
+ * thing this screen could do.
  *
  * "لاحقاً" is remembered for this session only (sessionStorage), so the next launch asks again: a
  * phone that is a version behind should keep hearing it until it updates.
@@ -178,15 +185,29 @@ export function UpdatePrompt() {
   // sheet was cancelled, or Android refused the file. That is said once, here, rather than the same
   // tap being offered again for an update that cannot go in.
   useEffect(() => {
+    let alive = true;
     const resume = () => {
       if (document.visibilityState !== "visible") return;
-      if (!unfinishedInstall()) return;
-      clearInstallStarted();
-      setBlocked("notinstalled");
+      const attempt = unfinishedInstall();
+      if (!attempt) return;
+      void updateNative<{ lastUpdateTime?: number }>("installedAt")
+        .catch(() => null)
+        .then((now) => {
+          if (!alive) return;
+          const verdict = installOutcome(attempt, now);
+          // Unreadable is not a reason to tell him anything: silence, and the update is offered again
+          // the next time the app looks.
+          if (verdict === "unknown") return;
+          clearInstallStarted();
+          if (verdict === "notinstalled") setBlocked("notinstalled");
+        });
     };
     document.addEventListener("visibilitychange", resume);
     resume();
-    return () => document.removeEventListener("visibilitychange", resume);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, []);
 
   // Where this copy came from decides what the button does, so it is asked before the button is drawn.
@@ -231,92 +252,6 @@ export function UpdatePrompt() {
     void navigate({ to: "/backup" });
   };
 
-  if (blocked) {
-    const signature = blocked === "signature";
-    return (
-      <Dialog open>
-        <DialogContent
-          dir="rtl"
-          onInteractOutside={(event) => event.preventDefault()}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          className="w-[calc(100%-2rem)] max-w-[23.5rem] gap-4 rounded-2xl border-0 p-5 shadow-xl [&>button]:hidden"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <DialogTitle className="pt-1 text-start text-lg font-extrabold leading-7">
-              {signature ? t("التحديث محتاج تثبيت من جديد") : t("التحديث ما اتركبش")}
-            </DialogTitle>
-            <button
-              type="button"
-              onClick={later}
-              aria-label={t("لاحقاً")}
-              className="-me-2 -mt-2 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-muted"
-            >
-              <X className="size-5" />
-            </button>
-          </div>
-
-          <DialogDescription className="text-start text-[15px] leading-7 text-muted-foreground text-pretty">
-            {signature
-              ? t(
-                  "النسخة الجديدة معمولة بمفتاح توقيع مختلف عن النسخة اللي على الموبايل، وأندرويد بيرفض يثبتها فوقها. الحل مرة واحدة بس: نزّل النسخة، احذف المندوب، وبعدين ثبّت النسخة الجديدة من ملف التنزيل.",
-                )
-              : t(
-                  "النسخة اتنزلت بس ما اتركبش على الموبايل. أندرويد بيرفض النسخة الجديدة لو معمولة بمفتاح توقيع مختلف عن اللي على الموبايل، والحل وقتها مرة واحدة بس: نزّل النسخة، احذف المندوب، وبعدين ثبّت النسخة الجديدة من ملف التنزيل.",
-                )}
-          </DialogDescription>
-
-          <div className="rounded-xl bg-warning px-3 py-2 text-start text-[13px] font-semibold leading-6 text-warning-foreground">
-            {downloaded
-              ? t(
-                  "النسخة اتنزلت. افتح إعدادات التطبيق واحذف المندوب، وبعدها افتح ملف النسخة من التنزيلات وثبّته.",
-                )
-              : t(
-                  "الحذف بيمسح بيانات المندوب من الموبايل. قبل ما تحذف، اعمل نسخة احتياطية، وبعد التثبيت ارجع لنفس الشاشة واسترجعها.",
-                )}
-          </div>
-
-          <div className="flex flex-col gap-2 pt-1">
-            {downloaded ? (
-              <button
-                type="button"
-                onClick={openAppSettings}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
-              >
-                <Settings className="size-5" />
-                {t("افتح إعدادات التطبيق")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={download}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
-              >
-                <Download className="size-5" />
-                {t("نزّل النسخة الجديدة")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={toBackup}
-              className="h-12 w-full rounded-xl border border-border bg-background text-base font-semibold text-foreground active:bg-muted"
-            >
-              {t("النسخ الاحتياطي")}
-            </button>
-            <button
-              type="button"
-              onClick={later}
-              className="h-12 w-full rounded-xl border border-border bg-background text-base font-semibold text-foreground active:bg-muted"
-            >
-              {t("لاحقاً")}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
   if (update.channel === "web") {
     // No button on purpose: the page updates itself. This line is only here for the case where the
     // reload has to wait for him, and it says so rather than asking him for anything.
@@ -338,6 +273,9 @@ export function UpdatePrompt() {
   const install = async () => {
     setBusy(true);
     setNeedsPermission(false);
+    // Read before the hand-off: this is the copy Android has now, and the one fact that will say
+    // afterwards whether it was replaced.
+    const before = await updateNative<{ lastUpdateTime?: number }>("installedAt").catch(() => null);
     try {
       const answer = await updateNative<{
         started?: boolean;
@@ -355,8 +293,10 @@ export function UpdatePrompt() {
         return;
       }
       // The installer has the file. Nothing is dismissed here: if this screen is still on the phone
-      // afterwards, the install did not happen, and the next look says so.
-      noteInstallStarted(update.build);
+      // afterwards and the installed copy has not changed, the install did not happen.
+      if (typeof before?.lastUpdateTime === "number") {
+        noteInstallStarted(update.build, before.lastUpdateTime);
+      }
     } catch {
       // The installer could not be reached: the download page still works, so he is not left stuck.
       openExternal(update.url);
@@ -396,6 +336,106 @@ export function UpdatePrompt() {
       : atStore
         ? t("افتح المتجر")
         : t("حدّث دلوقتي");
+
+  if (blocked) {
+    const signature = blocked === "signature";
+    return (
+      <Dialog open>
+        <DialogContent
+          dir="rtl"
+          onInteractOutside={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="w-[calc(100%-2rem)] max-w-[23.5rem] gap-4 rounded-2xl border-0 p-5 shadow-xl [&>button]:hidden"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <DialogTitle className="pt-1 text-start text-lg font-extrabold leading-7">
+              {signature ? t("التحديث محتاج تثبيت من جديد") : t("التحديث ما اتركبش")}
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={later}
+              aria-label={t("لاحقاً")}
+              className="-me-2 -mt-2 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-muted"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+
+          <DialogDescription className="text-start text-[15px] leading-7 text-muted-foreground text-pretty">
+            {signature
+              ? t(
+                  "النسخة الجديدة معمولة بمفتاح توقيع مختلف عن النسخة اللي على الموبايل، وأندرويد بيرفض يثبتها فوقها. الحل مرة واحدة بس: نزّل النسخة، احذف المندوب، وبعدين ثبّت النسخة الجديدة من ملف التنزيل.",
+                )
+              : t(
+                  "النسخة اتنزلت، بس أندرويد ما كمّلش التثبيت. مفيش حاجة اتمسحت، وبياناتك زي ما هي. جرّب تحديث تاني، ولو وقف تاني، شوف الرسالة اللي أندرويد بيعرضها وقولها لنا.",
+                )}
+          </DialogDescription>
+
+          {signature && (
+            <div className="rounded-xl bg-warning px-3 py-2 text-start text-[13px] font-semibold leading-6 text-warning-foreground">
+              {downloaded
+                ? t(
+                    "النسخة اتنزلت. افتح إعدادات التطبيق واحذف المندوب، وبعدها افتح ملف النسخة من التنزيلات وثبّته.",
+                  )
+                : t(
+                    "الحذف بيمسح بيانات المندوب من الموبايل. قبل ما تحذف، اعمل نسخة احتياطية، وبعد التثبيت ارجع لنفس الشاشة واسترجعها.",
+                  )}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2 pt-1">
+            {!signature ? (
+              <button
+                type="button"
+                onClick={() => void install()}
+                disabled={busy}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90 disabled:opacity-70"
+              >
+                <Download className="size-5" />
+                {busy ? t("بيتنزل…") : t("جرّب تحديث تاني")}
+              </button>
+            ) : downloaded ? (
+              <button
+                type="button"
+                onClick={openAppSettings}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
+              >
+                <Settings className="size-5" />
+                {t("افتح إعدادات التطبيق")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={download}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-bold text-primary-foreground active:opacity-90"
+              >
+                <Download className="size-5" />
+                {t("نزّل النسخة الجديدة")}
+              </button>
+            )}
+            {signature && (
+              <button
+                type="button"
+                onClick={toBackup}
+                className="h-12 w-full rounded-xl border border-border bg-background text-base font-semibold text-foreground active:bg-muted"
+              >
+                {t("النسخ الاحتياطي")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={later}
+              className="h-12 w-full rounded-xl border border-border bg-background text-base font-semibold text-foreground active:bg-muted"
+            >
+              {t("لاحقاً")}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open>
