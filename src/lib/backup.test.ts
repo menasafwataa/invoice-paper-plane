@@ -178,7 +178,7 @@ describe("backup in the app", () => {
     expect(rpcs[0]!.fn).toBe("restore_backup_preview");
     expect((rpcs[0]!.args["p_data"] as { products: unknown[] }).products).toEqual([{ id: "p1" }]);
     // The full restore says what went in and what it skipped (a colliding invoice number).
-    const back = await restoreBackup({ products: [] });
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
     expect(back.restored).toBe(7);
     expect(back.skipped).toEqual({ invoices: 1 });
     expect(rpcs[1]!.fn).toBe("restore_backup_v2");
@@ -188,7 +188,7 @@ describe("backup in the app", () => {
 
   it("still restores through the old function when the migration has not been run", async () => {
     v2Missing = true;
-    const back = await restoreBackup({ products: [] });
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
     expect(back.restored).toBe(5);
     expect(back.skipped).toEqual({});
     expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2", "restore_backup", "restore_extra"]);
@@ -226,5 +226,20 @@ describe("restore failure reason and duplicate names", () => {
     expect((data["customers"] as unknown[]).length).toBe(2);
     expect((data["invoices"] as Array<{ party_id: string }>)[0]!.party_id).toBe("c1");
     expect((data["invoices"] as Array<{ party_id: string }>)[1]!.party_id).toBe("c3");
+  });
+});
+
+describe("restore in steps", () => {
+  it("cuts a big file into calls that depend on each other in order", async () => {
+    const { restoreSteps } = await import("./backup");
+    const inv = Array.from({ length: 1200 }, (_, i) => ({ id: `i${i}` }));
+    const steps = restoreSteps({ products: [{ id: "p" }], customers: [{ id: "c" }], invoices: inv, invoice_items: [{ id: "x" }], warehouses: [{ id: "w" }] });
+    const labels = steps.map((s) => s.label);
+    expect(labels[0]).toContain("المخازن");
+    expect(labels.filter((l) => l.startsWith("الفواتير"))).toHaveLength(3);
+    expect(labels.findIndex((l) => l.startsWith("الأصناف"))).toBeLessThan(labels.findIndex((l) => l.startsWith("العملاء")));
+    expect(labels.findIndex((l) => l.startsWith("العملاء"))).toBeLessThan(labels.findIndex((l) => l.startsWith("الفواتير")));
+    expect(labels.findIndex((l) => l.startsWith("الفواتير"))).toBeLessThan(labels.findIndex((l) => l.startsWith("بنود")));
+    expect(steps.filter((s) => s.owns.includes("invoices")).every((s) => (s.payload["invoices"] as unknown[]).length <= 500)).toBe(true);
   });
 });

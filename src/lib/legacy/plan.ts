@@ -242,7 +242,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     }
 
     const row: PlannedParty = {
-      id: legacyUuid(`party:${p.ref}`),
+      id: legacyUuid(`${companyId}|party:${p.ref}`),
       user_id: userId,
       company_id: companyId,
       name: p.name,
@@ -295,7 +295,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       return;
     }
     const row: PlannedProduct = {
-      id: legacyUuid(`product:${ref}`),
+      id: legacyUuid(`${companyId}|product:${ref}`),
       user_id: userId,
       company_id: companyId,
       name,
@@ -346,7 +346,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const partyName = party?.name ?? inv.partyName ?? null;
     const net = round2(inv.subtotal - inv.discount);
     const paidOnInvoice = inv.kind === "cash" ? net : Math.min(Math.max(round2(inv.paid), 0), net);
-    const id = legacyUuid(`invoice:${inv.ref}`);
+    const id = legacyUuid(`${companyId}|invoice:${inv.ref}`);
     const createdAt = new Date(inv.dateMs).toISOString();
     invoices.push({
       id,
@@ -378,7 +378,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
 
     for (const l of linesByInvoice.get(inv.ref) ?? []) {
       items.push({
-        id: legacyUuid(`line:${l.ref}`),
+        id: legacyUuid(`${companyId}|line:${l.ref}`),
         user_id: userId,
         company_id: companyId,
         created_by: userId,
@@ -404,7 +404,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const over = round2(inv.paid - net);
     if (inv.kind === "credit" && over > RECON_TOLERANCE && partyId && party) {
       payments.push({
-        id: legacyUuid(`overpay:${inv.ref}`),
+        id: legacyUuid(`${companyId}|overpay:${inv.ref}`),
         user_id: userId,
         company_id: companyId,
         created_by: userId,
@@ -432,7 +432,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       continue;
     }
     payments.push({
-      id: legacyUuid(`voucher:${v.ref}`),
+      id: legacyUuid(`${companyId}|voucher:${v.ref}`),
       user_id: userId,
       company_id: companyId,
       created_by: userId,
