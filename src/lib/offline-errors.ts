@@ -165,3 +165,23 @@ export function isThenable(e: unknown): boolean {
     typeof (e as { then?: unknown }).then === "function"
   );
 }
+
+/**
+ * Why a queued invoice did not go, in his words. A server refusal is a real answer and has to say
+ * what is wrong with this invoice; «راجعها وحاول لاحقاً» told him nothing he could act on.
+ */
+export function invoiceSendProblem(e: unknown): string {
+  const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
+  const known: [RegExp, string][] = [
+    [/invoice number is not in your reserved range|invalid invoice number/i, "رقم الفاتورة مش مقبول — هيتغير ويتحول لوحده"],
+    [/duplicate key/i, "الفاتورة متسجلة قبل كده"],
+    [/invalid paid amount/i, "المدفوع أكبر من إجمالي الفاتورة"],
+    [/invalid discount/i, "الخصم أكبر من إجمالي الفاتورة"],
+    [/quantity must be greater than zero/i, "بند بكمية صفر"],
+    [/invalid original invoice/i, "الفاتورة الأصلية للمرتجع مش صح"],
+    [/price cannot be negative/i, "سعر بالسالب"],
+    [/not a member|no company/i, "الحساب مش مربوط بشركة"],
+  ];
+  for (const [re, text] of known) if (re.test(raw)) return text;
+  return userFacingError(e);
+}

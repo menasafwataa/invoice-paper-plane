@@ -1,8 +1,7 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { isNetworkFailure, userFacingError } from "./offline-errors";
+import { invoiceSendProblem, isNetworkFailure } from "./offline-errors";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
-const note = (e: unknown): string | undefined => (isNetworkFailure(e) ? undefined : userFacingError(e));
 import type { NewInvoice } from "./data";
 
 /**
@@ -153,9 +152,39 @@ export interface FlushResult {
   sent: number;
   /** Edits to existing invoices that reached the server. */
   updated: number;
+  /** Refused by the server: a real answer about this invoice, kept with its reason. */
   failed: number;
+  /** Never reached the server (no connection, or an answer that never came): still queued, not a fault. */
+  waiting: number;
+  /** A device invoice number the server would not take was dropped, so the invoice goes again by itself. */
+  repaired: number;
   remaining: number;
 }
+
+/**
+ * A number the server will not accept on a sale that is otherwise fine. Dropping it costs a gap in
+ * the numbering (which he accepted) and saves the invoice; leaving it parks a real sale behind
+ * something he cannot see or fix.
+ */
+/** The entry with its error taken off, so the card stops saying something is wrong with it. */
+function clearedOfError(q: QueuedInvoice): QueuedInvoice {
+  const { lastError: _gone, ...rest } = q;
+  return { ...rest, attempts: q.attempts + 1 };
+}
+
+/** The entry without the device number it was given, so the server numbers it itself. */
+function withoutNumber(q: QueuedInvoice): QueuedInvoice {
+  const { number: _n, ...invoice } = q.invoice;
+  return { ...q, invoice: invoice as NewInvoice, attempts: q.attempts + 1 };
+}
+
+/**
+ * The server complaining about the number the device gave the invoice, in any wording it uses.
+ * The number is the app's idea, not his: a refused one is dropped and the invoice goes again by
+ * itself, instead of parking a real sale on a message he cannot do anything about.
+ */
+const numberRefused = (e: unknown): boolean =>
+  /invoice number|invalid number|number is not|رقم الفاتورة/i.test(String((e as { message?: string } | null)?.message ?? e ?? ""));
 
 /** Sends queued invoices oldest first. Stops at the first network failure; a rejected invoice is kept with its error. */
 export async function flushQueue(
@@ -169,6 +198,8 @@ export async function flushQueue(
   let sent = 0;
   let updated = 0;
   let failed = 0;
+  let waiting = 0;
+  let repaired = 0;
   for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     // An edit needs the invoice's server id and an update call. Without one it waits rather than
@@ -181,8 +212,16 @@ export async function flushQueue(
         write(userId, queue);
         updated++;
       } catch (e) {
+        // A lost connection is not a refusal: the edit stays queued and is tried again, with nothing
+        // on the card telling him his work is wrong.
+        if (isNetworkFailure(e)) {
+          waiting++;
+          queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
+          write(userId, queue);
+          break;
+        }
         failed++;
-        const why = note(e);
+        const why = invoiceSendProblem(e);
         queue = queue.map((q) => (q.localId === entry.localId ? ({ ...q, attempts: q.attempts + 1, lastError: why } as QueuedInvoice) : q));
         write(userId, queue);
         if (!isOnline()) break;
@@ -202,13 +241,29 @@ export async function flushQueue(
       write(userId, queue);
       sent++;
     } catch (e) {
+      // The connection, not the invoice. Nothing is wrong with the sale and nothing is shown as
+      // wrong: it stays queued and the next beat tries again.
+      if (isNetworkFailure(e)) {
+        waiting++;
+        queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
+        write(userId, queue);
+        break;
+      }
+      // A number the server refuses on an otherwise fine invoice: drop it and let the invoice go
+      // again with the server's own number, instead of parking a real sale forever.
+      if (numberRefused(e) && entry.invoice.number) {
+        repaired++;
+        queue = queue.map((q) => (q.localId === entry.localId ? withoutNumber(q) : q));
+        write(userId, queue);
+        continue;
+      }
       failed++;
-      queue = queue.map((q) => (q.localId === entry.localId ? { ...q, attempts: q.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : q));
+      queue = queue.map((q) => (q.localId === entry.localId ? { ...q, attempts: q.attempts + 1, lastError: invoiceSendProblem(e) } : q));
       write(userId, queue);
       if (!isOnline()) break;
     }
   }
-  return { sent, updated, failed, remaining: queue.length };
+  return { sent, updated, failed, waiting, repaired, remaining: queue.length };
 }
 
 export function removeQueued(userId: string, localId: string) {

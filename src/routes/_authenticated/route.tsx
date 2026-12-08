@@ -355,7 +355,19 @@ function AppLayout() {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
-        if (r.failed > 0) toast.error(t("تعذر إرسال {n} فاتورة — راجعها وحاول لاحقاً", { n: r.failed }));
+        // Three different things used to read as one failure. A number the server would not take is
+        // already repaired and on its way again; an invoice that never reached the server is not his
+        // mistake and says so; only a real refusal names what is wrong with that invoice.
+        if (r.repaired > 0) toast.success(t("{n} فاتورة رقمها اترفض — بتتبعت لوحدها برقم جديد", { n: r.repaired }));
+        if (r.waiting > 0) toast.info(t("{n} فاتورة مستنية النت — محفوظة على الجهاز وهتتبعت لوحدها", { n: r.waiting }));
+        if (r.failed > 0) {
+          const why = readQueue(user.id).find((q) => q.lastError)?.lastError;
+          toast.error(
+            why
+              ? t("تعذر إرسال {n} فاتورة — {why}", { n: r.failed, why })
+              : t("تعذر إرسال {n} فاتورة — السبب مش معروف، الفواتير محفوظة على الجهاز", { n: r.failed }),
+          );
+        }
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
         // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
         // when the save came back, and now that saves are queued it starts when the queue has sent it.
