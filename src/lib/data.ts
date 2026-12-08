@@ -2,6 +2,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { warmLogo } from "./share";
+import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import {
   FIGURE_WAIT_MS,
   isOfflineNow,
@@ -1255,6 +1256,41 @@ export const invoiceQuery = (id: string) =>
     },
   });
 
+/**
+ * The company's logo, the one every account prints.
+ *
+ * `available` says whether the database has the column yet: until the SQL for it is run the app keeps
+ * printing the account's own logo exactly as before, instead of asking for a column that is not there.
+ */
+async function companyLogoRow(): Promise<{ available: boolean; path: string | null }> {
+  try {
+    // fromAny: logo_path on companies is newer than the generated Database types.
+    const { data, error } = await fromAny("companies").select("logo_path").limit(1).maybeSingle();
+    if (error) return { available: false, path: null };
+    const path = (data as { logo_path?: string | null } | null)?.logo_path ?? null;
+    return { available: true, path: path || null };
+  } catch {
+    return { available: false, path: null };
+  }
+}
+
+/** Sets the company logo. Only the owner and a manager may: the row policy refuses everyone else. */
+export async function saveCompanyLogo(path: string | null): Promise<void> {
+  const { data: member, error: memberError } = await fromAny("company_members")
+    .select("company_id")
+    .limit(1)
+    .maybeSingle();
+  if (memberError) throw memberError;
+  const companyId = (member as { company_id?: string } | null)?.company_id;
+  if (companyId) {
+    const { error } = await fromAny("companies").update({ logo_path: path }).eq("id", companyId);
+    if (error) throw error;
+    return;
+  }
+  // No company (a one-man account): the logo stays on the account, which is where it printed from before.
+  await saveSettings({ logo_path: path });
+}
+
 export const settingsQuery = () =>
   queryOptions({
     queryKey: ["settings"],
@@ -1263,9 +1299,18 @@ export const settingsQuery = () =>
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;
         if (data) {
+          // The logo on a printed page is the company's, so a rep printing in the street gets it
+          // without setting anything up. The account's own value is only the fallback while the
+          // company has none — and the source it is carried over from, once.
+          const own = (data as AppSettings).logo_path ?? null;
+          const company = await companyLogoRow();
+          const logo = effectiveLogoPath(company.path, own);
+          if (company.available && shouldCarryOverLogo(company.path, own)) {
+            void saveCompanyLogo(own).catch(() => undefined);
+          }
           // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
-          void warmLogo((data as AppSettings).logo_path);
-          return data as AppSettings;
+          void warmLogo(logo);
+          return { ...(data as AppSettings), logo_path: logo };
         }
         const { data: created, error: insErr } = await supabase
           .from("app_settings")
