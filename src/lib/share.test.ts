@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml, voucherHtml } from "./share";
+import { describe, expect, it, vi } from "vitest";
+import { balanceSide, inventoryHtml, inventoryPagesHtml, invoiceHtml, invoiceText, quotationHtml, statementHtml, voucherHtml, warmLogo } from "./share";
 import type { AppSettings, Invoice, Payment, Quotation } from "./types";
 
 const settings = {
@@ -168,5 +168,36 @@ describe("voucher paper", () => {
     expect(html).toContain("2,500");
     expect(html).toContain("2,000");
     expect(html).toContain("TR-9");
+  });
+});
+
+describe("the logo on a thermal print", () => {
+  it("prints from the bytes kept on the phone, not from the network", async () => {
+    // A thermal receipt is a canvas capture: an image whose bytes the canvas cannot read is simply
+    // not on the paper. The logo is therefore inlined before the capture, from the kept copy.
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: "image/png" });
+    const fetchMock = vi.fn(async () => ({ ok: true, blob: async () => png }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const kept = { ...settings, logo_path: "company/kept-logo.png" } as AppSettings;
+    await warmLogo(kept.logo_path);
+
+    const html = invoiceHtml(invoice, invoice.invoice_items, kept, undefined, "thermal80");
+    expect(html).toContain('src="data:image/png;base64,');
+    expect(html).not.toContain("company/kept-logo.png");
+
+    // Once the bytes are on the phone, a second print asks the network for nothing.
+    await warmLogo(kept.logo_path);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("still puts the company name at the top when the logo cannot be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, blob: async () => new Blob([]) })));
+    const missing = { ...settings, logo_path: "company/missing.png", store_name: "شركة النور" } as AppSettings;
+    await warmLogo(missing.logo_path);
+    const html = invoiceHtml(invoice, invoice.invoice_items, missing, undefined, "thermal80");
+    expect(html).toContain("شركة النور");
+    vi.unstubAllGlobals();
   });
 });
