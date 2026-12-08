@@ -8,20 +8,34 @@ import { describe, expect, it } from "vitest";
  * a warehouse (imported invoices, invoices from before warehouses existed) left the two numbers
  * different, and each screen read a different one.
  *
- * These read the migration as text: the file is what ships to the SQL editor.
+ * These read the newest version as text: it is what ships to the SQL editor, and it has to run
+ * there with no signed-in user - the first version called my_company_id() while the function was
+ * being set up and died with «Failed to check user auth status».
  */
 const MIGRATIONS = resolve(process.cwd(), "supabase/migrations");
-const FILE = "20261208060000_one_stock_number.sql";
+const FILE = "20261208080000_one_stock_number_no_auth.sql";
 const SQL = readFileSync(resolve(MIGRATIONS, FILE), "utf8");
 
-describe("one stock number", () => {
-  it("is the newest word on the stock triggers", () => {
+describe("one stock number, runnable from the SQL editor", () => {
+  it("is the newest word on the stock functions and trigger", () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith(".sql"))
       .sort()
       .filter((f) => f > FILE)
-      .filter((f) => /_stock_total_follows_warehouses|reconcile_product_stock/.test(readFileSync(resolve(MIGRATIONS, f), "utf8")));
+      .filter((f) => /_stock_total_follows_warehouses|reconcile_product_stock|stock_drift/.test(readFileSync(resolve(MIGRATIONS, f), "utf8")));
     expect(later).toEqual([]);
+  });
+
+  it("never touches the session while the functions are being defined", () => {
+    // The declaration block is the part that runs before any check: no auth, no company lookup.
+    expect(SQL).toContain("cid uuid := p_company;");
+    expect(SQL).not.toContain("cid uuid := coalesce(p_company, public.my_company_id())");
+  });
+
+  it("works with no signed-in user, and stays inside the company for one", () => {
+    expect(SQL).toContain("if auth.uid() is null then");
+    expect(SQL).toContain("public.is_company_admin(cid)");
+    expect(SQL).toContain("select case when auth.uid() is null then p_company else public.my_company_id() end as cid");
   });
 
   it("puts the difference on the main warehouse and runs once", () => {
@@ -34,9 +48,5 @@ describe("one stock number", () => {
     const trigger = SQL.slice(SQL.indexOf("public._stock_total_follows_warehouses()"));
     expect(trigger).toContain("app.skip_stock_sync");
     expect(trigger).toContain("coalesce(qty, 0) <> total");
-  });
-
-  it("only touches stock for a company the caller runs", () => {
-    expect(SQL).toContain("public.is_company_admin(cid)");
   });
 });
