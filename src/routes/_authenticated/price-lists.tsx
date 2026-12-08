@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { writeOrQueue } from "@/lib/write-queue";
+import { usePriceListPricesWithPending, usePriceListsWithPending } from "@/lib/pending";
 import {
   deletePriceList,
   ensureDefaultPriceList,
@@ -11,8 +12,6 @@ import {
   priceListsQuery,
   productsQuery,
   savePriceList,
-  setDefaultPriceList,
-  setListPrice,
 } from "@/lib/data";
 import { formatMoney, parseNumber } from "@/lib/format";
 import { isStopped, type PriceList } from "@/lib/types";
@@ -47,8 +46,10 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
 
 function PriceListsPage() {
   const qc = useQueryClient();
-  const { data: lists } = useSuspenseQuery(priceListsQuery());
-  const { data: prices } = useSuspenseQuery(priceListPricesQuery());
+  // Including what was typed on the device and not sent yet: the screen never shows a price or a
+  // default list it has already replaced.
+  const lists = usePriceListsWithPending();
+  const prices = usePriceListPricesWithPending();
   const { data: products } = useSuspenseQuery(productsQuery());
   const [openList, setOpenList] = useState<PriceList | null>(null);
   const [editing, setEditing] = useState<PriceList | null>(null);
@@ -117,9 +118,12 @@ function PriceListsPage() {
   const makeDefault = async (list: PriceList) => {
     setBusy(true);
     try {
-      await setDefaultPriceList(list.id);
-      await refresh();
-      toast.success(t("«{n}» بقت القايمة الافتراضية", { n: list.name }));
+      const how = await writeOrQueue({ op: "price_list_default", args: { id: list.id } });
+      toast.success(
+        how === "queued"
+          ? t("«{n}» بقت الافتراضية على الموبايل — هتتبعت لوحدها", { n: list.name })
+          : t("«{n}» بقت القايمة الافتراضية", { n: list.name }),
+      );
     } catch (error) {
       toast.error(
         errorHint(error) || t("مقدرتش أظبط الافتراضية"),
@@ -153,8 +157,8 @@ function PriceListsPage() {
       return;
     }
     try {
-      await setListPrice(listId, productId, price);
-      await refresh();
+      // On the device first: a price typed in a shop must not wait on the signal.
+      await writeOrQueue({ op: "list_price", args: { listId, productId, price } });
     } catch (error) {
       toast.error(errorHint(error) || t("مقدرتش أحفظ السعر"));
     }
