@@ -61,7 +61,9 @@ export function applyPromotions(items: InvoiceItem[], promos: Promotion[], units
       }
       const pct = best.kind === "percent" ? Number(best.value) : Math.min(100, (Number(best.value) * base * 100) / gross);
       const total = lineTotalPct(qty, price, pct);
-      it = { ...it, discount: Math.round(pct * 100) / 100, total: lineTotalPct(qty, price, Math.round(pct * 100) / 100), promo_id: best.id, promo_name: best.name || promoLabel(best), promo_kind: best.kind, promo_discount: r2(gross - total) };
+      // Four decimals: an amount-off promotion is turned into a percentage, and two decimals let the line
+      // total drift by up to half a pound on a big line, so the invoice differed from «-value per unit».
+      it = { ...it, discount: Math.round(pct * 10000) / 10000, total: lineTotalPct(qty, price, Math.round(pct * 10000) / 10000), promo_id: best.id, promo_name: best.name || promoLabel(best), promo_kind: best.kind, promo_discount: r2(gross - total) };
       it.promo_discount = r2(gross - it.total);
     } else if (hadPromo) {
       // No longer qualifies (quantity dropped, offer ended): back to the plain price.
