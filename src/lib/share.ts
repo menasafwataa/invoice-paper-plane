@@ -199,6 +199,14 @@ export function balanceSide(amount: number, purchaseSide: boolean): string {
   return owedToShop ? t("(لنا)") : t("(علينا)");
 }
 
+/** The A4 sheet is read by the other party, like the old program's: «عليكم» is what they owe. */
+function sheetSide(amount: number, purchaseSide: boolean): string {
+  if (purchaseSide) return balanceSide(amount, purchaseSide);
+  const value = Number(amount) || 0;
+  if (Math.abs(value) < 0.004) return "";
+  return value > 0 ? t("(عليكم)") : t("(لكم)");
+}
+
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
   const items = invoice.invoice_items ?? [];
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
@@ -351,10 +359,13 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
-    row(t("إجمالي الفاتورة"), money(invoice.total)),
+    // A4 / PDF / share follow the old program's sheet, which Mena picked: previous account, the
+    // invoice, the two added up, paid, and the account now.
+    bal ? row(`${t("الحساب السابق")} ${sheetSide(previous, purchaseSide)}`, money(previous)) : "",
+    row(t("اجمالي الفاتورة"), money(invoice.total)),
+    bal ? row(t("الاجمالي"), money(previous + invoiceEffect)) : "",
     isReturn ? "" : row(t("المدفوع"), money(invoice.paid_amount)),
-    bal ? row(`${t("حساب سابق")} ${balanceSide(previous, purchaseSide)}`, money(previous)) : "",
-    row(bal ? `${t("الباقي")} ${balanceSide(bal.current, purchaseSide)}` : t("الباقي"), money(left), true),
+    row(bal ? `${t("الحساب الحالي")} ${sheetSide(bal.current, purchaseSide)}` : t("الباقي"), money(left), true),
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
     <table class="sheet"><thead><tr><td><div class="hd">

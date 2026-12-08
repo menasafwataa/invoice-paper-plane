@@ -88,7 +88,7 @@ describe("balance side labels", () => {
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
-    expect(html).toMatch(/الباقي[^<]*\(علينا\)/);
+    expect(html).toMatch(/الحساب الحالي[^<]*\(لكم\)/);
   });
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
@@ -205,7 +205,7 @@ describe("thermal invoice layout", () => {
   const credit = { ...invoice, invoice_type: "credit_sale", total: 2562, paid_amount: 2000 } as unknown as Invoice;
   it("prints the totals in Mena's order: total, paid, previous account, what is left", () => {
     const bal = { previous: 1200, effect: 562, remaining: 562, current: 1762 };
-    for (const paper of ["thermal58", "thermal80", "a4"] as const) {
+    for (const paper of ["thermal58", "thermal80"] as const) {
       const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, bal, paper);
       const at = (label: string) => html.search(new RegExp(`>${label}`));
       const order = [/[اإ]جمالي الفاتورة/, /المدفوع/, /حساب سابق/, /الباقي/].map((re) => html.search(re));
@@ -230,5 +230,18 @@ describe("thermal invoice layout", () => {
     expect(html).toContain('class="hdr"');
     expect(html).toContain("width:46px");
     expect(html).toContain('class="num');
+  });
+});
+
+describe("A4 sheet follows the old program", () => {
+  it("previous account, invoice, sum, paid, account now", () => {
+    const bal = { previous: 2791, effect: 2650, remaining: 2650, current: 5441 };
+    const inv = { ...invoice, total: 2650, subtotal: 2650, discount: 0, paid_amount: 0, invoice_type: "sale" } as unknown as Invoice;
+    const html = invoiceHtml(inv, inv.invoice_items ?? [], settings, bal, "a4");
+    const at = ["الحساب السابق (عليكم)", "اجمالي الفاتورة", "الاجمالي", "المدفوع", "الحساب الحالي (عليكم)"].map((l) => html.indexOf(l));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).toContain("5,441");
+    expect(html).toContain("2,791");
   });
 });
