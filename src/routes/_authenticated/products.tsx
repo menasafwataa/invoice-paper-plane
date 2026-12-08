@@ -3,7 +3,7 @@ import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, productsQuery, setProductCategories, teamQuery, upsertCategory, upsertProduct, type ProductCategory } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, deleteCategoryRow, productsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
@@ -26,7 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { nameTaken } from "@/lib/name-check";
-import { isPendingProduct, useProductsWithPending } from "@/lib/pending";
+import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { dayKey } from "@/lib/accounting";
 
@@ -96,7 +96,8 @@ function ProductsPage() {
   const costFill = useCostBackfill();
   const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
-  const { data: cats } = useSuspenseQuery(categoriesQuery());
+  // Including the categories made on the device and not sent yet.
+  const cats = useCategoriesWithPending();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const serverQty = new Map(serverProducts.map((x) => [x.id, Number(x.qty)]));
   const qc = useQueryClient();
@@ -304,11 +305,15 @@ function ProductsPage() {
   const addCat = async () => {
     const name = catName.trim();
     if (!name) return;
+    // Knowable on the device: a name already in the list is refused at the tap, before it is queued.
+    if (cats.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+      toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
+      return;
+    }
     try {
-      await upsertCategory(null, name);
+      const how = await writeOrQueue({ op: "category", args: { id: null, name } });
       setCatName("");
-      await qc.invalidateQueries({ queryKey: ["product_categories"] });
-      toast.success(t("تمت إضافة القسم"));
+      toast.success(how === "queued" ? t("القسم اتحفظ على الموبايل — هيتبعت لوحده") : t("تمت إضافة القسم"));
     } catch (e) {
       toast.error(
         e instanceof DuplicateNameError
@@ -323,10 +328,13 @@ function ProductsPage() {
   const renameCat = async (c: ProductCategory) => {
     const name = (renaming[c.id] ?? c.name).trim();
     if (!name || name === c.name) return;
+    if (cats.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) {
+      toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
+      return;
+    }
     try {
-      await upsertCategory(c.id, name);
-      await qc.invalidateQueries({ queryKey: ["product_categories"] });
-      toast.success(t("اتحفظ"));
+      const how = await writeOrQueue({ op: "category", args: { id: c.id, name } });
+      toast.success(how === "queued" ? t("الاسم اتحفظ على الموبايل — هيتبعت لوحده") : t("اتحفظ"));
     } catch (e) {
       toast.error(
         e instanceof DuplicateNameError
@@ -352,12 +360,11 @@ function ProductsPage() {
 
   const assignBulk = async (catId: string | null) => {
     try {
-      await setProductCategories(selected, catId);
-      await qc.invalidateQueries({ queryKey: ["products"] });
+      const how = await writeOrQueue({ op: "product_categories", args: { ids: selected, categoryId: catId } });
       setBulkOpen(false);
       setPicking(false);
       setSelected([]);
-      toast.success(t("اتحفظ القسم"));
+      toast.success(how === "queued" ? t("القسم اتحفظ على الموبايل — هيتبعت لوحده") : t("اتحفظ القسم"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
     }
