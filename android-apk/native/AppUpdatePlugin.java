@@ -309,18 +309,20 @@ public class AppUpdatePlugin extends Plugin {
                 out.close();
                 in.close();
             }
+            // A result from an earlier attempt must not answer this one.
+            storeResult(getContext(), -1, 0, "");
+            Intent status = new Intent(getContext(), InstallResultReceiver.class)
+                    .setAction(ACTION_INSTALL_STATUS)
+                    .putExtra(EXTRA_SESSION, sessionId);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pending = PendingIntent.getBroadcast(getContext(), sessionId, status, flags);
+            // Commit on the session, not on the installer: PackageInstaller.commit(int, IntentSender) is
+            // not in the public SDK, and that was the second compile error.
+            session.commit(pending.getIntentSender());
         } finally {
             session.close();
         }
-        // A result from an earlier attempt must not answer this one.
-        storeResult(getContext(), -1, 0, "");
-        Intent status = new Intent(getContext(), InstallResultReceiver.class)
-                .setAction(ACTION_INSTALL_STATUS)
-                .putExtra(EXTRA_SESSION, sessionId);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
-        PendingIntent pending = PendingIntent.getBroadcast(getContext(), sessionId, status, flags);
-        installer.commit(sessionId, pending.getIntentSender());
     }
 
     private void openInstaller(File apk) {
