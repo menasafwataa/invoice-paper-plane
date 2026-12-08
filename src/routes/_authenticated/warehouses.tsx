@@ -2,7 +2,8 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { SaveWaitError, withSaveDeadline } from "@/lib/save-errors";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty } from "@/lib/types";
@@ -57,6 +58,7 @@ function WarehousesPage() {
   const [whName, setWhName] = useState("");
   const [whMember, setWhMember] = useState("");
   const [toDelete, setToDelete] = useState<string | null>(null);
+  const attempt = useRef<{ sig: string; id: string } | null>(null);
   const [trOpen, setTrOpen] = useState(false);
   const [trFrom, setTrFrom] = useState("");
   const [trTo, setTrTo] = useState("");
@@ -120,14 +122,20 @@ function WarehousesPage() {
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
     setBusy(true);
     try {
-      await transferStock(trFrom, trTo, trProduct, v);
+      // One id per attempt: a retry of the same transfer reuses it, so an answer that was lost can
+      // never make the stock move twice. A different transfer gets its own id.
+      const sig = `${trFrom}|${trTo}|${trProduct}|${v}`;
+      if (attempt.current?.sig !== sig) attempt.current = { sig, id: crypto.randomUUID() };
+      await withSaveDeadline(transferStock(trFrom, trTo, trProduct, v, attempt.current.id));
+      attempt.current = null;
       await qc.invalidateQueries({ queryKey: ["product_stock"] });
       await qc.invalidateQueries({ queryKey: ["stock_transfers"] });
       setTrOpen(false);
       toast.success(t("تم التحويل"));
     } catch (e) {
       const msg = (e as Error)?.message || "";
-      if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
+      if (e instanceof SaveWaitError) toast.error(t("مفيش رد من السيرفر — اضغط تحويل تاني، مش هيتحوّل مرتين"));
+      else if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
       else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
       else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
       else toast.error(t("تعذر التحويل"));

@@ -1866,11 +1866,19 @@ export async function transferStock(
   toWarehouse: string,
   productId: string,
   qty: number,
+  requestId?: string,
 ) {
-  const { error } = await supabase.rpc(
-    "transfer_stock" as never,
-    { p_from: fromWarehouse, p_to: toWarehouse, p_product: productId, p_qty: qty } as never,
-  );
+  // With a request id the server does it once: the same id sent again (an answer that was lost, a
+  // second tap) is answered as done and moves nothing.
+  const { error } = requestId
+    ? await supabase.rpc(
+        "transfer_stock_once" as never,
+        { p_from: fromWarehouse, p_to: toWarehouse, p_product: productId, p_qty: qty, p_request: requestId } as never,
+      )
+    : await supabase.rpc(
+        "transfer_stock" as never,
+        { p_from: fromWarehouse, p_to: toWarehouse, p_product: productId, p_qty: qty } as never,
+      );
   if (error) throw error;
 }
 
