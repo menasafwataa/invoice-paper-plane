@@ -333,17 +333,20 @@ public class AppUpdatePlugin extends Plugin {
 
     private File download(String link) throws Exception {
         File dir = new File(getContext().getCacheDir(), "update");
+        // Nothing an earlier attempt left behind may be handed over as if it were this download.
+        clearDownloads(dir);
         if (!dir.exists() && !dir.mkdirs()) throw new Exception("cannot make the update folder");
-        File target = new File(dir, APK_NAME);
-        if (target.exists() && !target.delete()) throw new Exception("cannot replace the old download");
+        File target = new File(dir, APK_NAME + "." + System.currentTimeMillis() + ".apk");
 
-        HttpURLConnection connection = (HttpURLConnection) new URL(link).openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(60000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("Accept", "application/octet-stream");
+        HttpURLConnection connection = open(link, true);
         try {
             int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                // A host that does not like the cache-busting marker still gets the plain link.
+                connection.disconnect();
+                connection = open(link, false);
+                code = connection.getResponseCode();
+            }
             if (code != HttpURLConnection.HTTP_OK) throw new Exception("HTTP " + code);
             InputStream in = connection.getInputStream();
             FileOutputStream out = new FileOutputStream(target);
@@ -360,6 +363,40 @@ public class AppUpdatePlugin extends Plugin {
         }
         check(target);
         return target;
+    }
+
+    /**
+     * A connection that asks for the file itself, never a copy a cache kept from an earlier build.
+     *
+     * The download page's address never changes while the file behind it does, so a cached answer can
+     * be a build from before today — signed with a key this phone cannot take. The marker makes each
+     * attempt its own address, and the headers say the same thing to anything in between.
+     */
+    private HttpURLConnection open(String link, boolean fresh) throws Exception {
+        String address = link;
+        if (fresh) address = link + (link.contains("?") ? "&" : "?") + "fresh=" + System.currentTimeMillis();
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(60000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Accept", "application/octet-stream");
+        connection.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+        connection.setRequestProperty("Pragma", "no-cache");
+        return connection;
+    }
+
+    /** Every file an earlier attempt left in the update folder. */
+    private void clearDownloads(File dir) {
+        try {
+            File[] stale = dir.listFiles();
+            if (stale == null) return;
+            for (File file : stale) {
+                if (file.isFile()) file.delete();
+            }
+        } catch (Exception e) {
+            /* nothing to clean up, or nothing we may clean */
+        }
     }
 
     /**
@@ -418,10 +455,19 @@ public class AppUpdatePlugin extends Plugin {
         Signature[] signatures;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             SigningInfo signing = info.signingInfo;
-            if (signing == null) return null;
-            signatures = signing.hasMultipleSigners()
-                    ? signing.getApkContentsSigners()
-                    : signing.getSigningCertificateHistory();
+            if (signing == null) {
+                // A file signed the old way carries no signing block at all. Reading it through the
+                // older field is what keeps a stale, differently-signed download from slipping past
+                // the comparison as "cannot tell".
+                info = archive
+                        ? pm.getPackageArchiveInfo(pathOrPackage, PackageManager.GET_SIGNATURES)
+                        : pm.getPackageInfo(pathOrPackage, PackageManager.GET_SIGNATURES);
+                signatures = info == null ? null : info.signatures;
+            } else {
+                signatures = signing.hasMultipleSigners()
+                        ? signing.getApkContentsSigners()
+                        : signing.getSigningCertificateHistory();
+            }
         } else {
             signatures = info.signatures;
         }
@@ -440,11 +486,6 @@ public class AppUpdatePlugin extends Plugin {
 
     /** The download that cannot be installed is of no use to anyone; the screen offers the link instead. */
     private void discardDownload() {
-        try {
-            File target = new File(new File(getContext().getCacheDir(), "update"), APK_NAME);
-            if (target.exists()) target.delete();
-        } catch (Exception e) {
-            /* nothing to clean up, or nothing we may clean */
-        }
+        clearDownloads(new File(getContext().getCacheDir(), "update"));
     }
 }
