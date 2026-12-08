@@ -7,6 +7,7 @@ import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, p
 import { writeOrQueue } from "@/lib/write-queue";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { copyAsOf } from "@/lib/paper-balance";
 import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
@@ -221,40 +222,37 @@ function InvoiceDetail() {
    * says so, never with a number that might be days old.
    */
   const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice }> => {
-    if (bal && (invoice.party_id || !invoice.party_name?.trim())) return { bal, inv: invoice };
+    if (bal) return { bal, inv: invoice };
     const side = purchaseSide ? "supplier" : "customer";
-    if (isOnline()) {
-      try {
-        const [pays, cust, supp, invs] = await Promise.all([
-          qc.fetchQuery({ ...paymentsQuery(), staleTime: 0 }),
-          qc.fetchQuery({ ...partiesQuery("customers"), staleTime: 0 }),
-          qc.fetchQuery({ ...partiesQuery("suppliers"), staleTime: 0 }),
-          invoice.party_id ? qc.fetchQuery({ ...partyInvoicesQuery(invoice.party_id), staleTime: 0 }) : Promise.resolve([]),
-        ]);
-        // A named customer whose invoice was saved without his id (the name was typed, not picked)
-        // still has an account: find him by his exact name, only when exactly one has it.
-        let inv = invoice;
-        let invs2 = invs;
-        if (!invoice.party_id && invoice.party_name?.trim()) {
-          const nm = invoice.party_name.trim().toLowerCase();
-          const hits = (purchaseSide ? supp : cust).filter((x) => x.name.trim().toLowerCase() === nm);
-          if (hits.length === 1) {
-            inv = { ...invoice, party_id: hits[0]!.id };
-            invs2 = await qc.fetchQuery({ ...partyInvoicesQuery(hits[0]!.id), staleTime: 0 });
-          }
+    // Nothing is read from the server here: the paper is made from what is on the device, and says
+    // when that copy was saved. Only a party with nothing saved at all prints «الرصيد غير متاح».
+    const ready =
+      paymentsRead.data !== undefined &&
+      customersRead.data !== undefined &&
+      suppliersRead.data !== undefined &&
+      !partyInvoicesMissing &&
+      !["payments", "customers", "suppliers"].some((k) => isNotLoaded(k)) &&
+      (!invoice.party_id || partyInvoicesRead.data !== undefined);
+    if (ready && (invoice.party_id || invoice.party_name?.trim())) {
+      let inv = invoice;
+      let invs = partyInvoices;
+      if (!invoice.party_id) {
+        // Saved with a typed name and no id: only an exact, single match on the device is used.
+        const nm = invoice.party_name!.trim().toLowerCase();
+        const hits = (purchaseSide ? suppliers : customers).filter((x) => x.name.trim().toLowerCase() === nm);
+        if (hits.length === 1) {
+          inv = { ...invoice, party_id: hits[0]!.id };
+          invs = (qc.getQueryData(partyInvoicesQuery(hits[0]!.id).queryKey) as Invoice[] | undefined) ?? [];
         }
-        const keys = ["invoices", "payments", "customers", "suppliers"];
-        const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
-        if (!keys.some((k) => isNotLoaded(k) || fromCopy.has(k))) {
-          const p = (purchaseSide ? supp : cust).find((x) => x.id === invoice.party_id);
-          const p2 = inv.party_id === invoice.party_id ? p : (purchaseSide ? supp : cust).find((x) => x.id === inv.party_id);
-          return { bal: invoiceBalance(inv, Number(p2?.opening_balance) || 0, invs2, pays, side), inv };
-        }
-      } catch {
-        /* falls through to the notice below */
+      }
+      if (inv.party_id) {
+        const p = (purchaseSide ? suppliers : customers).find((x) => x.id === inv.party_id);
+        const b = invoiceBalance(inv, Number(p?.opening_balance) || 0, invs, payments, side);
+        const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
+        return { bal: asOf ? { ...b, asOf } : b, inv };
       }
     }
-    if (invoice.party_id || invoice.party_name?.trim()) toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الفاتورة هتطلع من غير حساب سابق"));
+    if (invoice.party_id || invoice.party_name?.trim()) toast.error(t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح»"));
     return { bal: undefined, inv: invoice };
   };
 

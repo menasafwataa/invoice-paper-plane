@@ -750,6 +750,8 @@ export interface InvoiceBalance {
   /** Unpaid part of this invoice alone (0 for returns). */
   remaining: number;
   current: number;
+  /** Set when the figures come from the copy on the device: when that copy was saved («HH:MM»). */
+  asOf?: string;
 }
 
 /** Party account as of an invoice: balance before it, its effect, and the balance right after it. */
