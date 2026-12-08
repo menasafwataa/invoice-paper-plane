@@ -762,8 +762,13 @@ export function linesCoverPeriod(mirrorFromIso: string | null, fromIso: string |
  * that case keeps the honest message. At his size this is roughly 20 MB on the device (measured on
  * a representative invoice: about 2.1 KB per invoice with four lines, 10,600 invoices), kept in
  * IndexedDB rather than the 5 MB localStorage fallback.
+ *
+ * Two years now: the reports he compares against are two years of his old program, so a report for
+ * «العام اللي فات» was the one he asked for and the copy did not hold. Doubling the window doubles
+ * the copy (about 40 MB at his size) and it is still IndexedDB; a first download on a weak
+ * connection that cannot finish falls back to 90, 30 or 7 days instead of saving nothing.
  */
-export const LINES_MIRROR_DAYS = 366;
+export const LINES_MIRROR_DAYS = 730;
 
 /**
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
