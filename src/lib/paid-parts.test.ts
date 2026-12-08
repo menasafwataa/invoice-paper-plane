@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePaidParts, partsTotal } from "./paid-parts";
+import { normalizePaidParts, paidPartsGap, partsTotal } from "./paid-parts";
 
 describe("how an invoice's paid amount is split", () => {
   it("keeps every method with its own amount", () => {
@@ -37,5 +37,24 @@ describe("how an invoice's paid amount is split", () => {
   it("sums to the same figure however the parts are arranged", () => {
     const a = normalizePaidParts([{ amount: 333.33, method: "نقدي" }, { amount: 166.67, method: "شيك" }], 500);
     expect(partsTotal(a)).toBe(500);
+  });
+});
+
+describe("paidPartsGap", () => {
+  it("is zero when the parts describe exactly the paid amount", () => {
+    expect(paidPartsGap([{ amount: 400 }, { amount: 300 }], 700)).toBe(0);
+    expect(paidPartsGap([], 0)).toBe(0);
+  });
+
+  it("says how much more the parts hold than the invoice says was paid", () => {
+    expect(paidPartsGap([{ amount: 700 }], 400)).toBe(300);
+  });
+
+  it("says how much of the paid amount has no part behind it", () => {
+    expect(paidPartsGap([{ amount: 100 }], 400)).toBe(-300);
+  });
+
+  it("keeps half pounds exact instead of drifting in floating point", () => {
+    expect(paidPartsGap([{ amount: 12.5 }, { amount: 0.1 }], 12.6)).toBe(0);
   });
 });

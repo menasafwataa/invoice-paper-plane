@@ -12,6 +12,17 @@ export const partsTotal = (parts: Array<{ amount: number }> | null | undefined):
   Math.round((parts ?? []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0) * 100) / 100;
 
 /**
+ * How far the parts are from the paid amount they describe: zero when they agree, positive when the
+ * parts add up to more money than the invoice says was paid, negative when less. The screen says it
+ * out loud, because a part that changes nothing on screen is the kind of quiet wrongness he cannot
+ * see for himself.
+ */
+export const paidPartsGap = (
+  parts: Array<{ amount: number }> | null | undefined,
+  paid: number,
+): number => Math.round((partsTotal(parts) - (Number(paid) || 0)) * 100) / 100;
+
+/**
  * The breakdown to store on an invoice.
  *
  * Empty rows are dropped and a paid amount of zero has no parts at all. When nothing was split, the
