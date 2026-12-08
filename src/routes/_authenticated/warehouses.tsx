@@ -2,13 +2,12 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
-import { SaveWaitError, withSaveDeadline } from "@/lib/save-errors";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty } from "@/lib/types";
-import { productsQuery, removeWarehouse, stockQuery, teamQuery, transferStock, transfersQuery, warehousesQuery } from "@/lib/data";
-import { useWarehousesWithPending } from "@/lib/pending";
+import { productsQuery, removeWarehouse, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
+import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
@@ -45,8 +44,11 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
 function WarehousesPage() {
   // A warehouse made with no signal is in the list, and in every picker, at once.
   const warehouses = useWarehousesWithPending();
-  const { data: stock } = useSuspenseQuery(stockQuery());
-  const { data: transfers } = useSuspenseQuery(transfersQuery());
+  // Quantities with the transfers still on the device already applied: the shelf on screen is the
+  // shelf the server will have once the queue lands.
+  const stock = useStockWithPending();
+  // The log includes the transfers still on the device, marked, because their quantities already moved.
+  const transfers = useTransfersWithPending();
   const warehousesMissing = useNotLoaded("warehouses");
   const stockMissing = useNotLoaded("product_stock");
   const transfersMissing = useNotLoaded("stock_transfers");
@@ -58,7 +60,6 @@ function WarehousesPage() {
   const [whName, setWhName] = useState("");
   const [whMember, setWhMember] = useState("");
   const [toDelete, setToDelete] = useState<string | null>(null);
-  const attempt = useRef<{ sig: string; id: string } | null>(null);
   const [trOpen, setTrOpen] = useState(false);
   const [trFrom, setTrFrom] = useState("");
   const [trTo, setTrTo] = useState("");
@@ -120,22 +121,26 @@ function WarehousesPage() {
   const doTransfer = async () => {
     const v = trQty;
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
+    if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
+    // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
+    // before this one. A move larger than what is there is refused here, before anything is written.
+    const available = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
+    if (v > available) {
+      const product = products.find((p) => p.id === trProduct);
+      const shown = product ? formatStockQty({ ...product, qty: available }) : String(available);
+      return void toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر — المتاح {n}", { n: shown }));
+    }
     setBusy(true);
     try {
-      // One id per attempt: a retry of the same transfer reuses it, so an answer that was lost can
-      // never make the stock move twice. A different transfer gets its own id.
-      const sig = `${trFrom}|${trTo}|${trProduct}|${v}`;
-      if (attempt.current?.sig !== sig) attempt.current = { sig, id: crypto.randomUUID() };
-      await withSaveDeadline(transferStock(trFrom, trTo, trProduct, v, attempt.current.id));
-      attempt.current = null;
-      await qc.invalidateQueries({ queryKey: ["product_stock"] });
-      await qc.invalidateQueries({ queryKey: ["stock_transfers"] });
+      // On the device first: the quantities move here at once and the server is told in the
+      // background. The queue entry keeps one id for its whole life, and the server answers a
+      // repeated request id as done without moving anything, so a retry cannot move stock twice.
+      const how = await writeOrQueue({ op: "transfer", args: { from: trFrom, to: trTo, productId: trProduct, qty: v } });
       setTrOpen(false);
-      toast.success(t("تم التحويل"));
+      toast.success(how === "queued" ? t("التحويل اتحفظ على الموبايل — هيتبعت لوحده") : t("تم التحويل"));
     } catch (e) {
       const msg = (e as Error)?.message || "";
-      if (e instanceof SaveWaitError) toast.error(t("مفيش رد من السيرفر — اضغط تحويل تاني، مش هيتحوّل مرتين"));
-      else if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
+      if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
       else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
       else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
       else toast.error(t("تعذر التحويل"));
@@ -216,7 +221,14 @@ function WarehousesPage() {
         {transfers.map((tr) => (
           <div key={tr.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold">{tr.product_name || "—"} — {formatMoney(tr.qty)}</p>
+              <p className="text-sm font-semibold">
+                {tr.product_name || "—"} — {formatMoney(tr.qty)}
+                {tr.pending ? (
+                  <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
+                    {t("على الموبايل — هتتبعت")}
+                  </span>
+                ) : null}
+              </p>
               <p className="text-xs text-muted-foreground">{whNameOf(tr.from_warehouse)} ← {whNameOf(tr.to_warehouse)}</p>
             </div>
             <p className="text-xs text-muted-foreground">{formatDateTime(tr.created_at)}</p>

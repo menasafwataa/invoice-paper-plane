@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, warehousesQuery } from "./data";
+import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
 import type { PartyBalances } from "./accounting";
-import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, StockTransfer, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -493,6 +493,82 @@ export function pendingStops(writes: QueuedWrite[]): Map<string, string | null> 
 export function applyPendingStops(products: Product[], stops: Map<string, string | null>): Product[] {
   if (stops.size === 0) return products;
   return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
+}
+
+export interface PendingTransfer {
+  from: string;
+  to: string;
+  productId: string;
+  qty: number;
+}
+
+/** Transfers still on the device, oldest first, as the stock movements they already are. */
+export function pendingTransfers(writes: QueuedWrite[]): PendingTransfer[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((w) => ({ from: w.args.from, to: w.args.to, productId: w.args.productId, qty: w.args.qty }));
+}
+
+/**
+ * Per-warehouse quantities with the transfers that have not been sent yet applied: the shelf he is
+ * looking at is the shelf the server will have once the queue lands, not the one before the move.
+ */
+export function applyPendingTransfers(stock: ProductStock[], transfers: PendingTransfer[]): ProductStock[] {
+  if (transfers.length === 0) return stock;
+  const key = (warehouse: string, product: string) => `${warehouse}:${product}`;
+  const rows = new Map<string, ProductStock>();
+  for (const row of stock) rows.set(key(row.warehouse_id, row.product_id), { ...row });
+  for (const t of transfers) {
+    const src = rows.get(key(t.from, t.productId));
+    if (src) rows.set(key(t.from, t.productId), { ...src, qty: Number(src.qty) - t.qty });
+    const dst = rows.get(key(t.to, t.productId));
+    rows.set(key(t.to, t.productId), {
+      product_id: t.productId,
+      warehouse_id: t.to,
+      qty: (dst ? Number(dst.qty) : 0) + t.qty,
+    });
+  }
+  return [...rows.values()];
+}
+
+/** A transfer still on the device, as a row for the log the screen shows. */
+export type PendingTransferRow = StockTransfer & { pending?: true };
+
+export function pendingAsTransfers(writes: QueuedWrite[], nameOf: (id: string) => string | null = () => null): PendingTransferRow[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
+    .map((w) => ({
+      id: w.clientId,
+      from_warehouse: w.args.from,
+      to_warehouse: w.args.to,
+      product_id: w.args.productId,
+      product_name: nameOf(w.args.productId),
+      qty: w.args.qty,
+      created_at: new Date(w.createdAt).toISOString(),
+      pending: true as const,
+    }));
+}
+
+/**
+ * The transfer log, with the ones still on the device at the top: their quantities have already
+ * moved on this screen, so a log that left them out would disagree with the shelves it sits under.
+ */
+export function useTransfersWithPending(): PendingTransferRow[] {
+  const { data } = useSuspenseQuery(transfersQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const pending = pendingAsTransfers(writes, (id) => products.find((p) => p.id === id)?.name ?? null);
+    return pending.length ? [...pending, ...data] : data;
+  }, [data, products, writes]);
+}
+
+/** The per-warehouse stock on screen includes the transfers still waiting on the device. */
+export function useStockWithPending(): ProductStock[] {
+  const { data } = useSuspenseQuery(stockQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyPendingTransfers(data, pendingTransfers(writes)), [data, writes]);
 }
 
 /** The price list chosen on the device, while the change is still on its way to the server. */

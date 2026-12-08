@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPendingStops, applyPendingStock, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingStops } from "./pending";
+import { applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergePendingProducts, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -176,5 +176,32 @@ describe("orders taken on the device", () => {
     expect(o?.status).toBe("open");
     expect(o?.customer_name).toBe("عميل");
     expect(o?.delivery_date).toBe("2026-12-10");
+  });
+});
+
+describe("transfers still on the device", () => {
+  const row = (warehouse: string, qty: number) => ({ product_id: "p1", warehouse_id: warehouse, qty });
+
+  it("moves the quantity between the two warehouses before the server hears about it", () => {
+    const out = applyPendingTransfers([row("w1", 10), row("w2", 2)], [
+      { from: "w1", to: "w2", productId: "p1", qty: 4 },
+    ]);
+    expect(out.find((r) => r.warehouse_id === "w1")?.qty).toBe(6);
+    expect(out.find((r) => r.warehouse_id === "w2")?.qty).toBe(6);
+  });
+
+  it("opens a line for a warehouse that had none", () => {
+    const out = applyPendingTransfers([row("w1", 5)], [{ from: "w1", to: "w9", productId: "p1", qty: 5 }]);
+    expect(out.find((r) => r.warehouse_id === "w9")?.qty).toBe(5);
+    expect(out.find((r) => r.warehouse_id === "w1")?.qty).toBe(0);
+  });
+
+  it("applies two queued transfers one after the other, so the second is checked against the first", () => {
+    const out = applyPendingTransfers([row("w1", 10)], [
+      { from: "w1", to: "w2", productId: "p1", qty: 4 },
+      { from: "w1", to: "w2", productId: "p1", qty: 6 },
+    ]);
+    expect(out.find((r) => r.warehouse_id === "w1")?.qty).toBe(0);
+    expect(out.find((r) => r.warehouse_id === "w2")?.qty).toBe(10);
   });
 });
