@@ -105,10 +105,11 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "price_list_prices", label: "أسعار القوايم", ensure: (qc) => qc.ensureQueryData(priceListPricesQuery()) },
   { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
   { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
-  // The last 90 days of invoices with their items, so an invoice opens offline without having been
-  // opened online first. The whole history (tens of thousands of lines) is too heavy for a phone.
-  { key: "invoices", label: "أصناف فواتير آخر 90 يوم", heavy: true, ensure: async (_qc, userId) => {
-    const saved = await warmLinesMirror(userId, undefined, true);
+  // A year of invoices with their items, so an invoice and every report inside the year open
+  // offline without having been opened online first. Not forced: a copy that is fresh and already
+  // reaches the whole year is not downloaded again, which matters at about 20 MB a time.
+  { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, ensure: async (_qc, userId) => {
+    const saved = await warmLinesMirror(userId);
     if (!saved) throw new Error("lines mirror not saved");
   }, covers: [] },
   { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },

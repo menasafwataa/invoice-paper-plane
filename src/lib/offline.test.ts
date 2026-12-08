@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, parseQueue, readQueue } from "./offline-queue";
-import { purchasePricesFromDevice } from "./data";
-import { saveLinesFromQuery } from "./offline-cache";
+import { LINES_MIRROR_DAYS, purchasePricesFromDevice, warmLinesMirror } from "./data";
+import { readLinesMirror, saveLinesFromQuery, writeLinesMirror } from "./offline-cache";
 import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeSnapshot, servedCopiesSnapshot, subscribeServedCopies, withOfflineFallback } from "./offline-cache";
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
@@ -87,6 +87,25 @@ describe("offline queue", () => {
     expect(found[0]!.price).toBe(320);
     expect(found[0]!.invoices.party_name).toBe("مورد أ");
     expect(await purchasePricesFromDevice("مفيش", "u1")).toEqual([]);
+  });
+
+  it("a fresh copy that only reaches a month is widened, not kept for the day", async () => {
+    // A phone on a weak link saved 30 days this morning. It must not answer «كفاية» for a year.
+    await writeLinesMirror("u1", [], new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString());
+    await warmLinesMirror("u1");
+    const after = await readLinesMirror("u1");
+    const from = Date.parse(after?.fromIso ?? "");
+    expect(Number.isFinite(from)).toBe(true);
+    expect(from).toBeLessThanOrEqual(Date.now() - 300 * 24 * 60 * 60 * 1000);
+  });
+
+  it("a copy that already reaches the whole year is not downloaded again", async () => {
+    const wide = new Date(Date.now() - (LINES_MIRROR_DAYS + 5) * 24 * 60 * 60 * 1000).toISOString();
+    await writeLinesMirror("u1", [], wide);
+    const before = await readLinesMirror("u1");
+    expect(await warmLinesMirror("u1")).toBe(true);
+    expect((await readLinesMirror("u1"))?.savedAt).toBe(before?.savedAt);
+    expect(LINES_MIRROR_DAYS).toBeGreaterThanOrEqual(366);
   });
 
   it("ignores corrupt storage", () => {
