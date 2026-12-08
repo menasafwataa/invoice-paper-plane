@@ -13,9 +13,17 @@ export interface NumberBlock {
 }
 
 const KEY = (userId: string) => `inumbers-v1:${userId}`;
-/** A block is this big, and a new one is asked for when fewer than REFILL_BELOW numbers are left. */
-export const BLOCK_SIZE = 100;
-export const REFILL_BELOW = 50;
+/**
+ * A block is this big, and a new one is asked for when fewer than REFILL_BELOW numbers are left.
+ *
+ * A block of 100 was spent in a morning of printing, and a phone that stays in a shop with no signal
+ * for a day then had nothing to print with. The block is ten times bigger and it is topped up when
+ * half of it is gone, so a device that can reach the network even once a week always has at least
+ * five hundred numbers in hand. The numbers skipped by an unused block are the price of that, and a
+ * gap in the sequence is already what he accepts.
+ */
+export const BLOCK_SIZE = 1000;
+export const REFILL_BELOW = 500;
 
 const PREFIX: Record<InvoiceType, string> = {
   cash_sale: "CS",
