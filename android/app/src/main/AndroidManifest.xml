@@ -37,11 +37,6 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
             <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-4799854513747385~8014838222"/>
-
-        <!-- Where Android reports what happened to an install handed to a PackageInstaller session. -->
-        <receiver
-            android:name=".InstallResultReceiver"
-            android:exported="false" />
     </application>
 
     <!-- Permissions -->
