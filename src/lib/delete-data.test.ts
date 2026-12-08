@@ -96,3 +96,26 @@ describe("backupMismatches", () => {
     expect(backupMismatches(file, counts)).toEqual(["expenses"]);
   });
 });
+
+describe("a partial backup is not a backup to delete on", () => {
+  const counts = { invoices: 2, invoice_items: 3, customers: 1, suppliers: 0, products: 1, payments: 0, expenses: 0, quotations: 0, customer_visits: 0 };
+
+  it("refuses a table that came from the phone's cache, even when the row count matches", () => {
+    const file = backupWith(counts) as Record<string, unknown>;
+    file["_meta"] = { skipped: [], device: ["invoices"], missing: [] };
+    expect(backupMismatches(file, counts)).toContain("invoices");
+  });
+
+  it("refuses a table that could not be read at all", () => {
+    const file = backupWith(counts) as Record<string, unknown>;
+    delete file["customers"];
+    file["_meta"] = { skipped: [], device: [], missing: ["customers"] };
+    expect(backupMismatches(file, counts)).toContain("customers");
+  });
+
+  it("passes a file read from the account itself", () => {
+    const file = backupWith(counts) as Record<string, unknown>;
+    file["_meta"] = { skipped: [], device: [], missing: [], complete: true };
+    expect(backupMismatches(file, counts)).toEqual([]);
+  });
+});

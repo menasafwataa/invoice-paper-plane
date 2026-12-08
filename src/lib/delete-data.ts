@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { backupFile, readBackupFile, saveLocalBackup, type BackupCopy } from "@/lib/backup";
+import { backupFile, partialBackupWarning, readBackupFile, saveLocalBackup, type BackupCopy } from "@/lib/backup";
 
 /**
  * الحذف النهائي: الأرقام اللي بتتعرض قبل الحذف، والنسخة الاحتياطية اللي لازم تتم الأول.
@@ -108,13 +108,17 @@ export function judgeCheck(rows: CheckRow[]): CheckVerdict {
  */
 export function backupMismatches(backup: object, counts: CountMap): string[] {
   const file = backup as Record<string, unknown>;
-  const meta = file["_meta"] as { skipped?: string[] } | undefined;
+  const meta = file["_meta"] as { skipped?: string[]; device?: string[]; missing?: string[] } | undefined;
   const skipped = new Set<string>(meta?.skipped ?? []);
+  // A table read from the phone's cache is a remembered copy, not the account's rows, and a table
+  // that could not be read is not in the file at all. Neither counts as a backup to delete on.
+  const fromDevice = new Set<string>(meta?.device ?? []);
+  const absent = new Set<string>(meta?.missing ?? []);
   const bad: string[] = [];
   for (const row of COUNTED_ROWS) {
     const expected = counts[row.table];
     if (expected === undefined) continue;
-    if (skipped.has(row.table)) {
+    if (skipped.has(row.table) || fromDevice.has(row.table) || absent.has(row.table)) {
       bad.push(row.table);
       continue;
     }
@@ -129,8 +133,20 @@ export function backupMismatches(backup: object, counts: CountMap): string[] {
  * وبعدها بس يبدأ الحذف. أي فشل هنا معناه مافيش حذف.
  */
 export async function backupBeforeDelete(counts: CountMap): Promise<BackupCopy> {
-  const { file, skipped } = await backupFile();
+  const { file, skipped, device, missing, complete } = await backupFile();
   const parsed = await readBackupFile(file);
+  // Deleting is irreversible, so only a copy read from the account itself may open it. A file built
+  // without a connection - even one that happens to match the counts - is refused, and the screen
+  // says a full copy has to come first.
+  const partial = partialBackupWarning(parsed);
+  if (!complete || device.length > 0 || missing.length > 0 || partial) {
+    const tables = [...new Set([...device, ...missing])];
+    const which = tables.length ? ` (${tables.join("، ")})` : "";
+    throw new DeleteBackupError(
+      tables,
+      `النسخة ناقصة${which} — فيها جداول من كاش الموبايل أو جداول ما اتقرتش. محتاج نسخة كاملة والنت شغال الأول، وبعدها الحذف.`,
+    );
+  }
   const bad = backupMismatches(parsed, counts);
   if (bad.length > 0) {
     const detail =
