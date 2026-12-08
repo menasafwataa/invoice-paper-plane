@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { addBlock, formatInvoiceNumber, numberQueuedInvoices, numbersLeft, readBlocks, takeInvoiceNumber } from "./invoice-numbers";
+import { enqueueInvoice, enqueueInvoiceUpdate, readQueue } from "./offline-queue";
+import type { NewInvoice } from "./data";
+
+const uid = "user-1";
+
+const invoice = (number?: string): NewInvoice => ({
+  invoice_type: "cash_sale",
+  party_id: null,
+  party_name: "",
+  subtotal: 100,
+  discount: 0,
+  total: 100,
+  paid_amount: 100,
+  notes: null,
+  ...(number ? { number } : {}),
+});
+
+beforeEach(() => localStorage.clear());
+
+describe("invoice numbers taken on the device", () => {
+  it("writes the number the way the server writes it", () => {
+    expect(formatInvoiceNumber("cash_sale", 42)).toBe("CS-00042");
+    expect(formatInvoiceNumber("credit_sale", 42, "a1b2")).toBe("a1b2-CR-00042");
+    // A number that outgrows five digits is not cut.
+    expect(formatInvoiceNumber("purchase", 123456)).toBe("PU-123456");
+  });
+
+  it("hands out the block in order, then nothing", () => {
+    addBlock(uid, 500, 502);
+    expect(numbersLeft(uid)).toBe(3);
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("CS-00500");
+    expect(takeInvoiceNumber(uid, "credit_sale")).toBe("CR-00501");
+    expect(takeInvoiceNumber(uid, "purchase")).toBe("PU-00502");
+    // The block is spent: no number, never a repeat of one already written on a paper.
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBeNull();
+    expect(numbersLeft(uid)).toBe(0);
+    expect(readBlocks(uid)).toEqual([]);
+  });
+
+  it("uses every block it was given, oldest first", () => {
+    addBlock(uid, 10, 10);
+    addBlock(uid, 90, 91);
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("CS-00010");
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("CS-00090");
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("CS-00091");
+  });
+
+  it("ignores a block that makes no sense", () => {
+    addBlock(uid, 50, 40);
+    addBlock(uid, Number.NaN, 40);
+    expect(readBlocks(uid)).toEqual([]);
+  });
+
+  it("numbers what is already waiting on the device, and only the new invoices", () => {
+    addBlock(uid, 700, 701);
+    enqueueInvoice(uid, invoice(), [], 1, undefined, "L-a");
+    enqueueInvoice(uid, invoice(), [], 2, undefined, "L-b");
+    enqueueInvoice(uid, invoice("CS-00001"), [], 3, undefined, "L-c");
+    enqueueInvoiceUpdate(uid, "server-id", invoice(), [], 4);
+    // The owner has no rep code: null means «known to be none», not «unknown».
+    expect(numberQueuedInvoices(uid, null)).toBe(2);
+    const q = readQueue(uid);
+    const byId = new Map(q.map((x) => [x.localId, x]));
+    expect(byId.get("L-a")!.invoice.number).toBe("CS-00700");
+    expect(byId.get("L-b")!.invoice.number).toBe("CS-00701");
+    // One that already has a number keeps it, and an edit is not a new invoice.
+    expect(byId.get("L-c")!.invoice.number).toBe("CS-00001");
+    const edit = q.find((x) => x.kind === "update")!;
+    expect(edit.invoice.number).toBeUndefined();
+    // Nothing left: a third queued invoice stays without one until the next block.
+    enqueueInvoice(uid, invoice(), [], 5, undefined, "L-d");
+    expect(numberQueuedInvoices(uid, null)).toBe(0);
+    expect(readQueue(uid).find((x) => x.localId === "L-d")!.invoice.number).toBeUndefined();
+  });
+
+  it("writes nothing while the rep code is unknown", () => {
+    addBlock(uid, 800, 801);
+    enqueueInvoice(uid, invoice(), [], 1, undefined, "L-x");
+    // undefined = the team row has not loaded: a number built without his rep code would be refused
+    // by the server, so it is left for the server to give.
+    expect(numberQueuedInvoices(uid, undefined)).toBe(0);
+    expect(readQueue(uid)[0]!.invoice.number).toBeUndefined();
+    expect(numbersLeft(uid)).toBe(2);
+    expect(numberQueuedInvoices(uid, null)).toBe(1);
+    expect(readQueue(uid)[0]!.invoice.number).toBe("CS-00800");
+  });
+});

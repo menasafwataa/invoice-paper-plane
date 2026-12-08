@@ -20,6 +20,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { pendingAsInvoices, usePendingQueue } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 
@@ -75,19 +76,25 @@ function InvoiceDetail() {
   const { id } = Route.useParams();
   // Nothing on this screen is awaited in a loader: the invoice comes from the device first, and
   // everything around it fills in without holding up the invoice itself.
-  const invoiceRead = useQuery(invoiceQuery(id));
-  const invoice = invoiceRead.data;
+  // An invoice still on the device has its final number already, so it opens and prints right away,
+  // before it reaches the server. It is read from the queue, not from the server.
+  const isLocal = /^L-/.test(id);
+  const queue = usePendingQueue();
+  const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
+  const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
+  const invoice: Invoice | undefined = (isLocal ? localInvoice : invoiceRead.data) ?? undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: products = [] } = useQuery(productsQuery());
   const { data: settings = null } = useQuery(settingsQuery());
-  const { data: returns = [] } = useQuery(invoiceReturnsQuery(id));
+  const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal });
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
   // of the history. It stays empty for a cash invoice with no party.
   const partyInvoicesRead = useQuery({
     ...partyInvoicesQuery(invoice?.party_id ?? ""),
     enabled: !!invoice?.party_id,
   });
-  const partyInvoices = partyInvoicesRead.data ?? [];
+  // The queued invoice counts in its own party's balance the way a saved one does.
+  const partyInvoices = isLocal && localInvoice ? [localInvoice, ...(partyInvoicesRead.data ?? [])] : (partyInvoicesRead.data ?? []);
   const paymentsRead = useQuery(paymentsQuery());
   const customersRead = useQuery(partiesQuery("customers"));
   const suppliersRead = useQuery(partiesQuery("suppliers"));
@@ -129,7 +136,7 @@ function InvoiceDetail() {
     return () => clearTimeout(timer);
   }, [id, invoice?.id, qc]);
 
-  if (invoiceRead.isPending) {
+  if (!isLocal && invoiceRead.isPending) {
     return (
       <div>
         <PageHeader back title={t("فاتورة")} />
@@ -325,10 +332,10 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) })} subtitle={invoiceTypeLabel(invoice)} />
+      <PageHeader back title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number)}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number) || t("مسودة")}</p>
         <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
       </div>
@@ -396,7 +403,12 @@ function InvoiceDetail() {
         </p>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      {isLocal && (
+        <p className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          {t("الفاتورة محفوظة على الجهاز وبتتبعت لوحدها. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}
+        </p>
+      )}
+      <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
         {!hasReturns && (
           <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
             {t("تعديل الفاتورة")}
@@ -426,7 +438,7 @@ function InvoiceDetail() {
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
             <FileDown />  {t("مشاركة PDF")}
           </Button>
-          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy}>
+          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy || isLocal}>
             <Trash2 />  {t("حذف")}
           </Button>
         </div>

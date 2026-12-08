@@ -26,6 +26,8 @@ import {
   searchInvoicesByNumber,
   savePaidParts,
 } from "@/lib/data";
+import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
+import { reserveInvoiceNumbers } from "@/lib/data";
 import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued, type QueuedPayment } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -609,6 +611,7 @@ function NewInvoice() {
       : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
   // What the last save attempt was sending, so a connection failure can park it on the device.
+  const numberRef = useRef<{ key: string; number: string; type: InvoiceType } | null>(null);
   const editAttempt = useRef<{ payload: unknown; items: InvoiceItem[] } | null>(null);
   const lastAttempt = useRef<{
     payload: NewInvoiceData;
@@ -1837,6 +1840,26 @@ function NewInvoice() {
           ? {}
           : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
       };
+      // A new invoice gets its final number here, on the device, from the block the server reserved
+      // for this user: the paper that prints carries the number the server will keep, and nothing
+      // waits on the network for it. The same attempt keeps the same number (a retry never burns a
+      // second one). No block yet (never online, or the server lacks the function): the number comes
+      // from the server after sending, as it always did.
+      if (!editing) {
+        const numberUid = await currentUserId();
+        const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+        // No team row yet: the rep code is unknown, so the number is left to the server as before
+        // rather than writing a number the server would refuse.
+        if (numberUid && me) {
+          const wanted = payload.invoice_type as InvoiceType;
+          if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
+            const taken = takeInvoiceNumber(numberUid, wanted, me?.rep_code);
+            numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
+          }
+          if (numberRef.current) Object.assign(payload, { number: numberRef.current.number });
+          void ensureNumbers(numberUid, reserveInvoiceNumbers, me?.rep_code);
+        }
+      }
       if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
         // No connection: the edit waits on the device and goes in when the signal returns. The
         // screens show the edited figures now, so the receipt he prints matches what he saved.

@@ -18,7 +18,7 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     localId: q.localId,
     pending: true as const,
     lastError: q.lastError,
-    number: null,
+    number: q.invoice.number ?? null,
     invoice_type: q.invoice.invoice_type,
     party_id: q.invoice.party_id,
     party_name: q.invoice.party_name,

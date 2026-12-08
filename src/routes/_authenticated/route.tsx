@@ -13,7 +13,8 @@ import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
-import { dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { ensureNumbers } from "@/lib/invoice-numbers";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -362,6 +363,10 @@ function AppLayout() {
     };
     const update = () => {
       setOnline(navigator.onLine);
+      // Numbers for the next invoices are fetched in the background, never while saving one. An
+      // invoice already waiting on the device takes the number it will keep the moment one arrives.
+      const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+      void ensureNumbers(user.id, reserveInvoiceNumbers, me?.rep_code);
       void flush();
     };
     update();
