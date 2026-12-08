@@ -12,7 +12,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
-import { dataEpochQuery, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
+import { dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -92,6 +92,21 @@ function AppLayout() {
   const { user } = Route.useRouteContext();
   const { pathname } = useLocation();
   const qc = useQueryClient();
+  // An account created while the signup trigger was missing has no company row at all, and every
+  // screen behind this route assumes one exists. This heals it once, on open, instead of leaving a
+  // new user to discover it one refusal at a time.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const team = await qc.ensureQueryData(teamQuery());
+        if (team.me) return;
+        const id = await ensureMyCompany();
+        if (id) await qc.invalidateQueries();
+      } catch {
+        // Offline, or nothing to heal yet: the next open tries again.
+      }
+    })();
+  }, [qc]);
   const router = useRouter();
   const { data: settings } = useQuery(settingsQuery());
   const signOut = useSignOut();
