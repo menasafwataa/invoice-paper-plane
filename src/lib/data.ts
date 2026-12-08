@@ -2177,6 +2177,12 @@ export async function markOrderInvoiced(orderId: string, invoiceId: string) {
   if (error) throw error;
 }
 
+/** A quotation that became an invoice remembers which one, so it is never converted twice. */
+export async function markQuotationInvoiced(quotationId: string, invoiceId: string) {
+  const { error } = await fromAny("quotations").update({ invoice_id: invoiceId }).eq("id", quotationId);
+  if (error) throw error;
+}
+
 /** What customers asked for and the shop did not have. One list, grouped by item. */
 export const wantedQuery = () =>
   queryOptions({

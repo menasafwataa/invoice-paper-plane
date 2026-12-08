@@ -45,6 +45,7 @@ import {
   invoiceQuery,
   invoicesQuery,
   markOrderInvoiced,
+  markQuotationInvoiced,
   ordersQuery,
   returnInvoicesQuery,
   lineTotal,
@@ -1815,7 +1816,7 @@ function NewInvoice() {
                       : t("دفعة مع فاتورة (تسوية الرصيد القديم)"),
                 }
               : undefined;
-          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current, order ?? undefined);
+          enqueueInvoice(uid, payload, items, Date.now(), extra, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
@@ -1881,6 +1882,16 @@ function NewInvoice() {
           void qc.invalidateQueries({ queryKey: ["orders"] });
         } catch {
           toast.error(t("الفاتورة اتحفظت — تعذر تعليم الطلبية"));
+        }
+      }
+      // The quotation this invoice came from is used up: leaving it open let a second tap invoice
+      // the same offer again, and the customer owed the money twice.
+      if (quote && !editing && !isQuote) {
+        try {
+          await markQuotationInvoiced(quote, inv.id);
+          void qc.invalidateQueries({ queryKey: ["quotations"] });
+        } catch {
+          toast.error(t("الفاتورة اتحفظت — تعذر تعليم عرض السعر"));
         }
       }
       // The manager's alert for a big sale: the phone writes it too, so it no longer depends on the

@@ -83,6 +83,30 @@ export function usePendingOrderIds(): Set<string> {
   return useMemo(() => new Set(ids), [ids]);
 }
 
+/** The quotations whose invoice is still on the device: converting one again would invoice it twice. */
+export function usePendingQuotationIds(): Set<string> {
+  const [uid, setUid] = useState<string | null>(null);
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () =>
+      setIds(readQueue(uid).filter((q) => !!q.quotationId && !q.invoiceSent).map((q) => q.quotationId as string));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return useMemo(() => new Set(ids), [ids]);
+}
+
 /** The queued invoices of the signed-in user; updates when the queue changes. */
 export function usePendingInvoices(): PendingInvoice[] {
   const [uid, setUid] = useState<string | null>(null);

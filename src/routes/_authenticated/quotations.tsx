@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
+import { usePendingQuotationIds } from "@/lib/pending";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Quotation } from "@/lib/types";
@@ -37,6 +38,8 @@ function Quotations() {
   const notLoaded = useNotLoaded("quotations");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
+  // A quotation whose invoice is still on the device is used up: converting it again would invoice it twice.
+  const pendingQuoteIds = usePendingQuotationIds();
   const [search, setSearch] = useState("");
   const [toDelete, setToDelete] = useState<Quotation | null>(null);
 
@@ -90,9 +93,15 @@ function Quotations() {
               <span className="text-lg font-bold text-primary">{formatMoney(q.total)}</span>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <Button asChild size="sm" variant="info">
-                <Link to="/new-invoice" search={{ type: "sale", quote: q.id }}><FilePlus2 /> {t("تحويل لفاتورة")}</Link>
-              </Button>
+              {q.invoice_id || pendingQuoteIds.has(q.id) ? (
+                <span className="inline-flex h-9 items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-semibold text-muted-foreground">
+                  {q.invoice_id ? t("اتحوّل لفاتورة") : t("فاتورته لسه على الموبايل")}
+                </span>
+              ) : (
+                <Button asChild size="sm" variant="info">
+                  <Link to="/new-invoice" search={{ type: "sale", quote: q.id }}><FilePlus2 /> {t("تحويل لفاتورة")}</Link>
+                </Button>
+              )}
               <Button asChild size="sm" variant="outline">
                 <Link to="/new-invoice" search={{ type: "quote", quote: q.id }}><Pencil /> {t("تعديل")}</Link>
               </Button>

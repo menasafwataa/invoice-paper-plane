@@ -34,6 +34,8 @@ export interface QueuedInvoice {
    * sale made with no signal cannot be invoiced a second time from the same order.
    */
   orderId?: string;
+  /** The quotation this invoice was made from, marked converted when the invoice lands. */
+  quotationId?: string;
 }
 
 export interface QueuedPayment {
@@ -75,7 +77,7 @@ function write(userId: string, q: QueuedInvoice[]) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
 }
 
-export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string, orderId?: string): QueuedInvoice {
+export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string, orderId?: string, quotationId?: string): QueuedInvoice {
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -85,6 +87,7 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     attempts: 0,
     ...(extraPayment ? { extraPayment } : {}),
     ...(orderId ? { orderId } : {}),
+    ...(quotationId ? { quotationId } : {}),
   };
   write(userId, [...readQueue(userId), entry]);
   return entry;
