@@ -73,6 +73,7 @@ function BackupPage() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
   const [counts, setCounts] = useState<{
     incoming: Record<string, number>;
@@ -281,7 +282,8 @@ function BackupPage() {
   const doRestore = async () => {
     if (!confirm) return;
     try {
-      const r = await restoreBackup(confirm.parsed);
+      setRestoreProgress({ done: 0, total: 1, label: "" });
+      const r = await restoreBackup(confirm.parsed, setRestoreProgress);
       await qc.invalidateQueries();
       await refresh(true);
       toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
@@ -304,7 +306,11 @@ function BackupPage() {
       setCounts(null);
     } catch (e) {
       // The dialog stays open: he reads the reason and tries again without picking the file again.
-      toast.error(`${t("تعذر استرجاع النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
+      const at = e as { doneSteps?: number; totalSteps?: number; step?: string };
+      const where = at?.step ? ` — ${t("وقف عند")} ${t(at.step.replace(/ \(\d+\/\d+\)$/, ""))}${at.doneSteps ? `. ${t("اللي اتسجل قبله فضل في حسابك، وإعادة الاسترجاع بتكمّل الباقي")}` : ""}` : "";
+      toast.error(`${t("تعذر استرجاع النسخة")}: ${restoreFailureReason(e)}${where}`, { duration: 14_000 });
+    } finally {
+      setRestoreProgress(null);
     }
   };
 
@@ -541,6 +547,16 @@ function BackupPage() {
             )}
             {confirm?.partial && (
               <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
+            )}
+            {restoreProgress && (
+              <div className="space-y-1" aria-live="polite">
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${Math.round((restoreProgress.done / Math.max(restoreProgress.total, 1)) * 100)}%` }} />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {restoreProgress.done}/{restoreProgress.total} {restoreProgress.label ? `· ${t(restoreProgress.label.replace(/ \(\d+\/\d+\)$/, ""))}` : ""}
+                </p>
+              </div>
             )}
             <p className="font-bold">{t("هذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟")}</p>
           </div>

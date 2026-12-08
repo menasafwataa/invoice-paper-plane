@@ -26,6 +26,17 @@ interface RunState {
 
 const STORAGE_VERSION = 2;
 
+const LABELS: Record<Target, string> = {
+  products: "أصناف",
+  customers: "عملاء",
+  suppliers: "موردين",
+  invoices: "فواتير",
+  invoice_items: "بنود",
+  payments: "سندات",
+  zero_customers: "تصفير عملاء",
+  zero_suppliers: "تصفير موردين",
+};
+
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -67,6 +78,16 @@ function commitError(where: string, err: unknown): Error {
     return new Error("لازم تشغّل ملف الـ SQL الجديد (commit_legacy_chunk) في محرر Supabase الأول، وبعدها كمّل الاستيراد.");
   }
   return describeError(where, err);
+}
+
+/** Whether a saved position for this very file exists on the device (a resume, not a first run). */
+function hasSavedState(storageKey: string, fingerprint: string): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as (RunState & { v?: number }) | null;
+    return !!(raw && raw.v === STORAGE_VERSION && raw.batchId && raw.fingerprint === fingerprint);
+  } catch {
+    return false;
+  }
 }
 
 function readState(storageKey: string, fingerprint: string): RunState {
@@ -132,6 +153,23 @@ export async function runImport(
     // nothing saved on the device
   }
 
+  // Imported rows get ids that belong to this company. An import already in the company (its
+  // invoices carry the import's numbers) written again with other ids would double every voucher,
+  // so a first run over one is refused here, in plain words, before anything is uploaded.
+  if (plan.invoices.length > 0 && !hasSavedState(storageKey, fingerprintOf(plan))) {
+    try {
+      const { count } = await fromAny("invoices").select("id", { count: "exact", head: true }).eq("company_id", companyId).like("number", "ق-%");
+      if (Number(count ?? 0) > 0) {
+        throw new Error(
+          `في الحساب ${Number(count)} فاتورة من استيراد سابق (أرقامها ق-...). استيراد تاني فوقها هيكرر السندات. امسح بيانات الاستيراد السابق الأول، أو كمّل من نفس الجهاز اللي بدأ.`,
+        );
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("في الحساب")) throw e;
+      // the check itself could not run: the import goes on, the count at the end still checks it
+    }
+  }
+
   const state = readState(storageKey, fingerprintOf(plan));
 
   const rowsByTarget: Record<Target, unknown[]> = {
@@ -160,6 +198,9 @@ export async function runImport(
 
   const totalRows = TARGETS.reduce((n, t) => n + rowsByTarget[t].length, 0);
   let uploadedRows = 0;
+  // What the database wrote against what the chunk held. A row it skipped (already there under the
+  // same id, or the same number) is named at the end by table, not discovered as a short count.
+  const skippedBy: Partial<Record<Target, number>> = {};
 
   try {
     for (const target of TARGETS) {
@@ -201,8 +242,15 @@ export async function runImport(
     for (const target of TARGETS) {
       const n = chunksOf(target);
       for (let b = Math.min(state.committed[target] ?? 0, n); b < n; b++) {
-        const { error } = await callRpc("commit_legacy_chunk", { p_batch: state.batchId, p_target: target, p_seq: b });
+        const { data: ans, error } = await callRpc("commit_legacy_chunk", { p_batch: state.batchId, p_target: target, p_seq: b });
         if (error) throw commitError("تثبيت الاستيراد", error);
+        const a = (ans ?? {}) as { found?: boolean; rows?: number };
+        if (!target.startsWith("zero_")) {
+          const sent = chunk(rowsByTarget[target], chunkSize[target])[b]?.length ?? 0;
+          // A chunk the server no longer had counts as all skipped, never as written.
+          const wrote = a.found === false ? 0 : Number(a.rows ?? sent);
+          if (wrote < sent) skippedBy[target] = (skippedBy[target] ?? 0) + (sent - wrote);
+        }
         state.committed[target] = b + 1;
         saveState(storageKey, state);
         doneChunks++;
@@ -219,6 +267,9 @@ export async function runImport(
     // The server reports what the company holds now. Fewer invoices than the plan promised means the
     // staged rows were gone before they were written (cleared on the server, or a different batch):
     // the saved position is then worthless, so it is dropped and the next try uploads the file again.
+    const skippedNote = Object.entries(skippedBy)
+      .map(([k, n]) => `${LABELS[k as Target]}: ${n}`)
+      .join("، ");
     if (plan.invoices.length > 0 && Number(counts["company_invoices"] ?? 0) < plan.invoices.length) {
       try {
         localStorage.removeItem(storageKey);
@@ -226,7 +277,7 @@ export async function runImport(
         // nothing to clear
       }
       throw new Error(
-        `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts["company_invoices"] ?? 0)} من ${plan.invoices.length}). الصفوف المرفوعة اتمسحت من السيرفر قبل ما تتسجل. البيانات زي ما هي، والمرة الجاية هيرفع الملف من الأول — جرّب تاني.`,
+        `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts["company_invoices"] ?? 0)} من ${plan.invoices.length}). ${skippedNote ? `اللي السيرفر ما كتبوش: ${skippedNote} (موجودين بنفس المعرّف أو نفس الرقم).` : "السيرفر ما قالش إنه تخطى حاجة."} اللي اتثبت فضل في الحساب زي ما هو، وما اتمسحش حاجة.`,
       );
     }
 

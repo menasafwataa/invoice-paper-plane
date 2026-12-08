@@ -535,32 +535,111 @@ export interface RestoreResult {
   merged: Record<string, number>;
 }
 
-export async function restoreBackup(file: object): Promise<RestoreResult> {
+export interface RestoreProgress {
+  done: number;
+  total: number;
+  /** What is being written now, for the line under the bar. */
+  label: string;
+}
+
+/** One call to the database: the tables it carries, and the ones whose counts it answers for. */
+interface RestoreStep {
+  label: string;
+  payload: Record<string, unknown>;
+  owns: string[];
+}
+
+const CORE_TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"];
+
+function sliceRows(rows: unknown, size: number): unknown[][] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const out: unknown[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
+/**
+ * The file cut into calls that each commit on their own, in the order the tables depend on each
+ * other. restore_backup_v2 already accepts any part of a file and skips what is there, so a call
+ * that was done stays done, and running it all again only repeats what is missing.
+ */
+export function restoreSteps(data: Record<string, unknown>): RestoreStep[] {
+  const steps: RestoreStep[] = [];
+  const has = (k: string) => Array.isArray(data[k]) && (data[k] as unknown[]).length > 0;
+  const first: Record<string, unknown> = {};
+  for (const k of ["product_categories", "price_lists", "warehouses"]) if (has(k)) first[k] = data[k];
+  if (Object.keys(first).length) steps.push({ label: "الأقسام والمخازن", payload: first, owns: Object.keys(first) });
+  const part = (table: string, label: string, size: number, extra: string[] = []) => {
+    const chunks = sliceRows(data[table], size);
+    chunks.forEach((rows, i) => {
+      const payload: Record<string, unknown> = { [table]: rows };
+      for (const k of extra) if (has(k)) payload[k] = data[k];
+      steps.push({ label: `${label} (${i + 1}/${chunks.length})`, payload, owns: [table] });
+    });
+  };
+  part("products", "الأصناف", 1000);
+  if (has("price_list_prices")) steps.push({ label: "أسعار القوايم", payload: { price_list_prices: data["price_list_prices"], price_lists: data["price_lists"] ?? [] }, owns: ["price_list_prices"] });
+  part("customers", "العملاء", 1000);
+  part("suppliers", "الموردين", 1000);
+  // The warehouses ride along with every batch of invoices: an invoice finds its warehouse by them.
+  part("invoices", "الفواتير", 500, ["warehouses"]);
+  part("invoice_items", "بنود الفواتير", 1500);
+  part("payments", "السندات", 1000);
+  const rest: Record<string, unknown> = {};
+  for (const k of ["expenses", "quotations", "customer_visits"]) if (has(k)) rest[k] = data[k];
+  if (Object.keys(rest).length) steps.push({ label: "المصروفات وعروض الأسعار والزيارات", payload: rest, owns: Object.keys(rest) });
+  if (Array.isArray(data["app_settings"]) && (data["app_settings"] as unknown[]).length) {
+    steps.push({ label: "الإعدادات", payload: { app_settings: data["app_settings"] }, owns: ["app_settings"] });
+  }
+  return steps;
+}
+
+export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
   const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
   let core = 0;
-  let skipped: Record<string, number> = {};
-  // restore_backup_v2 returns what went in and what was skipped. Until that migration is run, the
-  // older restore_backup answers with a count alone, which still restores everything it can.
-  const v2 = await client.rpc("restore_backup_v2", { p_data: parsed });
-  const answer = v2.data as { total?: number; skipped?: Record<string, number> } | null;
-  if (!v2.error && answer && typeof answer === "object") {
-    core = Number(answer.total ?? 0);
-    skipped = answer.skipped ?? {};
-  } else {
-    const { data, error } = await client.rpc("restore_backup", { p_data: parsed });
-    if (error) throw new Error(error.message ?? "restore failed");
-    core = Number(data ?? 0);
+  const skipped: Record<string, number> = {};
+  const steps = restoreSteps(parsed);
+  const extraPayload: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(parsed)) if (!CORE_TABLES.includes(k) && k !== "app_settings" && k !== "_meta") extraPayload[k] = v;
+  const total = steps.length + 1;
+  let done = 0;
+  onProgress?.({ done, total, label: steps[0]?.label ?? "" });
+  for (const step of steps) {
+    // restore_backup_v2 returns what went in and what was skipped. Until that migration is run, the
+    // older restore_backup answers with a count alone, which still restores everything it can.
+    const v2 = await client.rpc("restore_backup_v2", { p_data: step.payload });
+    const answer = v2.data as { total?: number; skipped?: Record<string, number> } | null;
+    if (!v2.error && answer && typeof answer === "object") {
+      core += Number(answer.total ?? 0);
+      for (const k of step.owns) {
+        const n = Number(answer.skipped?.[k] ?? 0);
+        if (n > 0) skipped[k] = (skipped[k] ?? 0) + n;
+      }
+    } else {
+      const { data, error } = await client.rpc("restore_backup", { p_data: step.payload });
+      if (error) {
+        const e = new Error(error.message ?? "restore failed");
+        (e as Error & { step?: string }).step = step.label;
+        throw Object.assign(e, { doneSteps: done, totalSteps: total });
+      }
+      core += Number(data ?? 0);
+    }
+    done++;
+    onProgress?.({ done, total, label: steps[done]?.label ?? "" });
   }
   let extra = 0;
-  try {
-    const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: parsed });
-    if (!extraError) extra = Number(more ?? 0);
-  } catch {
-    extra = 0;
+  if (Object.keys(extraPayload).length > 0) {
+    try {
+      const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
+      if (!extraError) extra = Number(more ?? 0);
+    } catch {
+      extra = 0;
+    }
   }
+  onProgress?.({ done: total, total, label: "" });
   return { restored: core + extra, extra, skipped, merged };
 }
 

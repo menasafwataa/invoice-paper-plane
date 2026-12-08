@@ -97,7 +97,7 @@ describe("runImport commits one staged chunk at a time", () => {
 
   it("drops the saved position and says so when the server holds fewer invoices than planned", async () => {
     finalizeInvoices = 10;
-    await expect(runImport(plan(), "co-1", "k", () => {})).rejects.toThrow(/اتمسحت من السيرفر/);
+    await expect(runImport(plan(), "co-1", "k", () => {})).rejects.toThrow(/السيرفر ما قالش إنه تخطى|اللي السيرفر ما كتبوش/);
     expect(localStorage.getItem("k")).toBeNull();
     // the next try starts from a clean state: every chunk is uploaded again
     const before = upserts.length;
