@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Editing an invoice is the one place where the app can move stock without anyone asking it to.
+ * These read the migration as text and hold it to the rule the screen and the delete path follow:
+ * stock moves only for an invoice whose stock was counted when it was saved (stock_applied).
+ *
+ * An imported invoice from the old program carries stock_applied = false, because its quantities
+ * already came in with the old program's stock. Its edit must correct the lines and leave the shelf
+ * alone. The file is the one that ships as a .txt for the SQL editor, so this is what he runs.
+ */
+const SQL = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20261208020000_edit_keeps_imported_stock.sql"),
+  "utf8",
+);
+const DELETE_SQL = readFileSync(
+  resolve(process.cwd(), "supabase/migrations/20261203240000_delete_invoice_fix.sql"),
+  "utf8",
+);
+
+const at = (needle: string) => {
+  const i = SQL.indexOf(needle);
+  expect(i, `missing in the migration: ${needle}`).toBeGreaterThan(-1);
+  return i;
+};
+
+describe("editing an invoice and stock", () => {
+  it("rewrites the lines only after taking an applied invoice's old stock off", () => {
+    const reverse = at("IF v_old.stock_applied THEN");
+    const write = at("public._write_invoice_items(p_id");
+    expect(reverse).toBeLessThan(write);
+  });
+
+  it("takes the new lines' stock straight back off when the invoice never moved stock", () => {
+    const write = at("public._write_invoice_items(p_id");
+    const undo = at("IF NOT v_old.stock_applied THEN");
+    expect(undo).toBeGreaterThan(write);
+    // The reversal is the one the delete path uses, on the lines that were just written.
+    const after = SQL.slice(undo);
+    expect(after).toContain("PERFORM public._reverse_invoice_stock(p_id);");
+  });
+
+  it("leaves the invoice's own stock flag as it found it", () => {
+    expect(SQL).toContain("stock_applied = v_old.stock_applied");
+    // No path may quietly turn an imported invoice into an applied one.
+    expect(/stock_applied\s*=\s*true\s*\n/.test(SQL.replace(/UPDATE public\.invoices SET stock_applied = true[^\n]*\n/g, ""))).toBe(false);
+  });
+
+  it("agrees with delete_invoice, which already skips the reversal for those invoices", () => {
+    expect(DELETE_SQL).toContain("IF v_inv.stock_applied THEN");
+    expect(DELETE_SQL).toContain("PERFORM public._reverse_invoice_stock(p_id);");
+  });
+});
