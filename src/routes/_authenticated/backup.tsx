@@ -106,17 +106,32 @@ function BackupPage() {
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const { file, skipped } = await backupFile();
-      // The copy on the device is the one that survives a share sheet the customer closes, so it is
-      // saved first and named out loud. The share sheet is the second step, not the only way to keep
-      // the file. That is the difference between «اتحفظت نسخة» and «مفيش حفظ».
-      await saveLocalBackup(file);
-      await refresh(true);
-      toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      const { file, skipped, device, missing, complete } = await backupFile();
       // A table this account does not have is left out of the file. That is said here, loudly,
       // instead of being left in _meta where nobody reads it.
       const warning = skippedTablesWarning(skipped);
       if (warning) toast.warning(warning, { duration: 12_000 });
+      if (complete) {
+        // The copy on the device is the one that survives a share sheet the customer closes, so it is
+        // saved first and named out loud. The share sheet is the second step, not the only way to keep
+        // the file. That is the difference between «اتحفظت نسخة» and «مفيش حفظ».
+        await saveLocalBackup(file);
+        await refresh(true);
+        toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      } else {
+        // Nothing is saved over a complete copy: this file is short, and the phone's list must not
+        // lose the last good backup to it. He is told exactly what is short, in the street, instead
+        // of finding out months later that his only backup was missing a table.
+        const parts: string[] = [];
+        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        toast.warning(
+          t("نسخة ناقصة — مفيش نت. {parts}. مش هتتحفظ في التطبيق عشان ما تمسحش نسخة كاملة، وهتتبعت كملف.", {
+            parts: parts.join(" · "),
+          }),
+          { duration: 20_000 },
+        );
+      }
       setSaving(true);
       const res = await shareOrDownloadFile(file);
       setSaving(false);
@@ -145,7 +160,10 @@ function BackupPage() {
       const needDrive =
         DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
       if (!needLocal && !needDrive) return;
-      const { file } = await backupFile();
+      const { file, complete } = await backupFile();
+      // A short copy never goes into the list the customer restores from, and never pushes a complete
+      // one out; the quiet daily job has no way to explain itself, so it simply does nothing.
+      if (!complete) return;
       if (needLocal) await saveLocalBackup(file);
       if (needDrive) {
         await uploadToDrive(file);
