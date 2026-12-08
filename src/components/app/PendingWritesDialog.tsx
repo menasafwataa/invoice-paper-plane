@@ -181,6 +181,8 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("القايمة الافتراضية") };
     case "list_price":
       return { label: t("سعر في قايمة"), amount: w.args.price };
+    case "target":
+      return { label: t("هدف مندوب"), amount: w.args.target };
     case "product":
       return { label: `${t("صنف")} — ${w.args.payload.name ?? ""}` };
     case "product_delete":
