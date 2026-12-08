@@ -1798,11 +1798,29 @@ export async function addWarehouse(name: string, memberId: string | null, id?: s
 }
 
 /** The counted quantity of one product, from an approved stocktake. */
-export async function setProductQty(id: string, qty: number) {
-  const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
-  if (error) throw error;
-  // A server that refuses the row answers with no error and no rows: that is not a saved count.
-  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+export async function setProductQty(id: string, qty: number, base?: number) {
+  // No base (an older queued count): the number is written as it is.
+  if (base === undefined) {
+    const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
+    if (error) throw error;
+    // A server that refuses the row answers with no error and no rows: that is not a saved count.
+    if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+    return;
+  }
+  // A count is a difference against the quantity it was taken from, so a sale or a purchase that
+  // landed since then survives. The write only goes through if the quantity is still the one just
+  // read, otherwise it reads again: two devices can never overwrite each other's movement.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error: readError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
+    if (readError) throw readError;
+    if (!row) throw new NotAllowedError("no rows");
+    const now = Number((row as { qty: number }).qty) || 0;
+    const target = Math.round((qty + (now - base)) * 1000) / 1000;
+    const { data, error } = await fromAny("products").update({ qty: target }).eq("id", id).eq("qty", now).select("id");
+    if (error) throw error;
+    if (data && (data as unknown[]).length > 0) return;
+  }
+  throw new Error("stock moved while counting");
 }
 
 /**

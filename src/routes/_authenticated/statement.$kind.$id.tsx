@@ -264,9 +264,27 @@ function Statement() {
       const existing = voucherParts(editing);
       const kept = new Set(filled.map((p) => p.id).filter(Boolean) as string[]);
       let queued = false;
+      let deleted = 0;
       const send = async (w: Parameters<typeof writeOrQueue>[0]) => {
         if ((await writeOrQueue(w)) === "queued") queued = true;
       };
+      // Deletes go first: they are the one step the server can refuse, and nothing else has been
+      // written yet if it does. Then the edits, which are always kept on the device.
+      for (const gone of existing) {
+        if (kept.has(gone.id)) continue;
+        try {
+          await send({ op: "payment_delete", args: { id: gone.id } });
+          deleted++;
+        } catch (e) {
+          if (deleted > 0) {
+            await qc.invalidateQueries({ queryKey: ["payments"] });
+            refreshAfterMoneyChange(qc);
+            toast.error(t("اتحذف {n} جزء من السند والباقي ما اتغيرش — راجع كشف الحساب", { n: String(deleted) }));
+            return;
+          }
+          throw e;
+        }
+      }
       for (const part of filled) {
         const reference = needsReference(part.method) ? part.reference.trim() || null : null;
         if (part.id) {
@@ -289,7 +307,6 @@ function Statement() {
           } });
         }
       }
-      for (const gone of existing) if (!kept.has(gone.id)) await send({ op: "payment_delete", args: { id: gone.id } });
       await qc.invalidateQueries({ queryKey: ["payments"] });
       refreshAfterMoneyChange(qc);
       closeDialog();
