@@ -191,6 +191,29 @@ export function needsWarmUp(userId: string): boolean {
   }
 }
 
+/**
+ * True only when a run has actually finished on this device and left something undone. A device
+ * that has not run yet (a brand-new account in its first seconds) is not "incomplete": there is
+ * nothing it failed to download, and saying so on the first screen is a warning about nothing.
+ */
+const LEFT_KEY = "mandoob-warm-left:v2";
+export function leftUndone(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${LEFT_KEY}:${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setLeftUndone(userId: string, left: boolean): void {
+  try {
+    if (left) localStorage.setItem(`${LEFT_KEY}:${userId}`, "1");
+    else localStorage.removeItem(`${LEFT_KEY}:${userId}`);
+  } catch {
+    // Not remembering it only hides the card until the next run says so again.
+  }
+}
+
 export function markWarmed(userId: string): void {
   try {
     localStorage.setItem(`${WARMED_KEY}:${userId}`, new Date().toISOString());
@@ -245,6 +268,7 @@ export async function startWarmUp(
   // and a fresh "last updated" line: the next start would never try again, and the copy on the
   // device sits at the hour of that run for good. Deferred counts, not only failed.
   if (failed === 0 && deferred === 0) markWarmed(userId);
+  setLeftUndone(userId, failed > 0 || deferred > 0);
   setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
