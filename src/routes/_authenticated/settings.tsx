@@ -30,6 +30,7 @@ import {
   Link2,
   ChevronLeft,
   RefreshCw,
+  Mail,
 } from "lucide-react";
 import {
   deleteMyAccount,
@@ -81,6 +82,8 @@ import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 const SUPPORT_WHATSAPP = "+201227525066";
 // صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
 const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
+/** The program's support inbox, next to WhatsApp and Facebook. */
+const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
@@ -1004,6 +1007,20 @@ function SettingsPage() {
                   <Facebook /> {t("فيسبوك")}
                 </Button>
               </div>
+              <Button
+                variant="outline"
+                className="mt-2 w-full"
+                onClick={() =>
+                  openExternal(
+                    `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("استفسار عن برنامج المندوب"))}`,
+                  )
+                }
+              >
+                <Mail /> {t("البريد الإلكتروني")} — {SUPPORT_EMAIL}
+              </Button>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("ده بريد الدعم الرسمي للبرنامج — بيوصلنا عليه أي استفسار أو اقتراح.")}
+              </p>
             </Section>
 
             <Section

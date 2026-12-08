@@ -217,7 +217,7 @@ const ACTIONS = [
   },
   {
     title: "النسخ الاحتياطي",
-    sub: "على حسابك",
+    sub: "على جهازك أو درايف",
     to: "/backup",
     icon: CloudUpload,
     tile: "bg-tile-10",
