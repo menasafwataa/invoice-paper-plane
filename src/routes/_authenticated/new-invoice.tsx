@@ -70,7 +70,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
-import { userFacingError } from "@/lib/offline-errors";
+import { userFacingError, withDeadline } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   balancesTrusted,
@@ -1764,7 +1764,10 @@ function NewInvoice() {
       let limit = Number(selected.credit_limit);
       let current = balance;
       if (!isAdmin) {
-        const real = await customerCreditStatus(selected.id);
+        // The limit is a real check, so it still asks the server — but a phone that says it is
+        // online while nothing goes through must not hold the save: after 2.5 seconds the invoice
+        // is saved with the limit the device already knows.
+        const real = await withDeadline(customerCreditStatus(selected.id), 2500);
         if (real) {
           limit = real.credit_limit;
           current = real.balance;
@@ -1892,9 +1895,10 @@ function NewInvoice() {
       // An edit that moved the paid amount keeps the split of methods in step with it. Computed
       // here so the device copy, the direct save and the queued edit all write the same thing.
       editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
-      if (editing && typeof navigator !== "undefined" && !navigator.onLine) {
-        // No connection: the edit waits on the device and goes in when the signal returns. The
-        // screens show the edited figures now, so the receipt he prints matches what he saved.
+      if (editing) {
+        // The edit is on the device before the request leaves, the same way a new invoice is: the
+        // screen shows the edited figures at once and the queue sends it in the background. Waiting
+        // on the network first cost eleven seconds on a phone that was online but had no connection.
         const uid = await currentUserId();
         if (uid) {
           enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts);
@@ -1908,11 +1912,10 @@ function NewInvoice() {
           } as unknown as Invoice;
           qc.setQueryData(["invoice", editing.id], merged);
           rememberInvoice(qc, merged);
-          toast.success(
-            t("لا يوجد اتصال — التعديل محفوظ على الجهاز وسيُرسل تلقائياً عند عودة الإنترنت"),
-          );
+          toast.success(t("اتحفظ التعديل على الجهاز وبيتبعت لوحده"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
+          window.dispatchEvent(new Event("oqueue-flush"));
           return;
         }
       }
@@ -3519,6 +3522,13 @@ function NewInvoice() {
               <Row label={isPurchase ? t("المورد") : t("العميل")}>
                 <Input readOnly className="h-10 w-44 bg-muted" value={partyName} />
               </Row>
+            )}
+            {!noParty && !partyName.trim() && (
+              // The reason «حفظ» will not save is behind the dialog, so it is said here: a toast
+              // that came from another screen left the button looking dead.
+              <p className="text-xs font-bold text-destructive">
+                {t("محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»")}
+              </p>
             )}
             {!isReturnType && (
               <Row label={t("الباقي")}>
