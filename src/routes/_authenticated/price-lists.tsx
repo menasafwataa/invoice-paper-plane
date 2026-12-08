@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { writeOrQueue } from "@/lib/write-queue";
 import {
   deletePriceList,
   ensureDefaultPriceList,
@@ -100,7 +101,7 @@ function PriceListsPage() {
     }
     setBusy(true);
     try {
-      await savePriceList(name, editing?.id);
+      await writeOrQueue({ op: "price_list", args: { name, ...(editing?.id ? { id: editing.id } : {}) } });
       await refresh();
       setNameOpen(false);
       toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
