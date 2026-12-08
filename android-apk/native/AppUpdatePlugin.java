@@ -169,7 +169,7 @@ public class AppUpdatePlugin extends Plugin {
     public void installStatus(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSObject out = new JSObject();
-        out.put("status", statusName(prefs.getInt(KEY_STATUS, -1)));
+        out.put("status", statusName(prefs.getInt(KEY_STATUS, NO_STATUS)));
         out.put("code", prefs.getInt(KEY_CODE, 0));
         out.put("message", prefs.getString(KEY_MESSAGE, ""));
         out.put("at", prefs.getLong(KEY_AT, 0));
@@ -187,8 +187,11 @@ public class AppUpdatePlugin extends Plugin {
                 .apply();
     }
 
+    /** No session has reported anything yet. Distinct from STATUS_PENDING_USER_ACTION, which is -1. */
+    private static final int NO_STATUS = Integer.MIN_VALUE;
+
     private static String statusName(int status) {
-        if (status < 0) return "none";
+        if (status == NO_STATUS) return "none";
         if (status == PackageInstaller.STATUS_SUCCESS) return "success";
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) return "pending";
         if (status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) return "incompatible";
@@ -313,7 +316,7 @@ public class AppUpdatePlugin extends Plugin {
             session.close();
         }
         // A result from an earlier attempt must not answer this one.
-        storeResult(getContext(), -1, 0, "");
+        storeResult(getContext(), NO_STATUS, 0, "");
         Intent status = new Intent(getContext(), InstallResultReceiver.class)
                 .setAction(ACTION_INSTALL_STATUS)
                 .putExtra(EXTRA_SESSION, sessionId);
