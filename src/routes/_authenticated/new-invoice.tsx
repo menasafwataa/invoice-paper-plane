@@ -609,6 +609,7 @@ function NewInvoice() {
       : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
   // What the last save attempt was sending, so a connection failure can park it on the device.
+  const editAttempt = useRef<{ payload: unknown; items: InvoiceItem[] } | null>(null);
   const lastAttempt = useRef<{
     payload: NewInvoiceData;
     items: InvoiceItem[];
@@ -1929,8 +1930,11 @@ function NewInvoice() {
           return;
         }
       }
+      // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
+      // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
+      if (editing) editAttempt.current = { payload, items };
       const inv = editing
-        ? await updateInvoice(editing.id, payload, items)
+        ? await withSaveDeadline(updateInvoice(editing.id, payload, items))
         : await withSaveDeadline(saveInvoiceOnce(payload, items, saveKey.current, oldBalancePayment));
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
@@ -2055,6 +2059,19 @@ function NewInvoice() {
         beforeLeaveSaved();
         navigate({ to: "/invoices" });
         return;
+      }
+      // An edit that got no answer (not a refusal) waits on the device and is sent by itself. The
+      // edit is idempotent: it sets the same values again, so a late answer cannot double anything.
+      if (editing && editAttempt.current && !isDefiniteRejection(e)) {
+        const uid = await currentUserId();
+        if (uid) {
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items);
+          toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
+          beforeLeaveSaved();
+          navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
+          window.dispatchEvent(new Event("oqueue-flush"));
+          return;
+        }
       }
       if (queuedUid && !editing) removeQueued(queuedUid, saveKey.current);
       const queued = queuedUid ? false : await keepFailedSave(e);
