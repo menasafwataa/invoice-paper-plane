@@ -186,8 +186,13 @@ export function statementRows(
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
-      const net = Number(inv.total) - Number(inv.paid_amount);
+      // An invoice paid in full moves nothing, so it gets no line. An invoice paid MORE than its
+      // total does move something: it leaves the party in credit. Dropping that line made the
+      // statement end on a different figure than the same party's balance everywhere else, because
+      // the balance reads total - paid and the statement read only the positive half of it.
+      const net = round2(Number(inv.total) - Number(inv.paid_amount));
       if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
+      else if (net < 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: -net, invoiceId: inv.id });
     }
   }
   // One voucher, one statement line. A collection split across methods is several payment rows
