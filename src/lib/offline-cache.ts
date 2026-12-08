@@ -402,14 +402,32 @@ export interface LinesMirror {
   savedAt: number;
 }
 
+/**
+ * The last mirror already parsed in this session.
+ *
+ * A year of lines is around 20 MB of JSON, and every screen that needs the copy used to parse all
+ * of it again: several hundred milliseconds of freeze each time on the phone. The stamp inside the
+ * text is read cheaply first, so an unchanged mirror is answered from memory without parsing.
+ */
+let parsedLines: { uid: string; savedAt: number; mirror: LinesMirror } | null = null;
+
 export async function readLinesMirror(userId?: string | null): Promise<LinesMirror | undefined> {
   const uid = userId ?? (await lastUser());
   if (!uid) return undefined;
   const text = await readRawKey(LINES_KEY(uid));
-  if (!text) return undefined;
+  if (!text) {
+    parsedLines = null;
+    return undefined;
+  }
+  const stamp = Number(/"savedAt":(\d+)/.exec(text)?.[1] ?? NaN);
+  if (parsedLines && parsedLines.uid === uid && Number.isFinite(stamp) && parsedLines.savedAt === stamp) {
+    return parsedLines.mirror;
+  }
   try {
     const v = JSON.parse(text) as LinesMirror;
-    return Array.isArray(v?.rows) ? v : undefined;
+    if (!Array.isArray(v?.rows)) return undefined;
+    if (Number.isFinite(stamp)) parsedLines = { uid, savedAt: stamp, mirror: v };
+    return v;
   } catch {
     return undefined;
   }
@@ -455,6 +473,8 @@ export async function writeLinesMirror(
   if (!userId) return;
   const snap: LinesMirror = { rows, fromIso, savedAt: Date.now() };
   await writeRawKey(LINES_KEY(userId), JSON.stringify(snap));
+  // The copy just written is the one every screen will read next: keep it parsed.
+  parsedLines = { uid: userId, savedAt: snap.savedAt, mirror: snap };
 }
 
 /** Invoice list without its lines (the lines are cached per invoice when opened). */
@@ -549,6 +569,7 @@ export function clearOfflineMirror(userId: string): void {
     // Storage disabled: nothing was saved in the first place.
   }
   mirrorCache = null;
+  parsedLines = null;
   lastLiveAt = 0;
 }
 

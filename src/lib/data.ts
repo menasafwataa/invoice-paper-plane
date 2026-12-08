@@ -752,8 +752,17 @@ export function linesCoverPeriod(mirrorFromIso: string | null, fromIso: string |
   return fromIso >= mirrorFromIso;
 }
 
-/** How far back the lines kept on the device reach. The reports open with no connection inside it. */
-export const LINES_MIRROR_DAYS = 90;
+/**
+ * How far back the lines kept on the device reach. The reports open with no connection inside it.
+ *
+ * A year, not a quarter: his reporting periods are the month, the quarter and the year, and a
+ * report that says «محتاجة نت» for the year he actually asks for is a report that does not work
+ * offline. 366 covers a leap year; anything older than that is genuinely outside the copy, and only
+ * that case keeps the honest message. At his size this is roughly 20 MB on the device (measured on
+ * a representative invoice: about 2.1 KB per invoice with four lines, 10,600 invoices), kept in
+ * IndexedDB rather than the 5 MB localStorage fallback.
+ */
+export const LINES_MIRROR_DAYS = 366;
 
 /**
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
@@ -770,10 +779,16 @@ export async function warmLinesMirror(
 ): Promise<boolean> {
   if (!userId || isOfflineNow()) return false;
   const existing = await readLinesMirror(userId);
-  if (!force && existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000) return true;
+  // Fresh is not the same as wide enough: a phone that only managed 30 days on a weak connection
+  // would otherwise keep that short copy for twelve hours and refuse the year it was asked for.
+  const wantFrom = Date.now() - days * 24 * 60 * 60 * 1000;
+  const fresh = !!existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000;
+  const wideEnough =
+    !!existing && (existing.fromIso === null || Date.parse(existing.fromIso) <= wantFrom + 60 * 60 * 1000);
+  if (!force && fresh && wideEnough) return true;
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
-  for (const d of [days, 30, 7]) {
+  for (const d of [days, 90, 30, 7]) {
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
       const rows = await fetchInvoicesWithLines(from);

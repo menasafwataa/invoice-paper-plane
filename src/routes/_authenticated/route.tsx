@@ -226,8 +226,9 @@ function AppLayout() {
     resumeCostBackfillIfPending(qc);
   }, [qc]);
 
-  // Keep the last 90 days of invoice lines on the device, so the reports, the profits and the
-  // uncosted screen open with no connection. Once a day, a few seconds after the app is usable.
+  // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
+  // open with no connection inside the periods he actually reports on. Once a day, a few seconds
+  // after the app is usable.
   useEffect(() => {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
