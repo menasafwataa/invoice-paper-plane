@@ -220,8 +220,8 @@ function InvoiceDetail() {
    * those. Offline, or when a source cannot be read live, the paper goes out without the lines and
    * says so, never with a number that might be days old.
    */
-  const balanceForPaper = async (): Promise<InvoiceBalance | undefined> => {
-    if (bal) return bal;
+  const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice }> => {
+    if (bal && (invoice.party_id || !invoice.party_name?.trim())) return { bal, inv: invoice };
     const side = purchaseSide ? "supplier" : "customer";
     if (isOnline()) {
       try {
@@ -231,25 +231,39 @@ function InvoiceDetail() {
           qc.fetchQuery({ ...partiesQuery("suppliers"), staleTime: 0 }),
           invoice.party_id ? qc.fetchQuery({ ...partyInvoicesQuery(invoice.party_id), staleTime: 0 }) : Promise.resolve([]),
         ]);
+        // A named customer whose invoice was saved without his id (the name was typed, not picked)
+        // still has an account: find him by his exact name, only when exactly one has it.
+        let inv = invoice;
+        let invs2 = invs;
+        if (!invoice.party_id && invoice.party_name?.trim()) {
+          const nm = invoice.party_name.trim().toLowerCase();
+          const hits = (purchaseSide ? supp : cust).filter((x) => x.name.trim().toLowerCase() === nm);
+          if (hits.length === 1) {
+            inv = { ...invoice, party_id: hits[0]!.id };
+            invs2 = await qc.fetchQuery({ ...partyInvoicesQuery(hits[0]!.id), staleTime: 0 });
+          }
+        }
         const keys = ["invoices", "payments", "customers", "suppliers"];
         const fromCopy = new Set(servedCopiesSnapshot().map((c) => c.key));
         if (!keys.some((k) => isNotLoaded(k) || fromCopy.has(k))) {
           const p = (purchaseSide ? supp : cust).find((x) => x.id === invoice.party_id);
-          return invoiceBalance(invoice, Number(p?.opening_balance) || 0, invs, pays, side);
+          const p2 = inv.party_id === invoice.party_id ? p : (purchaseSide ? supp : cust).find((x) => x.id === inv.party_id);
+          return { bal: invoiceBalance(inv, Number(p2?.opening_balance) || 0, invs2, pays, side), inv };
         }
       } catch {
         /* falls through to the notice below */
       }
     }
-    if (invoice.party_id) toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الفاتورة هتطلع من غير حساب سابق"));
-    return undefined;
+    if (invoice.party_id || invoice.party_name?.trim()) toast.error(t("الرصيد السابق ما اتحمّلش (محتاج نت) — الفاتورة هتطلع من غير حساب سابق"));
+    return { bal: undefined, inv: invoice };
   };
 
   const pdf = async () => {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const pb = await balanceForPaper();
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
         toast(t("ملف الفاتورة جاهز"), {
@@ -274,7 +288,8 @@ function InvoiceDetail() {
     if (needLines()) return;
     setBusy(true);
     try {
-      const { result, file } = await sharePdf(invoiceHtml(invoice, items, settings, await balanceForPaper(), "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const pb = await balanceForPaper();
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
@@ -303,8 +318,8 @@ function InvoiceDetail() {
     if (needLines()) return;
     setPrinting(true);
     try {
-      const paperBal = await balanceForPaper();
-      await printDoc(invoiceHtml(invoice, items, settings, paperBal), { text: invoiceText(invoice, settings, paperBal) });
+      const pb = await balanceForPaper();
+      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal), { text: invoiceText(pb.inv, settings, pb.bal) });
     } finally {
       setPrinting(false);
     }
