@@ -264,7 +264,15 @@ function InvoiceDetail() {
       navigate({ to: "/invoices", replace: true });
     } catch (e) {
       const msg = (e as Error)?.message ?? "";
-      toast.error(msg.includes("has returns") ? t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حذف الفاتورة"));
+      if (msg.includes("has returns")) {
+        toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
+      } else if (isNetworkFailure(e)) {
+        toast.error(t(NEEDS_CONNECTION));
+      } else {
+        // The friendly line stays, and the server's own sentence goes under it: «تعذر حذف الفاتورة»
+        // alone sent him, and us, round a full round trip guessing at the reason.
+        toast.error(t("تعذر حذف الفاتورة"), msg ? { description: msg.slice(0, 200), duration: 12_000 } : undefined);
+      }
     } finally {
       setBusy(false);
     }
