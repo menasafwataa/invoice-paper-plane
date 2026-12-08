@@ -1,5 +1,6 @@
 import type { InvoiceItem, PaidPart } from "./types";
 import { invoiceSendProblem, isNetworkFailure, isSessionProblem, rawProblem } from "./offline-errors";
+import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
@@ -282,11 +283,19 @@ export async function flushQueue(
     // A number the server will not take is replaced and the invoice goes again right away: a number
     // the device picked can never be the reason a real sale sits unsent.
     let invoice = entry.invoice;
+    // A number that went onto paper and was then replaced leaves the customer holding a sheet the
+    // system no longer agrees with. When that happens the change is written down here, so the
+    // invoice can say it out loud instead of changing number in silence.
+    let paperNumber: string | null = null;
     attempts: for (let attempt = 0; ; attempt++) {
     try {
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
-        await send(invoice, entry.items, entry.localId, entry.extraPayment);
+        const landed = await send(invoice, entry.items, entry.localId, entry.extraPayment);
+        if (paperNumber) {
+          const to = String((landed as { number?: string } | null | undefined)?.number ?? invoice.number ?? "");
+          recordNumberChange(userId, paperNumber, to);
+        }
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
@@ -310,6 +319,8 @@ export async function flushQueue(
       // the spot; reserve another block first when this one is spent. Only when no number can be had
       // does it count as a refusal, and then it says why.
       if (numberRefused(e) && invoice.number) {
+        // The first number that actually went onto paper is the one the sheet in his hand carries.
+        if (!paperNumber && wasPrinted(userId, invoice.number)) paperNumber = String(invoice.number);
         let fresh = numbers ? numbers.next(invoice) : null;
         if (!fresh && numbers) {
           await numbers.reserve();

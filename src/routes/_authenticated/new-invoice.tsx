@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
+import { storedUserId } from "@/lib/auth-session";
+import { markPrinted } from "@/lib/number-changes";
 import {
   priceListPricesForQuery,
   priceListsQuery,
@@ -1556,6 +1558,9 @@ function NewInvoice() {
       await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
         text: invoiceText(inv, settings, bal),
       });
+      // The sheet carries this number: if the server later refuses it, the change must be visible.
+      const paperUid = storedUserId();
+      if (paperUid) markPrinted(paperUid, inv.number);
     } catch {
       toast.error(t("تعذر فتح الطباعة"));
     }
@@ -1577,6 +1582,8 @@ function NewInvoice() {
       );
       if ((await shareOrDownloadFile(file)) === "downloaded")
         toast.success(t("تم تنزيل ملف الفاتورة"));
+      const paperUid = storedUserId();
+      if (paperUid) markPrinted(paperUid, inv.number);
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة"));
     }
