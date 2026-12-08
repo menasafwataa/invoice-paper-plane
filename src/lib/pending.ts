@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, productsQuery, warehousesQuery } from "./data";
+import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { stockSign } from "./accounting";
 import type { PartyBalances } from "./accounting";
-import type { Expense, Invoice, Order, Payment, Product, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -493,6 +493,52 @@ export function pendingStops(writes: QueuedWrite[]): Map<string, string | null> 
 export function applyPendingStops(products: Product[], stops: Map<string, string | null>): Product[] {
   if (stops.size === 0) return products;
   return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
+}
+
+/** The price list chosen on the device, while the change is still on its way to the server. */
+export function pendingDefaultList(writes: QueuedWrite[]): string | undefined {
+  let id: string | undefined;
+  for (const w of writes) if (w.op === "price_list_default") id = w.args.id;
+  return id;
+}
+
+export function usePriceListsWithPending(): PriceList[] {
+  const { data } = useSuspenseQuery(priceListsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const id = pendingDefaultList(writes);
+    return id ? data.map((l) => ({ ...l, is_default: l.id === id })) : data;
+  }, [data, writes]);
+}
+
+/** Item prices typed on the device, keyed `list:item`, zero meaning «not in this list». */
+export function pendingListPrices(writes: QueuedWrite[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const w of writes) if (w.op === "list_price") m.set(`${w.args.listId}:${w.args.productId}`, w.args.price);
+  return m;
+}
+
+export function applyPendingListPrices(prices: PriceListPrice[], pending: Map<string, number>): PriceListPrice[] {
+  if (pending.size === 0) return prices;
+  const out = prices.map((p) => {
+    const typed = pending.get(`${p.list_id}:${p.product_id}`);
+    return typed === undefined ? p : { ...p, price: typed };
+  });
+  const known = new Set(prices.map((p) => `${p.list_id}:${p.product_id}`));
+  for (const [key, price] of pending) {
+    // Zero is «this item is not in this list», which is the absence of a row, not a row of zero.
+    if (known.has(key) || price === 0) continue;
+    const [listId, productId] = key.split(":");
+    out.push({ list_id: listId, product_id: productId, price } as PriceListPrice);
+  }
+  return out;
+}
+
+/** The list prices on screen are the ones that will be sent, not the ones the server still has. */
+export function usePriceListPricesWithPending(): PriceListPrice[] {
+  const { data } = useSuspenseQuery(priceListPricesQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyPendingListPrices(data, pendingListPrices(writes)), [data, writes]);
 }
 
 /** Categories made on the device: they belong in the list and in every picker at once. */

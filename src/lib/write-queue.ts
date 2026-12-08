@@ -1,8 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, deleteInvoice, deleteRow, saveCheque, saveExpense, savePayment, savePriceList,
-  saveOrder, savePromotion, saveQuotation, setProductCategories, setProductQty, setProductStopped, updateCheque, updateExpense,
-  updatePayment, updateSalePrices, upsertCategory,
+  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setProductCategories, setProductQty,
+  setProductStopped, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
@@ -52,7 +52,11 @@ export type WriteOp =
   /** A category made or renamed in a shop with no signal. */
   | { op: "category"; args: { id: string | null; name: string } }
   /** Items moved to a category in one go. */
-  | { op: "product_categories"; args: { ids: string[]; categoryId: string | null } };
+  | { op: "product_categories"; args: { ids: string[]; categoryId: string | null } }
+  /** Which price list the company prices from: one flag, and the others come off with it. */
+  | { op: "price_list_default"; args: { id: string } }
+  /** One item's price inside a list, typed in a shop with no signal. */
+  | { op: "list_price"; args: { listId: string; productId: string; price: number } };
 
 export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
 
@@ -148,6 +152,9 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       return upsertCategory(w.args.id, w.args.name, w.args.id ? undefined : clientId).then(() => undefined);
     // Setting the same category again is harmless, so a replayed move changes nothing.
     case "product_categories": return setProductCategories(w.args.ids, w.args.categoryId).then(() => undefined);
+    // The same flag set again on the same list is the same state, so a replay changes nothing.
+    case "price_list_default": return setDefaultPriceList(w.args.id).then(() => undefined);
+    case "list_price": return setListPrice(w.args.listId, w.args.productId, w.args.price).then(() => undefined);
     case "order":
       return saveOrder(
         { ...w.args.payload, ...(w.args.id ? { id: w.args.id } : {}) },
