@@ -66,6 +66,7 @@ import {
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   balancesTrusted,
+  dayKey,
   displayedBalance,
   lastPartyNetPrices,
   lastPartyPrices,
@@ -618,10 +619,17 @@ function NewInvoice() {
     () => new Map(products.map((p) => [p.id, { unit: p.unit }])),
     [products],
   );
-  const today = new Date().toISOString().slice(0, 10);
-  /** The day written on the invoice. A new invoice can be dated back; an existing one keeps its own day. */
+  // The local day, not the UTC one: between midnight and 2 AM in Cairo `toISOString` still says
+  // yesterday, so a new invoice defaulted to yesterday and the quantity promotions were checked
+  // against yesterday's dates.
+  const today = dayKey(new Date());
+  /**
+   * The day written on the invoice. An existing invoice keeps its own day. A new one is dated today,
+   * including a copy and a return started from an old invoice: copying a sale from last month is a
+   * sale made now, and it used to open on the original's date.
+   */
   const [invDate, setInvDate] = useState<string>(() => {
-    const src = (editing ?? source ?? copying)?.created_at;
+    const src = editing?.created_at;
     if (!src) return today;
     const d = new Date(src);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
