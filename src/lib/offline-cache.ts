@@ -53,6 +53,7 @@ export const OFFLINE_KEYS = [
   "promotions",
   "advances",
   "targets",
+  "activity",
 ] as const;
 export type OfflineKey = (typeof OFFLINE_KEYS)[number];
 

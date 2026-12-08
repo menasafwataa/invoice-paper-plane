@@ -1012,29 +1012,27 @@ export const priceListsQuery = () =>
       ),
   });
 
-/** كل أسعار كل القوايم: شاشة القوايم بس هي اللي محتاجاها (بتعرض عدد الأصناف في كل قايمة). */
+/** أسعار كل القوايم مرة واحدة: شاشة القوايم، والفاتورة أوفلاين (بتفلتر منها بالـlist_id). */
+async function fetchAllPriceListPrices(): Promise<PriceListPrice[]> {
+  const { data, error } = await fromAny("price_list_prices")
+    .select("id, list_id, product_id, price")
+    .order("list_id")
+    .order("product_id")
+    .limit(50000);
+  if (error) throw error;
+  return (data ?? []) as PriceListPrice[];
+}
+
 export const priceListPricesQuery = () =>
   queryOptions({
     queryKey: ["price_list_prices"],
-    queryFn: () =>
-      withOfflineFallback(
-        "price_list_prices",
-        async (): Promise<PriceListPrice[]> => {
-          const { data, error } = await fromAny("price_list_prices")
-            .select("id, list_id, product_id, price")
-            .order("list_id")
-            .order("product_id")
-            .limit(50000);
-          if (error) throw error;
-          return (data ?? []) as PriceListPrice[];
-        },
-        [] as PriceListPrice[],
-      ),
+    queryFn: () => withOfflineFallback("price_list_prices", fetchAllPriceListPrices, [] as PriceListPrice[]),
   });
 
 /**
- * أسعار قايمة واحدة: ده اللي الفاتورة بتحتاجه. مش بيتقري من الكاش الأوفلاين عن قصد — الكاش بيحتفظ
- * بآخر قايمة اتقريت، وعرض سعر قايمة عميل تاني على عميل تاني أسوأ من الرجوع لسعر الصنف.
+ * أسعار قايمة واحدة: ده اللي الفاتورة بتحتاجه. أوفلاين مش بياخد «آخر قايمة اتقريت» — ده كان بيحط
+ * أسعار قايمة عميل على عميل تاني. اللي بيتاخد نسخة الجدول كله (نفس مفتاح شاشة القوايم) وتتفلتر
+ * بالـlist_id، فالقايمة بتسعّر أوفلاين من غير ما تخلط قايمتين.
  */
 export const priceListPricesForQuery = (listId: string | null) =>
   queryOptions({
@@ -1042,12 +1040,22 @@ export const priceListPricesForQuery = (listId: string | null) =>
     enabled: !!listId,
     queryFn: async (): Promise<PriceListPrice[]> => {
       if (!listId) return [];
-      const { data, error } = await fromAny("price_list_prices")
-        .select("id, list_id, product_id, price")
-        .eq("list_id", listId)
-        .limit(20000);
-      if (error) throw error;
-      return (data ?? []) as PriceListPrice[];
+      const fromDevice = async () =>
+        (await withOfflineFallback("price_list_prices", fetchAllPriceListPrices, [] as PriceListPrice[])).filter(
+          (r) => r.list_id === listId,
+        );
+      if (isOfflineNow()) return fromDevice();
+      try {
+        const { data, error } = await fromAny("price_list_prices")
+          .select("id, list_id, product_id, price")
+          .eq("list_id", listId)
+          .limit(20000);
+        if (error) throw error;
+        return (data ?? []) as PriceListPrice[];
+      } catch {
+        // A connection that says it is up and answers nothing: the device copy still prices the sale.
+        return fromDevice();
+      }
     },
   });
 
@@ -1943,14 +1951,19 @@ export const productTransfersQuery = (productId: string) =>
 export const activityQuery = () =>
   queryOptions({
     queryKey: ["activity_log"],
-    queryFn: async (): Promise<ActivityEntry[]> => {
-      const { data, error } = await fromAny("activity_log")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as ActivityEntry[];
-    },
+    queryFn: () =>
+      withOfflineFallback(
+        "activity",
+        async (): Promise<ActivityEntry[]> => {
+          const { data, error } = await fromAny("activity_log")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(200);
+          if (error) throw error;
+          return (data ?? []) as ActivityEntry[];
+        },
+        [] as ActivityEntry[],
+      ),
   });
 
 /** Manager notifications (admin only). */
