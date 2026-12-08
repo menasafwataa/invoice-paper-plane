@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLastSyncedAt, useOnlineNow } from "@/lib/offline-status";
-import { needsWarmUp, startWarmUp, useWarmState } from "@/lib/warmup";
+import { leftUndone, needsWarmUp, startWarmUp, useWarmState } from "@/lib/warmup";
 
 /**
  * The one place that says whether the phone actually holds the data, and when it last did.
@@ -20,13 +20,17 @@ export function OfflineReadyCard() {
   const lastSynced = useLastSyncedAt();
   const online = useOnlineNow();
 
-  const never = lastSynced === 0;
+  // A new account's first seconds: the first download has not started yet (it starts a moment after
+  // the home screen opens). Nothing has failed, so there is nothing to warn about.
+  const starting = online && needsWarmUp(user.id) && !warm.running && warm.finishedAt === 0 && !leftUndone(user.id);
+  const never = lastSynced === 0 && !starting;
   const stale = !never && Date.now() - lastSynced > 24 * 60 * 60 * 1000;
   // A run that left the heavy lists for a better connection, or lost one, did not fill the phone.
   // Saying nothing about it is how the copy sits at the hour of that run while every screen looks
   // fresh. needsWarmUp is the memory of it: such a run no longer marks the phone filled, so this
   // card keeps saying so, with the button that runs the whole thing again.
-  const incomplete = !warm.running && needsWarmUp(user.id);
+  const incomplete = !warm.running && needsWarmUp(user.id) && (leftUndone(user.id) || warm.finishedAt > 0);
+  if (starting) return null;
   if (!warm.running && !never && !stale && !incomplete) return null;
 
   const pct = warm.total > 0 ? Math.round((warm.done / warm.total) * 100) : 0;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryClient } from "@tanstack/react-query";
 import { OFFLINE_KEYS } from "./offline-cache";
-import { WARM_STEPS, markWarmed, needsWarmUp, startWarmUp, warmStateSnapshot } from "./warmup";
+import { WARM_STEPS, leftUndone, markWarmed, needsWarmUp, startWarmUp, warmStateSnapshot } from "./warmup";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -25,6 +25,20 @@ describe("filling the device", () => {
   it("does not trust a mark written by the version that counted a partial run as filled", () => {
     localStorage.setItem("mandoob-warm:v1:u-1", new Date().toISOString());
     expect(needsWarmUp("u-1")).toBe(true);
+  });
+
+  it("a device that has not run yet has nothing left undone, so a new account sees no warning", () => {
+    expect(needsWarmUp("new-user")).toBe(true);
+    expect(leftUndone("new-user")).toBe(false);
+  });
+
+  it("remembers that a finished run left something, and forgets it after a complete run", async () => {
+    const qc = { ensureQueryData: async () => { throw new Error("down"); } } as unknown as QueryClient;
+    await startWarmUp(qc, "u-9");
+    expect(leftUndone("u-9")).toBe(true);
+    const ok = { ensureQueryData: async () => [] } as unknown as QueryClient;
+    await startWarmUp(ok, "u-9", { force: true });
+    expect(leftUndone("u-9")).toBe(false);
   });
 
   it("only walks keys the mirror knows how to keep", () => {
