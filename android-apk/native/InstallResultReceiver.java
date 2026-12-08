@@ -22,11 +22,11 @@ public class InstallResultReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (context == null || intent == null) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
-        int code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                ? intent.getIntExtra(PackageInstaller.EXTRA_LEGACY_STATUS, 0)
-                : 0;
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-        AppUpdatePlugin.storeResult(context, status, code, message == null ? "" : message);
+        // The legacy package-manager code (EXTRA_LEGACY_STATUS) is a system API, not in the public SDK:
+        // referring to it is what stopped the Android build. The status itself names every case this
+        // screen cares about, so nothing here needs it.
+        AppUpdatePlugin.storeResult(context, status, 0, message == null ? "" : message);
 
         // A session does not put the "install this app?" sheet on screen by itself: the app has to
         // open the intent it was handed. Until that happens nothing is installed and nothing is lost.
