@@ -27,7 +27,8 @@ import {
 } from "@/lib/data";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, parseNumber } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
 import { orderHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { useInvoicesWithPending } from "@/lib/pending";
@@ -140,8 +141,8 @@ function NewOrder() {
   const pieces = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
 
   const addLine = (p: Product) => {
-    const qty = Math.max(Number(entryQty) || 1, 0.001);
-    const price = entryPrice.trim() === "" ? priceFor(p) : Number(entryPrice) || 0;
+    const qty = Math.max(parseNumber(entryQty) || 1, 0.001);
+    const price = entryPrice.trim() === "" ? priceFor(p) : parseNumber(entryPrice) || 0;
     setItems((list) => [
       ...list,
       { product_id: p.id, product_name: p.name, unit: p.unit, qty, price, discount: 0, unit_factor: 1, total: qty * price },
@@ -158,8 +159,8 @@ function NewOrder() {
       toast.error(t("اكتب اسم الصنف المطلوب"));
       return;
     }
-    const qty = Math.max(Number(entryQty) || 1, 0.001);
-    const price = Number(entryPrice) || 0;
+    const qty = Math.max(parseNumber(entryQty) || 1, 0.001);
+    const price = parseNumber(entryPrice) || 0;
     setItems((list) => [
       ...list,
       { product_id: null, product_name: name, unit: "", qty, price, discount: 0, unit_factor: 1, total: qty * price },
@@ -183,6 +184,10 @@ function NewOrder() {
     }
     if (!customerName.trim() && !customerId) {
       toast.error(t("اختر العميل"));
+      return false;
+    }
+    if (items.some((it) => !(Number(it.qty) > 0) || Number(it.price) < 0)) {
+      toast.error(t("في بند كميته صفر أو سعره بالسالب — صحّحه الأول"));
       return false;
     }
     return true;
@@ -468,21 +473,23 @@ function NewOrder() {
                   </td>
                   <td className="nm">{it.product_name}</td>
                   <td>
-                    <input
+                    <NumberField
                       dir="ltr"
-                      inputMode="decimal"
-                      value={String(it.qty)}
+                      className="h-9 w-20 text-center"
+                      emptyWhenZero={false}
+                      value={Number(it.qty) || 0}
                       aria-label={t("الكمية")}
-                      onChange={(e) => setQty(i, Number(e.target.value) || 0)}
+                      onValue={(v) => setQty(i, v)}
                     />
                   </td>
                   <td>
-                    <input
+                    <NumberField
                       dir="ltr"
-                      inputMode="decimal"
-                      value={String(it.price)}
+                      className="h-9 w-24 text-center"
+                      emptyWhenZero={false}
+                      value={Number(it.price) || 0}
                       aria-label={t("السعر")}
-                      onChange={(e) => setPrice(i, Number(e.target.value) || 0)}
+                      onValue={(v) => setPrice(i, v)}
                     />
                   </td>
                   <td className="font-bold tabular-nums">{formatMoney(Number(it.total) || 0)}</td>
