@@ -233,5 +233,11 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("شعار الشركة") };
     case "logo_remove":
       return { label: t("شيل الشعار") };
+    case "promotion_delete":
+      return { label: t("حذف عرض") };
+    case "warehouse_delete":
+      return { label: t("حذف مخزن") };
+    case "notify_thresholds":
+      return { label: t("حدود التنبيهات") };
   }
 }

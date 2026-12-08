@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty } from "@/lib/types";
-import { productsQuery, removeWarehouse, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
+import { productsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
@@ -151,9 +151,10 @@ function WarehousesPage() {
 
   const remove = async (id: string) => {
     try {
-      await removeWarehouse(id);
+      // Off the list now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "warehouse_delete", args: { id } });
       await qc.invalidateQueries({ queryKey: ["warehouses"] });
-      toast.success(t("تم حذف المخزن"));
+      toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("تم حذف المخزن"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حذف المخزن — احذف المخازن غير الفارغة أولاً"));
     }
