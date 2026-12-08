@@ -3,7 +3,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Gift, Trash2 } from "lucide-react";
-import { deletePromotion, productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
+import { productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
+import { applyDeletes, pendingDeletedIds, usePendingWrites } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { isStopped } from "@/lib/types";
@@ -41,6 +42,9 @@ type Kind = "percent" | "amount" | "bonus";
 function Promotions() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: promos } = useSuspenseQuery(promotionsQuery());
+  // A promotion deleted here leaves the list in the same tap.
+  const writes = usePendingWrites();
+  const rows = applyDeletes(promos, pendingDeletedIds(writes, "promotion_delete"));
   const notLoaded = useNotLoaded("promotions");
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -101,7 +105,7 @@ function Promotions() {
           <Button className="w-full" disabled={saving} onClick={add}>{t("إضافة العرض")}</Button>
         </div>
       )}
-      {promos.length === 0 ? (
+      {rows.length === 0 ? (
         notLoaded ? (
           <NotLoadedState what={t("عروض الكميات")} queryKey={["promotions"]} />
         ) : (
@@ -109,7 +113,7 @@ function Promotions() {
         )
       ) : (
         <div className="mt-3 space-y-2">
-          {promos.map((p) => (
+          {rows.map((p) => (
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <Gift className="size-5 text-primary" />
               <div className="min-w-0 flex-1">
@@ -121,7 +125,7 @@ function Promotions() {
               {isAdmin && (
                 <>
                   <Button size="chip" variant={p.active ? "chipActive" : "chip"} onClick={async () => { try { await writeOrQueue({ op: "promotion", args: { ...p, active: !p.active } }); await refresh(); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر التحديث")); } }}>{p.active ? t("إيقاف") : t("تشغيل")}</Button>
-                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { await deletePromotion(p.id); await refresh(); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف")); } }}><Trash2 className="size-4" /></button>
+                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { const how = await writeOrQueue({ op: "promotion_delete", args: { id: p.id } }); await refresh(); toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("اتحذف")); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف")); } }}><Trash2 className="size-4" /></button>
                 </>
               )}
             </div>

@@ -1,8 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
-  deleteQuotation, deleteRow, removeMember, renameCompany, saveCheque, saveCompanyLogo, saveExpense, savePayment, savePriceList,
-  saveSettings, setMemberRole, uploadLogo,
+  deletePromotion, deleteQuotation, deleteRow, removeMember, removeWarehouse, renameCompany, saveCheque, saveCompanyLogo,
+  saveExpense, savePayment, savePriceList, saveSettings, setMemberRole, setNotifyThresholds, uploadLogo,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
@@ -67,6 +67,12 @@ export type WriteOp =
   | { op: "logo"; args: { userId: string } }
   /** The logo taken off on the device. */
   | { op: "logo_remove"; args: { userId: string } }
+  /** A promotion deleted on the device. */
+  | { op: "promotion_delete"; args: { id: string } }
+  /** A warehouse deleted on the device. */
+  | { op: "warehouse_delete"; args: { id: string } }
+  /** The owner's alert thresholds, typed in a shop with no signal. */
+  | { op: "notify_thresholds"; args: { companyId: string; invoiceOver: number; discountPct: number } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   /** A cheque he took or wrote in a shop with no signal. */
@@ -245,6 +251,23 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     // Setting the same status again is the same state, so a replayed cancel changes nothing.
     case "order_cancel": return cancelOrder(w.args.id);
+    case "promotion_delete":
+      try {
+        return await deletePromotion(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "warehouse_delete":
+      try {
+        return await removeWarehouse(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    // Setting the same two numbers again is the same state, so a replay changes nothing.
+    case "notify_thresholds":
+      return setNotifyThresholds(w.args.companyId, w.args.invoiceOver, w.args.discountPct);
     case "logo": {
       // The picture itself waits in IndexedDB; the queue carries only whose it is. A logo replaced
       // before it went leaves the newer picture in place, and the older queued write finds it.

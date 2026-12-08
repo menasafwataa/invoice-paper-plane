@@ -159,7 +159,13 @@ export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[
  */
 export function pendingDeletedIds(
   writes: QueuedWrite[],
-  op: "category_delete" | "price_list_delete" | "quotation_delete" | "order_delete",
+  op:
+    | "category_delete"
+    | "price_list_delete"
+    | "quotation_delete"
+    | "order_delete"
+    | "promotion_delete"
+    | "warehouse_delete",
 ): Set<string> {
   const ids = new Set<string>();
   for (const w of writes) if (w.op === op) ids.add(w.args.id);
@@ -438,7 +444,14 @@ export function usePendingWarehouses(): Warehouse[] {
 export function useWarehousesWithPending(): Warehouse[] {
   const { data } = useSuspenseQuery(warehousesQuery());
   const pending = usePendingWarehouses();
-  return useMemo(() => (pending.length ? [...data, ...pending] : data), [data, pending]);
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    // A warehouse deleted here leaves the list in the same tap, pickers included.
+    const deleted = pendingDeletedIds(writes, "warehouse_delete");
+    const fresh = applyDeletes(pending, deleted);
+    const rows = applyDeletes(data, deleted);
+    return fresh.length ? [...fresh, ...rows] : rows;
+  }, [data, pending, writes]);
 }
 
 /** Counted quantities from approved stocktakes that have not reached the server yet. */

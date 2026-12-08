@@ -250,9 +250,12 @@ function NotifySection() {
   const save = async () => {
     setBusy(true);
     try {
-      await setNotifyThresholds(company.id, Math.max(over, 0), Math.min(Math.max(pct, 0), 100));
+      const how = await writeOrQueue({
+        op: "notify_thresholds",
+        args: { companyId: company.id, invoiceOver: Math.max(over, 0), discountPct: Math.min(Math.max(pct, 0), 100) },
+      });
       await qc.invalidateQueries({ queryKey: ["team"] });
-      toast.success(t("تم حفظ التنبيهات"));
+      toast.success(how === "queued" ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ التنبيهات"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
     } finally {
