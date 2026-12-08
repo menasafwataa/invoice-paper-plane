@@ -1,12 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
-  deleteQuotation, deleteRow, removeMember, renameCompany, saveCheque, saveExpense, savePayment, savePriceList, setMemberRole,
+  deleteQuotation, deleteRow, removeMember, renameCompany, saveCheque, saveCompanyLogo, saveExpense, savePayment, savePriceList,
+  saveSettings, setMemberRole, uploadLogo,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
+import { dropPendingLogo, getPendingLogo } from "./pending-logo";
+import { rememberLogoFile } from "./share";
 import { currentUserId } from "./session";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
@@ -60,6 +63,10 @@ export type WriteOp =
   | { op: "member_role"; args: { userId: string; role: Parameters<typeof setMemberRole>[1] } }
   /** A member removed on the device: the list drops him at once, the server hears later. */
   | { op: "member_remove"; args: { userId: string } }
+  /** A company logo picked with no connection: the picture waits on the device until it can go up. */
+  | { op: "logo"; args: { userId: string } }
+  /** The logo taken off on the device. */
+  | { op: "logo_remove"; args: { userId: string } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
   /** A cheque he took or wrote in a shop with no signal. */
@@ -238,6 +245,24 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     // Setting the same status again is the same state, so a replayed cancel changes nothing.
     case "order_cancel": return cancelOrder(w.args.id);
+    case "logo": {
+      // The picture itself waits in IndexedDB; the queue carries only whose it is. A logo replaced
+      // before it went leaves the newer picture in place, and the older queued write finds it.
+      const file = await getPendingLogo(w.args.userId);
+      if (!file) return;
+      const path = await uploadLogo(w.args.userId, file);
+      // Keep the bytes for printing before dropping them from the waiting store.
+      await rememberLogoFile(path, file);
+      await saveCompanyLogo(path);
+      await dropPendingLogo(w.args.userId);
+      return;
+    }
+    case "logo_remove":
+      await saveCompanyLogo(null);
+      // The account's own copy goes too: while it stays, the next settings load carries it back.
+      await saveSettings({ logo_path: null });
+      await dropPendingLogo(w.args.userId);
+      return;
     case "company_name": return renameCompany(w.args.companyId, w.args.name);
     // Setting the same role again is the same state, so a replayed change moves nothing.
     case "member_role": return setMemberRole(w.args.userId, w.args.role);

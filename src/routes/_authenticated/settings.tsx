@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   Building2,
@@ -46,6 +46,8 @@ import {
 import { flushSettings, queueSettings } from "@/lib/settings-sync";
 import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { writeOrQueue } from "@/lib/write-queue";
+import { dropPendingLogo, getPendingLogo, putPendingLogo } from "@/lib/pending-logo";
 import {
   getLogoSize,
   getPaper,
@@ -307,6 +309,9 @@ function SettingsPage() {
   const [repPhone, setRepPhone] = useState(s.rep_phone ?? "");
   const [logoPath, setLogoPath] = useState(s.logo_path ?? "");
   const [logoBusy, setLogoBusy] = useState(false);
+  // A logo picked on this phone that has not reached the server yet: the picture is shown from the
+  // device itself, so the screen answers in the same tap it was chosen in.
+  const [pendingLogoUrl, setPendingLogoUrl] = useState<string | null>(null);
   const logoRef = useRef<HTMLInputElement>(null);
   const hasPin = !!s.app_pin_hash;
   const [lockOn, setLockOn] = useState(hasPin);
@@ -321,6 +326,66 @@ function SettingsPage() {
   // The invoice's own text and logo size: the sheet is read from arm's length in a shop.
   const [textSize, setTextSizeState] = useState<SizeStep>(getTextSize());
   const [logoSize, setLogoSizeState] = useState<SizeStep>(getLogoSize());
+
+  // The picture waiting on this phone, if there is one. It is re-read whenever the queue moves, so
+  // the moment the upload lands the screen goes back to the company's own logo.
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void getPendingLogo(user.id).then((file) => {
+        if (!alive) return;
+        if (!file) {
+          setPendingLogoUrl(null);
+          return;
+        }
+        setPendingLogoUrl((old) => old ?? URL.createObjectURL(file));
+      });
+    };
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, [user.id]);
+
+  const pickLogo = async (file: File) => {
+    setLogoBusy(true);
+    try {
+      // The picture stays on the device first: a shop with no signal still sets its logo, and the
+      // upload runs behind it. The honest word comes only if the upload finally cannot go.
+      await putPendingLogo(user.id, file);
+      setPendingLogoUrl(URL.createObjectURL(file));
+      const how = await writeOrQueue({ op: "logo", args: { userId: user.id } });
+      toast.success(
+        how === "queued"
+          ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
+          : t("اتحفظ الشعار — هيظهر على كل الفواتير المطبوعة"),
+      );
+      await qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (e) {
+      toast.error((e as Error)?.message || t("تعذر حفظ الشعار على الموبايل"));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const removeLogo = async () => {
+    setLogoBusy(true);
+    try {
+      // Off the screen at once; the server hears about it in the background.
+      await dropPendingLogo(user.id);
+      setPendingLogoUrl(null);
+      setLogoPath("");
+      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
+      toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
+      await qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (e) {
+      toast.error((e as Error)?.message || t("تعذر شيل الشعار"));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
   const [receiptPrinter, setReceiptPrinter] = useState<SavedPrinter | null>(() =>
     savedPrinterConfig(),
   );
@@ -678,36 +743,10 @@ function SettingsPage() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={async (e) => {
+                  onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (!f) return;
-                    // The picture has to be uploaded, so the connection is knowable before the try:
-                    // say it here instead of failing at the end of an upload that cannot start.
-                    if (!isOnline()) {
-                      toast.error(t("الشعار محتاج نت عشان يترفع — جرّب لما الشبكة ترجع"));
-                      return;
-                    }
-                    setLogoBusy(true);
-                    try {
-                      const uploaded = await uploadLogo(user.id, f);
-                      // Keep the picture itself on the phone now, so every later print (thermal
-                      // included, offline included) carries it without asking the network again.
-                      await rememberLogoFile(uploaded, f);
-                      // Saved on the spot and on the company, not on this account: a rep prints the
-                      // same invoice from his own phone and must get the logo without setting it up.
-                      await saveCompanyLogo(uploaded);
-                      setLogoPath(uploaded);
-                      await qc.invalidateQueries({ queryKey: ["settings"] });
-                      toast.success(t("اتحفظ الشعار — هيظهر على كل الفواتير المطبوعة"));
-                    } catch (e) {
-                      toast.error(
-                        isNetworkFailure(e)
-                          ? t("الشعار محتاج نت عشان يترفع — جرّب لما الشبكة ترجع")
-                          : t("تعذر رفع الشعار — تأكد أن التخزين مفعّل"),
-                      );
-                    } finally {
-                      setLogoBusy(false);
-                    }
+                    e.target.value = "";
+                    if (f) void pickLogo(f);
                   }}
                 />
                 <div className="flex items-center gap-3">
@@ -719,40 +758,28 @@ function SettingsPage() {
                   >
                     {logoBusy ? "..." : t("اختر صورة الشعار")}
                   </Button>
-                  {logoPath && logoUrl(logoPath) && (
+                  {pendingLogoUrl ? (
                     <img
-                      src={logoUrl(logoPath) as string}
+                      src={pendingLogoUrl}
                       alt={t("الشعار")}
                       className="h-12 w-12 rounded-lg border border-border object-contain"
                     />
+                  ) : (
+                    logoPath &&
+                    logoUrl(logoPath) && (
+                      <img
+                        src={logoUrl(logoPath) as string}
+                        alt={t("الشعار")}
+                        className="h-12 w-12 rounded-lg border border-border object-contain"
+                      />
+                    )
                   )}
-                  {logoPath && (
+                  {(pendingLogoUrl || logoPath) && (
                     <Button
                       type="button"
                       variant="ghost"
                       className="text-destructive"
-                      onClick={async () => {
-                        if (!isOnline()) {
-                          toast.error(t("شيل الشعار محتاج نت — جرّب لما الشبكة ترجع"));
-                          return;
-                        }
-                        setLogoBusy(true);
-                        try {
-                          await saveCompanyLogo(null);
-                          // Clear the account's copy too: while it stays, the next settings load
-                          // carries it back onto the company and the logo returns after removal.
-                          await saveSettings({ logo_path: null });
-                          setLogoPath("");
-                          await qc.invalidateQueries({ queryKey: ["settings"] });
-                          toast.success(t("اتشال الشعار"));
-                        } catch (e) {
-                          toast.error(
-                            isNetworkFailure(e) ? t("شيل الشعار محتاج نت — جرّب لما الشبكة ترجع") : t("تعذر شيل الشعار"),
-                          );
-                        } finally {
-                          setLogoBusy(false);
-                        }
-                      }}
+                      onClick={() => void removeLogo()}
                     >
                       {t("إزالة")}
                     </Button>
