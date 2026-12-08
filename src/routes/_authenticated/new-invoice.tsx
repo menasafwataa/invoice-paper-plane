@@ -79,7 +79,7 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { normalizePaidParts, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import { normalizePaidParts, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
   collectibleOnEdit,
@@ -1942,6 +1942,16 @@ function NewInvoice() {
       // never the invoice or the money.
       // Only a new invoice writes its method breakdown here. An edit leaves the stored split alone,
       // so correcting a price cannot restate how the customer paid.
+      // An edit that moved the paid amount keeps the split in step with it, so the invoice never
+      // shows methods that add up to a different figure than the one paid.
+      const editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
+      if (editing && editedParts !== undefined) {
+        try {
+          await withSaveDeadline(savePaidParts(inv.id, editedParts));
+        } catch {
+          toast.error(t("الفاتورة اتعدلت — تعذر تحديث طرق الدفع"));
+        }
+      }
       if (!editing) {
         try {
           await withSaveDeadline(savePaidParts(inv.id, partsToSave));

@@ -36,3 +36,18 @@ export function normalizePaidParts(
  * was never recorded. Reading this never invents a method.
  */
 export const paidWithoutMethodLabel = "مدفوع مع الفاتورة";
+
+/**
+ * The split to store after an edit moved the paid amount, or `undefined` when the stored one still
+ * adds up to it and must be left alone. One method keeps its name with the new amount. Several
+ * methods cannot be re-divided without inventing it, and an unknown method is never relabelled, so
+ * those (and an invoice with nothing paid) go back to «مدفوع مع الفاتورة».
+ */
+export function partsAfterPaidChange(existing: PaidPart[] | null | undefined, newPaid: number): PaidPart[] | null | undefined {
+  const parts = existing ?? [];
+  const sum = parts.reduce((n, p) => n + (Number(p.amount) || 0), 0);
+  if (Math.abs(sum - (Number(newPaid) || 0)) < 0.01) return undefined;
+  if (!(Number(newPaid) > 0)) return null;
+  if (parts.length === 1) return [{ ...parts[0]!, amount: Number(newPaid) }];
+  return null;
+}
