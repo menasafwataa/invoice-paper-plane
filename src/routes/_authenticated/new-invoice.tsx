@@ -1926,6 +1926,12 @@ function NewInvoice() {
               reference: null,
             }
           : null;
+      // The alert a manager gets when a credit limit is overridden. It names the invoice by its
+      // number: the alert used to arrive with no invoice at all, so nobody could tell which sale
+      // went over the limit.
+      const creditAlertText = (number?: string | null) =>
+        `${t("تجاوز حد الائتمان")}: ${creditOverride?.name ?? ""} — ${t("رصيده")} ${formatMoney(creditOverride?.projected ?? 0)} (${t("الحد")} ${formatMoney(creditOverride?.limit ?? 0)})` +
+        (number ? ` — ${t("فاتورة")} ${invoiceNo(number)}` : "");
       lastAttempt.current = editing
         ? null
         : { payload, items, extra: oldBalancePayment ?? undefined };
@@ -1940,11 +1946,9 @@ function NewInvoice() {
           // in the background (the queue sends it, retries it, and tells him when it has landed), so
           // nothing here waits on the network. The same key makes a repeat harmless.
           if (creditOverride) {
-            pushNotification(
-              "credit_limit",
-              `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`,
-              null,
-            ).catch(() => undefined);
+            // The invoice is still on the device, so it has no server id yet: the alert names the
+            // number he has, which is the number on the paper and the one the server will keep.
+            pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
           toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           beforeLeaveSaved();
@@ -2053,11 +2057,7 @@ function NewInvoice() {
       }
       if (creditOverride && !editing) {
         // Tell the managers a credit limit was overridden.
-        pushNotification(
-          "credit_limit",
-          `${t("تجاوز حد الائتمان")}: ${creditOverride.name} — ${t("رصيده")} ${formatMoney(creditOverride.projected)} (${t("الحد")} ${formatMoney(creditOverride.limit)})`,
-          inv.id,
-        ).catch(() => undefined);
+        pushNotification("credit_limit", creditAlertText(inv.number ?? numberRef.current?.number), inv.id).catch(() => undefined);
       }
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
