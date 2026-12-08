@@ -345,10 +345,11 @@ function AppLayout() {
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
         const w = await flushWrites(user.id);
         if (w.sent > 0) {
-          toast.success(t("تم إرسال {n} حركة محفوظة بدون اتصال", { n: w.sent }));
+          toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
           await qc.invalidateQueries();
         }
-        if (w.failed > 0) toast.error(t("تعذر إرسال {n} حركة — راجعها وحاول لاحقاً", { n: w.failed }));
+        // A refusal or a lost connection both stay on the device and are tried again; nothing is dropped.
+        if (w.failed > 0) toast.error(t("{n} حركة لسه ما وصلتش — محفوظة على الجهاز وبتحاول تاني", { n: w.failed }));
       } finally {
         flushing = false;
         count();

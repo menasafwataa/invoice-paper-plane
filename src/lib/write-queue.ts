@@ -150,6 +150,15 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   const clientId = newId();
   // Reading who is signed in must never be the reason a save fails: it answers from the device.
   const uid = await currentUserId();
+  // The write is on the device first and the screen moves on at once; the queue sends it in the
+  // background, retries it, and tells him when it has landed. Nothing here waits on the network.
+  // A delete of an invoice is the one exception: the server can refuse it (it has returns), and he
+  // must hear that before the invoice disappears from his screen.
+  if (uid && w.op !== "invoice_delete") {
+    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
+    return "queued";
+  }
   try {
     if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
     // A phone can say it is online while nothing goes through. The save does not wait on a request
