@@ -21,6 +21,14 @@ let v2Missing = false;
 let failingTable: string | null = null;
 let missingOnAccount: string | null = null;
 
+vi.mock("@/lib/offline-cache", () => ({
+  // The phone keeps the lists it shows; these are what a backup taken in the street can still read.
+  readOfflineEntry: vi.fn(async (key: string) =>
+    key === "products" ? [{ id: "p-device", name: "صنف من الموبايل" }] : undefined,
+  ),
+  readLinesMirror: vi.fn(async () => undefined),
+}));
+
 vi.mock("@/lib/backup.functions", () => ({
   listLegacyBackups: vi.fn(async () => {
     throw new Error("no hosted server");
@@ -115,11 +123,35 @@ describe("backup in the app", () => {
     expect(back["products"]).toEqual([{ id: "p1", name: "صنف" }]);
   });
 
-  it("stops instead of writing a file when a page cannot be read", async () => {
+  it("takes what the phone has when the connection is gone, and names what came from it", async () => {
+    failingTable = "products";
+    const result = await backupFile();
+    expect(result.device).toContain("products");
+    expect(result.complete).toBe(false);
+    const body = (await readBackupFile(result.file)) as {
+      products: Array<{ id: string }>;
+      _meta: { device: string[]; complete: boolean };
+    };
+    expect(body.products).toEqual([{ id: "p-device", name: "صنف من الموبايل" }]);
+    expect(body._meta.device).toContain("products");
+    expect(body._meta.complete).toBe(false);
+  });
+
+  it("says the copy is short instead of writing a quiet, complete-looking file", async () => {
     failingTable = "invoice_items";
-    await expect(backupFile()).rejects.toBeInstanceOf(BackupIncompleteError);
-    // The table it stopped at is in the error, so the screen can say which one.
-    await expect(backupFile()).rejects.toThrow(/invoice_items/);
+    const result = await backupFile();
+    // Nothing on the phone holds those lines, so the file is short - and it says so in its name,
+    // in its meta, and through the flag the screen uses to refuse saving it over a good copy.
+    expect(result.missing).toContain("invoice_items");
+    expect(result.complete).toBe(false);
+    expect(result.file.name).toContain("-partial");
+    const body = (await readBackupFile(result.file)) as {
+      invoice_items?: unknown;
+      _meta: { missing: string[]; complete: boolean };
+    };
+    expect(body.invoice_items).toBeUndefined();
+    expect(body._meta.missing).toContain("invoice_items");
+    expect(body._meta.complete).toBe(false);
     expect(uploads).toHaveLength(0);
   });
 

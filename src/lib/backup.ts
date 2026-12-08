@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
+import { readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -68,6 +69,52 @@ export interface BackupCopy {
  * for any other reason - a page that timed out, a connection that dropped, a refusal - means the
  * file is not the backup he thinks he has.
  */
+/**
+ * The device keeps a copy of the lists the app shows (see offline-cache.ts). With no connection those
+ * copies are the only rows there are, and a rep working in the street would otherwise get no backup at
+ * all. A table read from the device is named in `_meta.device`, and one the device does not have is
+ * named in `_meta.missing`, so the file never claims to be more than it is.
+ */
+const DEVICE_COPIES: Record<string, string> = {
+  products: "products",
+  customers: "customers",
+  suppliers: "suppliers",
+  invoices: "invoices",
+  payments: "payments",
+  expenses: "expenses",
+  quotations: "quotations",
+  customer_visits: "visits",
+  cheques: "cheques",
+  price_lists: "price_lists",
+  price_list_prices: "price_list_prices",
+  rep_advances: "advances",
+  promotions: "promotions",
+  warehouses: "warehouses",
+  product_stock: "product_stock",
+  stock_transfers: "stock_transfers",
+  orders: "orders",
+  wanted_items: "wanted",
+};
+
+/** What the device itself can supply for a table, or undefined when it has nothing. */
+async function deviceRows(table: string): Promise<unknown[] | undefined> {
+  if (table === "invoice_items") {
+    const mirror = await readLinesMirror();
+    if (!mirror) return undefined;
+    // Lines are kept only for the invoices that were opened; the mirror holds them with their invoice.
+    const rows = mirror.rows.flatMap((r) =>
+      (r.invoice_items ?? []).map((it) => ({ ...it, invoice_id: (it as { invoice_id?: string }).invoice_id ?? r.id })),
+    );
+    return rows.length ? rows : undefined;
+  }
+  const key = DEVICE_COPIES[table];
+  if (!key) return undefined;
+  const rows = await readOfflineEntry<unknown>(key);
+  if (Array.isArray(rows)) return rows;
+  if (rows && typeof rows === "object") return [rows];
+  return undefined;
+}
+
 function missingTable(message: string): boolean {
   return /does not exist|undefined_table|schema cache|could not find the table|relation .* does not exist|42P01/i.test(message);
 }
@@ -91,6 +138,8 @@ async function currentUserId(): Promise<string> {
 export async function buildBackup(): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
   const skipped: string[] = [];
+  const device: string[] = [];
+  const missing: string[] = [];
   for (const t of [...TABLES, ...EXTRA_TABLES]) {
     const rows: unknown[] = [];
     try {
@@ -103,10 +152,20 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
     } catch (e) {
       const message = (e as Error)?.message ?? "";
       // A table this account does not have (an older database) must not cost him the whole backup.
-      // Anything else - a dropped page, a timeout, a refusal - does: the file would be missing a
-      // whole table while the screen says «تم تجهيز النسخة».
-      if (!missingTable(message)) throw new BackupIncompleteError(t, message || "read failed");
-      skipped.push(t);
+      if (missingTable(message)) {
+        skipped.push(t);
+        continue;
+      }
+      // No connection, or a read that did not finish: the device copy is the backup he can still
+      // take in the street. When the device has nothing either, the table is named as missing and
+      // the file says so - never a quiet, short backup that looks complete.
+      const fromDevice = await deviceRows(t).catch(() => undefined);
+      if (fromDevice) {
+        backup[t] = fromDevice;
+        device.push(t);
+        continue;
+      }
+      missing.push(t);
       continue;
     }
     backup[t] = rows;
@@ -114,8 +173,17 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
   const { data: settings, error: sErr } = await supabase.from("app_settings").select("*").maybeSingle();
-  if (sErr) throw new Error(sErr.message);
-  backup["app_settings"] = settings ? [withoutSecrets(settings as Record<string, unknown>)] : [];
+  if (sErr) {
+    const saved = await deviceRows("settings").catch(() => undefined);
+    if (saved) {
+      backup["app_settings"] = saved.map((r) => withoutSecrets(r as Record<string, unknown>));
+      device.push("app_settings");
+    } else {
+      missing.push("app_settings");
+    }
+  } else {
+    backup["app_settings"] = settings ? [withoutSecrets(settings as Record<string, unknown>)] : [];
+  }
 
   for (const t of REFERENCE_TABLES) {
     try {
@@ -123,11 +191,24 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
       if (error) throw new Error(error.message);
       backup[t] = (data ?? []).map((r) => withoutSecrets(r as Record<string, unknown>));
     } catch {
-      skipped.push(t);
+      const saved = await deviceRows(t).catch(() => undefined);
+      if (saved) {
+        backup[t] = saved;
+        device.push(t);
+      } else {
+        missing.push(t);
+      }
     }
   }
 
-  backup["_meta"] = { exported_at: new Date().toISOString(), version: 4, skipped };
+  backup["_meta"] = {
+    exported_at: new Date().toISOString(),
+    version: 4,
+    skipped,
+    device,
+    missing,
+    complete: device.length === 0 && missing.length === 0,
+  };
   return backup;
 }
 
@@ -141,20 +222,40 @@ export function skippedTablesWarning(skipped: string[]): string | null {
   return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
 }
 
-function backupName(when = new Date()): string {
-  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}.json.gz`;
+function backupName(when = new Date(), partial = false): string {
+  // A file built without a connection is named as such: whoever opens it later can see at a glance
+  // that it may be short.
+  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}${partial ? "-partial" : ""}.json.gz`;
 }
 
 /**
  * The same file the app has always produced, ready to be shared or stored, with the tables that
  * are not on this account named beside it. A backup that skipped one is not silent any more.
  */
-export async function backupFile(): Promise<{ file: File; skipped: string[] }> {
+export interface BackupResult {
+  file: File;
+  /** Tables this account does not have at all (an older database). */
+  skipped: string[];
+  /** Tables read from the phone's own copy because the server could not be reached. */
+  device: string[];
+  /** Tables nothing could supply: the file is missing them, and it says so. */
+  missing: string[];
+  complete: boolean;
+}
+
+export async function backupFile(): Promise<BackupResult> {
   const backup = await buildBackup();
-  const meta = backup["_meta"] as { skipped?: string[] } | undefined;
+  const meta = backup["_meta"] as
+    | { skipped?: string[]; device?: string[]; missing?: string[]; complete?: boolean }
+    | undefined;
+  const device = meta?.device ?? [];
+  const missing = meta?.missing ?? [];
   const bytes = await gzip(JSON.stringify(backup));
-  const file = new File([bytes as unknown as BlobPart], backupName(), { type: "application/gzip" });
-  return { file, skipped: meta?.skipped ?? [] };
+  const complete = meta?.complete ?? (device.length === 0 && missing.length === 0);
+  const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
+    type: "application/gzip",
+  });
+  return { file, skipped: meta?.skipped ?? [], device, missing, complete };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */
