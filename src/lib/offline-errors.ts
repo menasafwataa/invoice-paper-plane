@@ -219,6 +219,12 @@ export function invoiceSendProblem(e: unknown): string {
     [/could not find the function|does not exist|42883|PGRST202/i, "دالة حفظ الفاتورة لسه مش متسطبة على السيرفر — محتاجة ملف SQL"],
     [/PGRST204|column .* does not exist/i, "فيه خانة في الفاتورة لسه مش موجودة على السيرفر"],
     [/fetch|network|timeout|load failed|abort|offline/i, "مستنية النت — هتتبعت لوحدها"],
+    // The server's own refusals that carry no Arabic, taken from save_invoice: each of these used to
+    // arrive as «فشل الإرسال» with nothing he could act on.
+    [/invalid warehouse/i, "المخزن اللي الفاتورة عليه مش موجود على السيرفر — اختار مخزن تاني"],
+    [/invalid invoice type/i, "نوع الفاتورة مش مقبول على السيرفر"],
+    [/needs a manager/i, "المرتجع من غير الفاتورة الأصلية محتاج مدير يعمله"],
+    [/invalid input syntax|22P02|22003|out of range/i, "فيه قيمة في الفاتورة السيرفر مش قادر يقراها"],
   ];
   for (const [re, text] of known) if (re.test(raw)) return text;
   return userFacingError(e);
