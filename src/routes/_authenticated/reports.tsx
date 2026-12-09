@@ -6,7 +6,7 @@ import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landma
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
-import { usePendingInvoices } from "@/lib/pending";
+import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, reportFromIso, type ReportRange,
   dayKey,
@@ -63,7 +63,8 @@ function Reports() {
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const pending = usePendingInvoices();
-  const allInvoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  // The queue is part of the report, the same way it is part of the profits screen.
+  const allInvoices = rowsWithQueue(savedInvoices, pending);
   const isPurchaseReport = reportKind === "purchases";
   // Each report sees only its own side of the ledger, so no figure on it is mixed with the other.
   const invoices = useMemo(

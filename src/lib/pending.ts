@@ -29,6 +29,18 @@ export type PendingInvoice = Invoice & {
   stuck?: boolean | undefined;
 };
 
+/**
+ * The rows every money screen works on: what the server saved plus what the queue still holds.
+ *
+ * Reports and profits both go through this one function, so the two screens can never be about two
+ * different sets of invoices. Mena, 9 December: the queue counts in both, and they must show the same
+ * rows - he works in the street with no connection, and a report that leaves out his own day reads
+ * as a broken program.
+ */
+export function rowsWithQueue<T>(saved: T[], queued: T[]): T[] {
+  return queued.length ? [...queued, ...saved] : saved;
+}
+
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   // An edit is not a new invoice: it changes one that is already on the server.
   return queue.filter((q) => q.kind !== "update" && !q.invoiceSent).map((q) => ({
