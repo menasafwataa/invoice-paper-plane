@@ -1,4 +1,4 @@
--- Phase 3: a rep works in one branch, stock is per branch, transfers cross branches.
+-- REVISED (per-statement function calls in the branch policies; measured). Phase 3: a rep works in one branch, stock is per branch, transfers cross branches.
 -- Needs 20261206040000 (branches, user_scope) and 20261206050000 first. Rerunnable.
 -- Nothing is deleted and no existing row changes branch: history keeps the branch it was made in.
 
@@ -124,14 +124,17 @@ BEGIN
                            'customer_visits','stock_transfers','rep_advances','warehouses'] LOOP
     IF to_regclass('public.' || t) IS NULL THEN CONTINUE; END IF;
     EXECUTE format('DROP POLICY IF EXISTS "branch scope" ON public.%I', t);
-    EXECUTE format('CREATE POLICY "branch scope" ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING (public._branch_ok(company_id, branch_id)) WITH CHECK (public._branch_ok(company_id, branch_id))', t);
+    -- Same rule as _branch_ok, written so Postgres evaluates the function calls once per statement
+    -- (uncorrelated sub-selects) instead of once per row.
+    EXECUTE format('CREATE POLICY "branch scope" ON public.%1$I AS RESTRICTIVE FOR ALL TO authenticated USING (branch_id IS NULL OR branch_id = (SELECT public.my_branch_id()) OR company_id IN (SELECT m.company_id FROM public.company_members m WHERE m.user_id = (SELECT auth.uid()) AND m.role IN (''owner'',''manager''))) WITH CHECK (branch_id IS NULL OR branch_id = (SELECT public.my_branch_id()) OR company_id IN (SELECT m.company_id FROM public.company_members m WHERE m.user_id = (SELECT auth.uid()) AND m.role IN (''owner'',''manager'')))', t);
   END LOOP;
 END $$;
 
 -- Stock rows have no company column: the company comes from the caller's.
 DROP POLICY IF EXISTS "branch scope" ON public.product_stock;
 CREATE POLICY "branch scope" ON public.product_stock AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (public._branch_ok(public.my_company_id(), branch_id));
+  USING (branch_id IS NULL OR branch_id = (SELECT public.my_branch_id())
+         OR (SELECT public.my_company_id()) IN (SELECT m.company_id FROM public.company_members m WHERE m.user_id = (SELECT auth.uid()) AND m.role IN ('owner','manager')));
 
 -- 6) Transfers: an owner or manager moves stock between any warehouses, across branches. A rep
 --    moves stock only out of his own vehicle, and only to a warehouse of his own branch.
