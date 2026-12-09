@@ -22,6 +22,28 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+
+    // Two stores, two builds of the same app.
+    //
+    // phone:  what the download page and the phone install today, with AdMob.
+    // amazon: the same app with no ad library at all. Amazon's Content Policy Validation rejected
+    //         1.6.3 because the APK carried an ad-network library, so this flavor leaves
+    //         play-services-ads out entirely, ships no AdMobPlugin source, writes no ad id into the
+    //         manifest, and builds the web bundle with VITE_AMAZON_BUILD=1 (src/lib/ads.ts then never
+    //         calls the plugin). It keeps the same package name, the same release key and a higher
+    //         version code, so it installs over the copy already on a phone and Amazon accepts it as
+    //         an update.
+    flavorDimensions "store"
+    productFlavors {
+        phone {
+            dimension "store"
+        }
+        amazon {
+            dimension "store"
+            versionCode 15
+            versionName "1.6.5"
+        }
+    }
 }
 
 repositories {
@@ -31,7 +53,8 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.google.android.gms:play-services-ads:24.6.0'
+    // Ads are the phone flavor only. The amazon flavor must not carry an ad-network library at all.
+    phoneImplementation 'com.google.android.gms:play-services-ads:24.6.0'
     implementation 'com.google.android.gms:play-services-auth:21.6.0'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"

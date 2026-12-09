@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone flavor carries ads, and the AdMob SDK refuses to start without this app id in the
+     merged manifest. It is kept out of src/main so the amazon flavor (no ad library) cannot inherit
+     it: android-apk/build.sh reads the id from AdMobIds.java and writes it here. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-4799854513747385~8014838222"/>
+    </application>
+</manifest>

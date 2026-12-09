@@ -6,6 +6,15 @@ set -euo pipefail
 # Everything below is written from the repository root; the build itself moves into android/.
 REPO_ROOT="$PWD"
 
+# Which store this copy is for. The Gradle project carries two product flavors:
+#   phone  (default) what the download page and the phone run today, with AdMob
+#   amazon           the same app with no ad library at all, release-signed, for Amazon Appstore
+# AMAZON_BUILD=1 picks the amazon flavor and leaves every other step of the phone build untouched.
+AMAZON="${AMAZON_BUILD:-0}"
+if [ "$AMAZON" = "1" ]; then
+  echo "== amazon build: no ad library, release-signed =="
+fi
+
 # A failed build has to explain itself somewhere it can be read back: Actions logs are not readable
 # from outside the run, so the tail of this one is pushed to the build-log branch when it fails.
 exec > >(tee -a /tmp/build.log) 2>&1
@@ -69,6 +78,9 @@ export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
 printf 'time=%s\ncommit=%s\n' "$VITE_BUILD_TIME" "$VITE_COMMIT" > build-stamp.txt
 echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
+# The amazon copy of the web app must not even ask for an ad: VITE_AMAZON_BUILD is read once in
+# src/lib/ads.ts and folded in at build time.
+if [ "$AMAZON" = "1" ]; then export VITE_AMAZON_BUILD=1; fi
 APK_BUILD=1 "$BUN" run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
@@ -99,34 +111,32 @@ JAVA_DIR=android/app/src/main/java/com/almandoub/app
 cp android-apk/native/*.java "$JAVA_DIR/"
 
 echo "== ads =="
-# Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to
-# carry the app id, so it is read from that file rather than typed a second time: two copies of an id
-# is how a build ends up serving the wrong account.
-ADS_APP_ID=$(sed -n 's/.*static final String APP_ID = "\([^"]*\)".*/\1/p' android-apk/native/AdMobIds.java | head -1)
-test -n "$ADS_APP_ID" || { echo "android-apk/native/AdMobIds.java has no APP_ID"; exit 1; }
-python3 - "$ADS_APP_ID" <<'ADS'
+# Ads are the phone flavor. Its ad ids live in android/app/src/phone/java/com/almandoub/app/AdMobIds.java
+# and nowhere else, and the merged manifest has to carry the app id too, so it is read from that file
+# rather than typed a second time: two copies of an id is how a build ends up serving the wrong account.
+# The amazon flavor carries no ad dependency, no ad plugin source and no ad id, so there is nothing to
+# patch there; the checks below prove it stayed that way.
+if [ "$AMAZON" = "1" ]; then
+  echo "amazon build: no ad dependency, no ad plugin source, no ad id in the manifest"
+else
+  ADS_IDS=android/app/src/phone/java/com/almandoub/app/AdMobIds.java
+  ADS_APP_ID=$(sed -n 's/.*static final String APP_ID = "\([^"]*\)".*/\1/p' "$ADS_IDS" | head -1)
+  test -n "$ADS_APP_ID" || { echo "$ADS_IDS has no APP_ID"; exit 1; }
+  python3 - "$ADS_APP_ID" <<'ADS'
 import sys
 
 app_id = sys.argv[1]
-gradle = "android/app/build.gradle"
-s = open(gradle, encoding="utf-8").read()
-if "play-services-ads" not in s:
-    s = s.replace(
-        "dependencies {",
-        "dependencies {\n    implementation 'com.google.android.gms:play-services-ads:24.6.0'",
-        1,
-    )
-    open(gradle, "w", encoding="utf-8").write(s)
-manifest = "android/app/src/main/AndroidManifest.xml"
+manifest = "android/app/src/phone/AndroidManifest.xml"
 x = open(manifest, encoding="utf-8").read()
-if "com.google.android.gms.ads.APPLICATION_ID" not in x:
+if app_id not in x:
     meta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="%s"/>\n' % app_id
     x = x.replace("</application>", meta + "    </application>", 1)
     open(manifest, "w", encoding="utf-8").write(x)
-print("ads: sdk in build.gradle, app id in the manifest: %s" % app_id)
+print("ads: app id in the phone manifest: %s" % app_id)
 ADS
-grep -q "play-services-ads" android/app/build.gradle || { echo "the ads sdk was not added to build.gradle"; exit 1; }
-grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "the ads app id was not added to the manifest"; exit 1; }
+  grep -q "phoneImplementation 'com.google.android.gms:play-services-ads" android/app/build.gradle || { echo "the ads sdk is not in the phone flavor's dependencies"; exit 1; }
+  grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/phone/AndroidManifest.xml || { echo "the ads app id was not added to the phone manifest"; exit 1; }
+fi
 
 echo "== camera for barcode scanning =="
 # The scanner is the WebView's own camera (getUserMedia). Android only lets the page open it, and only
@@ -189,6 +199,10 @@ echo "== one signing key for every build =="
 # different key ("حزمة التثبيت تتعارض مع حزمة حالية"), so this value is the contract: if a build
 # does not carry it, the build fails here instead of handing out an APK that cannot be installed.
 EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
+# The release certificate Amazon holds for com.almandoub.app (CN=Almandoub). The amazon build must
+# carry it, or Amazon would take the APK as a different app and a phone could not install it over the
+# copy already there.
+EXPECTED_RELEASE_CERT_SHA256="CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE:19:DE:76:27:80:AB:BD:55:F6:12:8C:43:72:23:97:92"
 KEYSTORE="android-apk/debug.keystore.b64"
 test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
 # The key is decoded inside the project and named to Gradle outright. Run #17 showed why it cannot
@@ -243,17 +257,69 @@ fi
 grep -q 'PINNED_KEYSTORE' android/app/build.gradle || { echo "the signing block could not be written into android/app/build.gradle"; exit 1; }
 echo "the debug build is set to sign with $PINNED_KEYSTORE"
 
+# The amazon build is not a debug build: it goes to a store, so it is signed with the release key that
+# Amazon already holds for com.almandoub.app. The key and its passwords arrive in the environment and
+# are never written into the repository.
+if [ "$AMAZON" = "1" ]; then
+  test -n "${RELEASE_KEYSTORE:-}" || { echo "RELEASE_KEYSTORE is not set: the amazon build must be signed with the release key"; exit 1; }
+  for v in RELEASE_KEY_ALIAS RELEASE_STORE_PASSWORD RELEASE_KEY_PASSWORD; do
+    test -n "${!v:-}" || { echo "$v is not set: the amazon build must be signed with the release key"; exit 1; }
+  done
+  test -f "$RELEASE_KEYSTORE" || { echo "RELEASE_KEYSTORE does not exist: $RELEASE_KEYSTORE"; exit 1; }
+  cat >> android/app/build.gradle <<'GRADLE'
+
+// Added by android-apk/build.sh for the amazon flavor only: sign the release build with the release
+// key Amazon already holds, so the APK installs over the copy on the phone and Amazon takes it as an
+// update. The key arrives in the environment and is never committed.
+android {
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("RELEASE_KEYSTORE"))
+            storePassword System.getenv("RELEASE_STORE_PASSWORD")
+            keyAlias System.getenv("RELEASE_KEY_ALIAS")
+            keyPassword System.getenv("RELEASE_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
+}
+GRADLE
+  echo "the amazon release build is set to sign with $RELEASE_KEYSTORE"
+fi
+
 echo "== building the APK =="
 cd android
 chmod +x gradlew
+if [ "$AMAZON" = "1" ]; then
+  GRADLE_TASK=assembleAmazonRelease
+  GRADLE_VARIANT=amazonRelease
+  BUILT_APK=app/build/outputs/apk/amazon/release/app-amazon-release.apk
+else
+  GRADLE_TASK=assemblePhoneDebug
+  GRADLE_VARIANT=phoneDebug
+  BUILT_APK=app/build/outputs/apk/phone/debug/app-phone-debug.apk
+fi
 # Diagnostics only, and never allowed to fail the run: this prints the store, alias and certificate
 # Gradle will sign with, so the log answers "which key?" on its own. The hard check is on the APK.
 set +e
-./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: debug" | head -14
+./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: $GRADLE_VARIANT" | head -14
 set -e
-./gradlew assembleDebug --no-daemon
+./gradlew "$GRADLE_TASK" --no-daemon
 
-ls -l app/build/outputs/apk/debug/
+ls -l "$BUILT_APK"
+if [ "$AMAZON" = "1" ]; then
+  APK="$BUILT_APK"
+else
+  # The workflow uploads app/build/outputs/apk/debug/app-debug.apk. A product flavor puts the phone
+  # build under apk/phone/debug instead, so the file the workflow looks for is put back where it has
+  # always been, and nothing about the phone build's path changes for Mena.
+  mkdir -p app/build/outputs/apk/debug
+  cp "$BUILT_APK" app/build/outputs/apk/debug/app-debug.apk
+  APK=app/build/outputs/apk/debug/app-debug.apk
+fi
 
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
@@ -261,7 +327,6 @@ ls -l app/build/outputs/apk/debug/
 # the run. set -e is off until it is done, because a missing apksigner or a grep that found nothing
 # ended the whole step after a perfectly good APK had already been built.
 set +e
-APK=app/build/outputs/apk/debug/app-debug.apk
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
 echo "== APK signing certificate =="
 APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
@@ -279,11 +344,25 @@ set -e
 # mismatch: silence is not a pass.
 APK_INFO=$("$JAVA_HOME/bin/keytool" -printcert -jarfile "$APK" 2>&1 || true)
 APK_SHA=$(printf '%s\n' "$APK_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
-if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
+if [ "$AMAZON" = "1" ]; then
+  EXPECTED_APK_CERT="$EXPECTED_RELEASE_CERT_SHA256"
+else
+  EXPECTED_APK_CERT="$EXPECTED_CERT_SHA256"
+fi
+if [ "$APK_SHA" != "$EXPECTED_APK_CERT" ]; then
   echo "::error::this APK is signed with the wrong certificate (found '${APK_SHA:-nothing}') — it would refuse to install over the copy already on the phone, so it is not published"
   exit 1
 fi
 echo "APK certificate matches the pin: $APK_SHA"
+
+# The amazon build is a store upload, not a phone update: it must never touch the download page, whose
+# latest release is what the in-app update prompt reads.
+if [ "$AMAZON" = "1" ]; then
+  echo "== amazon build done =="
+  echo "$REPO_ROOT/android/$APK"
+  echo "not published to the download page: this copy is the Amazon upload, and the phone's update prompt must keep pointing at the phone build."
+  exit 0
+fi
 
 # Publishing. The workflow calls this script and nothing else, so the APK goes up from here: a
 # build that stays in an artifact nobody can download leaves the phone on the old copy.

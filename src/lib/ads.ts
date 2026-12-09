@@ -21,6 +21,14 @@ type CapacitorBridge = {
  */
 const TRIAL = import.meta.env["VITE_ADS_TRIAL"] === "1";
 
+/**
+ * The Amazon build has no ad library in it at all (android/app/build.gradle, flavor `amazon`), and
+ * Amazon rejected the 1.6.3 APK precisely for carrying one. android-apk/build.sh builds that copy of
+ * the web app with VITE_AMAZON_BUILD=1, which Vite folds into this constant, so every call below
+ * stops before it reaches a plugin the APK does not ship.
+ */
+const ADS_INCLUDED = import.meta.env["VITE_AMAZON_BUILD"] !== "1";
+
 export function adsTrialOn(): boolean {
   return TRIAL;
 }
@@ -39,6 +47,7 @@ export function applyAdsPolicy(): void {
 
 /** الجسر لوحده، من غير أي شرط ترخيص: محتاجين نوصل للـnative عشان نقوله الإعلانات مقفولة كمان. */
 function bridge(): CapacitorBridge | undefined {
+  if (!ADS_INCLUDED) return undefined;
   if (!isNativeApp()) return undefined;
   const cap = (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
   return typeof cap?.nativePromise === "function" ? cap : undefined;

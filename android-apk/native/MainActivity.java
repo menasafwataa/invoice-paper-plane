@@ -13,7 +13,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Plugins written for this app are registered before the bridge starts.
         registerPlugin(NativePrintPlugin.class);
-        registerPlugin(AdMobPlugin.class);
+        // Ads are a flavor decision: the phone build registers AdMobPlugin, the amazon build (no ad
+        // library at all) registers nothing. See src/phone and src/amazon AdMobRegistration.java.
+        AdMobRegistration.register(this);
         registerPlugin(ReceiptPrinterPlugin.class);
         registerPlugin(DeviceIdPlugin.class);
         registerPlugin(LicenseStorePlugin.class);
