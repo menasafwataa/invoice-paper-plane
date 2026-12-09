@@ -409,7 +409,7 @@ function ProductsPage() {
           </div>
         }
       />
-      <BranchLine view={branchView} />
+      <BranchLine view={branchView} extra="قيمة المخزون والترتيب بالكمية أو بالقيمة على إجمالي الشركة، مش على الفرع." />
       {costFill.status !== "idle" && costFill.status !== "done" && (
         <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
           {costFill.status === "running"

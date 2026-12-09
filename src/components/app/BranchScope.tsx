@@ -15,7 +15,7 @@ export function BranchNote({ view }: { view: BranchView }) {
 }
 
 /** One line that names the branch the figures below belong to. Nothing for a one-branch company. */
-export function BranchLine({ view }: { view: BranchView }) {
+export function BranchLine({ view, extra }: { view: BranchView; extra?: string }) {
   if (!view.multi) return null;
   const name = branchName(view.branchId, view.branches);
   const label = view.filtering ? (name ?? "فرع غير معروف") : "كل الفروع";
@@ -24,6 +24,10 @@ export function BranchLine({ view }: { view: BranchView }) {
       <p className="mt-1 text-[11px] text-muted-foreground">
         {t("الفرع:")} <b className="text-primary">{t(label)}</b>
       </p>
+      {view.filtering && (
+        <p className="text-[11px] text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>
+      )}
+      {extra && <p className="text-[11px] text-muted-foreground">{t(extra)}</p>}
       <BranchNote view={view} />
     </>
   );
