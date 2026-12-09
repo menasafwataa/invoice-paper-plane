@@ -514,16 +514,22 @@ function AppLayout() {
         {user && <KeepAccountBanner userId={user.id} />}
         <SyncChip />
         <WarmProgress />
-      <UpdatePrompt />
-        <Outlet />
-      </main>
-      {showTabs && <BottomNav />}
-      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
-      {(pending > 0 || pendingMoves > 0) && online && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
+        {/*
+          The connection and queue notices are part of the page, not a layer over it. They used to be
+          fixed above the bottom bar and landed on top of «عرض المزيد» in the invoices list, so a tap
+          went to the wrong thing. In the flow they push the page down instead of covering it.
+        */}
+        {!online && (
+          <div className="mb-2 rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground">
+            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
+            {pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
+            {pendingMoves > 0 ? ` • ${t("{n} حركة بانتظار الإرسال", { n: pendingMoves })}` : ""}
+          </div>
+        )}
+        {(pending > 0 || pendingMoves > 0) && online && (
           <button
             type="button"
-            className="pointer-events-auto rounded-full bg-info px-4 py-1.5 text-xs font-bold text-info-foreground shadow-card"
+            className="mb-2 w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground"
             onClick={() => setShowPendingWrites(true)}
           >
             {pending > 0 ? t("{n} فاتورة مستنية الإرسال", { n: pending }) : ""}
@@ -531,23 +537,18 @@ function AppLayout() {
             {pending > 0 && pendingMoves > 0 ? " • " : ""}
             {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
           </button>
-        </div>
-      )}
+        )}
+      <UpdatePrompt />
+        <Outlet />
+      </main>
+      {showTabs && <BottomNav />}
+      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       <PendingWritesDialog
         userId={user.id}
         open={showPendingWrites}
         onOpenChange={setShowPendingWrites}
         onChanged={() => setPendingMoves(readWrites(user.id).length)}
       />
-      {!online && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4">
-          <span className="rounded-full bg-warning px-4 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card">
-            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
-            {pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
-            {pendingMoves > 0 ? ` • ${t("{n} حركة بانتظار الإرسال", { n: pendingMoves })}` : ""}
-          </span>
-        </div>
-      )}
       {locked && settings?.app_pin_hash && (
         <PinLock
           pinHash={settings.app_pin_hash}
