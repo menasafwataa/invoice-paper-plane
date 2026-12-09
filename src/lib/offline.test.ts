@@ -399,7 +399,7 @@ describe("an invoice the server says is gone", () => {
     const r = await flushQueue(
       "u1",
       async () => {
-        throw Object.assign(new Error("الفاتورة دي اتحذفت"), { code: "P0001" });
+        throw Object.assign(new Error("INVOICE_DELETED: 10646-6f2c"), { code: "IN001" });
       },
       () => true,
     );
@@ -409,6 +409,32 @@ describe("an invoice the server says is gone", () => {
     // The screen retrying the same save key must not put it back in the queue.
     enqueueInvoice("u1", inv(1), [], 2000, undefined, entry.localId);
     expect(readQueue("u1")).toHaveLength(0);
+  });
+
+  it("drops it on the code alone, when the wording does not arrive", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw Object.assign(new Error("bad request"), { code: "IN001" });
+      },
+      () => true,
+    );
+    expect(readQueue("u1")).toHaveLength(0);
+    expect(r.remaining).toBe(0);
+  });
+
+  it("keeps it when the answer is only «not found»", async () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw new Error("not found");
+      },
+      () => true,
+    );
+    expect(readQueue("u1")).toHaveLength(1);
+    expect(r.remaining).toBe(1);
   });
 
   it("is written down as deleted the moment the phone removes it", () => {

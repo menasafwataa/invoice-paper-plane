@@ -285,9 +285,14 @@ const numberRefused = (e: unknown): boolean => {
  * key is written down as deleted.
  */
 const goneForGood = (e: unknown): boolean => {
-  const err = e as { message?: unknown } | null;
+  const err = e as { message?: unknown; code?: unknown } | null;
   const text = String(err?.message ?? (typeof e === "string" ? e : "") ?? "");
-  return /deleted|already deleted|not found|no longer exists|محذوف|اتحذفت|مش موجود/i.test(text);
+  const code = String(err?.code ?? "");
+  // The database's delete guard answers with «INVOICE_DELETED: <client_id>» and errcode IN001.
+  // The text is the anchor: a custom SQLSTATE is not guaranteed to survive as a fixed HTTP status,
+  // so the code only confirms. No general match on «not found» or «محذوف»: that could take a real,
+  // unsent sale off the queue, and a sale lost without a word is the worst thing this app can do.
+  return /^\s*INVOICE_DELETED:/.test(text) || code === "IN001";
 };
 
 /**
