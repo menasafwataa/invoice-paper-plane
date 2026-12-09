@@ -257,6 +257,19 @@ fi
 grep -q 'PINNED_KEYSTORE' android/app/build.gradle || { echo "the signing block could not be written into android/app/build.gradle"; exit 1; }
 echo "the debug build is set to sign with $PINNED_KEYSTORE"
 
+# A previous amazon build in this same checkout left its release signing block in build.gradle (the
+# block is appended, never committed). Strip it first: a phone build after an amazon build would
+# otherwise look for a release key that is not in this environment and fail before Gradle starts.
+python3 - <<'STRIP'
+marker = "// Added by android-apk/build.sh for the amazon flavor only"
+p = "android/app/build.gradle"
+s = open(p, encoding="utf-8").read()
+i = s.find(marker)
+if i != -1:
+    open(p, "w", encoding="utf-8").write(s[:i].rstrip() + "\n")
+    print("removed a signing block left by an earlier amazon build")
+STRIP
+
 # The amazon build is not a debug build: it goes to a store, so it is signed with the release key that
 # Amazon already holds for com.almandoub.app. The key and its passwords arrive in the environment and
 # are never written into the repository.
