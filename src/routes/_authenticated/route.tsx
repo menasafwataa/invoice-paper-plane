@@ -274,14 +274,18 @@ function AppLayout() {
       setPendingMoves(waitingMoves());
     };
     let flushing = false;
-    let startedAt = 0;
+    let again = false;
     const flush = async () => {
       if (!navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
-      // A flush that never finished (a request that hung) must not block every later attempt: the
-      // queue is the promise that what he did in a shop reaches the server when the signal returns.
-      if (flushing && Date.now() - startedAt < 30_000) return;
+      // One pass at a time, and the invoices go before the other writes. A second pass running
+      // beside the first is how a delete and an edit of the same invoice reach the server in the
+      // wrong order; whatever arrives while a pass runs is done by one more pass right after it.
+      // Each entry carries its own deadline, so a hung request cannot hold the queue either.
+      if (flushing) {
+        again = true;
+        return;
+      }
       flushing = true;
-      startedAt = Date.now();
       const before = readQueue(user.id);
       // The invoice each queued entry turned into, so the order it came from can be marked invoiced.
       const savedByLocalId = new Map<string, string>();
@@ -400,6 +404,10 @@ function AppLayout() {
       } finally {
         flushing = false;
         count();
+        if (again) {
+          again = false;
+          void flush();
+        }
       }
     };
     const update = () => {

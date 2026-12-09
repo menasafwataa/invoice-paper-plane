@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, MAX_SEND_FAILURES, parseQueue, readQueue, retryQueued } from "./offline-queue";
+import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, MAX_SEND_FAILURES, parseQueue, readQueue, retryQueued } from "./offline-queue";
 import { markPrinted, numberChangeFor, readNumberChanges, staleNumberNotice } from "./number-changes";
 import { LINES_MIRROR_DAYS, purchasePricesFromDevice, warmLinesMirror } from "./data";
 import { readLinesMirror, saveLinesFromQuery, writeLinesMirror } from "./offline-cache";
@@ -365,5 +365,28 @@ describe("a queued edit carries the split of what was paid", () => {
       async (_id, _i, _t, parts) => void (paid = parts),
     );
     expect(paid).toBeUndefined();
+  });
+});
+
+describe("dropping a queued edit", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("drops the edit of the invoice that was deleted and keeps everything else", () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoiceUpdate("u1", "inv-a", inv(2), [], 2000);
+    enqueueInvoiceUpdate("u1", "inv-b", inv(3), [], 3000);
+    expect(dropQueuedEdit("u1", "inv-a")).toBe(true);
+    const left = readQueue("u1");
+    expect(left).toHaveLength(2);
+    expect(left.some((q) => q.invoiceId === "inv-a")).toBe(false);
+    expect(left.some((q) => q.invoiceId === "inv-b")).toBe(true);
+    // An invoice that was never sent is not an edit, and a delete does not touch it.
+    expect(left.some((q) => !q.kind)).toBe(true);
+  });
+
+  it("says so when there was nothing queued for that invoice", () => {
+    enqueueInvoice("u1", inv(1), [], 1000);
+    expect(dropQueuedEdit("u1", "inv-a")).toBe(false);
+    expect(readQueue("u1")).toHaveLength(1);
   });
 });
