@@ -22,7 +22,7 @@ import { installNativeFetch } from "@/lib/native-fetch";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { ApkBanner } from "@/components/app/ApkBanner";
+import { WebIntro } from "@/components/app/WebIntro";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
 
@@ -212,9 +212,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nGate>
-        <ApkBanner />
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        <WebIntro>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </WebIntro>
       </I18nGate>
       <Toaster position="top-center" dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
