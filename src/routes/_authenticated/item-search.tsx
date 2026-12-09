@@ -53,14 +53,17 @@ function ItemSearch() {
       // The read starts at the window's first day and runs to now, so a past month would otherwise
       // carry every later month into «إجمالي الكمية» and «إجمالي القيمة».
       if (!inRange(inv.created_at, range, new Date(), win)) continue;
+      // A return goes in with a minus, so «صافي الكمية» and «صافي القيمة» are what actually stayed
+      // with the customer: sold 10 and returned 2 reads 8, not 10.
+      const sign = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return" ? -1 : 1;
       for (const it of inv.invoice_items ?? []) {
         if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
         out.push({
           key: `${inv.id}:${it.id ?? it.product_name}`,
           name: it.product_name ?? "",
-          qty: Number(it.qty) || 0,
+          qty: sign * (Number(it.qty) || 0),
           price: Number(it.price) || 0,
-          total: Number(it.total) || round2((Number(it.qty) || 0) * (Number(it.price) || 0)),
+          total: sign * (Number(it.total) || round2((Number(it.qty) || 0) * (Number(it.price) || 0))),
           invoice: inv,
         });
       }
@@ -110,7 +113,7 @@ function ItemSearch() {
 
       {searched && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("{a} بند — إجمالي الكمية {b} — إجمالي القيمة {c}", { a: formatMoney(rows.length), b: formatMoney(totals.qty), c: formatMoney(totals.amount) })}
+          {t("{a} بند — صافي الكمية {b} — صافي القيمة {c}", { a: formatMoney(rows.length), b: formatMoney(totals.qty), c: formatMoney(totals.amount) })}
         </p>
       )}
 

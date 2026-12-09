@@ -191,7 +191,23 @@ function InvoicesPage() {
     else rows.sort(compareNewest);
     return rows;
   }, [filtered, sort]);
-  const shownTotal = useMemo(() => round2(sorted.reduce((sum, inv) => sum + Number(inv.total), 0)), [sorted]);
+  // The line under the list used to add every row as it stands: a sale, its return and a purchase all
+  // went in positive, so a day with a 1,000 return read higher than a day without it. Sales are net
+  // of their returns, purchases are their own line, and the two are never added together.
+  const sums = useMemo(() => {
+    let sales = 0;
+    let returns = 0;
+    let purchases = 0;
+    let purchaseReturns = 0;
+    for (const inv of sorted) {
+      const total = Number(inv.total) || 0;
+      if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") sales += total;
+      else if (inv.invoice_type === "sale_return") returns += total;
+      else if (inv.invoice_type === "purchase") purchases += total;
+      else if (inv.invoice_type === "purchase_return") purchaseReturns += total;
+    }
+    return { netSales: round2(sales - returns), purchases: round2(purchases - purchaseReturns) };
+  }, [sorted]);
 
   const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
   const shown = expanded.key === listKey ? expanded.n : 100;
@@ -271,7 +287,8 @@ function InvoicesPage() {
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
       {!notLoaded && firstPage !== undefined && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("{n} فاتورة — إجمالي المعروض {v}", { n: formatMoney(sorted.length), v: notLoaded ? "—" : formatMoney(shownTotal) })}
+          {t("{n} فاتورة — صافي البيع {v}", { n: formatMoney(sorted.length), v: formatMoney(sums.netSales) })}
+          {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: formatMoney(sums.purchases) })}</>}
         </p>
       )}
       {showFilters && (
