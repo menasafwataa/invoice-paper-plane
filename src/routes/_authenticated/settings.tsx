@@ -1113,6 +1113,16 @@ function SettingsPage() {
         )}
         {sec === "support" && (
           <>
+            <Link
+              to="/about"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-card"
+            >
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <Info className="size-5 text-primary" /> {t("عن البرنامج")}
+              </span>
+              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+            </Link>
+
             <Section
               icon={<Headset className="size-5 text-primary" />}
               title={t("الدعم الفني")}
@@ -1208,7 +1218,7 @@ function SettingsPage() {
 
             <Section
               icon={<Info className="size-5 text-muted-foreground" />}
-              title={t("عن البرنامج")}
+              title={t("نسخة هذا الجهاز")}
               hint={t(
                 "لو التطبيق رفض يتثبت أو فيه حاجة غريبة، السطرين دول بيقولوا للدعم أنهي نسخة عندك",
               )}

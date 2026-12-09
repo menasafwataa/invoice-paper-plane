@@ -88,7 +88,10 @@ describe("activation code", () => {
     if (!expiredResult.ok) expect(expiredResult.reason).toContain("انتهت صلاحيته");
 
     const good = generateCode("201227525066", "2027-12-05", fp);
-    const tampered = good.slice(0, -1) + (good.endsWith("A") ? "B" : "A");
+    // Flip a character in the middle: the last base32 character of a 64-byte signature carries
+    // unused bits, so changing only that one can still decode to the same signature.
+    const mid = good.length - 20;
+    const tampered = good.slice(0, mid) + (good[mid] === "A" ? "B" : "A") + good.slice(mid + 1);
     expect((await verifyCode(tampered)).ok).toBe(false);
   });
 
