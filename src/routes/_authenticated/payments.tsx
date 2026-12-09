@@ -199,7 +199,7 @@ function PaymentsPage() {
       const p = parts[0]!;
       const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
       const balanceAfter = await voucherBalance(parts);
-      await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || "", balanceAfter, paperParts(parts)));
+      await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || t("بدون عميل"), balanceAfter, paperParts(parts)));
     } catch {
       toast.error(t("تعذر تجهيز السند للطباعة"));
     }
@@ -210,7 +210,7 @@ function PaymentsPage() {
   const shareVoucher = async (parts: Payment[]) => {
     const p = parts[0]!;
     const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
-    const name = p.party_name || party?.name || "";
+    const name = p.party_name || party?.name || t("بدون عميل");
     setSharing(p.id);
     try {
       const balanceAfter = await voucherBalance(parts);
@@ -262,7 +262,9 @@ function PaymentsPage() {
     const body = (
       <>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold">{p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}</p>
+          <p className="truncate text-sm font-bold">
+            {p.party_name || (p.party_id ? (p.party_type === "customer" ? t("عميل") : t("مورد")) : t("بدون عميل"))}
+          </p>
           <p className="truncate text-xs text-muted-foreground">
             {p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}
             {p.method ? ` • ${p.method}` : ""}
@@ -271,6 +273,14 @@ function PaymentsPage() {
             {formatDateTime(p.created_at)}
           </p>
           {p.notes ? <p className="truncate text-[11px] text-muted-foreground">{p.notes}</p> : null}
+          {/* A voucher with no party is money that moved but lands on nobody's balance. Saying so on
+              the row is the only way the total here and the customer's statement stop disagreeing
+              without him knowing why. */}
+          {p.party_id ? null : (
+            <p className="mt-0.5 text-[11px] font-semibold text-warning">
+              {t("السند ده مش مربوط بعميل — المبلغ مش محسوب على رصيد حد")}
+            </p>
+          )}
           {split ? (
             <div className="mt-1.5 space-y-0.5 rounded-md bg-secondary/60 px-2 py-1">
               {parts.map((part) => (
