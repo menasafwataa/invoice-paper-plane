@@ -219,45 +219,18 @@ GRANT EXECUTE ON FUNCTION public.my_companies() TO authenticated;
 DO $$
 DECLARE
   t text;
-  v_any_null boolean;
 BEGIN
-  -- warehouses first: product_stock takes its branch from the warehouse it sits in.
+  -- Only the column and its default go in here (both are instant: no row is rewritten). Filling the
+  -- existing rows is a separate, resumable step (20261206040100_branch_backfill.sql), and NOT NULL
+  -- is the last step (20261206040200_branch_not_null.sql). Rows written by the app in between get
+  -- their branch from the default.
   FOREACH t IN ARRAY ARRAY[
     'invoices', 'invoice_items', 'payments', 'expenses', 'cheques', 'quotations',
     'customer_visits', 'stock_transfers', 'rep_advances', 'warehouses', 'product_stock'
   ] LOOP
     IF to_regclass('public.' || t) IS NULL THEN CONTINUE; END IF;
-
-    EXECUTE format(
-      'ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS branch_id uuid',
-      t);
-
-    IF t = 'product_stock' THEN
-      EXECUTE 'UPDATE public.product_stock ps
-                  SET branch_id = w.branch_id
-                 FROM public.warehouses w
-                WHERE w.id = ps.warehouse_id AND ps.branch_id IS NULL';
-    ELSE
-      EXECUTE format(
-        'UPDATE public.%I x
-            SET branch_id = b.id
-           FROM public.branches b
-          WHERE b.company_id = x.company_id AND b.is_default AND x.branch_id IS NULL',
-        t);
-    END IF;
-
+    EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS branch_id uuid', t);
     EXECUTE format('ALTER TABLE public.%I ALTER COLUMN branch_id SET DEFAULT public.my_branch_id()', t);
-
-    -- NOT NULL only once every row really has a branch: a table with a company-less legacy row
-    -- stays nullable rather than failing the whole migration.
-    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I WHERE branch_id IS NULL) LIMIT 1', t) INTO v_any_null;
-    IF NOT v_any_null THEN
-      EXECUTE format('ALTER TABLE public.%I ALTER COLUMN branch_id SET NOT NULL', t);
-    END IF;
-
-    -- No foreign key on purpose: deleting an account deletes its company and rows together, and a
-    -- foreign key from every table to branches would block that. delete_branch() refuses a branch
-    -- that has rows, and branches can only be deleted through it.
   END LOOP;
 END;
 $$;
