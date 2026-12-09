@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { cairoDay } from "@/lib/cairo-time";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -39,11 +40,8 @@ export const Route = createFileRoute("/_authenticated/custody")({
   component: Custody,
 });
 
-/** The calendar day on this device (Cairo for him), not the UTC day: a sale at 1 AM belongs to that morning. */
-function localDay(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+/** The Cairo calendar day, not the UTC one and not the device's: a sale at 1 AM belongs to that morning. */
+const localDay = (iso: string): string => cairoDay(iso);
 
 function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
@@ -84,7 +82,6 @@ function Custody() {
   // Cash that should physically be with each member: what he collected (cash sales + customer
   // receipts), minus what he spent (expenses), minus the custody he already handed over
   // (تسليم net of تسوية). A sale return hands cash back, so it counts against the sales.
-  const dayKey = localDay;
   // What is still queued on the device, worked out exactly the way the server works it out.
   const queuedCash = useMemo(
     () =>
@@ -117,7 +114,7 @@ function Custody() {
     const handed = Number(row?.handed ?? 0);
     if (me?.user_id === id) {
       for (const q of queuedCash) {
-        if (day && dayKey(q.at) !== day) continue;
+        if (day && cairoDay(q.at) !== day) continue;
         cashSales += q.cashSales;
         collected += q.collected;
         spent += q.spent;

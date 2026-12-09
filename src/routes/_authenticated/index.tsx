@@ -44,7 +44,8 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { balancesTrusted, dayKey, displayedBalance } from "@/lib/accounting";
+import { balancesTrusted, displayedBalance } from "@/lib/accounting";
+import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 import type { Order } from "@/lib/types";
@@ -265,10 +266,8 @@ function Home() {
   // Cheques that need him today: overdue ones and the ones due within a week. A cheque that is not
   // followed up is money lost quietly, so it gets a line on the home screen, not only its own page.
   const chequeWatch = useMemo(() => {
-    const today = dayKey(new Date());
-    const soon = new Date();
-    soon.setDate(soon.getDate() + 7);
-    const soonKey = dayKey(soon);
+    const today = cairoDay(new Date());
+    const soonKey = addDays(today, 7);
     const pending = cheques.filter((c) => c.status === "pending");
     const overdue = pending.filter((c) => c.due_date < today);
     const dueSoon = pending.filter((c) => c.due_date >= today && c.due_date <= soonKey);
@@ -290,17 +289,17 @@ function Home() {
   // Sales come from the database (home_summary, on the company's local day). Queued (not yet
   // sent) invoices are not in those totals, so they are added on top here.
   const { today, month } = useMemo(() => {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    const todayKey = now.toDateString();
+    // Same day and month the database counts on: Cairo, not the device's own timezone.
+    const todayKey = cairoDay(new Date());
+    const monthFrom = firstOfMonth(cairoMonth(new Date()));
     let today = Number(summary.today_sales) || 0;
     let month = Number(summary.month_sales) || 0;
     for (const i of pendingInvoices) {
       if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
-      const d = new Date(i.created_at);
+      const day = cairoDay(i.created_at);
       const total = Number(i.total) || 0;
-      if (d.toDateString() === todayKey) today += total;
-      if (d.getTime() >= monthStart) month += total;
+      if (day === todayKey) today += total;
+      if (day >= monthFrom) month += total;
     }
     return { today, month };
   }, [summary, pendingInvoices]);
@@ -332,8 +331,8 @@ function Home() {
   const lowStock = products.filter(isLowStock).length;
 
   // Every tile opens the list its number was built from, on the same days.
-  const todayKey = dayKey(new Date());
-  const monthStartKey = dayKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const todayKey = cairoDay(new Date());
+  const monthStartKey = firstOfMonth(cairoMonth(new Date()));
   const saleTypes = "cash_sale,credit_sale";
 
   return (

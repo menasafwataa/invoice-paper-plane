@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter } from "./accounting";
 import { whatsappUrl } from "./share";
+import { cairoDay } from "./cairo-time";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
 const inv = (o: Partial<Invoice>): Invoice => ({
@@ -432,12 +433,12 @@ describe("one party's history is enough for one invoice", () => {
     expect(invoiceBalance(one, 0, partyOnly, payments, "customer")).toEqual(invoiceBalance(one, 0, all, payments, "customer"));
   });
 
-  it("starts a report range at the first of the month, and leaves all of history unbounded", () => {
+  it("starts a report range before the first of the Cairo month, and leaves all of history unbounded", () => {
     const now = new Date(2026, 11, 3, 13, 0, 0);
     const from = reportFromIso("month", now);
     expect(from).not.toBeNull();
-    expect(new Date(from!).getDate()).toBe(1);
-    expect(new Date(from!).getMonth()).toBe(11);
+    // The fetch bound is one day before the month starts; the exact filter is inRange.
+    expect(cairoDay(from!)).toBe("2026-11-30");
     expect(reportFromIso("today", now)).toBe(from);
     expect(reportFromIso("all", now)).toBeNull();
   });

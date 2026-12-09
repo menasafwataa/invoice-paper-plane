@@ -149,6 +149,7 @@ import {
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
+import { cairoDay } from "@/lib/cairo-time";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({

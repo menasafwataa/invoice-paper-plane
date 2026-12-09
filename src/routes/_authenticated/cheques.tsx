@@ -21,6 +21,7 @@ import { t } from "@/lib/i18n";
 import { errorHint } from "@/lib/errors";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
+import { cairoDay } from "@/lib/cairo-time";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
   head: () => ({
@@ -42,10 +43,9 @@ export const Route = createFileRoute("/_authenticated/cheques")({
   component: ChequesPage,
 });
 
-/** Today as YYYY-MM-DD on the phone's own clock, the day the person is living in. */
+/** Today as YYYY-MM-DD on the Cairo calendar, the same day the home screen watches. */
 function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return cairoDay(new Date());
 }
 
 function daysBetween(fromKey: string, toKey: string): number {

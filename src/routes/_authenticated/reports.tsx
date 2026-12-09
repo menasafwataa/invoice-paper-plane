@@ -11,6 +11,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
+import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitRanking } from "@/lib/profit-rank";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -87,11 +88,12 @@ function Reports() {
   const paymentsMissing = useNotLoaded("payments");
   const figuresIncomplete = expensesMissing || paymentsMissing;
   const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
-  const monthKey = new Date().toISOString().slice(0, 7);
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  // The month the target is measured on is the Cairo month, the same one the database counts in.
+  const monthKey = cairoMonth(new Date());
+  const monthFrom = firstOfMonth(monthKey);
   const salesOf = (uid: string) =>
     invoices
-      .filter((i) => i.created_by === uid && new Date(i.created_at).getTime() >= monthStart)
+      .filter((i) => i.created_by === uid && cairoDay(i.created_at) >= monthFrom)
       .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
   const [note, setNote] = useState("");
   // Expenses are the shop's costs, not part of what he bought from suppliers: the purchases report
@@ -233,7 +235,7 @@ function Reports() {
           {t("تقرير مشتريات")}
         </Button>
       </div>
-      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthStart={monthStart} />}
+      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthFrom={monthFrom} />}
       <PeriodPicker value={period} onChange={setPeriod} />
       {!isPurchaseReport && (
         <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
@@ -410,22 +412,23 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
 }
 
 /** Monthly targets, commission and, for admins, the manager dashboard (today, top rep, top item). */
-function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, monthStart }: {
+function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, monthFrom }: {
   team: { me: { user_id: string; role: string } | null; members: Array<{ user_id: string; role: string; rep_code: string | null; display_name: string | null }> } | null;
   targets: Array<{ user_id: string; month: string; target: number; commission_pct: number; salary?: number }>;
   monthKey: string;
   salesOf: (uid: string) => number;
   invoices: import("@/lib/types").Invoice[];
   currency: string;
-  monthStart: number;
+  monthFrom: string;
 }) {
   if (!team?.me) return null;
   const isAdmin = team.me.role === "owner" || team.me.role === "manager";
   const nameOf = (id: string) => team.members.find((m) => m.user_id === id)?.display_name || team.members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
   const myTarget = targets.find((tg) => tg.user_id === team.me!.user_id && tg.month === monthKey);
   const mySales = salesOf(team.me.user_id);
+  const today = cairoDay(new Date());
   const todaySales = invoices
-    .filter((i) => (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale") && new Date(i.created_at).toDateString() === new Date().toDateString())
+    .filter((i) => (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale") && cairoDay(i.created_at) === today)
     .reduce((s, i) => s + Number(i.total), 0);
   let topRep: { name: string; sales: number } | null = null;
   for (const m of team.members) {
@@ -434,7 +437,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
   }
   const itemTotals = new Map<string, number>();
   for (const i of invoices) {
-    if (new Date(i.created_at).getTime() < monthStart || (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale")) continue;
+    if (cairoDay(i.created_at) < monthFrom || (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale")) continue;
     for (const it of i.invoice_items ?? []) itemTotals.set(it.product_name, (itemTotals.get(it.product_name) ?? 0) + Number(it.total));
   }
   const topItem = [...itemTotals.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -444,7 +447,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
       {myTarget && Number(myTarget.target) > 0 && (
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center justify-between text-sm">
-            <span className="font-bold">{t("هدف الشهر")}</span>
+            <span className="font-bold">{t("هدف الشهر — صافي المبيعات")}</span>
             <span>{formatMoney(mySales)} / {formatMoney(Number(myTarget.target))} {currency}</span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary">
@@ -459,7 +462,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <p className="mb-2 text-sm font-bold">{t("لوحة المدير")}</p>
           <p className="text-xs text-muted-foreground">{t("مبيعات اليوم (الشركة):")} <b className="text-foreground">{formatMoney(todaySales)} {currency}</b></p>
-          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر:")} <b className="text-foreground">{topRep.name} ({formatMoney(topRep.sales)})</b></p>}
+          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر (صافي المبيعات):")} <b className="text-foreground">{topRep.name} ({formatMoney(topRep.sales)})</b></p>}
           {topItem && <p className="text-xs text-muted-foreground">{t("أفضل صنف هذا الشهر:")} <b className="text-foreground">{topItem[0]} ({formatMoney(topItem[1])})</b></p>}
           <div className="mt-2 space-y-1 border-t border-border pt-2">
             {team.members.filter((m) => m.role === "rep").map((m) => {
