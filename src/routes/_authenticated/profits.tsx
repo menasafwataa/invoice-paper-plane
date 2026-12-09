@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesByIdsQuery, invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { usePendingInvoices } from "@/lib/pending";
+import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
@@ -63,7 +63,8 @@ function ProfitsLoaded() {
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // Unsent sales count here too, so the profit he reads on the phone matches what he sold.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  // The queue is part of the profits, the same way it is part of the reports.
+  const invoices = rowsWithQueue(savedInvoices, pending);
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
