@@ -48,9 +48,9 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
 const STORE_KEY = "license";
 /**
  * المفتاح العام للتحقق من الأكواد (Ed25519، ٣٢ بايت بصيغة base64). ده مفتاح تحقق بس: مينفعش بيه يتعمل كود.
- * فاضي لحد ما مفتاح الإصدار يتعمل ويتحط هنا؛ وهو فاضي مفيش كود بيتقبل (بيفشل بأمان).
+ * لو اتفضّى مفيش كود بيتقبل (بيفشل بأمان).
  */
-export const LICENSE_PUBLIC_KEY_B64 = "";
+export const LICENSE_PUBLIC_KEY_B64 = "Rw6XfsiVP3faOw3aixPHqynre19CyORMrSwgkgSJtPM=";
 /** رقم إصدار صيغة الكود. أي كود من غيره (القديم) بيتقفل. */
 export const CODE_VERSION = "V2";
 

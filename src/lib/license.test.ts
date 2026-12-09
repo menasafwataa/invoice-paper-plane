@@ -279,11 +279,14 @@ describe("the licence cannot be forged from the app", () => {
     device("web:test");
     const fp = await deviceFingerprint();
     const code = generateCode("201227525066", "2027-12-05", fp);
-    expect(LICENSE_PUBLIC_KEY_B64).toBe("");
-    setPublicKeyForTests(null);
+    expect(Buffer.from(LICENSE_PUBLIC_KEY_B64, "base64").length).toBe(32);
+    setPublicKeyForTests("");
     const r = await verifyCode(code);
     expect(r.ok).toBe(false);
     expect((await verifyCodeWith(code, TEST_PUB)).ok).toBe(true);
+    // the real app key rejects a code made with the throwaway test key
+    setPublicKeyForTests(null);
+    expect((await verifyCode(code)).ok).toBe(false);
   });
 
   it("the generator has no default key", () => {
