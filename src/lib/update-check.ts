@@ -203,12 +203,23 @@ export function versionCodeOf(tag: string | undefined): number {
   return match?.[1] ? Number(match[1]) : -1;
 }
 
-/** The APK a release offers, or its page when it offers no file this app can install. */
+/**
+ * The one file this app installs: the release-signed APK published as `app-release.apk`.
+ *
+ * The download page can carry more than one APK — the build workflow publishes its debug-signed
+ * build beside the release-signed one — and Android refuses an install signed with a key other than
+ * the installed app's. Taking "the first .apk on the release", or the release page when it carries
+ * no file, hands phones a download that cannot install: they get a notice, tap it, and end up at
+ * «التحديث ما اتركبش». So the name is the contract, and a release without it says nothing about
+ * updates rather than pointing at something Android will refuse.
+ */
+const UPDATER_ASSET = "app-release.apk";
+
 function apkUrl(release: Release): string | null {
-  const apk = (release.assets ?? []).find((asset) =>
-    (asset.name ?? "").toLowerCase().endsWith(".apk"),
+  const apk = (release.assets ?? []).find(
+    (asset) => (asset.name ?? "").toLowerCase() === UPDATER_ASSET,
   );
-  return apk?.browser_download_url ?? release.html_url ?? null;
+  return apk?.browser_download_url ?? null;
 }
 
 /**

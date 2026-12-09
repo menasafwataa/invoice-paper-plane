@@ -16,11 +16,20 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 describe("publishing the APK", () => {
   const build = read("android-apk/build.sh");
 
-  it("publishes the download page copy to a release named after the version code", () => {
-    // The app reads releases/latest. Replacing the APK on an older release never becomes latest,
-    // so the tag has to move with the version code.
-    expect(build).toContain('PUBLIC_TAG="vc${VERSION_CODE}-release"');
-    expect(build).toContain('--tag "${PUBLIC_TAG}"');
+  it("keeps the workflow's debug build off the asset the updater installs", () => {
+    // The app downloads app-release.apk and hands it to Android, which refuses any copy signed with
+    // a key other than the installed app's. The build this workflow signs is debug-signed, so it
+    // goes to its own prerelease tag under its own name; app-release.apk only ever comes from the
+    // release-signed handoff.
+    expect(build).toContain('DEBUG_TAG="debug-vc${VERSION_CODE}"');
+    expect(build).toContain(
+      '--repo menasafwataa/Almandoub-app --tag "${DEBUG_TAG}" --asset app-debug.apk --create --prerelease',
+    );
+  });
+
+  it("checks the certificate of the asset the updater serves before the run can pass", () => {
+    expect(build).toContain('UPDATER_TAG="vc${VERSION_CODE}-release"');
+    expect(build).toContain("android-apk/verify-release-asset.sh");
   });
 
   it("no longer publishes the download page copy to the old fixed tag", () => {
