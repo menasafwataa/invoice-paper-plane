@@ -322,6 +322,8 @@ export interface Warehouse {
   kind: "main" | "vehicle";
   member_id: string | null;
   created_at: string;
+  /** The branch this warehouse belongs to (stock is per branch). */
+  branch_id?: string | null;
 }
 
 export interface ProductStock {
@@ -339,6 +341,7 @@ export interface StockTransfer {
   product_name: string | null;
   qty: number;
   created_at: string;
+  branch_id?: string | null;
 }
 
 export interface ActivityEntry {
