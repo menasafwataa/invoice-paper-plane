@@ -18,7 +18,7 @@ describe("build marker", () => {
     vi.stubEnv("VITE_BUILD_TIME", "2026-12-04T14:05:00Z");
     const label = buildTimeLabel();
     expect(label).not.toContain("T14:05");
-    expect(label).toContain("٢٠٢٦");
+    expect(label).toContain("2026");
     expect(label).toContain("،");
   });
 

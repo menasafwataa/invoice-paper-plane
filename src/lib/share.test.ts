@@ -122,8 +122,8 @@ describe("paged inventory report", () => {
     const pages = inventoryPagesHtml("شركة النور", rows, "ج.م", settings as unknown as AppSettings);
     expect(pages).toHaveLength(8);
     expect(pages[0]).toContain("صفحة");
-    expect(pages[0]).toContain("١ من ٨");
-    expect(pages[7]).toContain("٨ من ٨");
+    expect(pages[0]).toContain("1 من 8");
+    expect(pages[7]).toContain("8 من 8");
     expect(pages[0]).toContain("تقرير المخزون");
     expect(pages[0]).toContain("القيمة (ج.م)");
     expect(pages[0]).not.toContain("الإجمالي");
