@@ -4,6 +4,7 @@ import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
+import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
@@ -289,28 +290,26 @@ export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1
 
 /** The window a report is asked for: a day, a week, a month, or any two dates. */
 export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts: { day?: string; from?: string; to?: string; month?: string } = {}): RangeWindow | null {
-  const today = new Date();
+  // A window is a pair of Cairo calendar days, and every step is done on the day names themselves so
+  // the phone's own timezone can never shift a report by a day.
+  const today = cairoDay(new Date());
   if (kind === "all") return null;
   if (kind === "day") {
-    const day = opts.day ?? dayKey(today);
+    const day = opts.day ?? today;
     return { from: day, to: day };
   }
   if (kind === "week") {
-    const anchor = dayStart(opts.day ?? dayKey(today));
+    const anchor = opts.day ?? today;
     // The week runs Saturday to Friday, the way a working week reads here.
-    const back = (anchor.getDay() + 1) % 7;
-    const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - back);
-    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-    return { from: dayKey(start), to: dayKey(end) };
+    const back = (weekdayOf(anchor) + 1) % 7;
+    const start = addDays(anchor, -back);
+    return { from: start, to: addDays(start, 6) };
   }
   if (kind === "month") {
-    const key = opts.month ?? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-    const [y, m] = key.split("-").map(Number);
-    const start = new Date(y!, (m ?? 1) - 1, 1);
-    const end = new Date(y!, m ?? 1, 0);
-    return { from: dayKey(start), to: dayKey(end) };
+    const key = opts.month ?? cairoMonth(new Date());
+    return { from: firstOfMonth(key), to: lastOfMonth(key) };
   }
-  const from = opts.from ?? dayKey(today);
+  const from = opts.from ?? today;
   const to = opts.to ?? from;
   return from <= to ? { from, to } : { from: to, to: from };
 }
@@ -321,8 +320,10 @@ export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts:
  */
 export function reportFromIso(range: ReportRange, now = new Date(), win?: RangeWindow | null): string | null {
   if (range === "all") return null;
-  if (range === "custom") return win ? dayStart(win.from).toISOString() : new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const first = range === "custom" && win ? win.from : firstOfMonth(cairoMonth(now));
+  // One day earlier than the window asks for: this is only the fetch's lower bound, `inRange` does
+  // the exact filtering, and a bound that is one clock a few hours off must never drop a sale.
+  return dayStart(addDays(first, -1)).toISOString();
 }
 
 /** One stock movement, as much as the balance maths needs. */
@@ -356,15 +357,13 @@ export function movementWindow<T extends MovementLike>(moves: T[], currentQty: n
 }
 
 export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
-  const d = new Date(iso);
-  if (range === "custom" && win) {
-    const t = d.getTime();
-    const from = dayStart(win.from).getTime();
-    const to = dayStart(win.to).getTime() + 86_400_000 - 1;
-    return t >= from && t <= to;
-  }
-  if (range === "today") return d.toDateString() === now.toDateString();
-  if (range === "month") return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  // The Cairo calendar day, like the database functions: the phone's own calendar is not the
+  // company's calendar, and one sale at 23:30 was landing in a different day on two screens.
+  const day = cairoDay(iso);
+  if (!day) return false;
+  if (range === "custom" && win) return day >= win.from && day <= win.to;
+  if (range === "today") return day === cairoDay(now);
+  if (range === "month") return day.slice(0, 7) === cairoMonth(now);
   return true;
 }
 
@@ -821,11 +820,7 @@ export function invoiceBalance(
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
 export function statementInRange(rows: StatementRow[], from: string, to: string): StatementRow[] {
-  const localDay = (iso: string) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
+  const localDay = (iso: string) => (iso ? cairoDay(iso) : "");
   const out: StatementRow[] = [];
   const notes: StatementRow[] = [];
   let carried: number | null = null;

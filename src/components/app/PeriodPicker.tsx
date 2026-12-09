@@ -1,5 +1,6 @@
 import { ChevronLeft } from "lucide-react";
-import { dayKey, windowOf, type RangeWindow } from "@/lib/accounting";
+import { windowOf, type RangeWindow } from "@/lib/accounting";
+import { addDays, cairoDay } from "@/lib/cairo-time";
 import { Button } from "@/components/ui/button";
 import { DateField } from "@/components/app/DateField";
 import { t } from "@/lib/i18n";
@@ -30,13 +31,10 @@ export const prettyMonth = (key: string) => {
   return new Date(y!, (m ?? 1) - 1, 1).toLocaleDateString("ar-EG-u-nu-latn", { month: "long", year: "numeric" });
 };
 
-/** Moves a YYYY-MM-DD by whole days, staying on the local calendar. */
-export const shiftDay = (day: string, days: number) => {
-  const d = new Date(`${day}T00:00:00`);
-  return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days));
-};
+/** Moves a YYYY-MM-DD by whole days on the Cairo calendar, the calendar the reports count on. */
+export const shiftDay = (day: string, days: number) => addDays(day, days);
 
-export const todayKey = () => dayKey(new Date());
+export const todayKey = () => cairoDay(new Date());
 
 export function newPeriod(kind: PeriodKind = "month"): PeriodState {
   const today = todayKey();

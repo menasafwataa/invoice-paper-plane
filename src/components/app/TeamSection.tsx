@@ -13,6 +13,7 @@ import { LockedFeature } from "@/components/app/LockedFeature";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cairoMonth } from "@/lib/cairo-time";
 
 const ROLE_LABEL: Record<MemberRole, string> = { owner: "المالك", manager: "مدير", rep: "مندوب" };
 
@@ -37,7 +38,8 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   const [toRemove, setToRemove] = useState<string | null>(null);
   const [toTransfer, setToTransfer] = useState<string | null>(null);
   const { data: targets } = useQuery(targetsQuery());
-  const monthKey = new Date().toISOString().slice(0, 7);
+  // Cairo month, the same month the report measures the target on (UTC month is a day off at month start).
+  const monthKey = cairoMonth(new Date());
   const [targetDrafts, setTargetDrafts] = useState<Record<string, { target: number; pct: number; salary: number }>>({});
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["team"] });
