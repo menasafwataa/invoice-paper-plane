@@ -1,5 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { invoiceSendProblem, isNetworkFailure, isSessionProblem, rawProblem } from "./offline-errors";
+import { invoiceSendProblem, isNetworkFailure, isSessionProblem, rawProblem, withDeadline } from "./offline-errors";
 import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
@@ -124,6 +124,22 @@ export function setQueuedNumber(userId: string, localId: string, number: string)
   if (!entry || entry.invoice.number) return false;
   q[i] = { ...entry, invoice: { ...entry.invoice, number } };
   write(userId, q);
+  return true;
+}
+
+/** How long one queued invoice may take before the pass gives up on it and leaves it for the next
+ *  one. Same rule as the other queue: a hung socket must not hold everything behind it. */
+export const FLUSH_ENTRY_WAIT_MS = 60_000;
+
+/**
+ * Drops an edit of this invoice that has not been sent yet. Used when the invoice is deleted: the
+ * edit is moot, and an edit that went out after the delete would be a change to a row that is gone.
+ */
+export function dropQueuedEdit(userId: string, invoiceId: string): boolean {
+  const q = readQueue(userId);
+  const next = q.filter((x) => !(x.kind === "update" && x.invoiceId === invoiceId));
+  if (next.length === q.length) return false;
+  write(userId, next);
   return true;
 }
 
@@ -258,7 +274,11 @@ export async function flushQueue(
     if (entry.kind === "update") {
       if (!sendUpdate || !entry.invoiceId) continue;
       try {
-        await sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts);
+        const edited = await withDeadline(
+          sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts),
+          FLUSH_ENTRY_WAIT_MS,
+        );
+        if (edited === null) throw new Error("timeout: the edit did not reach the server");
         queue = queue.filter((q) => q.localId !== entry.localId);
         write(userId, queue);
         updated++;
@@ -291,7 +311,11 @@ export async function flushQueue(
     try {
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
-        const landed = await send(invoice, entry.items, entry.localId, entry.extraPayment);
+        const landed = await withDeadline(
+          send(invoice, entry.items, entry.localId, entry.extraPayment),
+          FLUSH_ENTRY_WAIT_MS,
+        );
+        if (landed === null) throw new Error("timeout: the invoice did not reach the server");
         if (paperNumber) {
           const to = String((landed as { number?: string } | null | undefined)?.number ?? invoice.number ?? "");
           recordNumberChange(userId, paperNumber, to);
@@ -299,7 +323,8 @@ export async function flushQueue(
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
-        await sendPayment(entry.extraPayment);
+        const paid = await withDeadline(sendPayment(entry.extraPayment), FLUSH_ENTRY_WAIT_MS);
+        if (paid === null) throw new Error("timeout: the payment did not reach the server");
       }
       queue = queue.filter((q) => q.localId !== entry.localId);
       write(userId, queue);

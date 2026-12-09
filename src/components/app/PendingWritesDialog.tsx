@@ -199,6 +199,8 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("زيارة") };
     case "invoice_delete":
       return { label: t("حذف فاتورة") };
+    case "sheet_import":
+      return { label: t("استيراد من ملف ({n} صف)", { n: w.args.rows.length }) };
     case "stock_count":
       return { label: t("جرد صنف") };
     case "warehouse":

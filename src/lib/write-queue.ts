@@ -13,6 +13,9 @@ import { rememberLogoFile, setPendingLogo } from "./share";
 import { currentUserId } from "./session";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
+import { runSheetImport } from "./sheet/run";
+import type { SheetValues } from "./sheet/plan";
+import type { SheetKind } from "./sheet/table";
 
 // Every screen that saves decides "the connection is down" the same way.
 export { isNetworkFailure };
@@ -75,6 +78,11 @@ export type WriteOp =
   | { op: "notify_thresholds"; args: { companyId: string; invoiceOver: number; discountPct: number } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
   | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
+  /**
+   * A sheet import taken on the device: the file is read and checked there, and the rows wait here
+   * until the server can merge them. One entry, so the import is all of it or none of it.
+   */
+  | { op: "sheet_import"; args: { kind: SheetKind; rows: Array<{ row: number; values: SheetValues }> } }
   /** A cheque he took or wrote in a shop with no signal. */
   | { op: "cheque"; args: Parameters<typeof saveCheque>[0] }
   | { op: "cheque_update"; args: { id: string; patch: Parameters<typeof updateCheque>[1] } }
@@ -306,6 +314,9 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // A replay sets the same value again, so running it twice changes nothing.
     case "product_stop": return setProductStopped(w.args.id, w.args.stoppedAt);
     case "party": return upsertParty(w.args.kind, w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+    // The merge into the database stays the server's job, with the rules it already has; only the
+    // waiting moved to the device. Running it twice writes the same rows, so a replay is harmless.
+    case "sheet_import": return runSheetImport(w.args.kind, w.args.rows).then(() => undefined);
   }
 }
 
@@ -421,14 +432,33 @@ export const WRITE_WAIT_MS = 8000;
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 
 /** Oldest first. Stops at the first network failure; a refused write stays with its error. */
-export async function flushWrites(userId: string, isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine)): Promise<WriteFlushResult> {
+/** How long one queued write may take before the pass gives up on it and leaves it for the next one.
+ *  Generous, because a real invoice on a weak link is slow; short enough that a hung socket cannot
+ *  hold the queue for the rest of the day. */
+export const FLUSH_ENTRY_WAIT_MS = 60_000;
+
+/** The pass that is running now, if any. Two passes at once is how a delete and a save of the same
+ *  invoice reach the server in the wrong order, so a second caller waits for the running one. */
+let writePass: Promise<WriteFlushResult> | null = null;
+
+export function flushWrites(userId: string, isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine)): Promise<WriteFlushResult> {
+  if (writePass) return writePass;
+  const pass = runWritePass(userId, isOnline).finally(() => {
+    if (writePass === pass) writePass = null;
+  });
+  writePass = pass;
+  return pass;
+}
+
+async function runWritePass(userId: string, isOnline: () => boolean): Promise<WriteFlushResult> {
   let q = readWrites(userId);
   let sent = 0;
   let failed = 0;
   for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     try {
-      await runWrite(entry, entry.clientId, true, userId);
+      const landed = await withDeadline(runWrite(entry, entry.clientId, true, userId), FLUSH_ENTRY_WAIT_MS);
+      if (landed === null) throw new Error("timeout: the write did not reach the server");
       q = q.filter((x) => x.qid !== entry.qid);
       writeAll(userId, q);
       sent++;

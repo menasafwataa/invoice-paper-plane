@@ -769,6 +769,12 @@ export function linesCoverPeriod(mirrorFromIso: string | null, fromIso: string |
  * connection that cannot finish falls back to 90, 30 or 7 days instead of saving nothing.
  */
 export const LINES_MIRROR_DAYS = 730;
+/**
+ * What "كل الفواتير" means when he asks for the rest of his history in one tap. Long enough to hold
+ * any account the app has (the oldest invoice on the largest one is well inside ten years), and it
+ * is only asked for on demand, never on the first run.
+ */
+export const FULL_HISTORY_DAYS = 3650;
 
 /**
  * Saves the last 90 days of invoice lines to the device, once a day, so the reports, the profits
