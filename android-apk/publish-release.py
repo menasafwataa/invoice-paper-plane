@@ -96,6 +96,11 @@ def main():
     parser.add_argument("--asset", default="app-release.apk", help="file name on the release")
     parser.add_argument("--create", action="store_true", help="create the release when it is missing")
     parser.add_argument("--with-run-link", action="store_true", help="put the Actions run link in the notes")
+    parser.add_argument(
+        "--draft",
+        action="store_true",
+        help="create the release as a draft: invisible to everyone else, and the app skips drafts, so it is a holding place for a build and not a release",
+    )
     args = parser.parse_args()
 
     token = os.environ.get("RELEASE_TOKEN", "").strip()
@@ -118,7 +123,12 @@ def main():
             "POST",
             f"{API}/repos/{args.repo}/releases",
             token,
-            {"tag_name": args.tag, "name": "آخر نسخة مبنية", "body": "نسخة مبنية من الكود تلقائيًا."},
+            {
+                "tag_name": args.tag,
+                "name": "آخر نسخة مبنية",
+                "body": "نسخة مبنية من الكود تلقائيًا.",
+                "draft": bool(args.draft),
+            },
         )
         print(f"created the {args.tag} release ({status})")
     if status == 404:

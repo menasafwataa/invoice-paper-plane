@@ -292,16 +292,36 @@ cd "$REPO_ROOT"
 # A copy in this repository first. Actions logs and artifacts cannot be read from outside, so this
 # copy is how a build gets checked. GitHub hands the workflow a token for this repository, and it
 # arrives in the checkout's git config; LOCAL_RELEASE_TOKEN overrides it when it is set.
-if [ -z "${LOCAL_RELEASE_TOKEN:-}" ]; then
+# The copy in this repository stopped being updated on 4 December: the checkout token this step used
+# is not allowed to write releases here, and the step only printed a warning. The token that already
+# publishes the download page can write here too, so it is tried first, and the checkout token stays
+# as the fallback. If neither can write, the build is kept as a DRAFT on the download page instead:
+# a draft is invisible to everyone and the app skips drafts, so it is a holding place, not a release.
+if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  LOCAL_RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN"
+elif [ -z "${LOCAL_RELEASE_TOKEN:-}" ]; then
   LOCAL_RELEASE_TOKEN="$(git config --get http.https://github.com/.extraheader 2>/dev/null | sed -n 's/.*basic //p' | base64 -d 2>/dev/null | cut -d: -f2 || true)"
 fi
+KEPT=""
 if [ -n "${LOCAL_RELEASE_TOKEN:-}" ]; then
-  RELEASE_TOKEN="$LOCAL_RELEASE_TOKEN" python3 android-apk/publish-release.py \
+  if RELEASE_TOKEN="$LOCAL_RELEASE_TOKEN" python3 android-apk/publish-release.py \
     --repo "${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}" \
-    --tag build-latest --asset app-release.apk --create --with-run-link || \
-    echo "::warning::the build finished but its copy could not be kept in this repository"
+    --tag build-latest --asset app-release.apk --create --with-run-link; then
+    KEPT=build-latest
+  fi
+fi
+if [ -z "$KEPT" ] && [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  echo "::warning::this repository refused the build copy; keeping a draft copy on the download page instead"
+  if RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-release.py \
+    --repo menasafwataa/Almandoub-app \
+    --tag ci-build-draft --asset app-release.apk --create --draft --with-run-link; then
+    KEPT=ci-build-draft
+  fi
+fi
+if [ -n "$KEPT" ]; then
+  echo "::notice::this build is kept on $KEPT"
 else
-  echo "::warning::no token was available: this build was not kept anywhere it can be read back"
+  echo "::warning::this build was not kept anywhere it can be read back"
 fi
 # Then the download page, which lives in another repository and needs its own token.
 #
