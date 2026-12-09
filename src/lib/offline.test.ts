@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, MAX_SEND_FAILURES, parseQueue, readQueue, retryQueued } from "./offline-queue";
+import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, isDeleted, MAX_SEND_FAILURES, parseQueue, readDeleted, readQueue, removeQueued, retryQueued } from "./offline-queue";
 import { markPrinted, numberChangeFor, readNumberChanges, staleNumberNotice } from "./number-changes";
 import { LINES_MIRROR_DAYS, purchasePricesFromDevice, warmLinesMirror } from "./data";
 import { readLinesMirror, saveLinesFromQuery, writeLinesMirror } from "./offline-cache";
@@ -388,5 +388,33 @@ describe("dropping a queued edit", () => {
     enqueueInvoice("u1", inv(1), [], 1000);
     expect(dropQueuedEdit("u1", "inv-a")).toBe(false);
     expect(readQueue("u1")).toHaveLength(1);
+  });
+});
+
+describe("an invoice the server says is gone", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("leaves the queue and its save key is never sent again", async () => {
+    const entry = enqueueInvoice("u1", inv(1), [], 1000);
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw Object.assign(new Error("الفاتورة دي اتحذفت"), { code: "P0001" });
+      },
+      () => true,
+    );
+    expect(readQueue("u1")).toHaveLength(0);
+    expect(r.remaining).toBe(0);
+    expect(readDeleted("u1")).toContain(entry.localId);
+    // The screen retrying the same save key must not put it back in the queue.
+    enqueueInvoice("u1", inv(1), [], 2000, undefined, entry.localId);
+    expect(readQueue("u1")).toHaveLength(0);
+  });
+
+  it("is written down as deleted the moment the phone removes it", () => {
+    const entry = enqueueInvoice("u1", inv(1), [], 1000);
+    removeQueued("u1", entry.localId);
+    expect(readQueue("u1")).toHaveLength(0);
+    expect(isDeleted("u1", entry.localId)).toBe(true);
   });
 });
