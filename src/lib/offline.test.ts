@@ -1,3 +1,4 @@
+import { cacheScope } from "./scope";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, isDeleted, MAX_SEND_FAILURES, parseQueue, readDeleted, readQueue, removeQueued, retryQueued } from "./offline-queue";
 import { markPrinted, numberChangeFor, readNumberChanges, staleNumberNotice } from "./number-changes";
@@ -286,7 +287,7 @@ describe("extra payment with queued invoice", () => {
   it("keeps an old entry whose invoice went out before the payment did", async () => {
     const e = enqueueInvoice("u1", inv(115), [], 1000, pay);
     const queue = readQueue("u1").map((q) => (q.localId === e.localId ? { ...q, invoiceSent: true } : q));
-    localStorage.setItem("oqueue-v1:u1", JSON.stringify(queue));
+    localStorage.setItem(`oqueue-v2:u1:${cacheScope("u1")}`, JSON.stringify(queue));
     let invoices = 0;
     let paid = 0;
     const r = await flushQueue("u1", async () => void invoices++, () => true, async () => void paid++);

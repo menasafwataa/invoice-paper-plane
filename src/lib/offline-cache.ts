@@ -191,7 +191,26 @@ async function writeRawKey(key: string, text: string): Promise<void> {
   }
 }
 
-const readRaw = (userId: string) => readRawKey(userKey(userId));
+/**
+ * The copy used to be kept per user only. After the update the per-company key is empty, which would
+ * leave a phone with no signal showing nothing. The first time the company is known, the old copy is
+ * adopted once (marked, so a second company never gets it).
+ */
+async function readRaw(userId: string): Promise<string | null> {
+  const text = await readRawKey(userKey(userId));
+  if (text !== null || cacheScope(userId) === "none") return text;
+  const marker = `${VERSION}:adopted:${userId}`;
+  try {
+    if (localStore()?.getItem(marker)) return text;
+    const old = await readRawKey(`${VERSION}:u:${userId}`);
+    localStore()?.setItem(marker, "1");
+    if (old === null) return text;
+    await writeRawKey(userKey(userId), old);
+    return old;
+  } catch {
+    return text;
+  }
+}
 const writeRaw = (userId: string, text: string) => writeRawKey(userKey(userId), text);
 
 async function lastUser(): Promise<string | null> {

@@ -122,7 +122,39 @@ export function parseQueue(text: string | null): QueuedInvoice[] {
   }
 }
 
+/**
+ * Before companies, the queue lived under `oqueue-v1:<user>`. An invoice saved offline on a phone
+ * that then updates sits there, and the per-company key would never find it: it would vanish from
+ * the screen and never be sent. The first time the company is known, those entries move over, and the
+ * old key is emptied so a second company can never pick them up.
+ */
+function adoptLegacyQueue(userId: string): void {
+  const ls = storage();
+  if (!ls || cacheScope(userId) === "none") return;
+  const keys = [`oqueue-v1:${userId}`, `oqueue-v2:${userId}:none`];
+  let moved: QueuedInvoice[] = [];
+  const found: string[] = [];
+  for (const k of keys) {
+    const raw = ls.getItem(k);
+    if (raw === null) continue;
+    found.push(k);
+    moved = moved.concat(parseQueue(raw));
+  }
+  if (found.length === 0) return;
+  const current = parseQueue(ls.getItem(KEY(userId)));
+  const have = new Set(current.map((q) => q.localId));
+  const merged = [...current, ...moved.filter((q) => !have.has(q.localId))];
+  // Written first, old keys removed after: a failure in between leaves a copy, never a loss.
+  ls.setItem(KEY(userId), JSON.stringify(merged));
+  for (const k of found) ls.removeItem(k);
+}
+
 export function readQueue(userId: string): QueuedInvoice[] {
+  try {
+    adoptLegacyQueue(userId);
+  } catch {
+    /* a device that cannot move the entries still shows the ones it can read */
+  }
   const all = parseQueue(storage()?.getItem(KEY(userId)) ?? null);
   const deleted = readDeleted(userId);
   if (!deleted.length) return all;
