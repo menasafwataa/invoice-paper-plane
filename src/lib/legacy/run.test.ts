@@ -5,6 +5,8 @@ const calls: Call[] = [];
 const upserts: { target: string; seq: number }[] = [];
 let failOn: { target: string; seq: number; error: unknown } | null = null;
 let finalizeInvoices = 0;
+/** True until the owner runs the ledger SQL by hand: every ledger call answers "no such function". */
+let ledgerMissing = false;
 
 vi.mock("@/integrations/supabase/client", () => {
   const table = () => ({
@@ -25,6 +27,7 @@ vi.mock("@/integrations/supabase/client", () => {
           failOn = null;
           return { data: null, error };
         }
+        if (fn.startsWith("import_ledger") && ledgerMissing) return { data: null, error: { code: "42883", message: "function does not exist" } };
         if (fn === "commit_legacy_finalize") return { data: { company_invoices: finalizeInvoices }, error: null };
         return { data: null, error: null };
       },
@@ -61,6 +64,7 @@ describe("runImport commits one staged chunk at a time", () => {
     upserts.length = 0;
     failOn = null;
     finalizeInvoices = 900;
+    ledgerMissing = false;
   });
 
   it("commits every chunk in the upload order, then finalizes once", async () => {
@@ -104,5 +108,52 @@ describe("runImport commits one staged chunk at a time", () => {
     finalizeInvoices = 900;
     await runImport(plan(), "co-1", "k", () => {});
     expect(upserts.length).toBeGreaterThan(before);
+  });
+});
+
+describe("the import ledger keeps what the run promised", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    calls.length = 0;
+    upserts.length = 0;
+    failOn = null;
+    finalizeInvoices = 900;
+    ledgerMissing = false;
+  });
+
+  it("writes the expected chunks per target at the start, and marks the run finished at the end", async () => {
+    await runImport(plan(), "co-1", "k", () => {});
+    const start = calls.filter((c) => c.fn === "import_ledger_start");
+    expect(start).toHaveLength(1);
+    expect(start[0]!.args["p_expected_chunks"]).toEqual({
+      products: 1,
+      customers: 1,
+      suppliers: 0,
+      invoices: 3,
+      invoice_items: 1,
+      payments: 1,
+      zero_customers: 0,
+      zero_suppliers: 0,
+    });
+    expect((start[0]!.args["p_expected_rows"] as Record<string, number>)["invoices"]).toBe(900);
+    const finish = calls.filter((c) => c.fn === "import_ledger_finish");
+    expect(finish.at(-1)!.args["p_status"]).toBe("finished");
+  });
+
+  it("marks the run failed when a chunk is refused, so a half-done import never reads as running", async () => {
+    failOn = { target: "invoices", seq: 1, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    await expect(runImport(plan(), "co-1", "k", () => {})).rejects.toThrow(/تثبيت الاستيراد/);
+    const finish = calls.filter((c) => c.fn === "import_ledger_finish");
+    expect(finish).toHaveLength(1);
+    expect(finish[0]!.args["p_status"]).toBe("failed");
+  });
+
+  it("never lets a missing ledger table stop the import", async () => {
+    // The SQL is a file the owner runs by hand: until it is run, every ledger call answers
+    // "no such function" and the import must still finish exactly as it did before.
+    ledgerMissing = true;
+    await expect(runImport(plan(), "co-1", "k", () => {})).resolves.toBeUndefined();
+    expect(commits()).toHaveLength(7);
+    expect(calls.filter((c) => c.fn === "commit_legacy_finalize")).toHaveLength(1);
   });
 });

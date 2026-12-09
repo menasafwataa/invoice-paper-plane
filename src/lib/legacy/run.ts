@@ -5,6 +5,20 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 const callRpc = (fn: string, args: Record<string, unknown>) =>
   (supabase.rpc.bind(supabase) as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>)(fn, args);
 
+/**
+ * The import ledger is a record, not a step: it says how many chunks this batch promised and how far
+ * it got, so a run that stopped halfway is still visible after the staged rows are gone. Nothing
+ * about it may fail or slow an import, so every call here is best effort and only logs.
+ */
+async function ledger(fn: string, args: Record<string, unknown>): Promise<void> {
+  try {
+    const { error } = await callRpc(fn, args);
+    if (error) console.warn(`import ledger: ${fn} did not record`, error);
+  } catch (e) {
+    console.warn(`import ledger: ${fn} did not record`, e);
+  }
+}
+
 /** Where each planned batch goes in the staging table. */
 type Target = "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "zero_customers" | "zero_suppliers";
 
@@ -239,11 +253,20 @@ export async function runImport(
     const totalChunks = TARGETS.reduce((n, t) => n + chunksOf(t), 0);
     let doneChunks = TARGETS.reduce((n, t) => n + Math.min(state.committed[t] ?? 0, chunksOf(t)), 0);
     onProgress({ stage: "commit", done: doneChunks, total: totalChunks });
+    await ledger("import_ledger_start", {
+      p_batch: state.batchId,
+      p_kind: "legacy",
+      p_expected_chunks: Object.fromEntries(TARGETS.map((t) => [t, chunksOf(t)])),
+      p_expected_rows: Object.fromEntries(TARGETS.map((t) => [t, rowsByTarget[t].length])),
+    });
     for (const target of TARGETS) {
       const n = chunksOf(target);
       for (let b = Math.min(state.committed[target] ?? 0, n); b < n; b++) {
         const { data: ans, error } = await callRpc("commit_legacy_chunk", { p_batch: state.batchId, p_target: target, p_seq: b });
-        if (error) throw commitError("تثبيت الاستيراد", error);
+        if (error) {
+          await ledger("import_ledger_finish", { p_batch: state.batchId, p_status: "failed", p_error: "commit chunk" });
+          throw commitError("تثبيت الاستيراد", error);
+        }
         const a = (ans ?? {}) as { found?: boolean; rows?: number };
         if (!target.startsWith("zero_")) {
           const sent = chunk(rowsByTarget[target], chunkSize[target])[b]?.length ?? 0;
@@ -258,7 +281,10 @@ export async function runImport(
       }
     }
     const { data, error } = await callRpc("commit_legacy_finalize", { p_batch: state.batchId });
-    if (error) throw commitError("إنهاء الاستيراد", error);
+    if (error) {
+      await ledger("import_ledger_finish", { p_batch: state.batchId, p_status: "failed", p_error: "finalize" });
+      throw commitError("إنهاء الاستيراد", error);
+    }
     // The company is on different data from this moment: every copy saved on a phone before now
     // is about figures that no longer exist. Stamped here rather than inside the import function,
     // so the function on the server stays exactly the version that is already running.
@@ -276,6 +302,7 @@ export async function runImport(
       } catch {
         // nothing to clear
       }
+      await ledger("import_ledger_finish", { p_batch: state.batchId, p_status: "failed", p_error: "invoice count mismatch" });
       throw new Error(
         `التثبيت مرجعش بعدد الفواتير المتوقع (${Number(counts["company_invoices"] ?? 0)} من ${plan.invoices.length}). ${skippedNote ? `اللي السيرفر ما كتبوش: ${skippedNote} (موجودين بنفس المعرّف أو نفس الرقم).` : "السيرفر ما قالش إنه تخطى حاجة."} اللي اتثبت فضل في الحساب زي ما هو، وما اتمسحش حاجة.`,
       );
@@ -286,6 +313,7 @@ export async function runImport(
     } catch {
       // nothing to clear
     }
+    await ledger("import_ledger_finish", { p_batch: state.batchId, p_status: "finished", p_error: null });
     onProgress({ stage: "done", done: 1, total: 1 });
   } finally {
     if (restore) {
@@ -318,7 +346,10 @@ async function stampDataEpoch(): Promise<void> {
 export async function discardImport(storageKey: string): Promise<void> {
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? "null") as { batchId?: string } | null;
-    if (raw?.batchId) await callRpc("discard_legacy_import", { p_batch: raw.batchId });
+    if (raw?.batchId) {
+      await ledger("import_ledger_finish", { p_batch: raw.batchId, p_status: "abandoned", p_error: null });
+      await callRpc("discard_legacy_import", { p_batch: raw.batchId });
+    }
   } finally {
     try {
       localStorage.removeItem(storageKey);
