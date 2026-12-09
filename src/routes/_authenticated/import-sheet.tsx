@@ -19,8 +19,7 @@ import {
   type SheetTable,
 } from "@/lib/sheet/table";
 import { buildSheetPlan, rowsToWrite, type ExistingRow, type PlannedRow } from "@/lib/sheet/plan";
-import type { ImportOutcome } from "@/lib/sheet/run";
-import { writeOrQueue } from "@/lib/write-queue";
+import { runSheetImport, type ImportOutcome } from "@/lib/sheet/run";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/import-sheet")({
@@ -88,8 +87,6 @@ function ImportSheetPage() {
   const [kind, setKind] = useState<SheetKind>("customers");
   const [mapping, setMapping] = useState<Array<string | null>>([]);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
-  /** The import is on the device and will run on the server: the numbers shown are what will be written. */
-  const [queued, setQueued] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -150,22 +147,18 @@ function ImportSheetPage() {
   };
 
   const run = async () => {
-    // The file is read and checked on the device, and the import itself waits on the device too: it
-    // goes to the server when the connection is there, running the same function it always ran so
-    // the merge rules cannot disagree with the app. The tap never needs the network.
+    if (!online) {
+      toast.error(t("الاستيراد محتاج نت — جرّب لما الشبكة ترجع"));
+      return;
+    }
     setPhase("importing");
     setLastError(null);
     try {
-      const how = await writeOrQueue({ op: "sheet_import", args: { kind, rows: toWrite } });
-      setQueued(how === "queued");
-      setOutcome({ created: plan.stats.create, updated: plan.stats.update, rows: toWrite.length, dropped: [] });
+      const result = await runSheetImport(kind, toWrite);
+      setOutcome(result);
       await qc.invalidateQueries();
       setPhase("done");
-      toast.success(
-        how === "queued"
-          ? t("الاستيراد اتحفظ على الموبايل — هيتنفذ على السيرفر لوحده")
-          : t("تم الاستيراد"),
-      );
+      toast.success(t("تم الاستيراد"));
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       setLastError(reason);
@@ -338,7 +331,7 @@ function ImportSheetPage() {
 
             {!online && (
               <p className="text-xs font-semibold text-warning">
-                {t("مفيش نت — الاستيراد هيتحفظ على الموبايل وهيتنفذ على السيرفر لوحده أول ما الشبكة ترجع.")}
+                {t("الاستيراد محتاج نت — الكتابة على السيرفر. جرّب لما الشبكة ترجع، والملف مش هيتوه.")}
               </p>
             )}
           </section>
@@ -350,7 +343,7 @@ function ImportSheetPage() {
             </div>
           )}
 
-          <Button size="xl" className="w-full" disabled={blocked || phase === "importing"} onClick={run}>
+          <Button size="xl" className="w-full" disabled={blocked || !online || phase === "importing"} onClick={run}>
             {phase === "importing" ? <Loader2 className="animate-spin" /> : <UploadCloud />}
             {phase === "importing"
               ? t("بيستورد...")
@@ -366,7 +359,7 @@ function ImportSheetPage() {
       {phase === "done" && outcome && (
         <section className="space-y-3 rounded-xl border border-border bg-card p-4 text-center shadow-card">
           <CheckCircle2 className="mx-auto size-10 text-success" />
-          <div className="font-bold">{queued ? t("الاستيراد جاهز") : t("تم الاستيراد")}</div>
+          <div className="font-bold">{t("تم الاستيراد")}</div>
           <p className="text-sm text-muted-foreground">
             {t("اتضاف {c} واتحدّث {u} — من {n} صف في الملف.", {
               c: outcome.created,
@@ -374,11 +367,6 @@ function ImportSheetPage() {
               n: outcome.rows,
             })}
           </p>
-          {queued && (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {t("محفوظ على الموبايل وهيتنفذ على السيرفر لوحده أول ما الشبكة ترجع. الأرقام فوق هي اللي هتتسجل.")}
-            </p>
-          )}
           {outcome.dropped.includes("opening_balance") && (
             <p className="text-xs text-warning">
               {t("الرصيد الافتتاحي وحد الائتمان بيتسجلوا للمالك أو المدير بس — الصفوف اتسجلت من غيرهم.")}

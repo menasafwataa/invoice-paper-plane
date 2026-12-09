@@ -7,7 +7,7 @@ import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, p
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { FULL_HISTORY_DAYS, LINES_MIRROR_DAYS, warmLinesMirror } from "@/lib/data";
+import { LINES_MIRROR_DAYS } from "@/lib/data";
 
 /** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_MIRROR_DAYS / 30));
@@ -20,7 +20,7 @@ import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
-import { dropQueuedEdit, retryQueued } from "@/lib/offline-queue";
+import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
@@ -60,29 +60,6 @@ function InvoiceError({ error, reset }: ErrorComponentProps) {
 function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; onRetry: () => void }) {
   const navigate = useNavigate();
   const older = error.message === "older";
-  const [fetching, setFetching] = useState(false);
-  /**
-   * One tap puts the lines of the whole history on the device, so an invoice older than the window
-   * stops being a dead end: from then on it opens, prints and reports with no connection at all.
-   */
-  const downloadAll = async () => {
-    const uid = storedUserId();
-    if (!uid) return;
-    setFetching(true);
-    try {
-      const ok = await warmLinesMirror(uid, FULL_HISTORY_DAYS, true);
-      if (ok) {
-        toast.success(t("بنود كل الفواتير نزلت على الموبايل — هتفتح من غير نت بعد كده."));
-        onRetry();
-      } else {
-        toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
-      }
-    } catch {
-      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
-    } finally {
-      setFetching(false);
-    }
-  };
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
       <div className="max-w-sm">
@@ -97,12 +74,7 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {older && (
-            <Button disabled={fetching} onClick={() => void downloadAll()}>
-              {fetching ? t("بيتنزّل…") : t("نزّل بنود كل الفواتير")}
-            </Button>
-          )}
-          <Button variant={older ? "outline" : "default"} onClick={onRetry}>{t("إعادة المحاولة")}</Button>
+          <Button onClick={onRetry}>{t("إعادة المحاولة")}</Button>
           <Button variant="outline" onClick={() => void navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
         </div>
       </div>
@@ -268,10 +240,6 @@ function InvoiceDetail() {
       toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
       return;
     }
-    // An edit of this invoice still waiting to be sent is moot now: the delete is what he asked for,
-    // and an edit that went out after the delete would be a change to a row that is gone.
-    const uid = storedUserId();
-    if (uid) dropQueuedEdit(uid, invoice.id);
     setBusy(true);
     try {
       // The shelf goes back up on the device now, and the reversal travels with the delete so it is
