@@ -53,6 +53,7 @@ const SAFE_SCREENS = [
   "/warehouses",
   "/custody",
   "/install-stats",
+  "/about",
   "/item-search",
   "/profit-rank",
   "/product-movement",

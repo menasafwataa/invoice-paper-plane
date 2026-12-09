@@ -84,7 +84,6 @@ import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
 // صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
-const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
@@ -94,6 +93,7 @@ import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney, formatDateLong } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
+import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -707,6 +707,23 @@ function SettingsPage() {
         )}
         {sec === "company" && (
           <>
+            <Link
+              to="/companies"
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-tile-3 text-tile-foreground">
+                <Building2 className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">{t("الشركات والفروع")}</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {featureUnlocked("multiCompany")
+                    ? t("بدّل بين شركاتك وفروعك")
+                    : t("بتفتح بالتفعيل — اضغط هنا")}
+                </span>
+              </span>
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
             <Section
               icon={<Building2 className="size-5 text-primary" />}
               title={t("بيانات الشركة")}
@@ -1096,6 +1113,16 @@ function SettingsPage() {
         )}
         {sec === "support" && (
           <>
+            <Link
+              to="/about"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-card"
+            >
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <Info className="size-5 text-primary" /> {t("عن البرنامج")}
+              </span>
+              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+            </Link>
+
             <Section
               icon={<Headset className="size-5 text-primary" />}
               title={t("الدعم الفني")}
@@ -1114,7 +1141,7 @@ function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full"
-                  onClick={() => openExternal(FACEBOOK_PAGE)}
+                  onClick={() => openExternal(FACEBOOK_PAGE_URL)}
                 >
                   <Facebook /> {t("فيسبوك")}
                 </Button>
@@ -1191,7 +1218,7 @@ function SettingsPage() {
 
             <Section
               icon={<Info className="size-5 text-muted-foreground" />}
-              title={t("عن البرنامج")}
+              title={t("نسخة هذا الجهاز")}
               hint={t(
                 "لو التطبيق رفض يتثبت أو فيه حاجة غريبة، السطرين دول بيقولوا للدعم أنهي نسخة عندك",
               )}

@@ -55,6 +55,8 @@ import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -231,6 +233,7 @@ function Home() {
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
   const allInvoices = useInvoicesWithPending();
+  const branchView = useBranchView();
   const pendingInvoices = usePendingInvoices();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
@@ -323,10 +326,10 @@ function Home() {
 
   const invoices = useMemo(
     () =>
-      [...allInvoices]
+      filterByBranch(allInvoices, branchView)
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
         .slice(0, 5),
-    [allInvoices],
+    [allInvoices, branchView],
   );
   const lowStock = products.filter(isLowStock).length;
 
@@ -424,6 +427,12 @@ function Home() {
       {(summaryMissing || balancesMissing) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
+        </p>
+      )}
+
+      {branchView.multi && (
+        <p className="mt-2 rounded-xl border border-border bg-muted p-2.5 text-xs text-muted-foreground">
+          {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
         </p>
       )}
 

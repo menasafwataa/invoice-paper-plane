@@ -23,6 +23,8 @@ import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
+import { BranchBadge } from "@/components/app/BranchScope";
+import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
@@ -457,6 +459,10 @@ function InvoiceDetail() {
       )}
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
+        {(() => {
+          const known = knownBranches();
+          return <BranchBadge id={invoice.branch_id} branches={known} multi={known.length > 1 || (known.length === 0 && !!invoice.branch_id)} />;
+        })()}
         <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number) || t("مسودة")}</p>
         <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>

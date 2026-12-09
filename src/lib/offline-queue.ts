@@ -4,6 +4,8 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
+import { activeBranchId, cacheScope } from "./scope";
+import { withServerBranch } from "./branch-pin";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -17,6 +19,8 @@ import type { NewInvoice } from "./data";
 export interface QueuedInvoice {
   localId: string;
   createdAt: number;
+  /** The branch the invoice was made in. It is sent to the server in this branch, whichever is active by then. */
+  branchId?: string;
   /** "create" (default) makes a new invoice; "update" changes the invoice named by invoiceId. */
   kind?: "create" | "update";
   /** The server invoice an edit changes. */
@@ -65,7 +69,11 @@ export interface QueuedPayment {
   reference?: string | null;
 }
 
-const KEY = (userId: string) => `oqueue-v1:${userId}`;
+/**
+ * The queue is kept per company as well as per user: an invoice typed in one company must never be
+ * listed, counted or sent while the device is showing another company. Switching back finds it.
+ */
+const KEY = (userId: string) => `oqueue-v2:${userId}:${cacheScope(userId)}`;
 
 /**
  * The save keys of invoices this phone deleted.
@@ -117,7 +125,39 @@ export function parseQueue(text: string | null): QueuedInvoice[] {
   }
 }
 
+/**
+ * Before companies, the queue lived under `oqueue-v1:<user>`. An invoice saved offline on a phone
+ * that then updates sits there, and the per-company key would never find it: it would vanish from
+ * the screen and never be sent. The first time the company is known, those entries move over, and the
+ * old key is emptied so a second company can never pick them up.
+ */
+function adoptLegacyQueue(userId: string): void {
+  const ls = storage();
+  if (!ls || cacheScope(userId) === "none") return;
+  const keys = [`oqueue-v1:${userId}`, `oqueue-v2:${userId}:none`];
+  let moved: QueuedInvoice[] = [];
+  const found: string[] = [];
+  for (const k of keys) {
+    const raw = ls.getItem(k);
+    if (raw === null) continue;
+    found.push(k);
+    moved = moved.concat(parseQueue(raw));
+  }
+  if (found.length === 0) return;
+  const current = parseQueue(ls.getItem(KEY(userId)));
+  const have = new Set(current.map((q) => q.localId));
+  const merged = [...current, ...moved.filter((q) => !have.has(q.localId))];
+  // Written first, old keys removed after: a failure in between leaves a copy, never a loss.
+  ls.setItem(KEY(userId), JSON.stringify(merged));
+  for (const k of found) ls.removeItem(k);
+}
+
 export function readQueue(userId: string): QueuedInvoice[] {
+  try {
+    adoptLegacyQueue(userId);
+  } catch {
+    /* a device that cannot move the entries still shows the ones it can read */
+  }
   const all = parseQueue(storage()?.getItem(KEY(userId)) ?? null);
   const deleted = readDeleted(userId);
   if (!deleted.length) return all;
@@ -138,6 +178,7 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
+    ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
     invoice,
     items,
     attempts: 0,
@@ -375,7 +416,7 @@ export async function flushQueue(
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
         const landed = await withDeadline(
-          send(invoice, entry.items, entry.localId, entry.extraPayment),
+          withServerBranch(entry.branchId, () => send(invoice, entry.items, entry.localId, entry.extraPayment)),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (landed === null) throw new Error("timeout: the invoice did not reach the server");
@@ -386,7 +427,7 @@ export async function flushQueue(
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
-        const paid = await withDeadline(sendPayment(entry.extraPayment), FLUSH_ENTRY_WAIT_MS);
+        const paid = await withDeadline(withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)), FLUSH_ENTRY_WAIT_MS);
         if (paid === null) throw new Error("timeout: the payment did not reach the server");
       }
       queue = queue.filter((q) => q.localId !== entry.localId);

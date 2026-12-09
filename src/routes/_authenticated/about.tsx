@@ -1,0 +1,73 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { ChevronLeft } from "lucide-react";
+import { BrandIcon } from "@/components/app/BrandIcon";
+import logo from "@/assets/logo.png";
+import { PageHeader } from "@/components/app/PageHeader";
+import { APP_VERSION_NAME, SOCIAL_LINKS } from "@/lib/about";
+import { openExternal } from "@/lib/native-bridge";
+import { t } from "@/lib/i18n";
+
+/**
+ * «عن البرنامج»: الاسم والنسخة وحسابات المندوب على السوشيال.
+ * مفيهاش أي طلب شبكة: الشاشة بتفتح من غير نت، والرابط اللي ما اتفتحش مابيعملش حاجة.
+ */
+export const Route = createFileRoute("/_authenticated/about")({
+  head: () => ({
+    meta: [
+      { title: "عن البرنامج — المندوب" },
+      { name: "description", content: "نسخة البرنامج وحساباتنا على تيك توك وفيسبوك وإنستجرام." },
+      { property: "og:title", content: "عن البرنامج — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: AboutPage,
+});
+
+function openSafely(url: string) {
+  try {
+    openExternal(url);
+  } catch {
+    /* مفيش متصفح أو مفيش نت: مفيش ضرر، بس مش هيفتح */
+  }
+}
+
+function AboutPage() {
+  return (
+    <div>
+      <PageHeader back title={t("عن البرنامج")} />
+      <div className="flex flex-col items-center py-4 text-center">
+        <img src={logo} alt="" width={72} height={72} className="rounded-2xl shadow-card" />
+        <h2 className="mt-3 text-2xl font-extrabold">{t("المندوب")}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("النسخة")} <span dir="ltr">{APP_VERSION_NAME}</span>
+        </p>
+      </div>
+      <p className="lbl mb-1">{t("تابعنا")}</p>
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        {SOCIAL_LINKS.map((l, i) => {
+          return (
+            <button
+              key={l.key}
+              type="button"
+              onClick={() => openSafely(l.url)}
+              className={`flex w-full items-center gap-3 px-3 py-3 text-start hover:bg-secondary ${i > 0 ? "border-t border-border" : ""}`}
+            >
+              <BrandIcon brand={l.key} className="size-7 shrink-0 text-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">{t(l.name)}</span>
+                <span dir={l.handle.startsWith("@") ? "ltr" : undefined} className="block truncate text-right text-xs text-muted-foreground">
+                  {t(l.handle)}
+                </span>
+              </span>
+              <ChevronLeft className="size-4 text-muted-foreground" />
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-center text-xs text-muted-foreground">
+        {t("الروابط بتفتح في المتصفح وتحتاج إنترنت.")}
+      </p>
+    </div>
+  );
+}

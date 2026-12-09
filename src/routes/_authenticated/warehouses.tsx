@@ -1,7 +1,9 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { listCompanies } from "@/lib/scope";
+import { featureUnlocked } from "@/lib/license";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
@@ -73,7 +75,15 @@ function WarehousesPage() {
   const myVehicle = warehouses.find((w) => w.kind === "vehicle" && w.member_id === me?.user_id) ?? null;
   const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? null;
   const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name || members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
-  const whNameOf = (id: string) => warehouses.find((w) => w.id === id)?.name ?? "—";
+  // Stock is per branch: with more than one branch a warehouse is shown with the branch it sits in,
+  // so a transfer between branches reads as one. Quiet offline or on a one-branch company.
+  const { data: companyList } = useQuery({ queryKey: ["my_companies"], queryFn: listCompanies, enabled: featureUnlocked("multiCompany"), retry: false });
+  const branchList = companyList?.find((c) => c.company_id === team?.company?.id)?.branches ?? [];
+  const label = (w: { name: string; branch_id?: string | null }) => {
+    const b = branchList.length > 1 ? branchList.find((x) => x.id === w.branch_id) : undefined;
+    return b ? `${w.name} — ${b.name}` : w.name;
+  };
+  const whNameOf = (id: string) => { const w = warehouses.find((x) => x.id === id); return w ? label(w) : "—"; };
 
   /** Per-warehouse stock lines (product name resolved from the catalog). */
   const stockByWarehouse = useMemo(() => {
@@ -142,6 +152,7 @@ function WarehousesPage() {
       const msg = (e as Error)?.message || "";
       if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
       else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
+      else if (msg.includes("another branch")) toast.error(t("التحويل لفرع آخر من المدير فقط"));
       else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
       else toast.error(t("تعذر التحويل"));
     } finally {
@@ -186,7 +197,7 @@ function WarehousesPage() {
               <div className="flex items-center justify-between gap-2">
                 <p className="flex items-center gap-2 font-bold">
                   <WarehouseIcon className="size-4 text-primary" />
-                  {w.name}
+                  {label(w)}
                   {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
                 </p>
                 <span className="flex items-center gap-2">
@@ -261,11 +272,11 @@ function WarehousesPage() {
           <div className="space-y-2.5">
             <label className="text-xs font-semibold text-muted-foreground">{t("من")}</label>
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trFrom} onChange={(e) => setTrFrom(e.target.value)} aria-label={t("من مخزن")} disabled={!isAdmin && !!myVehicle}>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{label(w)}</option>)}
             </select>
             <label className="text-xs font-semibold text-muted-foreground">{t("إلى")}</label>
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trTo} onChange={(e) => setTrTo(e.target.value)} aria-label={t("إلى مخزن")}>
-              {warehouses.filter((w) => w.id !== trFrom).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              {warehouses.filter((w) => w.id !== trFrom).map((w) => <option key={w.id} value={w.id}>{label(w)}</option>)}
             </select>
             <label className="text-xs font-semibold text-muted-foreground">{t("الصنف")}</label>
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trProduct} onChange={(e) => setTrProduct(e.target.value)} aria-label={t("الصنف")}>

@@ -23,6 +23,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { branchScopeText, filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
@@ -65,7 +68,11 @@ function Reports() {
   // exactly as the invoices list already shows it.
   const pending = usePendingInvoices();
   // The queue is part of the report, the same way it is part of the profits screen.
-  const allInvoices = rowsWithQueue(savedInvoices, pending);
+  // An owner or manager in one branch sees that branch's report: invoices, vouchers and expenses are
+  // narrowed the same way, so the figures on the screen cannot be about two different scopes.
+  const branchView = useBranchView();
+  const allInvoices = useMemo(() => filterByBranch(rowsWithQueue(savedInvoices, pending), branchView), [savedInvoices, pending, branchView]);
+  const scopeLine = branchScopeText(branchView);
   const isPurchaseReport = reportKind === "purchases";
   // Each report sees only its own side of the ledger, so no figure on it is mixed with the other.
   const invoices = useMemo(
@@ -77,10 +84,12 @@ function Reports() {
       ),
     [allInvoices, isPurchaseReport],
   );
-  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const { data: allExpenses } = useSuspenseQuery(expensesQuery());
+  const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: allPayments } = useSuspenseQuery(paymentsQuery());
+  const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: targets } = useSuspenseQuery(targetsQuery());
   // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
@@ -155,7 +164,7 @@ function Reports() {
         [r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
-      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
+      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(scopeLine ? [[t("الفرع"), scopeLine.replace(/^الفرع: /, "")] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -175,6 +184,7 @@ function Reports() {
         t("تقرير مشتريات {period} — {store_name}\n------------------------\n", { period, store_name: settings.store_name }) +
         t("المشتريات: {v0}\nمرتجع الشراء: {v1}\nصافي المشتريات: {v2}\n", { v0: formatMoney(r.purchases + purchaseReturns), v1: formatMoney(purchaseReturns), v2: formatMoney(r.purchases) }) +
         t("عدد فواتير الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: formatMoney(r.supplierPaid) }) +
+        (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
         (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
       );
@@ -188,7 +198,8 @@ function Reports() {
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
       (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
-      (incompleteNote ? `\n${incompleteNote}` : "") +
+      (scopeLine ? `\n${scopeLine}` : "") +
+        (incompleteNote ? `\n${incompleteNote}` : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
     );
   };
@@ -224,6 +235,7 @@ function Reports() {
   return (
     <div>
       <PageHeader title={t("التقارير")} />
+      <BranchLine view={branchView} />
       {incompleteNote && (
         <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
           {incompleteNote}

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
 import { Copy, RefreshCw, Users } from "lucide-react";
-import { ensureJoinCodes, joinCompany, regenerateJoinCodes, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { listCompanies } from "@/lib/scope";
+import { assignMemberBranch, ensureJoinCodes, joinCompany, regenerateJoinCodes, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { applyTeamPending, usePendingWrites } from "@/lib/pending";
 import { shareText } from "@/lib/share";
@@ -43,6 +44,11 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   const [targetDrafts, setTargetDrafts] = useState<Record<string, { target: number; pct: number; salary: number }>>({});
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["team"] });
+  // Branches of this company, for moving a rep. Paid feature; quiet when offline or not paid.
+  const branchesOn = featureUnlocked("multiCompany");
+  const { data: companyList } = useQuery({ queryKey: ["my_companies"], queryFn: listCompanies, enabled: branchesOn, retry: false });
+  const branches = companyList?.find((c) => c.company_id === company?.id)?.branches ?? [];
+  const defaultBranch = branches.find((b) => b.is_default)?.id ?? branches[0]?.id ?? "";
   const run = async (fn: () => Promise<unknown>, ok: string, afterAll = false) => {
     setBusy(true);
     try {
@@ -176,6 +182,17 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
               <span>{m.display_name || m.rep_code || m.user_id.slice(0, 6)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span></span>
               {isOwner && m.user_id !== me.user_id && (
                 <span className="flex gap-1">
+                  {m.role === "rep" && branches.length > 1 && (
+                    <select
+                      aria-label={t("الفرع")}
+                      className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                      disabled={busy}
+                      value={m.branch_id ?? defaultBranch}
+                      onChange={(e) => void run(() => assignMemberBranch(m.user_id, e.target.value), t("تم نقل المندوب للفرع"))}
+                    >
+                      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  )}
                   {m.role === "rep" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "manager" } }, t("تمت الترقية"))}>{t("اجعله مديراً")}</Button>}
                   {m.role === "manager" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "rep" } }, t("تم التعديل"))}>{t("اجعله مندوباً")}</Button>}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setToTransfer(m.user_id)}>{t("نقل الملكية")}</Button>

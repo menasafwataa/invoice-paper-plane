@@ -1,0 +1,37 @@
+import { useMemo } from "react";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { stockQuery, teamQuery } from "./data";
+import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
+import { invoiceStockMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
+import { activeBranchId, knownBranches } from "./scope";
+import { computeBranchView, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
+
+/** The branch scope of the screen: the role, the branch the device is in, and the branch names it knows. */
+export function useBranchView(): BranchView {
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const role = team?.me?.role ?? null;
+  const branchId = activeBranchId();
+  return useMemo(() => computeBranchView(role, branchId, knownBranches()), [role, branchId]);
+}
+
+/**
+ * The stock of each item on the shelves of the branch on screen, or null when the screen is not
+ * narrowed to a branch. Queued transfers and queued sales that name a warehouse are already in it,
+ * so the figure moves the moment he saves, with or without a connection.
+ */
+export function useBranchStock(view: BranchView): Map<string, BranchStockFigure> | null {
+  const { data: stock = [] } = useQuery(stockQuery());
+  const warehouses = useWarehousesWithPending();
+  const writes = usePendingWrites();
+  // Shelves, not money: the queued sales that name a warehouse move that warehouse's figure.
+  const queue = usePendingQueue();
+  return useMemo(() => {
+    if (!view.filtering || !view.branchId) return null;
+    const rows = applyWarehouseMovements(stock, [
+      ...queuedTransferMovements(writes),
+      ...queuedDeleteMovements(writes),
+      ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ]);
+    return stockByBranch(rows, warehouses, view.branchId);
+  }, [view.filtering, view.branchId, stock, warehouses, writes, queue]);
+}

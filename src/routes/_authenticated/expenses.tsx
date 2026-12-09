@@ -4,7 +4,7 @@ import { interstitialAtBreak } from "@/lib/ads";
 import { openExternal } from "@/lib/native-bridge";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Camera, FileDown, Paperclip, Pencil, Plus, Printer, Sheet, Trash2 } from "lucide-react";
 import { expensesQuery, settingsQuery, receiptUrl, uploadReceipt } from "@/lib/data";
@@ -26,6 +26,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { writeOrQueue } from "@/lib/write-queue";
 import { dayKey } from "@/lib/accounting";
 
@@ -49,7 +52,9 @@ export const Route = createFileRoute("/_authenticated/expenses")({
 });
 
 function ExpensesPage() {
-  const expenses = useExpensesWithPending();
+  const allExpenses = useExpensesWithPending();
+  const branchView = useBranchView();
+  const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);
   // A total of zero from a list that never downloaded is the lie this screen must not tell.
   const expensesMissing = useNotLoaded("expenses");
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -210,6 +215,7 @@ function ExpensesPage() {
           </div>
         }
       />
+      <BranchLine view={branchView} />
       <div className="rounded-2xl bg-tile-8 p-4 text-tile-foreground shadow-card">
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
         <p className="font-display text-3xl font-extrabold">{expensesMissing ? "—" : formatMoney(total)}</p>

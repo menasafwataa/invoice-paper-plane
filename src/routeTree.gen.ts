@@ -14,12 +14,14 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedAboutRouteImport } from './routes/_authenticated/about'
 import { Route as AuthenticatedAccountsRouteImport } from './routes/_authenticated/accounts'
 import { Route as AuthenticatedActivationRequestsRouteImport } from './routes/_authenticated/activation-requests'
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedBackupRouteImport } from './routes/_authenticated/backup'
 import { Route as AuthenticatedChequesRouteImport } from './routes/_authenticated/cheques'
 import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenticated/collections'
+import { Route as AuthenticatedCompaniesRouteImport } from './routes/_authenticated/companies'
 import { Route as AuthenticatedCustodyRouteImport } from './routes/_authenticated/custody'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
 import { Route as AuthenticatedImportLegacyRouteImport } from './routes/_authenticated/import-legacy'
@@ -75,6 +77,11 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAboutRoute = AuthenticatedAboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAccountsRoute = AuthenticatedAccountsRouteImport.update({
   id: '/accounts',
   path: '/accounts',
@@ -107,6 +114,11 @@ const AuthenticatedCollectionsRoute =
     path: '/collections',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedCompaniesRoute = AuthenticatedCompaniesRouteImport.update({
+  id: '/companies',
+  path: '/companies',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedCustodyRoute = AuthenticatedCustodyRouteImport.update({
   id: '/custody',
   path: '/custody',
@@ -269,12 +281,14 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/about': typeof AuthenticatedAboutRoute
   '/accounts': typeof AuthenticatedAccountsRoute
   '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
+  '/companies': typeof AuthenticatedCompaniesRoute
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
@@ -310,12 +324,14 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/about': typeof AuthenticatedAboutRoute
   '/accounts': typeof AuthenticatedAccountsRoute
   '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
+  '/companies': typeof AuthenticatedCompaniesRoute
   '/custody': typeof AuthenticatedCustodyRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
@@ -354,12 +370,14 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/_authenticated/about': typeof AuthenticatedAboutRoute
   '/_authenticated/accounts': typeof AuthenticatedAccountsRoute
   '/_authenticated/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/backup': typeof AuthenticatedBackupRoute
   '/_authenticated/cheques': typeof AuthenticatedChequesRoute
   '/_authenticated/collections': typeof AuthenticatedCollectionsRoute
+  '/_authenticated/companies': typeof AuthenticatedCompaniesRoute
   '/_authenticated/custody': typeof AuthenticatedCustodyRoute
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
   '/_authenticated/import-legacy': typeof AuthenticatedImportLegacyRoute
@@ -399,12 +417,14 @@ export interface FileRouteTypes {
     | '/auth'
     | '/privacy'
     | '/reset-password'
+    | '/about'
     | '/accounts'
     | '/activation-requests'
     | '/activity'
     | '/backup'
     | '/cheques'
     | '/collections'
+    | '/companies'
     | '/custody'
     | '/expenses'
     | '/import-legacy'
@@ -440,12 +460,14 @@ export interface FileRouteTypes {
     | '/auth'
     | '/privacy'
     | '/reset-password'
+    | '/about'
     | '/accounts'
     | '/activation-requests'
     | '/activity'
     | '/backup'
     | '/cheques'
     | '/collections'
+    | '/companies'
     | '/custody'
     | '/expenses'
     | '/import-legacy'
@@ -483,12 +505,14 @@ export interface FileRouteTypes {
     | '/auth'
     | '/privacy'
     | '/reset-password'
+    | '/_authenticated/about'
     | '/_authenticated/accounts'
     | '/_authenticated/activation-requests'
     | '/_authenticated/activity'
     | '/_authenticated/backup'
     | '/_authenticated/cheques'
     | '/_authenticated/collections'
+    | '/_authenticated/companies'
     | '/_authenticated/custody'
     | '/_authenticated/expenses'
     | '/_authenticated/import-legacy'
@@ -567,6 +591,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/about': {
+      id: '/_authenticated/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AuthenticatedAboutRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/accounts': {
       id: '/_authenticated/accounts'
       path: '/accounts'
@@ -607,6 +638,13 @@ declare module '@tanstack/react-router' {
       path: '/collections'
       fullPath: '/collections'
       preLoaderRoute: typeof AuthenticatedCollectionsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/companies': {
+      id: '/_authenticated/companies'
+      path: '/companies'
+      fullPath: '/companies'
+      preLoaderRoute: typeof AuthenticatedCompaniesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/custody': {
@@ -823,12 +861,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAboutRoute: typeof AuthenticatedAboutRoute
   AuthenticatedAccountsRoute: typeof AuthenticatedAccountsRoute
   AuthenticatedActivationRequestsRoute: typeof AuthenticatedActivationRequestsRoute
   AuthenticatedActivityRoute: typeof AuthenticatedActivityRoute
   AuthenticatedBackupRoute: typeof AuthenticatedBackupRoute
   AuthenticatedChequesRoute: typeof AuthenticatedChequesRoute
   AuthenticatedCollectionsRoute: typeof AuthenticatedCollectionsRoute
+  AuthenticatedCompaniesRoute: typeof AuthenticatedCompaniesRoute
   AuthenticatedCustodyRoute: typeof AuthenticatedCustodyRoute
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
   AuthenticatedImportLegacyRoute: typeof AuthenticatedImportLegacyRoute
@@ -862,12 +902,14 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAboutRoute: AuthenticatedAboutRoute,
   AuthenticatedAccountsRoute: AuthenticatedAccountsRoute,
   AuthenticatedActivationRequestsRoute: AuthenticatedActivationRequestsRoute,
   AuthenticatedActivityRoute: AuthenticatedActivityRoute,
   AuthenticatedBackupRoute: AuthenticatedBackupRoute,
   AuthenticatedChequesRoute: AuthenticatedChequesRoute,
   AuthenticatedCollectionsRoute: AuthenticatedCollectionsRoute,
+  AuthenticatedCompaniesRoute: AuthenticatedCompaniesRoute,
   AuthenticatedCustodyRoute: AuthenticatedCustodyRoute,
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,
   AuthenticatedImportLegacyRoute: AuthenticatedImportLegacyRoute,

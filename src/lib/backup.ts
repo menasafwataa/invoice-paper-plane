@@ -40,6 +40,10 @@ const EXTRA_TABLES = [
   "activity_log",
   "memberships",
   "activation_requests",
+  // Branches and each company's store settings: a backup that lost them would bring the invoices back
+  // with no branch to belong to. «companies» itself stays a reference table (see below), never restored.
+  "branches",
+  "company_settings",
 ] as const;
 
 /**

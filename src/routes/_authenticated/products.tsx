@@ -28,6 +28,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { useBranchView, useBranchStock } from "@/lib/branch-view";
+import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { dayKey } from "@/lib/accounting";
 
 export const Route = createFileRoute("/_authenticated/products")({
@@ -96,6 +98,8 @@ function ProductsPage() {
   const costFill = useCostBackfill();
   const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
+  const branchView = useBranchView();
+  const branchStock = useBranchStock(branchView);
   // Including the categories made on the device and not sent yet.
   const cats = useCategoriesWithPending();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
@@ -405,6 +409,7 @@ function ProductsPage() {
           </div>
         }
       />
+      <BranchLine view={branchView} extra="قيمة المخزون والترتيب بالكمية أو بالقيمة على إجمالي الشركة، مش على الفرع." />
       {costFill.status !== "idle" && costFill.status !== "done" && (
         <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
           {costFill.status === "running"
@@ -484,7 +489,7 @@ function ProductsPage() {
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
-                  {t("المتوفر:")} {formatStockQty(p)}{low ? t(" — أقل من الحد") : ""}
+                  {stockText(p, branchView, branchStock)}{low ? t(" — أقل من الحد") : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
                 </p>
               </div>

@@ -47,6 +47,7 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     id: q.localId,
     localId: q.localId,
     pending: true as const,
+    branch_id: q.branchId ?? null,
     lastError: q.lastError,
     lastErrorRaw: q.lastErrorRaw,
     stuck: q.stuck,
@@ -316,6 +317,7 @@ export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
     .filter((w) => w.op === "payment")
     .map((w) => ({
       ...(w as Extract<QueuedWrite, { op: "payment" }>).args,
+      branch_id: w.branchId ?? null,
       id: w.clientId,
       created_at: new Date(w.createdAt).toISOString(),
     })) as Payment[];
@@ -326,6 +328,7 @@ export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
     .filter((w) => w.op === "expense")
     .map((w) => ({
       ...(w as Extract<QueuedWrite, { op: "expense" }>).args,
+      branch_id: w.branchId ?? null,
       id: w.clientId,
       created_at: new Date(w.createdAt).toISOString(),
     })) as Expense[];

@@ -310,7 +310,13 @@ fi
 # does not make that release the latest one, so the update prompt would never appear and every
 # phone would stay on the copy it already has. Each version code therefore gets its own release,
 # named after the code, which is the newest release by construction.
-if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+# This build is signed with the pinned debug certificate (14:B3:CC:...), while the APKs people have
+# installed are signed with the release certificate (CB:29:EE:...). Android refuses to install one over
+# the other, and this release would be the newest, so it is NOT published here any more. The signed APK
+# goes up by hand, after the certificate check. Set PUBLISH_DEBUG_PINNED_PUBLICLY=1 to publish anyway.
+if [ "${PUBLISH_DEBUG_PINNED_PUBLICLY:-}" != "1" ]; then
+  echo "::notice::the debug-signed build is not published to the download page (see android-apk/build.sh); the copy kept in this repository is the build."
+elif [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
   VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
   if [ -z "$VERSION_CODE" ]; then
     echo "::error::android/app/build.gradle has no versionCode, so the download page would get a release the app never reads"

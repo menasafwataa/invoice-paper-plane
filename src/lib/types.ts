@@ -142,6 +142,8 @@ export interface Invoice {
   ref_invoice_id?: string | null;
   /** Warehouse whose stock this invoice adjusted. */
   warehouse_id?: string | null;
+  /** The branch the invoice was made in. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   created_by?: string;
   created_at: string;
   invoice_items?: InvoiceItem[];
@@ -242,6 +244,8 @@ export interface MemberTarget {
 }
 
 export interface Payment {
+  /** The branch this row belongs to. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   id: string;
   party_type: PartyType;
   party_id: string | null;
@@ -305,6 +309,8 @@ export interface PriceListPrice {
 }
 
 export interface Expense {
+  /** The branch this row belongs to. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   id: string;
   description: string;
   category: string;
@@ -322,9 +328,13 @@ export interface Warehouse {
   kind: "main" | "vehicle";
   member_id: string | null;
   created_at: string;
+  /** The branch this warehouse belongs to (stock is per branch). */
+  branch_id?: string | null;
 }
 
 export interface ProductStock {
+  /** The branch this row belongs to. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   product_id: string;
   warehouse_id: string;
   qty: number;
@@ -339,6 +349,7 @@ export interface StockTransfer {
   product_name: string | null;
   qty: number;
   created_at: string;
+  branch_id?: string | null;
 }
 
 export interface ActivityEntry {
