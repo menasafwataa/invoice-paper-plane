@@ -8,6 +8,7 @@ import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
+import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
@@ -164,6 +165,7 @@ function ProfitsLoaded() {
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
       <PeriodPicker value={period} onChange={setPeriod} />
+      <AllPeriodsNote shown={!win} />
       <div className="mt-2 flex gap-1.5">
         <Button size="chip" variant={tab === "items" ? "chipActive" : "chip"} className="flex-1" onClick={() => setTab("items")}>
           <TrendingUp className="size-4" /> {t("حسب الصنف")}

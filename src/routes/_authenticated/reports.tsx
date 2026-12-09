@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 export const Route = createFileRoute("/_authenticated/reports")({
@@ -238,6 +239,7 @@ function Reports() {
       </div>
       {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthFrom={monthFrom} />}
       <PeriodPicker value={period} onChange={setPeriod} />
+      <AllPeriodsNote shown={!win} />
       {!isPurchaseReport && (
         <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
           {t("تقرير الأرباح لكل صنف ولكل عميل")}
