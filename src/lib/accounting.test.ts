@@ -6,9 +6,10 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
+import { round2 } from "./format";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
 
 const inv = (o: Partial<Invoice>): Invoice => ({
@@ -700,5 +701,31 @@ describe("a statement and the party's balance agree", () => {
     const rows = statementRows("c1", 50, [a, b, r], payments, "customer");
     expect(rows[rows.length - 1]!.balance).toBe(150);
     expect(rows[rows.length - 1]!.balance).toBe(partyBalance("c1", 50, [a, b, r], payments, "customer"));
+  });
+});
+
+describe("the age buckets and the balance are one number", () => {
+  const party = { id: "c1", opening_balance: 0 };
+  it("agrees with the balance when an invoice was paid past its total", () => {
+    const invs = [
+      inv({ id: "a", total: 1000, paid_amount: 1000, created_at: "2026-11-01T10:00:00Z" }),
+      inv({ id: "b", total: 300, paid_amount: 500, created_at: "2026-11-20T10:00:00Z" }),
+    ];
+    const balance = partyBalance(party.id, party.opening_balance, invs, [], "customer");
+    const aging = agingBuckets(party.id, party.opening_balance, invs, [], "customer", new Date(2026, 11, 9));
+    expect(aging.owed).toBe(round2(Math.max(balance, 0)));
+    expect(aging.owed).toBe(0);
+  });
+
+  it("agrees with the balance on a normal account too", () => {
+    const invs = [
+      inv({ id: "a", total: 1000, paid_amount: 200, created_at: "2026-11-01T10:00:00Z" }),
+      inv({ id: "b", total: 400, paid_amount: 0, created_at: "2026-11-25T10:00:00Z" }),
+    ];
+    const payments = [{ id: "p1", party_type: "customer", party_id: "c1", party_name: "عميل", amount: 300, notes: null, created_at: "2026-11-28T10:00:00Z" }] as Payment[];
+    const balance = partyBalance(party.id, party.opening_balance, invs, payments, "customer");
+    const aging = agingBuckets(party.id, party.opening_balance, invs, payments, "customer", new Date(2026, 11, 9));
+    expect(aging.owed).toBe(round2(Math.max(balance, 0)));
+    expect(aging.d0_30 + aging.d31_60 + aging.d61_90 + aging.over90).toBe(aging.owed);
   });
 });
