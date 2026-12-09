@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChevronLeft, Facebook, Instagram, Music2 } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
+import { BrandIcon } from "@/components/app/BrandIcon";
 import logo from "@/assets/logo.png";
 import { PageHeader } from "@/components/app/PageHeader";
 import { APP_VERSION_NAME, SOCIAL_LINKS } from "@/lib/about";
@@ -23,8 +24,6 @@ export const Route = createFileRoute("/_authenticated/about")({
   component: AboutPage,
 });
 
-const ICONS = { tiktok: Music2, facebook: Facebook, instagram: Instagram } as const;
-
 function openSafely(url: string) {
   try {
     openExternal(url);
@@ -47,7 +46,6 @@ function AboutPage() {
       <p className="lbl mb-1">{t("تابعنا")}</p>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {SOCIAL_LINKS.map((l, i) => {
-          const Icon = ICONS[l.key];
           return (
             <button
               key={l.key}
@@ -55,7 +53,7 @@ function AboutPage() {
               onClick={() => openSafely(l.url)}
               className={`flex w-full items-center gap-3 px-3 py-3 text-start hover:bg-secondary ${i > 0 ? "border-t border-border" : ""}`}
             >
-              <Icon className="size-5 shrink-0 text-primary" />
+              <BrandIcon brand={l.key} className="size-7 shrink-0 text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold">{t(l.name)}</span>
                 <span dir={l.handle.startsWith("@") ? "ltr" : undefined} className="block truncate text-right text-xs text-muted-foreground">

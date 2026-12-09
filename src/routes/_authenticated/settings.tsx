@@ -84,7 +84,6 @@ import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
 /** Technical support WhatsApp (the app owner's number). */
 const SUPPORT_WHATSAPP = "+201227525066";
 // صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
-const FACEBOOK_PAGE = "https://www.facebook.com/share/1MVVuCAxFe/";
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
@@ -94,6 +93,7 @@ import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
 import { formatMoney, formatDateLong } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
+import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -1141,7 +1141,7 @@ function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full"
-                  onClick={() => openExternal(FACEBOOK_PAGE)}
+                  onClick={() => openExternal(FACEBOOK_PAGE_URL)}
                 >
                   <Facebook /> {t("فيسبوك")}
                 </Button>
