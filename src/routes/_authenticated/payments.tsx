@@ -23,6 +23,9 @@ import { Button } from "@/components/ui/button";
 import type { Payment } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 
 type Side = "all" | "in" | "out";
 type PaySort = "newest" | "oldest" | "amountDesc" | "amountAsc";
@@ -99,7 +102,9 @@ const paperParts = (parts: Payment[]) =>
 function PaymentsPage() {
   const { side: sideParam } = Route.useSearch();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
-  const payments = usePaymentsWithPending();
+  const allPayments = usePaymentsWithPending();
+  const branchView = useBranchView();
+  const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
   const pendingInvoices = usePendingInvoices();
   const pendingPayments = usePendingPayments();
   const paymentsMissing = useNotLoaded("payments");
@@ -350,6 +355,7 @@ function PaymentsPage() {
   return (
     <div>
       <PageHeader back title={t("السندات والمدفوعات")} />
+      <BranchLine view={branchView} />
       <div className="grid grid-cols-3 gap-1.5">
         {SIDES.map(([k, l]) => (
           <Button key={k} size="chip" variant={side === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSide(k)}>

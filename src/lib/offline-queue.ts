@@ -4,7 +4,8 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
-import { cacheScope } from "./scope";
+import { activeBranchId, cacheScope } from "./scope";
+import { withServerBranch } from "./branch-pin";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -18,6 +19,8 @@ import { cacheScope } from "./scope";
 export interface QueuedInvoice {
   localId: string;
   createdAt: number;
+  /** The branch the invoice was made in. It is sent to the server in this branch, whichever is active by then. */
+  branchId?: string;
   /** "create" (default) makes a new invoice; "update" changes the invoice named by invoiceId. */
   kind?: "create" | "update";
   /** The server invoice an edit changes. */
@@ -175,6 +178,7 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
+    ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
     invoice,
     items,
     attempts: 0,
@@ -412,7 +416,7 @@ export async function flushQueue(
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
         const landed = await withDeadline(
-          send(invoice, entry.items, entry.localId, entry.extraPayment),
+          withServerBranch(entry.branchId, () => send(invoice, entry.items, entry.localId, entry.extraPayment)),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (landed === null) throw new Error("timeout: the invoice did not reach the server");
@@ -423,7 +427,7 @@ export async function flushQueue(
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
-        const paid = await withDeadline(sendPayment(entry.extraPayment), FLUSH_ENTRY_WAIT_MS);
+        const paid = await withDeadline(withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)), FLUSH_ENTRY_WAIT_MS);
         if (paid === null) throw new Error("timeout: the payment did not reach the server");
       }
       queue = queue.filter((q) => q.localId !== entry.localId);

@@ -11,6 +11,8 @@ import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { currentUserId } from "./session";
+import { activeBranchId } from "./scope";
+import { withServerBranch } from "./branch-pin";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
 import { runSheetImport } from "./sheet/run";
@@ -109,7 +111,12 @@ export type WriteOp =
       args: { companyId: string; userId: string; month: string; target: number; pct: number; salary: number };
     };
 
-export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string };
+export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string; /** The branch it was made in; sent in this branch whichever is active by then. */ branchId?: string };
+
+function stampBranch(): { branchId?: string } {
+  const b = activeBranchId();
+  return b ? { branchId: b } : {};
+}
 
 const KEY = (userId: string) => `owrites-v1:${userId}`;
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
@@ -335,7 +342,7 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   // What the device can know for itself is refused before it gets here (an invoice with returns is
   // refused at the tap), so the queue only carries writes that are his to make.
   if (uid) {
-    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
+    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
     return "queued";
   }
@@ -353,7 +360,7 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   } catch (e) {
     if (!isNetworkFailure(e)) throw e;
     if (!uid) throw e;
-    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0 } as QueuedWrite]);
+    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     return "queued";
   }
 }
@@ -457,7 +464,7 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
   for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     try {
-      const landed = await withDeadline(runWrite(entry, entry.clientId, true, userId), FLUSH_ENTRY_WAIT_MS);
+      const landed = await withDeadline(withServerBranch(entry.branchId, () => runWrite(entry, entry.clientId, true, userId)), FLUSH_ENTRY_WAIT_MS);
       if (landed === null) throw new Error("timeout: the write did not reach the server");
       q = q.filter((x) => x.qid !== entry.qid);
       writeAll(userId, q);

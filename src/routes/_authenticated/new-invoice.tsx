@@ -149,6 +149,10 @@ import {
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
+import { withServerBranch } from "@/lib/branch-pin";
+import { useBranchView, useBranchStock } from "@/lib/branch-view";
+import { stockText } from "@/components/app/BranchScope";
+import { activeBranchId } from "@/lib/scope";
 import { cairoDay } from "@/lib/cairo-time";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
@@ -605,6 +609,9 @@ function NewInvoice() {
   const [copySearch, setCopySearch] = useState("");
   const [saving, setSaving] = useState(false);
   const { data: stockRows = [] } = useQuery(stockQuery());
+  // Owner or manager in one branch: the picker shows that branch's shelves, not the whole company's.
+  const branchView = useBranchView();
+  const branchStock = useBranchStock(branchView);
   // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
   // database returns the invoice already saved instead of making a second one.
   const saveKey = useRef<string>(
@@ -1990,7 +1997,7 @@ function NewInvoice() {
       if (editing) editAttempt.current = { payload, items: savedItems };
       const inv = editing
         ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
-        : await withSaveDeadline(saveInvoiceOnce(payload, savedItems, saveKey.current, oldBalancePayment));
+        : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, oldBalancePayment)));
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
         removeQueued(queuedUid, saveKey.current);
@@ -2496,7 +2503,7 @@ function NewInvoice() {
                   >
                     <p className="text-sm font-semibold">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {t("متوفر:")} {formatStockQty(p)} {t("• سعر:")} {formatMoney(priceFor(p))}
+                      {branchView.filtering ? stockText(p, branchView, branchStock) : `${t("متوفر:")} ${formatStockQty(p)}`} {t("• سعر:")} {formatMoney(priceFor(p))}
                       {duplicatedNames.has(nameKey(p.name)) && (
                         <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
                       )}

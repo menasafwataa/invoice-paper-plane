@@ -18,6 +18,9 @@ import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 
@@ -65,7 +68,8 @@ function ProfitsLoaded() {
   // Unsent sales count here too, so the profit he reads on the phone matches what he sold.
   const pending = usePendingInvoices();
   // The queue is part of the profits, the same way it is part of the reports.
-  const invoices = rowsWithQueue(savedInvoices, pending);
+  const branchView = useBranchView();
+  const invoices = useMemo(() => filterByBranch(rowsWithQueue(savedInvoices, pending), branchView), [savedInvoices, pending, branchView]);
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
@@ -164,6 +168,7 @@ function ProfitsLoaded() {
   return (
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
+      <BranchLine view={branchView} />
       <PeriodPicker value={period} onChange={setPeriod} />
       <AllPeriodsNote shown={!win} />
       <div className="mt-2 flex gap-1.5">

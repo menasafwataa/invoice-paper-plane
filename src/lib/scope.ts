@@ -27,6 +27,7 @@ export interface CompanyOption {
 }
 
 const KEY = (userId: string) => `scope-v1:${userId}`;
+const BRANCHES_KEY = (userId: string) => `scope-branches-v1:${userId}`;
 
 interface StoredScope {
   company_id: string;
@@ -88,6 +89,40 @@ export function activeBranchId(): string | null {
   return sessionUser ? (readStored(sessionUser)?.branch_id ?? null) : null;
 }
 
+/** Branch names kept on the device per company, so a label never needs the network. */
+function writeBranches(userId: string, companies: CompanyOption[]) {
+  try {
+    const out: Record<string, CompanyBranch[]> = {};
+    for (const c of companies) out[c.company_id] = c.branches;
+    localStorage.setItem(BRANCHES_KEY(userId), JSON.stringify(out));
+  } catch {
+    // Without the copy a label reads as unknown, which the screens say out loud.
+  }
+}
+
+/**
+ * The branches of the company on screen, from the copy the device kept the last time it was online.
+ * An empty list means "never learned": the screens then say the branch is unknown, never "all".
+ */
+export function knownBranches(): CompanyBranch[] {
+  const uid = sessionUser;
+  const company = activeCompanyId();
+  if (!uid || !company || typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(BRANCHES_KEY(uid));
+    const all = raw ? (JSON.parse(raw) as Record<string, CompanyBranch[]>) : {};
+    const list = all[company];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The account the screens are working for (set once the shell resolved the scope). */
+export function scopeUser(): string | null {
+  return sessionUser;
+}
+
 export function forgetScope() {
   memo = null;
   memoUser = null;
@@ -126,6 +161,7 @@ export async function ensureScope(userId: string): Promise<StoredScope | null> {
     return stored;
   }
   if (companies.length === 0) return stored;
+  writeBranches(userId, companies);
 
   const found = stored ? companies.find((c) => c.company_id === stored.company_id) : undefined;
   if (found) {
@@ -166,8 +202,22 @@ async function switchOnServer(companyId: string, branchId: string | null) {
 export async function switchScope(companyId: string, branchId: string | null): Promise<void> {
   const userId = await currentUserId();
   if (!userId) throw new Error("not signed in");
-  await switchOnServer(companyId, branchId);
-  writeStored(userId, { company_id: companyId, branch_id: branchId });
+  const sameCompany = readStored(userId)?.company_id === companyId;
+  if (sameCompany) {
+    // A branch inside the company he is already working in is a choice about what he looks at, so it
+    // works with no connection. The device keeps it at once; the server hears about it when it can,
+    // and every write waiting on the device carries the branch it was made in, so a late switch on the
+    // server can never move it.
+    writeStored(userId, { company_id: companyId, branch_id: branchId });
+    try {
+      await switchOnServer(companyId, branchId);
+    } catch {
+      /* offline: the pinned queue and the next open bring the server along */
+    }
+  } else {
+    await switchOnServer(companyId, branchId);
+    writeStored(userId, { company_id: companyId, branch_id: branchId });
+  }
   if (typeof window !== "undefined") window.location.reload();
 }
 
@@ -181,6 +231,11 @@ export async function createCompany(name: string): Promise<void> {
   const out = data as { company_id?: string; branch_id?: string } | null;
   if (out?.company_id) writeStored(userId, { company_id: out.company_id, branch_id: out.branch_id ?? null });
   if (typeof window !== "undefined") window.location.reload();
+}
+
+/** Tells the server which branch this device is working in (used before a queued write is sent). */
+export async function setServerBranch(companyId: string, branchId: string): Promise<void> {
+  await switchOnServer(companyId, branchId);
 }
 
 export async function createBranch(name: string, phone?: string | null, address?: string | null): Promise<void> {

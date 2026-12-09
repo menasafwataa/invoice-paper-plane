@@ -20,6 +20,9 @@ import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/p
 import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
+import { BranchBadge, BranchChoiceChips, BranchNote } from "@/components/app/BranchScope";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
   // Arriving from a number elsewhere in the app: the invoice types it was built from, and the days.
@@ -118,6 +121,10 @@ function InvoicesPage() {
     merged.sort(compareNewest);
     return pendingInvoices.length ? [...pendingInvoices, ...merged] : merged;
   }, [allInvoices, firstPage, pendingInvoices]);
+  // Owners and managers: the branch on screen by default, or another one, or all of them.
+  const branchView = useBranchView();
+  const [branchChoice, setBranchChoice] = useState<BranchChoice>("active");
+  const shownView = viewForChoice(branchView, branchChoice);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [sort, setSort] = useState<InvoiceSort>("newest");
   const [search, setSearch] = useState("");
@@ -161,7 +168,7 @@ function InvoicesPage() {
 
   const filtered = useMemo(
     () =>
-      invoices.filter((inv) => {
+      filterByBranch(invoices, shownView).filter((inv) => {
         if (filter !== "all" && inv.invoice_type !== filter) return false;
         if (allowedTypes && !allowedTypes.has(inv.invoice_type)) return false;
         const day = localDay(inv.created_at);
@@ -178,7 +185,7 @@ function InvoicesPage() {
         if (!s) return true;
         return (searchText.get(inv.id) ?? "").includes(s);
       }),
-    [invoices, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
+    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
   );
 
   // The order he picked. Newest first is how the list arrives, so it needs no sort.
@@ -266,6 +273,8 @@ function InvoicesPage() {
           <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
         </Button>
       </div>
+      <BranchChoiceChips view={branchView} value={branchChoice} onChange={setBranchChoice} />
+      <BranchNote view={shownView} />
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
           {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
@@ -336,7 +345,8 @@ function InvoicesPage() {
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
-              <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>
+              <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>{" "}
+              <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
               <p className="text-[11px] text-muted-foreground">
                 {inv.number
@@ -378,7 +388,8 @@ function InvoicesPage() {
             <div className="min-w-0 flex-1">
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
-              </span>
+              </span>{" "}
+              <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
             </div>
