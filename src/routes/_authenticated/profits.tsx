@@ -226,7 +226,7 @@ function ProfitsLoaded() {
             <div key={name} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{name}</p>
-                <p className="text-xs text-muted-foreground">{t("المبيعات:")} {formatMoney(v.sales)}</p>
+                <p className="text-xs text-muted-foreground">{t("بيع:")} {formatMoney(v.sales)}</p>
               </div>
               <span className={`font-bold ${v.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(v.profit)}</span>
             </div>

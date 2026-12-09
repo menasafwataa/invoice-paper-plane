@@ -151,7 +151,7 @@ function Reports() {
   const reportDoc = () =>
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
       (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
-        [t("صافي المبيعات بعد المرتجعات"), `${formatMoney(netSales)} ${settings.currency}`],
+        [t("صافي البيع"), `${formatMoney(netSales)} ${settings.currency}`],
         [r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
@@ -183,7 +183,7 @@ function Reports() {
       t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
       t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: formatMoney(r.grossSales), v1: formatMoney(r.lineDiscounts), v2: formatMoney(r.promoDiscounts), v3: formatMoney(r.discounts), v4: formatMoney(r.extras) }) +
       (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: formatMoney(r.bonusValue) }) : "") +
-      t("المبيعات: {v0}\nالمرتجعات: {v1}\nصافي المبيعات: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
+      t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
       t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
@@ -201,14 +201,14 @@ function Reports() {
   const sales = inv("cash_sale,credit_sale");
   const purchases = inv("purchase,purchase_return");
   const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
-    { label: t("المبيعات (صافي بعد الخصم)"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
+    { label: t("بيع"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
     { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
-    { label: t("المرتجعات"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
+    { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
     { label: t("المشتريات"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
     { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
     // Customer money, in the order it happens: what was sold for cash, what was sold on credit,
@@ -282,7 +282,7 @@ function Reports() {
         </Link>
       ) : (
       <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">{t("صافي المبيعات (بعد الخصم والمرتجعات)")}</p>
+        <p className="text-sm opacity-90">{t("صافي البيع")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{settings.currency}</span></p>
         <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
       </Link>
@@ -450,7 +450,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
       {myTarget && Number(myTarget.target) > 0 && (
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center justify-between text-sm">
-            <span className="font-bold">{t("هدف الشهر — صافي المبيعات")}</span>
+            <span className="font-bold">{t("هدف الشهر — صافي البيع")}</span>
             <span>{formatMoney(mySales)} / {formatMoney(Number(myTarget.target))} {currency}</span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary">
@@ -465,7 +465,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <p className="mb-2 text-sm font-bold">{t("لوحة المدير")}</p>
           <p className="text-xs text-muted-foreground">{t("مبيعات اليوم (الشركة):")} <b className="text-foreground">{formatMoney(todaySales)} {currency}</b></p>
-          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر (صافي المبيعات):")} <b className="text-foreground">{topRep.name} ({formatMoney(topRep.sales)})</b></p>}
+          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر (صافي البيع):")} <b className="text-foreground">{topRep.name} ({formatMoney(topRep.sales)})</b></p>}
           {topItem && <p className="text-xs text-muted-foreground">{t("أفضل صنف هذا الشهر:")} <b className="text-foreground">{topItem[0]} ({formatMoney(topItem[1])})</b></p>}
           <div className="mt-2 space-y-1 border-t border-border pt-2">
             {team.members.filter((m) => m.role === "rep").map((m) => {
