@@ -22,7 +22,9 @@ const RELEASE = {
   published_at: "2026-12-01T10:00:00Z",
   draft: false,
   prerelease: false,
-  assets: [{ name: "app-debug.apk", browser_download_url: "https://github.com/dl/app-debug.apk" }],
+  assets: [
+    { name: "app-release.apk", browser_download_url: "https://github.com/dl/app-release.apk" },
+  ],
 };
 
 const answer = (body: unknown, ok = true) =>
@@ -59,7 +61,7 @@ describe("update check", () => {
     );
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
-    expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
+    expect(found?.url).toBe("https://github.com/dl/app-release.apk");
   });
 
   it("stays quiet with no connection, and never asks", async () => {
@@ -142,7 +144,7 @@ describe("update check", () => {
     );
     const found = await checkForUpdate();
     expect(found?.tag).toBe("v2.0.0");
-    expect(found?.url).toBe("https://github.com/dl/app-debug.apk");
+    expect(found?.url).toBe("https://github.com/dl/app-release.apk");
   });
 
   it("says nothing at all for a build that does not know when it was made", async () => {
@@ -193,6 +195,29 @@ describe("which release is the newest", () => {
       release("vc10-release", "build: 2026-12-08T10:59:41Z", "2026-12-07T22:13:24Z"),
     ]);
     expect(picked?.tag_name).toBe("vc10-release");
+  });
+
+  it("skips a release carrying only a debug-signed APK, because Android would refuse to install it", () => {
+    const picked = newestRelease([
+      {
+        ...release("vc13-release", "build: 2026-12-08T21:45:00Z", "2026-12-08T21:48:10Z"),
+        assets: [
+          { name: "app-debug.apk", browser_download_url: "https://github.com/dl/app-debug.apk" },
+        ],
+      },
+      release("vc12-release", "build: 2026-12-08T20:00:00Z", "2026-12-08T20:02:00Z"),
+    ]);
+    expect(picked?.tag_name).toBe("vc12-release");
+  });
+
+  it("never falls back to the release page when the updater asset is missing", () => {
+    const picked = newestRelease([
+      {
+        ...release("vc13-release", "build: 2026-12-08T21:45:00Z", "2026-12-08T21:48:10Z"),
+        assets: [],
+      },
+    ]);
+    expect(picked).toBeNull();
   });
 
   it("answers with the newest build from the list the API returns", async () => {

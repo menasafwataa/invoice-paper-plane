@@ -95,6 +95,11 @@ def main():
     parser.add_argument("--tag", required=True, help="release tag to put the APK on")
     parser.add_argument("--asset", default="app-release.apk", help="file name on the release")
     parser.add_argument("--create", action="store_true", help="create the release when it is missing")
+    parser.add_argument(
+        "--prerelease",
+        action="store_true",
+        help="create the release as a prerelease, so GitHub's latest release (the one the app reads) is not this one",
+    )
     parser.add_argument("--with-run-link", action="store_true", help="put the Actions run link in the notes")
     args = parser.parse_args()
 
@@ -118,7 +123,13 @@ def main():
             "POST",
             f"{API}/repos/{args.repo}/releases",
             token,
-            {"tag_name": args.tag, "name": "آخر نسخة مبنية", "body": "نسخة مبنية من الكود تلقائيًا."},
+            {
+                "tag_name": args.tag,
+                "name": "آخر نسخة مبنية",
+                "body": "نسخة مبنية من الكود تلقائيًا.",
+                "prerelease": bool(args.prerelease),
+                "make_latest": "false" if args.prerelease else "legacy",
+            },
         )
         print(f"created the {args.tag} release ({status})")
     if status == 404:
@@ -126,9 +137,11 @@ def main():
     if status not in (200, 201):
         fail(f"cannot read the {args.tag} release in {args.repo} ({status}): {release.get('error', '')}")
 
-    # Every APK goes: the app takes the first .apk on the release, and two of them is a coin toss.
+    # Only the asset this call is about is replaced. A release can hold more than one APK — the
+    # workflow's debug build and the release-signed copy the updater serves — and clearing every
+    # .apk would let a debug publish delete the file phones are meant to install.
     for asset in release.get("assets", []):
-        if (asset.get("name") or "").lower().endswith(".apk"):
+        if (asset.get("name") or "").lower() == args.asset.lower():
             status, _ = call("DELETE", f"{API}/repos/{args.repo}/releases/assets/{asset['id']}", token)
             if status not in (200, 204):
                 fail(f"cannot delete the old {asset.get('name')} ({status})")
@@ -147,7 +160,14 @@ def main():
         )
     print(f"uploaded {args.asset} ({asset.get('size')} bytes): {asset.get('browser_download_url', '')}")
 
-    notes = "آخر نسخة من برنامج المندوب، مبنية من الكود على طول.\n\n" f"build: {built}\n" f"commit: {commit}\n"
+    if args.prerelease:
+        notes = (
+            "نسخة ديبج للتجربة، مش نسخة التحديث اللي التطبيق بيقراها.\n\n"
+            f"build: {built}\n"
+            f"commit: {commit}\n"
+        )
+    else:
+        notes = "آخر نسخة من برنامج المندوب، مبنية من الكود على طول.\n\n" f"build: {built}\n" f"commit: {commit}\n"
     if args.with_run_link:
         server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
         repo = os.environ.get("GITHUB_REPOSITORY", "")

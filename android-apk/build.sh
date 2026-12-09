@@ -305,22 +305,45 @@ else
 fi
 # Then the download page, which lives in another repository and needs its own token.
 #
-# The app asks GitHub for this repository's LATEST release and compares the «build:» line in its
-# notes with its own build time (src/lib/update-check.ts). Replacing the APK on an older release
-# does not make that release the latest one, so the update prompt would never appear and every
-# phone would stay on the copy it already has. Each version code therefore gets its own release,
-# named after the code, which is the newest release by construction.
+# That page carries two different APKs, and they must never share a name.
+#
+# The app asks GitHub for the newest release, downloads its app-release.apk and hands it to Android
+# (src/lib/update-check.ts). Android refuses a copy signed with a key other than the installed
+# app's, and the store build — the one most reps have — is signed with the release key. So
+# app-release.apk has to be a release-signed APK, produced by the signing handoff and published
+# with android-apk/publish-release.py. A debug-signed file under that name reaches every phone as a
+# notice that cannot install, which is exactly what «التحديث ما اتركبش» was.
+#
+# This build is debug-signed, so it goes to its own prerelease tag under its own name, where the
+# updater cannot reach it: app-release.apk is the only asset name the app will ever take, and a
+# prerelease is never the latest release.
+#
+# The build then checks the updater asset for its own version code, and fails when that release is
+# carrying something Android will refuse, or nothing at all. A release that quietly serves no update
+# is how a merged fix sits unpublished for hours without anyone noticing.
 if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
   VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -1)"
   if [ -z "$VERSION_CODE" ]; then
     echo "::error::android/app/build.gradle has no versionCode, so the download page would get a release the app never reads"
     exit 1
   fi
-  PUBLIC_TAG="vc${VERSION_CODE}-release"
-  echo "the download page gets ${PUBLIC_TAG} (versionCode ${VERSION_CODE})"
+  DEBUG_TAG="debug-vc${VERSION_CODE}"
+  UPDATER_TAG="vc${VERSION_CODE}-release"
+  echo "this debug build goes to ${DEBUG_TAG}/app-debug.apk; the app reads ${UPDATER_TAG}/app-release.apk"
   RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-release.py \
-    --repo menasafwataa/Almandoub-app --tag "${PUBLIC_TAG}" --asset app-release.apk --create || \
-    echo "::warning::the download page was not updated, so no phone will be told there is an update"
+    --repo menasafwataa/Almandoub-app --tag "${DEBUG_TAG}" --asset app-debug.apk --create --prerelease || \
+    echo "::warning::this build was not put on the download page, so nobody can fetch it for testing"
+  if bash android-apk/verify-release-asset.sh --repo menasafwataa/Almandoub-app --tag "${UPDATER_TAG}"; then
+    echo "the updater asset on ${UPDATER_TAG} is the release-signed APK"
+  else
+    ASSET_CHECK=$?
+    if [ "$ASSET_CHECK" = 2 ]; then
+      echo "::error::${UPDATER_TAG} carries no app-release.apk yet, so no phone is offered this build: the release-signed handoff for versionCode ${VERSION_CODE} has not been published"
+    else
+      echo "::error::${UPDATER_TAG}/app-release.apk is not signed with the release key, so Android refuses it on every phone that already has the app. Delete that asset and publish the release-signed APK under that name"
+    fi
+    exit 1
+  fi
 else
   echo "::warning::PUBLIC_RELEASE_TOKEN is not set: the download page keeps the old file and no phone will be told there is an update"
 fi
