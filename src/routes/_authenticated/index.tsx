@@ -376,14 +376,14 @@ function Home() {
           search={{ types: saleTypes, from: todayKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("مبيعات اليوم")} value={summaryMissing ? "—" : today} />
+          <Tile label={t("بيع اليوم")} value={summaryMissing ? "—" : today} />
         </Link>
         <Link
           to="/invoices"
           search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("مبيعات الشهر")} value={summaryMissing ? "—" : month} />
+          <Tile label={t("بيع الشهر")} value={summaryMissing ? "—" : month} />
         </Link>
         <Link
           to="/parties"
