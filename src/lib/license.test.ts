@@ -1,14 +1,20 @@
-import { webcrypto } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { generateKeyPairSync, webcrypto } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearLicense,
   daysLeft,
   deviceFingerprint,
   featureUnlocked,
-  generateCode,
   hydrateLicense,
   isPaid,
   saveLicense,
+  setPublicKeyForTests,
+  verifyCodeWith,
+  LICENSE_PUBLIC_KEY_B64,
   subscribeLicense,
   verifyCode,
 } from "./license";
@@ -16,6 +22,23 @@ import {
 // jsdom's crypto has no subtle; the app runs in a real browser and in the Android WebView, where it does.
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+}
+
+/**
+ * A throwaway key made for the test run. The real private key is never in the repo: the generator
+ * script is run against this temporary file, exactly as it is run for a customer.
+ */
+const dir = mkdtempSync(join(tmpdir(), "lic-"));
+const keyFile = join(dir, "test-private.pem");
+const pair = generateKeyPairSync("ed25519");
+writeFileSync(keyFile, pair.privateKey.export({ format: "pem", type: "pkcs8" }));
+const TEST_PUB = pair.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
+const otherPair = generateKeyPairSync("ed25519");
+const otherKey = join(dir, "other-private.pem");
+writeFileSync(otherKey, otherPair.privateKey.export({ format: "pem", type: "pkcs8" }));
+
+function generateCode(phone: string, expires: string, fp: string, key = keyFile): string {
+  return execFileSync("node", ["android-apk/tools/license-code.mjs", "--key", key, phone, expires, fp], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
 /** Sets the stored raw device id the fingerprint is derived from. */
@@ -27,13 +50,14 @@ describe("activation code", () => {
   beforeEach(() => {
     localStorage.clear();
     clearLicense();
+    setPublicKeyForTests(TEST_PUB);
   });
 
   it("accepts the code generated for this device, even typed lowercase with spaces", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
     expect(fp).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
-    const code = await generateCode("201227525066", "2027-12-05", fp);
+    const code = generateCode("201227525066", "2027-12-05", fp);
 
     // The hyphens inside the expiry date must survive normalisation: stripping them rejected every code.
     const result = await verifyCode(`  ${code.toLowerCase()}  `);
@@ -47,7 +71,7 @@ describe("activation code", () => {
 
   it("rejects the same code on another device", async () => {
     device("web:test");
-    const code = await generateCode("201227525066", "2027-12-05", await deviceFingerprint());
+    const code = generateCode("201227525066", "2027-12-05", await deviceFingerprint());
 
     device("web:other");
     const result = await verifyCode(code);
@@ -58,12 +82,12 @@ describe("activation code", () => {
   it("rejects an expired code and a tampered one", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const expired = await generateCode("201227525066", "2020-01-01", fp);
+    const expired = generateCode("201227525066", "2020-01-01", fp);
     const expiredResult = await verifyCode(expired);
     expect(expiredResult.ok).toBe(false);
     if (!expiredResult.ok) expect(expiredResult.reason).toContain("انتهت صلاحيته");
 
-    const good = await generateCode("201227525066", "2027-12-05", fp);
+    const good = generateCode("201227525066", "2027-12-05", fp);
     const tampered = good.slice(0, -1) + (good.endsWith("A") ? "B" : "A");
     expect((await verifyCode(tampered)).ok).toBe(false);
   });
@@ -119,7 +143,7 @@ function removeApp(): void {
 /** The activation code the buyer is sent, verified the way the app verifies it. */
 async function paidFor(): Promise<{ code: string; license: Awaited<ReturnType<typeof verifyCode>> }> {
   const fp = await deviceFingerprint();
-  const code = await generateCode("201227525066", "2027-12-05", fp);
+  const code = generateCode("201227525066", "2027-12-05", fp);
   return { code, license: await verifyCode(code) };
 }
 
@@ -130,6 +154,7 @@ describe("the licence survives an update", () => {
   beforeEach(() => {
     localStorage.clear();
     clearLicense();
+    setPublicKeyForTests(TEST_PUB);
     ({ store, phone } = installApp());
   });
 
@@ -208,5 +233,60 @@ describe("the licence survives an update", () => {
     expect(isPaid()).toBe(true);
     await hydrateLicense();
     expect(isPaid()).toBe(true);
+  });
+});
+
+
+describe("the licence cannot be forged from the app", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    clearLicense();
+    setPublicKeyForTests(TEST_PUB);
+  });
+
+  it("carries only a public key: nothing in the source can sign", () => {
+    const src = readFileSync("src/lib/license.ts", "utf8");
+    expect(src).not.toMatch(/createHmac|importKey|almandoub-2026-license|PRIVATE KEY/);
+    expect(src).not.toMatch(/\bsignAsync\b|\bsign\(/);
+  });
+
+  it("rejects a code signed by some other key", async () => {
+    device("web:test");
+    const fp = await deviceFingerprint();
+    const forged = generateCode("201227525066", "2030-01-01", fp, otherKey);
+    const r = await verifyCode(forged);
+    expect(r.ok).toBe(false);
+  });
+
+  it("rejects a change of date, phone or version", async () => {
+    device("web:test");
+    const fp = await deviceFingerprint();
+    const good = generateCode("201227525066", "2027-12-05", fp);
+    expect((await verifyCode(good)).ok).toBe(true);
+    expect((await verifyCode(good.replace("2027-12-05", "2030-12-05"))).ok).toBe(false);
+    expect((await verifyCode(good.replace("201227525066", "201000000000"))).ok).toBe(false);
+    expect((await verifyCode(good.replace(/^V2/, "V3"))).ok).toBe(false);
+  });
+
+  it("rejects an old three-part code and says why", async () => {
+    device("web:test");
+    const r = await verifyCode("201227525066.2027-12-05.ABCDEFGHJKLM");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("القديمة");
+  });
+
+  it("accepts nothing while no public key is set in the app", async () => {
+    device("web:test");
+    const fp = await deviceFingerprint();
+    const code = generateCode("201227525066", "2027-12-05", fp);
+    expect(LICENSE_PUBLIC_KEY_B64).toBe("");
+    setPublicKeyForTests(null);
+    const r = await verifyCode(code);
+    expect(r.ok).toBe(false);
+    expect((await verifyCodeWith(code, TEST_PUB)).ok).toBe(true);
+  });
+
+  it("the generator has no default key", () => {
+    expect(() => execFileSync("node", ["android-apk/tools/license-code.mjs", "201227525066", "2027-12-05", "ABCDE-12345"], { stdio: "ignore" })).toThrow();
   });
 });

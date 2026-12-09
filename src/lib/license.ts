@@ -2,16 +2,19 @@
  * النسخة المدفوعة: كود تفعيل بيتولد عندنا، والبرنامج بيتأكد منه على الجهاز نفسه.
  *
  * مفيش سيرفر ومفيش Google Play Billing: المندوب بيدفع فودافون كاش أو إنستاباي، إحنا بنبعتله كود،
- * وهو بيدخله مرة واحدة، والبرنامج يفضل مفعّل أوفلاين لحد تاريخ الانتهاء. الكود مبني على رقم موبايله
- * وتاريخ الانتهاء وتوقيع بمفتاح مش موجود في البرنامج، فمش بيتخمّن.
+ * وهو بيدخله مرة واحدة، والبرنامج يفضل مفعّل أوفلاين لحد تاريخ الانتهاء.
  *
- * ده قفل تجاري بسيط، مش حماية ضد واحد فاضل يفكك الـ APK — حد كفاية إن الكود ميشتغلش على جهاز
- * تاني ولا بعد تاريخه، وإن نسخ الكود بين الناس ما ينفعش.
+ * الكود موقّع بتوقيع Ed25519: المفتاح الخاص عندنا بس وما بيدخلش البرنامج ولا الريبو، والبرنامج فيه
+ * المفتاح العام بس. يعني فك الـ APK يطلّع مفتاح التحقق، مش مفتاح الإصدار، ومحدش يقدر يعمل كود لنفسه.
+ * الكود مربوط برقم الموبايل وتاريخ الانتهاء وبصمة الجهاز، فمش بيشتغل على جهاز تاني ولا بعد تاريخه.
+ *
+ * شكل الكود: V2.<موبايل>.<تاريخ>.<توقيع>. أول جزء هو رقم الإصدار، والكود القديم (٣ أجزاء) مرفوض.
  *
  * القاعدة اللي بنمشي عليها: مفيش قفل على أي حاجة غير الخمسة المتفق عليهم في PAID_FEATURES.
  * الطباعة والنسخ الاحتياطي والشيكات والصوت وكل حاجة تانية مفتوحة في المجاني.
  */
 
+import { verifyAsync } from "@noble/ed25519";
 import { formatDateLong } from "./format";
 
 /** الميزات اللي بتتفتح بالدفع — الخمسة اللي حددهم بنفسه، ومفيش غيرهم. */
@@ -43,10 +46,13 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
 };
 
 const STORE_KEY = "license";
-/** المفتاح اللي بيوقّع الأكواد. تغييره بيبطل كل الأكواد القديمة، فبيتغيرش غير بقرار. */
-const SECRET = "almandoub-2026-license-v1-mena-safwat";
-/** طول التوقيع بالحروف: ١٢ حرف معناها مليار احتمال تقريبًا، كفاية لكود بيتكتب باليد. */
-const SIG_LEN = 12;
+/**
+ * المفتاح العام للتحقق من الأكواد (Ed25519، ٣٢ بايت بصيغة base64). ده مفتاح تحقق بس: مينفعش بيه يتعمل كود.
+ * فاضي لحد ما مفتاح الإصدار يتعمل ويتحط هنا؛ وهو فاضي مفيش كود بيتقبل (بيفشل بأمان).
+ */
+export const LICENSE_PUBLIC_KEY_B64 = "";
+/** رقم إصدار صيغة الكود. أي كود من غيره (القديم) بيتقفل. */
+export const CODE_VERSION = "V2";
 
 /** بصمة الجهاز: أول ١٠ حروف من هاش رقم أندرويد الخاص بالتطبيق. بتتبعت لنا مرة واحدة. */
 const FP_KEY = "device-fp";
@@ -97,21 +103,19 @@ function fromBase32(text: string): Uint8Array {
   return new Uint8Array(out);
 }
 
-async function hmac(payload: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(SECRET),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return toBase32(new Uint8Array(sig)).slice(0, SIG_LEN);
+/** الرسالة اللي بتتوقّع: نفس الصيغة اللي بيستخدمها مولّد الأكواد (android-apk/tools/license-code.mjs). */
+function messageOf(phone: string, expires: string, device: string): Uint8Array {
+  return new TextEncoder().encode(`almandoub-license-v2|${phone}|${expires}|${device}`);
 }
 
-/** نفس الصيغة اللي بيستخدمها مولّد الأكواد عندنا: <موبايل>.<تاريخ>.<توقيع> */
-function payloadOf(phone: string, expires: string, device: string): string {
-  return `${phone}|${expires}|${device}`;
+function publicKeyBytes(b64: string): Uint8Array | null {
+  try {
+    const bin = atob(b64.trim());
+    const out = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return out.length === 32 ? out : null;
+  } catch {
+    return null;
+  }
 }
 
 /** رقم الجهاز الخام: SSAID في تطبيق أندرويد، ورقم عشوائي محفوظ في المتصفح للتجربة. */
@@ -171,23 +175,46 @@ function normalizeCode(raw: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** بيتحقق من كود التفعيل. بيرجع الترخيص لو سليم، أو سبب الرفض بالعربي. */
-export async function verifyCode(
+/** بيتحقق من كود التفعيل بالمفتاح العام اللي في البرنامج. بيرجع الترخيص لو سليم، أو سبب الرفض بالعربي. */
+export function verifyCode(raw: string) {
+  return verifyCodeWith(raw, publicKeyInUse);
+}
+
+let publicKeyInUse = LICENSE_PUBLIC_KEY_B64;
+
+/** للاختبارات بس: بيبدّل المفتاح العام. من غير نداء، البرنامج بيستخدم المفتاح اللي فوق. */
+export function setPublicKeyForTests(b64: string | null): void {
+  publicKeyInUse = b64 ?? LICENSE_PUBLIC_KEY_B64;
+}
+
+/** نفس التحقق بمفتاح عام يتبعت له (للاختبار). */
+export async function verifyCodeWith(
   raw: string,
+  publicKeyB64: string,
 ): Promise<{ ok: true; license: License } | { ok: false; reason: string }> {
   const code = normalizeCode(raw);
   const device = await deviceFingerprint();
   if (!code) return { ok: false, reason: "اكتب الكود الأول." };
   const parts = code.split(".");
-  if (parts.length !== 3)
-    return { ok: false, reason: "الكود مش مظبوط. بيبقى على الشكل ده: 2010… ثم تاريخ ثم شرطة." };
-  const [phone, expires, sig] = parts as [string, string, string];
+  if (parts.length === 3)
+    return { ok: false, reason: "الكود ده من النسخة القديمة ومبقاش بيشتغل. اطلب كود جديد." };
+  if (parts.length !== 4 || parts[0] !== CODE_VERSION)
+    return { ok: false, reason: "الكود مش مظبوط. بيبدأ بـ V2 وبعده رقم الموبايل ثم تاريخ ثم توقيع طويل." };
+  const [, phone, expires, sig] = parts as [string, string, string, string];
   if (!/^\d{8,15}$/.test(phone))
     return { ok: false, reason: "رقم الموبايل اللي في الكود مش مظبوط." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expires))
     return { ok: false, reason: "تاريخ الانتهاء اللي في الكود مش مظبوط." };
-  const expected = await hmac(payloadOf(phone, expires, fingerprintKey(device)));
-  if (expected !== sig.toUpperCase()) {
+  const key = publicKeyBytes(publicKeyB64);
+  if (!key) return { ok: false, reason: "التفعيل مش جاهز على النسخة دي لسه. حدّث البرنامج وجرّب تاني." };
+  const signature = fromBase32(sig);
+  let valid = false;
+  try {
+    valid = signature.length === 64 && (await verifyAsync(signature, messageOf(phone, expires, fingerprintKey(device)), key));
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
     return {
       ok: false,
       reason:
@@ -371,14 +398,4 @@ export async function hydrateLicense(): Promise<void> {
 /** أيام فاضلة على الانتهاء، سالب لو انتهى. */
 export function daysLeft(lic: License): number {
   return Math.ceil((new Date(`${lic.expires}T23:59:59`).getTime() - Date.now()) / 86400000);
-}
-
-/** الكود اللي بيتولّد عندنا — نفس المعادلة، بيتنفذ من سطر أوامر بره البرنامج. */
-export async function generateCode(
-  phone: string,
-  expires: string,
-  device: string,
-): Promise<string> {
-  const clean = phone.replace(/\D/g, "");
-  return `${clean}.${expires}.${await hmac(payloadOf(clean, expires, fingerprintKey(device)))}`;
 }

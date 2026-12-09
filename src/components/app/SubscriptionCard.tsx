@@ -351,7 +351,7 @@ export function SubscriptionCard() {
               id="license-code"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="2010XXXXXXX.2027-01-01.XXXXXXXXXXXX"
+              placeholder="V2.2010XXXXXXX.2027-01-01.…"
               dir="ltr"
               autoCapitalize="characters"
               autoCorrect="off"

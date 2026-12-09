@@ -1,20 +1,18 @@
 #!/usr/bin/env node
 /**
- * بيولّد كود تفعيل للنسخة المدفوعة. نفس المعادلة اللي في src/lib/license.ts بالحرف.
+ * بيولّد كود تفعيل للنسخة المدفوعة (V2، توقيع Ed25519). نفس الرسالة اللي في src/lib/license.ts بالحرف.
  *
- *   node android-apk/tools/license-code.mjs 201227525066 2027-01-01 ABCDE-12345
- *   node android-apk/tools/license-code.mjs 201227525066 12m ABCDE-12345   # ١٢ شهر من النهاردة
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 2027-01-01 ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 12m ABCDE-12345
  *
- * البصمة هي اللي العميل بيبعتها من شاشة التفعيل («بصمة الجهاز»)، والكود مش بيشتغل على جهاز تاني.
- *
- * الكود اللي بيطلع بيتكتب في البرنامج زي ما هو (كبير أو صغير، والمسافات مش مهمة).
+ * المفتاح الخاص ملف بتديه للأداة، ومفيش مفتاح افتراضي ومفيش مفتاح جوه الريبو. من غير --key الأداة بتقف.
+ * البصمة هي اللي العميل بيبعتها من شاشة التفعيل، والكود مش بيشتغل على جهاز تاني.
  */
-import { createHmac } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-const SECRET = "almandoub-2026-license-v1-mena-safwat";
 const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-function base32(buf) {
+const base32 = (buf) => {
   let bits = 0, value = 0, out = "";
   for (const b of buf) {
     value = (value << 8) | b;
@@ -23,15 +21,19 @@ function base32(buf) {
   }
   if (bits > 0) out += B32[(value << (5 - bits)) & 31];
   return out;
-}
+};
+const fail = (msg) => { console.error(msg); process.exit(1); };
 
-const phone = String(process.argv[2] ?? "").replace(/\D/g, "");
-let when = String(process.argv[3] ?? "");
-const device = String(process.argv[4] ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-if (!phone || !device) {
-  console.error("usage: node android-apk/tools/license-code.mjs <phone> <YYYY-MM-DD | Nm | Nd> <device fingerprint>");
-  process.exit(1);
-}
+const args = process.argv.slice(2);
+const k = args.indexOf("--key");
+if (k < 0 || !args[k + 1]) fail("usage: node android-apk/tools/license-code.mjs --key <private key file> <phone> <YYYY-MM-DD | Nm | Nd> <device fingerprint>\nThere is no default key.");
+const keyFile = args[k + 1];
+args.splice(k, 2);
+
+const phone = String(args[0] ?? "").replace(/\D/g, "");
+let when = String(args[1] ?? "");
+const device = String(args[2] ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+if (!phone || !device) fail("need <phone> <expiry> <device fingerprint>");
 if (/^\d+[mM]$/.test(when)) {
   const d = new Date();
   d.setMonth(d.getMonth() + Number(when.slice(0, -1)));
@@ -41,11 +43,15 @@ if (/^\d+[mM]$/.test(when)) {
   d.setDate(d.getDate() + Number(when.slice(0, -1)));
   when = d.toISOString().slice(0, 10);
 }
-if (!/^\d{4}-\d{2}-\d{2}$/.test(when)) {
-  console.error("expiry must be YYYY-MM-DD, or 12m / 30d");
-  process.exit(1);
-}
+if (!/^\d{4}-\d{2}-\d{2}$/.test(when)) fail("expiry must be YYYY-MM-DD, or 12m / 30d");
 
-const payload = `${phone}|${when}|${device}`;
-const sig = base32(createHmac("sha256", SECRET).update(payload).digest()).slice(0, 12);
-console.log(`${phone}.${when}.${sig}`);
+let priv;
+try { priv = createPrivateKey(readFileSync(keyFile)); } catch (e) { fail(`cannot read the private key file: ${e.message}`); }
+if (priv.asymmetricKeyType !== "ed25519") fail("the key file is not an Ed25519 private key");
+
+const message = Buffer.from(`almandoub-license-v2|${phone}|${when}|${device}`);
+const sig = sign(null, message, priv);
+// Prints the code, and the public key it matches on stderr, so a wrong key file is noticed before sending.
+const pub = createPublicKey(priv).export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
+console.error(`public key of this key file: ${pub}`);
+console.log(`V2.${phone}.${when}.${base32(sig)}`);
