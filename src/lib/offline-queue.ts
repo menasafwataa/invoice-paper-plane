@@ -67,6 +67,38 @@ export interface QueuedPayment {
 
 const KEY = (userId: string) => `oqueue-v1:${userId}`;
 
+/**
+ * The save keys of invoices this phone deleted.
+ *
+ * The server's delete removes the invoice row and leaves the save key behind, so an entry that went
+ * again under the same key came back as a brand new invoice. A key written here is never sent again,
+ * whatever still holds it: it is dropped on read, and the flush stops retrying it.
+ */
+const DELETED_KEY = (userId: string) => `oqueue-deleted-v1:${userId}`;
+
+export function readDeleted(userId: string): string[] {
+  try {
+    const v = JSON.parse(storage()?.getItem(DELETED_KEY(userId)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Writes the key down as deleted, so nothing can send it again. */
+export function markDeleted(userId: string, localId: string): void {
+  const keys = readDeleted(userId);
+  if (keys.includes(localId)) return;
+  keys.push(localId);
+  // A phone that has been deleting for years does not need an endless list: the oldest keys are the
+  // least likely to come back.
+  storage()?.setItem(DELETED_KEY(userId), JSON.stringify(keys.slice(-500)));
+}
+
+export function isDeleted(userId: string, localId: string): boolean {
+  return readDeleted(userId).includes(localId);
+}
+
 function storage(): Storage | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;
@@ -86,7 +118,14 @@ export function parseQueue(text: string | null): QueuedInvoice[] {
 }
 
 export function readQueue(userId: string): QueuedInvoice[] {
-  return parseQueue(storage()?.getItem(KEY(userId)) ?? null);
+  const all = parseQueue(storage()?.getItem(KEY(userId)) ?? null);
+  const deleted = readDeleted(userId);
+  if (!deleted.length) return all;
+  const kept = all.filter((q) => !deleted.includes(q.localId));
+  // A deleted invoice that was still sitting in the queue is taken out on read, so no screen shows it
+  // and no flush can send it.
+  if (kept.length !== all.length) storage()?.setItem(KEY(userId), JSON.stringify(kept));
+  return kept;
 }
 
 function write(userId: string, q: QueuedInvoice[]) {
@@ -240,6 +279,18 @@ const numberRefused = (e: unknown): boolean => {
 };
 
 /**
+ * The server saying the invoice itself is gone: it was deleted, here or on another device, or the row
+ * it points at no longer exists. Sending it again cannot succeed, and sending it under the same save
+ * key is exactly what brought a deleted invoice back as a new one. The entry leaves the queue and its
+ * key is written down as deleted.
+ */
+const goneForGood = (e: unknown): boolean => {
+  const err = e as { message?: unknown } | null;
+  const text = String(err?.message ?? (typeof e === "string" ? e : "") ?? "");
+  return /deleted|already deleted|not found|no longer exists|محذوف|اتحذفت|مش موجود/i.test(text);
+};
+
+/**
  * Where a fresh number comes from when the server refuses the one the device picked: the next number
  * in the device's own reserved block, and a new block when that block is spent. Supplied by the app,
  * which owns the block and the server call that reserves another.
@@ -291,6 +342,13 @@ export async function flushQueue(
           write(userId, queue);
           break;
         }
+        if (goneForGood(e)) {
+          // The invoice this edit belongs to is not there any more: the edit has nowhere to go.
+          markDeleted(userId, entry.localId);
+          queue = queue.filter((q) => q.localId !== entry.localId);
+          write(userId, queue);
+          continue;
+        }
         failed++;
         const after = refused(entry, e);
         if (after.stuck) stuck++;
@@ -338,6 +396,14 @@ export async function flushQueue(
         queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
         write(userId, queue);
         break entries;
+      }
+      // The invoice itself is gone on the server: no retry can bring it back, and a retry is what
+      // used to make it reappear as a new invoice. It leaves the queue and its key is never reused.
+      if (goneForGood(e)) {
+        markDeleted(userId, entry.localId);
+        queue = queue.filter((q) => q.localId !== entry.localId);
+        write(userId, queue);
+        break attempts;
       }
       // The number the device picked is refused — invalid, outside the block, or already used by a
       // server-side save. Take the next free number from the device's own block and send it again on
@@ -396,5 +462,7 @@ export function retryQueued(userId: string, localId: string): boolean {
 }
 
 export function removeQueued(userId: string, localId: string) {
+  // Taking an invoice off the queue is the same statement as deleting it: it must never go out later.
+  markDeleted(userId, localId);
   write(userId, readQueue(userId).filter((q) => q.localId !== localId));
 }
