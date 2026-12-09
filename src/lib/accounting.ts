@@ -882,7 +882,11 @@ export function agingBuckets(
     if (inv.invoice_type === returnType) credits += Number(inv.total) || 0;
     else if (mainTypes.includes(inv.invoice_type)) {
       const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
+      // An invoice paid past its total is money in the account, exactly as partyBalance reads it.
+      // Dropping that difference made «مستحق» disagree with «الرصيد» for the same party; carried as
+      // credit, the age buckets add up to the balance itself.
       if (net > 0) debts.push({ at: new Date(inv.created_at).getTime(), amount: net });
+      else credits += -net;
     }
   }
   for (const p of payments) {
