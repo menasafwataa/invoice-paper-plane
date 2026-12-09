@@ -80,9 +80,8 @@ DROP POLICY IF EXISTS "branches update" ON public.branches;
 CREATE POLICY "branches update" ON public.branches FOR UPDATE TO authenticated
   USING (public.is_company_admin(company_id)) WITH CHECK (public.is_company_admin(company_id));
 
+-- No delete policy: a branch is deleted only through delete_branch(), which refuses one that has rows.
 DROP POLICY IF EXISTS "branches delete" ON public.branches;
-CREATE POLICY "branches delete" ON public.branches FOR DELETE TO authenticated
-  USING (public.is_company_admin(company_id) AND NOT is_default);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.branches TO authenticated;
 GRANT ALL ON public.branches TO service_role;
@@ -230,7 +229,7 @@ BEGIN
     IF to_regclass('public.' || t) IS NULL THEN CONTINUE; END IF;
 
     EXECUTE format(
-      'ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS branch_id uuid REFERENCES public.branches(id) ON DELETE SET NULL',
+      'ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS branch_id uuid',
       t);
 
     IF t = 'product_stock' THEN
@@ -255,6 +254,10 @@ BEGIN
     IF NOT v_any_null THEN
       EXECUTE format('ALTER TABLE public.%I ALTER COLUMN branch_id SET NOT NULL', t);
     END IF;
+
+    -- No foreign key on purpose: deleting an account deletes its company and rows together, and a
+    -- foreign key from every table to branches would block that. delete_branch() refuses a branch
+    -- that has rows, and branches can only be deleted through it.
   END LOOP;
 END;
 $$;
@@ -279,3 +282,88 @@ UPDATE public.app_settings s
  WHERE s.company_id IS NULL;
 
 CREATE INDEX IF NOT EXISTS app_settings_company_idx ON public.app_settings (company_id);
+
+-- ============================================================
+-- 8) New companies and stock rows after this file (so signup and ensure_my_company keep working
+--    with branch_id NOT NULL on warehouses and product_stock).
+-- ============================================================
+CREATE OR REPLACE FUNCTION public._company_default_branch()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  INSERT INTO public.branches (company_id, name, is_default)
+  SELECT NEW.id, coalesce(NULLIF(btrim(NEW.name), ''), 'الفرع الرئيسي'), true
+   WHERE NOT EXISTS (SELECT 1 FROM public.branches b WHERE b.company_id = NEW.id AND b.is_default);
+  RETURN NEW;
+END;
+$$;
+-- Named company_00_ so it fires before company_main_warehouse (AFTER triggers run by name).
+DROP TRIGGER IF EXISTS company_00_default_branch ON public.companies;
+CREATE TRIGGER company_00_default_branch AFTER INSERT ON public.companies
+  FOR EACH ROW EXECUTE FUNCTION public._company_default_branch();
+
+-- A new warehouse is stamped with a branch of ITS OWN company, never the creator's active one.
+CREATE OR REPLACE FUNCTION public._warehouse_default_branch()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NEW.branch_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.branches x WHERE x.id = NEW.branch_id AND x.company_id = NEW.company_id) THEN
+    SELECT x.id INTO NEW.branch_id FROM public.branches x WHERE x.company_id = NEW.company_id ORDER BY x.is_default DESC, x.created_at, x.id LIMIT 1;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS warehouse_default_branch ON public.warehouses;
+CREATE TRIGGER warehouse_default_branch BEFORE INSERT ON public.warehouses
+  FOR EACH ROW EXECUTE FUNCTION public._warehouse_default_branch();
+
+-- A stock row sits in its warehouse's branch.
+CREATE OR REPLACE FUNCTION public._stock_row_branch()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  SELECT w.branch_id INTO NEW.branch_id FROM public.warehouses w WHERE w.id = NEW.warehouse_id;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS stock_row_branch ON public.product_stock;
+CREATE TRIGGER stock_row_branch BEFORE INSERT OR UPDATE OF warehouse_id ON public.product_stock
+  FOR EACH ROW EXECUTE FUNCTION public._stock_row_branch();
+
+-- 9) ensure_my_company() (20261208090000) used ON CONFLICT (owner_id) and ON CONFLICT (user_id).
+--    Phase 1 drops both unique constraints, so after it that function would fail for every account
+--    with no company yet. Same behaviour, written without them.
+CREATE OR REPLACE FUNCTION public.ensure_my_company()
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  uid uuid;
+  cid uuid;
+BEGIN
+  BEGIN
+    uid := auth.uid();
+  EXCEPTION WHEN OTHERS THEN
+    uid := NULL;
+  END;
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'no session' USING errcode = '42501';
+  END IF;
+
+  SELECT m.company_id INTO cid FROM public.company_members m WHERE m.user_id = uid ORDER BY m.created_at, m.company_id LIMIT 1;
+  IF cid IS NOT NULL THEN
+    RETURN cid;
+  END IF;
+
+  SELECT c.id INTO cid FROM public.companies c WHERE c.owner_id = uid ORDER BY c.created_at, c.id LIMIT 1;
+  IF cid IS NULL THEN
+    INSERT INTO public.companies (owner_id) VALUES (uid) RETURNING id INTO cid;
+  END IF;
+
+  INSERT INTO public.company_members (company_id, user_id, role)
+    SELECT cid, uid, 'owner'
+     WHERE NOT EXISTS (SELECT 1 FROM public.company_members m WHERE m.company_id = cid AND m.user_id = uid);
+  INSERT INTO public.company_join_codes (company_id) VALUES (cid) ON CONFLICT (company_id) DO NOTHING;
+  INSERT INTO public.app_settings (user_id, company_id)
+    SELECT uid, cid WHERE NOT EXISTS (SELECT 1 FROM public.app_settings s WHERE s.user_id = uid);
+
+  RETURN cid;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.ensure_my_company() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ensure_my_company() TO authenticated;

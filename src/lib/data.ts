@@ -2630,6 +2630,8 @@ export interface Membership {
   role: MemberRole;
   rep_code: string | null;
   display_name: string | null;
+  /** The branch a rep works in; null = the company's main branch. */
+  branch_id?: string | null;
 }
 
 export interface CompanyInfo {
@@ -2774,6 +2776,15 @@ export async function ensureJoinCodes(): Promise<{
 
 export async function setMemberRole(userId: string, role: MemberRole) {
   const { error } = await fromAny("company_members").update({ role }).eq("user_id", userId);
+  if (error) throw error;
+}
+
+/**
+ * Moves a rep to another branch (owner or manager). Only the member changes: every invoice and
+ * record keeps the branch it was made in, and his van stock goes with him.
+ */
+export async function assignMemberBranch(userId: string, branchId: string) {
+  const { error } = await supabase.rpc("assign_member_branch" as never, { p_user: userId, p_branch: branchId } as never);
   if (error) throw error;
 }
 

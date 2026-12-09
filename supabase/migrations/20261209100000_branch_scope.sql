@@ -71,18 +71,7 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.delete_branch(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_branch(uuid) TO authenticated;
 
--- 4) A stock row always sits in its warehouse's branch, and follows the warehouse if it moves.
-CREATE OR REPLACE FUNCTION public._stock_row_branch()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-BEGIN
-  SELECT w.branch_id INTO NEW.branch_id FROM public.warehouses w WHERE w.id = NEW.warehouse_id;
-  RETURN NEW;
-END;
-$$;
-DROP TRIGGER IF EXISTS stock_row_branch ON public.product_stock;
-CREATE TRIGGER stock_row_branch BEFORE INSERT OR UPDATE OF warehouse_id ON public.product_stock
-  FOR EACH ROW EXECUTE FUNCTION public._stock_row_branch();
-
+-- 4) A stock row follows its warehouse if the warehouse moves branch.
 CREATE OR REPLACE FUNCTION public._warehouse_branch_follow()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -117,54 +106,12 @@ DROP TRIGGER IF EXISTS warehouse_default_branch ON public.warehouses;
 CREATE TRIGGER warehouse_default_branch BEFORE INSERT ON public.warehouses
   FOR EACH ROW EXECUTE FUNCTION public._warehouse_default_branch();
 
--- Every new company gets its main branch the moment it exists (named "company_00_..." so it fires
--- before the main-warehouse trigger, which needs a branch to put the warehouse in).
-CREATE OR REPLACE FUNCTION public._company_default_branch()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-BEGIN
-  INSERT INTO public.branches (company_id, name, is_default)
-  SELECT NEW.id, coalesce(NULLIF(btrim(NEW.name), ''), 'الفرع الرئيسي'), true
-   WHERE NOT EXISTS (SELECT 1 FROM public.branches b WHERE b.company_id = NEW.id AND b.is_default);
-  RETURN NEW;
-END;
-$$;
-DROP TRIGGER IF EXISTS company_00_default_branch ON public.companies;
-CREATE TRIGGER company_00_default_branch AFTER INSERT ON public.companies
-  FOR EACH ROW EXECUTE FUNCTION public._company_default_branch();
-
--- create_company (phase 2) inserted the default branch itself after the company row; the trigger
--- now makes it, so the function reads it back instead.
-CREATE OR REPLACE FUNCTION public.create_company(p_name text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-  uid uuid := auth.uid();
-  v_name text := NULLIF(btrim(coalesce(p_name, '')), '');
-  cid uuid;
-  bid uuid;
-BEGIN
-  IF uid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
-  IF v_name IS NULL THEN RAISE EXCEPTION 'company needs a name'; END IF;
-
-  INSERT INTO public.companies (owner_id, name) VALUES (uid, v_name) RETURNING id INTO cid;
-  INSERT INTO public.company_members (company_id, user_id, role) VALUES (cid, uid, 'owner');
-  INSERT INTO public.company_join_codes (company_id) VALUES (cid) ON CONFLICT (company_id) DO NOTHING;
-  SELECT b.id INTO bid FROM public.branches b WHERE b.company_id = cid AND b.is_default;
-  INSERT INTO public.company_settings (company_id, store_name) VALUES (cid, v_name)
-    ON CONFLICT (company_id) DO NOTHING;
-  INSERT INTO public.user_scope (user_id, company_id, branch_id, updated_at)
-  VALUES (uid, cid, bid, now())
-  ON CONFLICT (user_id) DO UPDATE
-    SET company_id = excluded.company_id, branch_id = excluded.branch_id, updated_at = now();
-  RETURN jsonb_build_object('company_id', cid, 'branch_id', bid, 'name', v_name);
-END;
-$$;
-REVOKE EXECUTE ON FUNCTION public.create_company(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_company(text) TO authenticated;
-
 -- 5) Who may see a row of a branch: owners and managers every branch, a rep only his own.
+--    A row with no branch (none exist after phase 1, which fills them all) stays visible as before:
+--    this policy can hide a row only when it is stamped with a DIFFERENT branch.
 CREATE OR REPLACE FUNCTION public._branch_ok(p_company uuid, p_branch uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT public.is_company_admin(p_company) OR p_branch IS NOT DISTINCT FROM public.my_branch_id()
+  SELECT public.is_company_admin(p_company) OR p_branch IS NULL OR p_branch = public.my_branch_id()
 $$;
 REVOKE EXECUTE ON FUNCTION public._branch_ok(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._branch_ok(uuid, uuid) TO authenticated;
@@ -225,44 +172,3 @@ END;
 $$;
 REVOKE EXECUTE ON FUNCTION public.transfer_stock(uuid, uuid, uuid, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.transfer_stock(uuid, uuid, uuid, numeric) TO authenticated;
-
--- 7) ensure_my_company() (20261208090000) used ON CONFLICT (owner_id) and ON CONFLICT (user_id).
---    Phase 1 drops both unique constraints, so after it that function would fail for every account
---    with no company yet. Same behaviour, written without them.
-CREATE OR REPLACE FUNCTION public.ensure_my_company()
-RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE
-  uid uuid;
-  cid uuid;
-BEGIN
-  BEGIN
-    uid := auth.uid();
-  EXCEPTION WHEN OTHERS THEN
-    uid := NULL;
-  END;
-  IF uid IS NULL THEN
-    RAISE EXCEPTION 'no session' USING errcode = '42501';
-  END IF;
-
-  SELECT m.company_id INTO cid FROM public.company_members m WHERE m.user_id = uid ORDER BY m.created_at, m.company_id LIMIT 1;
-  IF cid IS NOT NULL THEN
-    RETURN cid;
-  END IF;
-
-  SELECT c.id INTO cid FROM public.companies c WHERE c.owner_id = uid ORDER BY c.created_at, c.id LIMIT 1;
-  IF cid IS NULL THEN
-    INSERT INTO public.companies (owner_id) VALUES (uid) RETURNING id INTO cid;
-  END IF;
-
-  INSERT INTO public.company_members (company_id, user_id, role)
-    SELECT cid, uid, 'owner'
-     WHERE NOT EXISTS (SELECT 1 FROM public.company_members m WHERE m.company_id = cid AND m.user_id = uid);
-  INSERT INTO public.company_join_codes (company_id) VALUES (cid) ON CONFLICT (company_id) DO NOTHING;
-  INSERT INTO public.app_settings (user_id, company_id)
-    SELECT uid, cid WHERE NOT EXISTS (SELECT 1 FROM public.app_settings s WHERE s.user_id = uid);
-
-  RETURN cid;
-END;
-$$;
-REVOKE EXECUTE ON FUNCTION public.ensure_my_company() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.ensure_my_company() TO authenticated;

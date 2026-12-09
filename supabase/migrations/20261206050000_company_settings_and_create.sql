@@ -80,17 +80,13 @@ BEGIN
   INSERT INTO public.companies (owner_id, name) VALUES (uid, v_name) RETURNING id INTO cid;
   INSERT INTO public.company_members (company_id, user_id, role) VALUES (cid, uid, 'owner');
   INSERT INTO public.company_join_codes (company_id) VALUES (cid) ON CONFLICT (company_id) DO NOTHING;
-  INSERT INTO public.branches (company_id, name, is_default) VALUES (cid, v_name, true) RETURNING id INTO bid;
+  SELECT b.id INTO bid FROM public.branches b WHERE b.company_id = cid AND b.is_default;
   INSERT INTO public.company_settings (company_id, store_name) VALUES (cid, v_name)
     ON CONFLICT (company_id) DO NOTHING;
-
-  -- The new company is where the device now works: creating it and staying in the old one would
-  -- look like nothing happened.
   INSERT INTO public.user_scope (user_id, company_id, branch_id, updated_at)
   VALUES (uid, cid, bid, now())
   ON CONFLICT (user_id) DO UPDATE
     SET company_id = excluded.company_id, branch_id = excluded.branch_id, updated_at = now();
-
   RETURN jsonb_build_object('company_id', cid, 'branch_id', bid, 'name', v_name);
 END;
 $$;
