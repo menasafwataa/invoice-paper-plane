@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
 import { round2 } from "./format";
@@ -727,5 +727,50 @@ describe("the age buckets and the balance are one number", () => {
     const aging = agingBuckets(party.id, party.opening_balance, invs, payments, "customer", new Date(2026, 11, 9));
     expect(aging.owed).toBe(round2(Math.max(balance, 0)));
     expect(aging.d0_30 + aging.d31_60 + aging.d61_90 + aging.over90).toBe(aging.owed);
+  });
+});
+
+describe("voucher direction", () => {
+  const voucher = (over: Partial<Payment>): Payment => ({
+    id: "p",
+    party_type: "customer",
+    party_id: "c1",
+    party_name: null,
+    amount: 300,
+    notes: null,
+    created_at: "2026-12-02T10:00:00Z",
+    ...over,
+  });
+
+  it("keeps the number every voucher that already existed always had", () => {
+    // Nothing on his phone carries a direction yet. Their effect has to be exactly the old
+    // subtraction, for both party types, or a balance moves without anyone recording anything.
+    expect(voucherEffect("customer", undefined, 300)).toBe(-300);
+    expect(voucherEffect("supplier", undefined, 300)).toBe(-300);
+    expect(voucherEffect("customer", null, 300)).toBe(-300);
+    // The old app wrote a negative amount when money went out on a customer account.
+    expect(voucherEffect("customer", undefined, -250)).toBe(250);
+  });
+
+  it("adds a refund to the balance instead of taking from it", () => {
+    const invoices = [inv({ invoice_type: "credit_sale", total: 1000, paid_amount: 0 })];
+    expect(partyBalance("c1", 0, invoices, [voucher({ direction: "in", amount: 300 })], "customer")).toBe(700);
+    expect(partyBalance("c1", 0, invoices, [voucher({ direction: "out", amount: 300 })], "customer")).toBe(1300);
+  });
+
+  it("adds a refund from a supplier to what we owe, the mirror of paying him", () => {
+    const invoices = [inv({ invoice_type: "purchase", party_id: "s1", total: 1000, paid_amount: 0 })];
+    expect(partyBalance("s1", 0, invoices, [voucher({ party_type: "supplier", party_id: "s1", direction: "out", amount: 300 })], "supplier")).toBe(700);
+    expect(partyBalance("s1", 0, invoices, [voucher({ party_type: "supplier", party_id: "s1", direction: "in", amount: 300 })], "supplier")).toBe(1300);
+  });
+
+  it("puts a refund on the raising side of the statement and closes on the party balance", () => {
+    const invoices = [inv({ id: "i1", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: "2026-12-01T10:00:00Z" })];
+    const payments = [voucher({ id: "p1", direction: "out", amount: 200 })];
+    const rows = statementRows("c1", 0, invoices, payments, "customer");
+    const refund = rows.find((r) => r.paymentId === "p1");
+    expect(refund?.debit).toBe(200);
+    expect(refund?.credit).toBe(0);
+    expect(rows[rows.length - 1]?.balance).toBe(partyBalance("c1", 0, invoices, payments, "customer"));
   });
 });
