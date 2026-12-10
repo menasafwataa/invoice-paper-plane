@@ -18,11 +18,20 @@ line "build: <iso time>" in the notes is what the app compares its own build tim
 
 Nothing here is silent: a missing token, a missing release or a refused upload exits non-zero with
 a ::error:: line, so a run that cannot publish says so instead of looking green.
+
+One thing is checked before any of that, and it is the reason this guard exists: the certificate
+inside the APK. Android refuses to install an APK over a copy signed with a different key, so a
+build signed with a second key is not an update, it is an error message on the customer's phone.
+The download page carried two identities for a week (vc6-vc9 with the release key, vc10-vc14 with
+the pinned key) and the man using the app got the uninstall dialog. Nothing publishes from here
+unless the certificate is the pinned one; a build with any other key, or one whose certificate
+cannot be read, stops before the old asset is deleted.
 """
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -30,6 +39,10 @@ import urllib.request
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 STAMP_FILE = "build-stamp.txt"
 APK = "android/app/build/outputs/apk/debug/app-debug.apk"
+# The certificate every build must carry. android-apk/build.sh already refuses to finish a build
+# with another one; this is the same pin on the way out, because the build is not the only way an
+# APK reaches this script.
+EXPECTED_CERT_SHA256 = "14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
 
 
 def fail(message):
@@ -76,6 +89,45 @@ def upload_asset(url, token, path):
         return e.code, {"error": e.read().decode(errors="replace")[:400]}
 
 
+def apk_certificate(path):
+    """The SHA-256 fingerprint of the certificate the APK carries, or None when it cannot be read.
+
+    Read out of the file itself, never from a config: the bytes are the only thing Android looks at.
+    keytool ships with the JDK the build already used, so this needs nothing else installed.
+    """
+    java_home = os.environ.get("JAVA_HOME", "")
+    keytool = os.path.join(java_home, "bin", "keytool") if java_home else "keytool"
+    try:
+        out = subprocess.run(
+            [keytool, "-printcert", "-jarfile", path],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in (out.stdout + out.stderr).splitlines():
+        if "SHA256:" in line:
+            return line.split("SHA256:", 1)[1].strip()
+    return None
+
+
+def guard_certificate(path):
+    found = apk_certificate(path)
+    if found is None:
+        fail(
+            f"the signing certificate cannot be read out of {path}. An unreadable certificate is not "
+            "a pass: nothing was published."
+        )
+    if found.upper() != EXPECTED_CERT_SHA256:
+        fail(
+            f"{path} is signed with {found}, not the pinned {EXPECTED_CERT_SHA256}. Android refuses to "
+            "install it over the copy already on the phone, so publishing it would hand out a build "
+            "that cannot be installed. Nothing was published."
+        )
+    print(f"signing certificate is the pin: {found}")
+
+
 def read_stamp():
     if not os.path.exists(STAMP_FILE):
         fail(f"{STAMP_FILE} is missing: the build did not record which build this APK is")
@@ -116,6 +168,8 @@ def main():
         fail(f"{APK} is missing: there is nothing to publish")
     size = os.path.getsize(APK)
     print(f"publishing {APK} ({size} bytes), build {built} {commit} -> {args.repo} {args.tag}")
+    # Before the release is touched at all: a refused build must leave the old asset in place.
+    guard_certificate(APK)
 
     status, release = call("GET", f"{API}/repos/{args.repo}/releases/tags/{args.tag}", token)
     if status == 404 and args.create:
