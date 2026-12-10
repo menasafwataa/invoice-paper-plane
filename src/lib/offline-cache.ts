@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
-import { NeedsConnectionError, NETWORK_WAIT_MS, withDeadlineAbort } from "./offline-errors";
+import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
 
@@ -211,7 +211,36 @@ async function readRaw(userId: string): Promise<string | null> {
     return text;
   }
 }
-const writeRaw = (userId: string, text: string) => writeRawKey(userKey(userId), text);
+/**
+ * A small stamp beside the copy that changes every time the copy is written.
+ *
+ * The copy itself is megabytes; asking "is what I parsed still what is on the device?" by reading
+ * it again costs more than the lists themselves. The stamp is a few bytes and is shared by every
+ * tab, so a write from another tab is noticed too.
+ */
+const REV_KEY = (userId: string) => `${VERSION}:rev:${userId}`;
+
+async function readRev(userId: string): Promise<string | null> {
+  try {
+    return await readRawKey(REV_KEY(userId));
+  } catch {
+    return null;
+  }
+}
+
+async function bumpRev(userId: string): Promise<void> {
+  await writeRawKey(REV_KEY(userId), `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`);
+}
+
+/**
+ * Writes the copy and moves its stamp. `snap` is the parsed copy that was just written: keeping it
+ * means the next screen reads it from memory instead of parsing the same megabytes again.
+ */
+async function writeRaw(userId: string, text: string, snap?: OfflineSnapshot): Promise<void> {
+  await writeRawKey(userKey(userId), text);
+  await bumpRev(userId);
+  snapshotCache = snap ? { uid: userId, marker: await storageMarker(userId), snap } : null;
+}
 
 async function lastUser(): Promise<string | null> {
   const db = await openDb();
@@ -257,9 +286,43 @@ async function setLastUser(userId: string): Promise<void> {
   }
 }
 
+/**
+ * What identifies the copy on the device right now, and how to know it cheaply.
+ *
+ * A copy kept in localStorage is read in one cheap call, so its own size identifies it. The big
+ * IndexedDB copy is never read just to check it: the stamp beside it is a few bytes.
+ */
+async function storageMarker(userId: string): Promise<string> {
+  try {
+    const text = localStore()?.getItem(userKey(userId));
+    if (text != null) return `l:${text.length}`;
+  } catch {
+    /* storage disabled */
+  }
+  return `r:${(await readRev(userId)) ?? ""}`;
+}
+
+/**
+ * The copy on the device, parsed once per session instead of once per list.
+ *
+ * Every screen asks for its lists when it opens, and every answer used to parse the whole copy -
+ * 5.7 MB of JSON on his account - so one move between screens parsed it twenty times and blocked
+ * the main thread for hundreds of milliseconds on a phone. The parsed copy is kept until the copy
+ * is written again, and the lists it hands out keep their identity, so a screen that only re-reads
+ * what the device already had does no work at all.
+ */
+let snapshotCache: { uid: string; marker: string; snap: OfflineSnapshot } | null = null;
+
 async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (!userId) return {};
-  return parseSnapshot(await readRaw(userId));
+  const marker = await storageMarker(userId);
+  if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
+    return snapshotCache.snap;
+  }
+  const snap = parseSnapshot(await readRaw(userId));
+  // The marker is taken after the read: reading can migrate an older copy into place.
+  snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+  return snap;
 }
 
 /* ---- public API ---- */
@@ -268,14 +331,9 @@ async function read(userId: string | null): Promise<OfflineSnapshot> {
 export const offlineStorageKey = (userId: string) => userKey(userId);
 export const offlineLastUserStorageKey = () => LAST_KEY;
 
-/** The snapshot this session last read or wrote, so a flush can merge instead of rebuilding it. */
-let mirrorCache: { userId: string; snap: OfflineSnapshot } | null = null;
-
+/** The copy to merge into, so a flush merges instead of rebuilding it. */
 async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
-  if (mirrorCache && mirrorCache.userId === userId) return { ...mirrorCache.snap };
-  const snap = await read(userId);
-  mirrorCache = { userId, snap };
-  return { ...snap };
+  return { ...(await read(userId)) };
 }
 
 /**
@@ -356,7 +414,6 @@ export async function hydrateOfflineCache(
 
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
   const snap = await read(userId);
-  mirrorCache = { userId, snap };
   for (const [key, entry] of Object.entries(snap)) {
     if (!entry) continue;
     // A list keyed with a parameter is restored under the key the screen asks for, not the name
@@ -382,8 +439,7 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
       snap[key] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) };
   }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
-  mirrorCache = { userId, snap };
-  await writeRaw(userId, serializeSnapshot(snap));
+  await writeRaw(userId, serializeSnapshot(snap), snap);
 }
 
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
@@ -498,9 +554,26 @@ export async function writeLinesMirror(
   parsedLines = { uid: userId, savedAt: snap.savedAt, mirror: snap };
 }
 
-/** Invoice list without its lines (the lines are cached per invoice when opened). */
+/**
+ * Invoice list without its lines (the lines are cached per invoice when opened).
+ *
+ * The result is kept per source list: a flush that finds the same list unchanged gets the same
+ * array back, so it can tell there is nothing to write. Building a fresh one every time made every
+ * navigation look like a change and rewrite the whole multi-megabyte copy.
+ */
+const slimmedLists = new WeakMap<Invoice[], Invoice[]>();
+const alreadySlim = new WeakSet<Invoice[]>();
+
 function slimInvoices(rows: Invoice[]): Invoice[] {
-  return rows.map((inv) => ({ ...inv, invoice_items: undefined }) as unknown as Invoice);
+  // A list that came back from the device is already slim: slimming it again would hand back a new
+  // array every time, and an unchanged list would look like a change to the flush.
+  if (alreadySlim.has(rows)) return rows;
+  const kept = slimmedLists.get(rows);
+  if (kept) return kept;
+  const out = rows.map((inv) => ({ ...inv, invoice_items: undefined }) as unknown as Invoice);
+  slimmedLists.set(rows, out);
+  alreadySlim.add(out);
+  return out;
 }
 
 /** Mirrors tracked query results to the device as they change (debounced). Returns unsubscribe. */
@@ -513,6 +586,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
+      let changed = false;
       for (const q of qc.getQueryCache().getAll()) {
         const k = q.queryKey;
         if (!Array.isArray(k) || k.length === 0) continue;
@@ -537,11 +611,13 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
           base === "invoices" && Array.isArray(q.state.data)
             ? slimInvoices(q.state.data as Invoice[])
             : q.state.data;
-        snap[name] = {
-          data,
-          savedAt: served ?? (q.state.dataUpdatedAt || Date.now()),
-          queryKey: k.map((part) => String(part)),
-        };
+        const savedAt = served ?? (q.state.dataUpdatedAt || Date.now());
+        const previous = snap[name];
+        // A screen that only re-read what the device already had writes nothing. Rewriting the
+        // whole copy after every visit is what made moving between screens heavy.
+        if (previous && previous.data === data && previous.savedAt === savedAt) continue;
+        snap[name] = { data, savedAt, queryKey: k.map((part) => String(part)) };
+        changed = true;
       }
       // Lines of invoices that were opened (their detail query is ["invoice", id]).
       for (const q of qc.getQueryCache().getAll()) {
@@ -554,11 +630,19 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
           q.state.status === "success" &&
           q.state.data
         ) {
-          snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt: q.state.dataUpdatedAt || Date.now() };
+          const savedAt = q.state.dataUpdatedAt || Date.now();
+          const previous = snap[`invoice:${k[1]}`];
+          if (previous && previous.data === q.state.data && previous.savedAt === savedAt) continue;
+          snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt };
+          changed = true;
         }
       }
-      mirrorCache = { userId, snap };
-      await writeRaw(userId, serializeSnapshot(snap));
+      // Nothing new on the device: the copy it has is already what the screens are showing.
+      if (!changed) {
+        await setLastUser(userId);
+        return;
+      }
+      await writeRaw(userId, serializeSnapshot(snap), snap);
       await setLastUser(userId);
     })();
   };
@@ -586,12 +670,28 @@ export function clearOfflineMirror(userId: string): void {
     localStorage.removeItem(offlineStorageKey(userId));
     localStorage.removeItem(LINES_KEY(userId));
     localStorage.removeItem(LAST_LIVE_KEY);
+    localStorage.removeItem(REV_KEY(userId));
   } catch {
     // Storage disabled: nothing was saved in the first place.
   }
-  mirrorCache = null;
+  snapshotCache = null;
   parsedLines = null;
   lastLiveAt = 0;
+}
+
+/**
+ * Forgets everything this session remembered about the copy: the parsed copy, which lists came
+ * from the device, which have nothing saved, and whether the link was down. For tests only - the
+ * app wants all of it to survive between screens, which is the point of the whole file.
+ */
+export function resetOfflineCacheForTests(): void {
+  snapshotCache = null;
+  servedCopies.clear();
+  servedCopiesList = null;
+  notLoaded.clear();
+  linkDownUntil = 0;
+  linkDownListeners.clear();
+  liveAttempts.clear();
 }
 
 export function isOfflineNow(): boolean {
@@ -786,6 +886,84 @@ async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number 
 const liveAttempts = new Map<string, AbortController>();
 
 /**
+ * Whether the link itself is down, as opposed to the phone believing it is online.
+ *
+ * A phone on Wi-Fi with no internet, or on a dead route, says it is online and then no request ever
+ * answers. Every screen sat on its whole deadline before showing the device copy - 4 seconds for a
+ * list, 15 for a figure - and the next screen paid the same price again. One failure is enough to
+ * know: the other reads on that screen stop waiting at once and answer from the device, and the
+ * next live attempt happens a few seconds later instead of on every screen.
+ */
+const LINK_DOWN_MS = 20_000;
+
+/**
+ * How long a read may take while the link is known to be down.
+ *
+ * Not zero: the server may have come back, and a screen that never asks would keep showing an old
+ * copy with no way to find out. Not the full deadline either: that is the four seconds (fifteen for
+ * a figure) every screen was paying on a link that was not carrying anything.
+ */
+const LINK_RETRY_WAIT_MS = 900;
+
+let linkDownUntil = 0;
+
+function linkIsDown(): boolean {
+  return Date.now() < linkDownUntil;
+}
+
+/** Stops the other reads waiting on the same dead link: they answer from the device now. */
+function linkDown(except?: AbortController): void {
+  linkDownUntil = Date.now() + LINK_DOWN_MS;
+  for (const fire of [...linkDownListeners]) fire();
+  for (const [key, controller] of [...liveAttempts]) {
+    if (controller === except) continue;
+    liveAttempts.delete(key);
+    try {
+      controller.abort();
+    } catch {
+      /* the request already finished */
+    }
+  }
+}
+
+/** The link answered: it is not down any more. */
+function linkUp(): void {
+  linkDownUntil = 0;
+}
+
+/**
+ * Something to wait on that fires the moment the link is proven down.
+ *
+ * Aborting the request only stops the waiting when the request listens for the abort: a database
+ * function called through the client never sees that signal, so a figure read sat on its own
+ * fifteen-second deadline while the lists beside it had already given up at four. This ends the
+ * waiting whatever the request does with the signal.
+ */
+const linkDownListeners = new Set<() => void>();
+
+function linkDownSignal(): { promise: Promise<null>; stop: () => void } {
+  let fire: (() => void) | null = null;
+  const promise = new Promise<null>((resolve) => {
+    fire = () => {
+      if (fire) linkDownListeners.delete(fire);
+      resolve(null);
+    };
+    linkDownListeners.add(fire);
+  });
+  return {
+    promise,
+    stop: () => {
+      if (fire) linkDownListeners.delete(fire);
+    },
+  };
+}
+
+if (typeof window !== "undefined") {
+  // A phone that comes back onto a network should try the server again straight away.
+  window.addEventListener("online", () => linkUp());
+}
+
+/**
  * Runs fn; when the network cannot answer, falls back to the mirrored value for key and marks it
  * as a copy, so the screens can say the figures are old instead of showing them as live.
  *
@@ -824,8 +1002,19 @@ export async function withOfflineFallback<T>(
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
     // read gets a deadline and the saved copy answers when it passes. The request is cancelled as
     // it is abandoned: nobody is waiting for those pages any more.
-    const live = await withDeadlineAbort(fn, waitMs, controller);
+    const down = linkDownSignal();
+    // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
+    // deadline to find out the same thing.
+    const deadline = linkIsDown() ? Math.min(waitMs, LINK_RETRY_WAIT_MS) : waitMs;
+    let live: T | null;
+    try {
+      live = await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise]);
+    } finally {
+      down.stop();
+    }
     if (live === null) {
+      // The deadline passed with nothing back: the link is down, not just this list.
+      linkDown(controller);
       const copy = await saved();
       if (copy !== undefined) return copy;
       if (empty !== undefined) {
@@ -834,11 +1023,15 @@ export async function withOfflineFallback<T>(
       }
       throw new NeedsConnectionError();
     }
+    linkUp();
     clearServed(key);
     clearNotLoaded(key);
     markLive();
     return live;
   } catch (e) {
+    // A request that never reached the server (or was cancelled by the link going down) says the
+    // link is down. A refusal by the server carries a code and says nothing about the link.
+    if (isNetworkFailure(e)) linkDown(controller);
     // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
     // blank screen or a number that looks live. Only a key with nothing saved still throws.
     const copy = await saved();
