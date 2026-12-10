@@ -3,6 +3,12 @@ import { t } from "./i18n";
 export type InvoiceType =
   "cash_sale" | "credit_sale" | "purchase" | "sale_return" | "purchase_return";
 export type PartyType = "customer" | "supplier";
+
+/**
+ * Which way a voucher moved the money. In = we received it (a customer paying us, a supplier
+ * paying us back). Out = we paid it (a customer getting money back, a supplier being paid).
+ */
+export type PaymentDirection = "in" | "out";
 export type PartyKind = "customers" | "suppliers";
 
 export interface Product {
@@ -251,6 +257,12 @@ export interface Payment {
   party_id: string | null;
   party_name: string | null;
   amount: number;
+  /**
+   * Which way the money moved. Absent on rows written before vouchers had a direction, and on
+   * rows an older APK still writes: those mean the party's normal direction, which is what the
+   * database filled in for every row that already existed.
+   */
+  direction?: PaymentDirection;
   notes: string | null;
   created_at: string;
   /** How the money arrived (نقدي / تحويل بنكي / محفظة إلكترونية / شيك); older rows have none. */

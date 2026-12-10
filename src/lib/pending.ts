@@ -15,8 +15,8 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import type { PartyBalances } from "./accounting";
-import type { Expense, Invoice, Order, Payment, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
+import { voucherEffect, type PartyBalances } from "./accounting";
+import type { Expense, Invoice, Order, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -532,17 +532,26 @@ export function usePartyBalanceMap(): PartyBalances {
       } else if (w.op === "payment_update") {
         const old = paymentById.get(w.args.id);
         if (!old) continue;
-        const next = Number((w.args.patch as { amount?: number }).amount ?? old.amount) || 0;
-        add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, (Number(old.amount) || 0) - next);
+        const patch = w.args.patch as { amount?: number; direction?: PaymentDirection };
+        const next = Number(patch.amount ?? old.amount) || 0;
+        const side = old.party_type === "supplier" ? "supplier" : "customer";
+        // The balance carries the voucher's signed effect, so a corrected direction moves it too:
+        // the old effect comes out and the new one goes in.
+        add(
+          side,
+          old.party_id,
+          voucherEffect(old.party_type, patch.direction ?? old.direction, next) -
+            voucherEffect(old.party_type, old.direction, old.amount),
+        );
       } else if (w.op === "payment_delete") {
         const old = paymentById.get(w.args.id);
-        if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, Number(old.amount) || 0);
+        if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
       }
     }
     // A voucher written on the device lowers the balance the same way it will once it is sent.
     for (const pay of pendingAsPayments(writes)) {
       if (!pay.party_id) continue;
-      add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, -Number(pay.amount));
+      add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
     }
     return { map, withOpening: server.withOpening };
   }, [server, serverInvoices, serverPayments, queue, writes]);

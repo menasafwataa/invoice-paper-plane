@@ -10,8 +10,8 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, S
 import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
-import type { Payment } from "@/lib/types";
-import { statementInRange, statementRows } from "@/lib/accounting";
+import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
+import { directionOf, normalDirection, statementInRange, statementRows } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
@@ -35,6 +35,23 @@ import { PAY_METHODS } from "@/lib/pay-methods";
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
 const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
+
+/**
+ * The two ways a voucher can move money, in the words he already uses on his old program: on a
+ * customer a تحصيل lowers what he owes and an إضافة مبلغ raises it; on a supplier it is the
+ * mirror, money out to him or money back from him.
+ */
+function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
+  return partyType === "customer"
+    ? [
+        { dir: "in", label: "تحصيل من العميل" },
+        { dir: "out", label: "إضافة مبلغ على العميل" },
+      ]
+    : [
+        { dir: "out", label: "صرف للمورد" },
+        { dir: "in", label: "تحصيل من المورد" },
+      ];
+}
 
 export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   head: () => ({
@@ -83,6 +100,11 @@ function Statement() {
   const qc = useQueryClient();
   const { pay: openPay } = Route.useSearch();
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
+  /**
+   * Which way this voucher moves the money. It starts on the party's normal direction, the only one
+   * this screen offered before, and the dialog lets him flip it.
+   */
+  const [dir, setDir] = useState<PaymentDirection>(isSupplier ? "out" : "in");
   // One collection can arrive in more than one way. Each part is a row with its own method, and all
   // the parts of one voucher share a group_id, so the voucher stays one document.
   const [parts, setParts] = useState<Array<{ id?: string; amount: number; method: string; reference: string }>>([
@@ -203,6 +225,7 @@ function Statement() {
 
   const startEdit = (p: Payment) => {
     setEditing(p);
+    setDir(directionOf(p));
     // Editing a split voucher edits all of its parts, never one of them behind the others' back.
     setParts(
       voucherParts(p).map((x) => ({
@@ -220,6 +243,7 @@ function Statement() {
   const closeDialog = () => {
     setPayOpen(false);
     setEditing(null);
+    setDir(normalDirection(partyType));
     setParts([{ amount: 0, method: "نقدي", reference: "" }]);
     setNote("");
   };
@@ -288,7 +312,7 @@ function Statement() {
       for (const part of filled) {
         const reference = needsReference(part.method) ? part.reference.trim() || null : null;
         if (part.id) {
-          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, notes: note.trim() || null, method: part.method, reference };
+          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, direction: dir, notes: note.trim() || null, method: part.method, reference };
           if (moved) patch.created_at = moved;
           // The first part also carries the group, so a plain voucher that gained a second method
           // becomes a voucher with parts instead of a second loose row.
@@ -300,6 +324,7 @@ function Statement() {
             party_id: party.id,
             party_name: party.name,
             amount: part.amount,
+            direction: dir,
             notes: note.trim() || null,
             method: part.method,
             reference,
@@ -336,6 +361,7 @@ function Statement() {
           party_id: party.id,
           party_name: party.name,
           amount: part.amount,
+          direction: dir,
           notes: note.trim() || null,
           method: part.method,
           reference: needsReference(part.method) ? part.reference.trim() || null : null,
@@ -477,8 +503,22 @@ function Statement() {
       />
       <Dialog open={payOpen} onOpenChange={(o) => (o ? setPayOpen(true) : closeDialog())}>
         <DialogContent className="max-w-sm">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : isSupplier ? t("سند صرف للمورد") : t("سند قبض من العميل")}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : dir === "in" ? (isSupplier ? t("سند قبض من المورد") : t("سند قبض من العميل")) : isSupplier ? t("سند صرف للمورد") : t("سند دفع للعميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary/40 p-1">
+              {voucherChoices(partyType).map((choice) => (
+                <button
+                  key={choice.dir}
+                  type="button"
+                  onClick={() => setDir(choice.dir)}
+                  className={`rounded-lg px-2 py-2 text-[11px] font-bold leading-tight ${
+                    dir === choice.dir ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
+                  }`}
+                >
+                  {t(choice.label)}
+                </button>
+              ))}
+            </div>
             {parts.map((part, i) => (
               <div key={i} className="space-y-1.5 rounded-xl border border-border p-2">
                 <div className="flex items-center justify-between">

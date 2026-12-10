@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
-import { dayStart, voucherBalanceAfter } from "@/lib/accounting";
+import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -148,7 +148,9 @@ function PaymentsPage() {
   }, [payments, win?.from, win?.to]);
   const list = useMemo(() => {
     const rows = periodRows.filter((p) => {
-      if (side !== "all" && p.party_type !== (side === "in" ? "customer" : "supplier")) return false;
+      // In and out are the direction the money moved, not the party type: a refund to a customer
+      // is money out, and it belongs on that side of the screen.
+      if (side !== "all" && directionOf(p) !== side) return false;
       if (!s) return true;
       return [p.party_name, p.method, p.reference, p.notes, String(p.amount), formatMoney(Number(p.amount)), formatDateTime(p.created_at)]
         .join(" ")
@@ -172,10 +174,10 @@ function PaymentsPage() {
   const paperVouchers = useMemo(() => groupVouchers(periodRows), [periodRows]);
   const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
 
-  const inTotal = round2(periodRows.filter((p) => p.party_type === "customer").reduce((sum, p) => sum + Number(p.amount), 0));
-  const outTotal = round2(periodRows.filter((p) => p.party_type === "supplier").reduce((sum, p) => sum + Number(p.amount), 0));
+  const inTotal = round2(periodRows.filter((p) => directionOf(p) === "in").reduce((sum, p) => sum + Number(p.amount), 0));
+  const outTotal = round2(periodRows.filter((p) => directionOf(p) === "out").reduce((sum, p) => sum + Number(p.amount), 0));
 
-  const typeLabel = (p: Payment) => (p.party_type === "customer" ? t("سند قبض") : t("سند صرف"));
+  const typeLabel = (p: Payment) => (directionOf(p) === "in" ? t("سند قبض") : t("سند صرف"));
 
   // The account figures on a voucher are that party's own rows, exactly the ones the statement
   // screen reads: the company-wide list on the device can be empty or half-downloaded, and a

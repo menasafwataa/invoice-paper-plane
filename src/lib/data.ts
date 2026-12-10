@@ -1945,7 +1945,7 @@ export async function updatePayment(
   id: string,
   // group_id is here so a plain voucher that gains a second method becomes one split voucher,
   // instead of a second loose row that looks like another receipt.
-  patch: Partial<Pick<Payment, "amount" | "notes" | "created_at" | "method" | "reference" | "group_id">>,
+  patch: Partial<Pick<Payment, "amount" | "direction" | "notes" | "created_at" | "method" | "reference" | "group_id">>,
 ) {
   // select("id") so a voucher the database refused (no permission) is not reported as saved.
   const { data, error } = await fromAny("payments").update(patch).eq("id", id).select("id");
