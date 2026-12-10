@@ -89,6 +89,7 @@ import {
   collectibleOnEdit,
   excessPaidOnEdit,
   formIsDirty,
+  paidAfterTotalChange,
   paidAmountOnSave,
   storedKindOf,
   type PayKind,
@@ -711,6 +712,22 @@ function NewInvoice() {
       reference: p.reference ?? "",
     })),
   );
+  /**
+   * A figure typed for a bigger invoice does not stay above the total when the total itself moves.
+   * Removing a line or entering a discount used to leave the old number in the box, and the save
+   * turned the difference into a receipt on the customer's account for money no one handed over.
+   * The box follows the total down and says so, so nothing moves behind his back.
+   */
+  const totalSeen = useRef(total);
+  useEffect(() => {
+    if (totalSeen.current === total) return;
+    totalSeen.current = total;
+    const held = paidAfterTotalChange(paid, total);
+    if (held === null) return;
+    setPaid(held);
+    if (paidSplit.length) setPaidSplit([]);
+    toast(t("الإجمالي اتغيّر — المدفوع بقى {a}", { a: formatMoney(held) }));
+  }, [total, paid, paidSplit.length, t]);
 
   /**
    * Leaving with unsaved work.
@@ -1736,6 +1753,18 @@ function NewInvoice() {
     if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
       return;
+    }
+    // The part of the paid figure above the invoice is not part of the sale: it is a receipt on the
+    // party's account. It is written only when he says yes here, by name and amount — a warning line
+    // further up the screen that he can scroll past is not consent to move money onto an account.
+    if (extraPaid > 0) {
+      const ok = window.confirm(
+        t("الزيادة {a} عن إجمالي الفاتورة هتتسجل سند قبض على حساب {name}. تأكد؟", {
+          a: formatMoney(extraPaid),
+          name: name || t("الطرف"),
+        }),
+      );
+      if (!ok) return;
     }
     if (items.some((it) => !(it.qty > 0))) {
       toast.error(t("الكمية يجب أن تكون أكبر من صفر"));

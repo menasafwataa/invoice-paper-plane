@@ -35,6 +35,22 @@ export function storedKindOf(
 }
 
 /**
+ * The paid figure once the invoice total has moved under it. Null means there is nothing to change.
+ *
+ * A figure typed for a bigger invoice used to stay in the box after a line was removed or a discount
+ * was entered, and the difference was saved as a payment on the party's account: a receipt for money
+ * no one handed over. The box is held to the total whenever the total itself changes. A total of zero
+ * is the screen still filling itself in, not a real invoice, and nothing is held there.
+ */
+export function paidAfterTotalChange(paid: number, total: number): number | null {
+  const typed = Math.max(Number(paid) || 0, 0);
+  const all = Math.max(Number(total) || 0, 0);
+  if (!(all > 0)) return null;
+  if (typed <= all + 0.004) return null;
+  return Math.round(all * 100) / 100;
+}
+
+/**
  * What he paid over the invoice itself. A figure above the total is not a bigger invoice: the
  * invoice stays paid up to its total, and the rest is a payment on the party's account with its own
  * voucher. Before this the excess was quietly dropped and the money left his books.
@@ -76,10 +92,25 @@ export function paidAmountOnSave(input: {
   }
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
+    const all = Math.max(Number(input.total) || 0, 0);
     if (input.kind && stored && input.kind !== stored) {
-      return paidForKind(input.kind, input.total ?? 0);
+      // A نقدي sale switched to آجل keeps what was received. The database keys the paid amount on
+      // the type the invoice already had (`v_old.invoice_type = 'cash_sale' → paid = v_total`), so
+      // sending 0 here only made the screen disagree with the server by the whole invoice until the
+      // next refresh. A purchase has one stored type and reads its kind from what was paid, so there
+      // the switch still follows the choice.
+      if (input.kind === "credit" && input.editing.invoice_type === "cash_sale") {
+        return Math.round(all * 100) / 100;
+      }
+      return paidForKind(input.kind, all);
     }
-    return Math.max(Number(input.editing.paid_amount) || 0, 0);
+    const paid = Math.max(Number(input.editing.paid_amount) || 0, 0);
+    // The invoice's own paid figure is never above its own total. An edit that lowered the total
+    // under it used to leave paid > total, and the balance reads that as money the party is owed —
+    // a credit nobody gave. The excess is a voucher on the account, never a bigger paid amount.
+    // A caller with no total in hand (the paper preview) keeps the figure it was given.
+    if (!Number.isFinite(Number(input.total))) return paid;
+    return Math.round(Math.min(paid, all) * 100) / 100;
   }
   return Math.max(Number(input.paidNow) || 0, 0);
 }

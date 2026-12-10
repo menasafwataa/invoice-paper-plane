@@ -5,6 +5,7 @@ import {
   collectibleOnEdit,
   excessPaidOnEdit,
   formIsDirty,
+  paidAfterTotalChange,
   paidAmountOnSave,
   paidForKind,
   storedKindOf,
@@ -127,7 +128,10 @@ describe("paidForKind", () => {
 });
 
 describe("paidAmountOnSave when نقدي/آجل changed", () => {
-  it("stops a نقدي invoice being paid when it becomes آجل", () => {
+  it("keeps a نقدي invoice paid when it becomes آجل, the way the server does", () => {
+    // The database keys the paid amount on the stored type (`v_old.invoice_type = 'cash_sale' →
+    // paid = v_total`), so sending 0 only made the screen say «مدفوع 0» until the next refresh while
+    // the server kept the invoice paid in full. The screen now sends what the server will keep.
     expect(
       paidAmountOnSave({
         isReturn: false,
@@ -136,7 +140,7 @@ describe("paidAmountOnSave when نقدي/آجل changed", () => {
         kind: "credit",
         total: 800,
       }),
-    ).toBe(0);
+    ).toBe(800);
   });
 
   it("pays a credit sale in full when it becomes نقدي", () => {
@@ -190,6 +194,46 @@ describe("paidAmountOnSave when نقدي/آجل changed", () => {
         total: 800,
       }),
     ).toBe(0);
+  });
+});
+
+describe("paidAmountOnSave holds paid to the invoice total", () => {
+  it("brings a paid amount down when an edit lowers the total under it", () => {
+    // The edit that took 1,593 down to 1,413 left paid at 1,593, and the balance read the 180 as a
+    // credit the customer never had.
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "credit_sale", paid_amount: 1593 },
+        paidNow: 1413,
+        kind: "credit",
+        total: 1413,
+      }),
+    ).toBe(1413);
+  });
+
+  it("leaves the figure alone when the caller has no total (paper preview)", () => {
+    expect(
+      paidAmountOnSave({ isReturn: false, editing: { paid_amount: 1593 }, paidNow: 0 }),
+    ).toBe(1593);
+  });
+});
+
+describe("paidAfterTotalChange", () => {
+  it("holds a figure that is now above the total", () => {
+    expect(paidAfterTotalChange(1593, 1413)).toBe(1413);
+    expect(paidAfterTotalChange(1590, 1587)).toBe(1587);
+  });
+
+  it("says nothing when the figure fits", () => {
+    expect(paidAfterTotalChange(1413, 1413)).toBeNull();
+    expect(paidAfterTotalChange(1000, 1413)).toBeNull();
+    expect(paidAfterTotalChange(0, 0)).toBeNull();
+  });
+
+  it("does not act while the screen is still filling itself in", () => {
+    // Items arrive after the first draw; a total of zero is not an invoice with nothing on it.
+    expect(paidAfterTotalChange(1590, 0)).toBeNull();
   });
 });
 
