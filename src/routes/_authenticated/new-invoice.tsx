@@ -82,12 +82,13 @@ import {
   priceVsCost,
 } from "@/lib/accounting";
 import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { normalizePaidParts, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
   balanceStaysPut,
   collectibleOnEdit,
   formIsDirty,
+  kindSwitchBlocked,
   paidAmountOnSave,
   storedKindOf,
   type PayKind,
@@ -864,7 +865,7 @@ function NewInvoice() {
    * the party's previous balance, and the printed invoice carries it on its own «المدفوع» line —
    * Mena's five-line layout (10 December 2026), no separate voucher.
    */
-  const paidNow = cashMode ? total : paidSplit.length ? round2(splitTotal) : round2(typedPaid);
+  const paidNow = paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: typedPaid });
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
   // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
   const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
@@ -1703,6 +1704,21 @@ function NewInvoice() {
     }
     if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
+      return;
+    }
+    // Changing نقدي/آجل rewrites the paid amount, so a paid figure already above the total would be
+    // thrown away with the switch. One line tells him what to do first instead of losing the money.
+    if (
+      kindSwitchBlocked({
+        stored: storedKindOf(editing ?? null, Number(editing?.total) || 0),
+        kind: screenKind,
+        paid: Number(paidToSave) || 0,
+        total,
+      })
+    ) {
+      toast.error(
+        t("المدفوع أكبر من إجمالي الفاتورة — اقفل المدفوع الأول وبعدين غيّر النوع"),
+      );
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {

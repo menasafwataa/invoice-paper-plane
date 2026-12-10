@@ -4,6 +4,7 @@ import {
   balanceStaysPut,
   collectibleOnEdit,
   formIsDirty,
+  kindSwitchBlocked,
   paidAmountOnSave,
   paidForKind,
   storedKindOf,
@@ -233,6 +234,21 @@ describe("paidAmountOnSave keeps the money that actually moved", () => {
         editedPaid: -40,
       }),
     ).toBe(0);
+  });
+});
+
+describe("kindSwitchBlocked", () => {
+  it("refuses the switch while the paid amount is above the total", () => {
+    // Switching rewrites paid (zero for آجل, the whole total for نقدي), so a paid figure above the
+    // total would vanish with it. He closes the paid amount first.
+    expect(kindSwitchBlocked({ stored: "cash", kind: "credit", paid: 21000, total: 11821.5 })).toBe(true);
+    expect(kindSwitchBlocked({ stored: "credit", kind: "cash", paid: 21000, total: 11821.5 })).toBe(true);
+  });
+
+  it("allows it once the paid amount fits, and when nothing is being switched", () => {
+    expect(kindSwitchBlocked({ stored: "cash", kind: "credit", paid: 11821.5, total: 11821.5 })).toBe(false);
+    expect(kindSwitchBlocked({ stored: "cash", kind: "cash", paid: 21000, total: 11821.5 })).toBe(false);
+    expect(kindSwitchBlocked({ stored: null, kind: "credit", paid: 21000, total: 11821.5 })).toBe(false);
   });
 });
 

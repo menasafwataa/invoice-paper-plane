@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePaidParts, paidPartsGap, partsTotal } from "./paid-parts";
+import { normalizePaidParts, paidFromInput, paidPartsGap, partsTotal } from "./paid-parts";
 
 describe("how an invoice's paid amount is split", () => {
   it("keeps every method with its own amount", () => {
@@ -37,6 +37,29 @@ describe("how an invoice's paid amount is split", () => {
   it("sums to the same figure however the parts are arranged", () => {
     const a = normalizePaidParts([{ amount: 333.33, method: "نقدي" }, { amount: 166.67, method: "شيك" }], 500);
     expect(partsTotal(a)).toBe(500);
+  });
+});
+
+describe("parts above the invoice total", () => {
+  it("keeps a split that adds up to the money collected, over the total as well", () => {
+    const parts = [
+      { amount: 15000, method: "cash" },
+      { amount: 6000, method: "wallet" },
+    ];
+    const stored = normalizePaidParts(parts, 21000);
+    expect(partsTotal(stored)).toBe(21000);
+  });
+});
+
+describe("paidFromInput", () => {
+  it("keeps a collected amount above the invoice total", () => {
+    expect(paidFromInput({ cashMode: false, total: 11821.5, partsTotal: 0, typed: 21000 })).toBe(21000);
+    expect(paidFromInput({ cashMode: false, total: 11821.5, partsTotal: 21000, typed: 0 })).toBe(21000);
+  });
+
+  it("pays a نقدي invoice in full and never returns a negative", () => {
+    expect(paidFromInput({ cashMode: true, total: 1413, partsTotal: 0, typed: 0 })).toBe(1413);
+    expect(paidFromInput({ cashMode: false, total: 1413, partsTotal: 0, typed: -50 })).toBe(0);
   });
 });
 

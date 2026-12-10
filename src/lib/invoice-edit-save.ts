@@ -35,6 +35,24 @@ export function storedKindOf(
 }
 
 /**
+ * Whether a نقدي/آجل change has to wait.
+ *
+ * Changing the kind rewrites the paid amount by definition: to آجل it becomes zero, to نقدي it becomes
+ * the whole total. Either way a paid figure that is already above the total would be thrown away with
+ * it — money that moved, erased by a tap. So the switch waits until the paid amount fits inside the
+ * invoice again, and the screen says so in one line.
+ */
+export function kindSwitchBlocked(input: {
+  stored: PayKind | null;
+  kind?: PayKind;
+  paid: number;
+  total: number;
+}): boolean {
+  if (!input.stored || !input.kind || input.kind === input.stored) return false;
+  return (Number(input.paid) || 0) > (Number(input.total) || 0) + 0.004;
+}
+
+/**
  * The paid amount an edit sends: the invoice's own figure, never the form's — unless the screen
  * changed نقدي/آجل, and then the money follows the choice, in full, both ways.
  */

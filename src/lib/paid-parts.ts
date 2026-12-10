@@ -62,3 +62,22 @@ export function partsAfterPaidChange(existing: PaidPart[] | null | undefined, ne
   if (parts.length === 1) return [{ ...parts[0]!, amount: Number(newPaid) }];
   return null;
 }
+
+/**
+ * The paid amount the invoice records from what is on the screen.
+ *
+ * A نقدي invoice is paid in full by definition. Anything else takes the figure as it stands — the sum
+ * of the split when there is one, otherwise what he typed — and is never held down to the invoice
+ * total: money collected above the invoice comes off the party's previous balance (Mena, 10 December
+ * 2026), and holding it down here left the split disagreeing with the paid amount on the same invoice.
+ */
+export function paidFromInput(input: {
+  cashMode: boolean;
+  total: number;
+  partsTotal: number;
+  typed: number;
+}): number {
+  if (input.cashMode) return Math.round((Number(input.total) || 0) * 100) / 100;
+  const raw = input.partsTotal ? input.partsTotal : input.typed;
+  return Math.round(Math.max(Number(raw) || 0, 0) * 100) / 100;
+}
