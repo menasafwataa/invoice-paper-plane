@@ -35,11 +35,13 @@ export function voucherEffect(
 }
 
 /**
- * The one place the credit question lives, mirroring public.balance_after_vouchers() in the
- * database. Mena has not decided yet whether a refund may take a balance past zero into credit.
- * Until he does, the balance stands as it comes out, so nothing he recorded is silently dropped.
- * If he says a balance must stop at zero, this body becomes `return Math.max(balance, 0);` and
- * every balance in the app follows, because every balance is built on this call.
+ * The one place the credit rule lives, mirroring public.balance_after_vouchers() in the database.
+ * Mena decided on 10 December 2026 that money paid past the debt stays on the account as the party's
+ * credit, so a balance may go below zero and reads as credit in the party's favour.
+ *
+ * It stays one body on purpose: if he ever reverses the rule, this becomes
+ * `return Math.max(balance, 0);` and every balance in the app follows, because every balance is
+ * built on this call.
  */
 export function balanceAfterVouchers(balance: number): number {
   return balance;

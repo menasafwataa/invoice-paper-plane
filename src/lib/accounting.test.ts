@@ -764,6 +764,14 @@ describe("voucher direction", () => {
     expect(partyBalance("s1", 0, invoices, [voucher({ party_type: "supplier", party_id: "s1", direction: "in", amount: 300 })], "supplier")).toBe(1300);
   });
 
+  it("leaves an overpayment past zero as the party's credit, which is the rule he chose", () => {
+    // «ده يفضل لع 500 عندي»: a customer who paid 600 against a 100 debt is owed 500, and the balance
+    // reads -500 rather than stopping at zero. balanceAfterVouchers() is where that rule lives.
+    const invoices = [inv({ invoice_type: "credit_sale", total: 100, paid_amount: 0 })];
+    const payments = [voucher({ direction: "in", amount: 600 })];
+    expect(partyBalance("c1", 0, invoices, payments, "customer")).toBe(-500);
+  });
+
   it("puts a refund on the raising side of the statement and closes on the party balance", () => {
     const invoices = [inv({ id: "i1", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: "2026-12-01T10:00:00Z" })];
     const payments = [voucher({ id: "p1", direction: "out", amount: 200 })];

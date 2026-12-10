@@ -9,10 +9,9 @@
 --   * a voucher in the party's normal direction still subtracts, and a voucher in the opposite
 --     direction (a refund) now adds instead of subtracting, which is the whole point.
 --
--- The one open question — whether a refund may take a balance past zero into credit — is not
--- decided here. It lives in public.balance_after_vouchers() below, which today returns the balance
--- untouched, and every balance in the app passes through it. When Mena answers, that one body
--- changes and every screen follows.
+-- Mena decided the credit question on 10 December 2026: an overpayment past zero stays as the
+-- party's credit («ده يفضل لع 500 عندي»). public.balance_after_vouchers() below is where that rule
+-- lives, and every balance in the app passes through it, so the rule can still change in one body.
 
 -- 1. The policy, in one place.
 create or replace function public.balance_after_vouchers(p_balance numeric)
@@ -20,18 +19,17 @@ returns numeric
 language sql
 immutable
 as $$
-  -- A refund can take a party's balance below zero. Whether that is a credit the party holds with us
-  -- (allowed) or a number that must stop at zero (not allowed) is Mena's decision, not ours.
+  -- Decided by Mena on 10 December 2026: money paid past the debt stays on the account as the party's
+  -- credit, so a balance may go below zero and is read as credit in the party's favour.
   --
-  -- The side that cannot be wrong is the one below: the balance is shown as it comes out, so no money
-  -- he recorded is silently dropped. If he says a refund must never cross zero, this body becomes
+  -- It stays one body on purpose. If he ever reverses the rule, this becomes
   --     select greatest(p_balance, 0);
   -- and every balance in the app follows, because every balance is built on this call.
   select p_balance;
 $$;
 
 comment on function public.balance_after_vouchers(numeric) is
-  'The one place the credit question lives: today a balance may cross zero into credit. Change this body to greatest(p_balance, 0) to stop it at zero.';
+  'The one place the credit rule lives: an overpayment past zero stays as the party credit (Mena, 10 Dec 2026). Change this body to greatest(p_balance, 0) to stop a balance at zero.';
 
 -- 2. party_balances(): same shape, payments term reads the signed effect.
 CREATE OR REPLACE FUNCTION public.party_balances()
