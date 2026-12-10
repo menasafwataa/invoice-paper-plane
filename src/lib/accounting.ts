@@ -841,7 +841,16 @@ export interface InvoiceBalance {
   asOf?: string;
 }
 
-/** Party account as of an invoice: balance before it, its effect, and the balance right after it. */
+/**
+ * Party account as of an invoice: balance before it, its effect, and the balance right after it.
+ *
+ * The movements are the statement's own movements, in the statement's own order (invoices first,
+ * then vouchers, each as the caller listed them, sorted by time). Reading only the rows strictly
+ * older than this invoice dropped everything written in the same second: every invoice of one day
+ * carries the same noon stamp, and a collected cheque is stamped at noon of its due date too. A
+ * customer with two sales that day then saw a «الحساب السابق» that left the first one out, and the
+ * paper disagreed with the statement for the same account.
+ */
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -855,16 +864,35 @@ export function invoiceBalance(
   const remaining = isReturn ? 0 : total - paid;
   const effect = isReturn ? -total : remaining;
   if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
-  const at = new Date(invoice.created_at).getTime();
-  const before = (d: string) => new Date(d).getTime() < at;
-  const previous = partyBalance(
-    invoice.party_id,
-    opening,
-    invoices.filter((i) => i.id !== invoice.id && before(i.created_at)),
-    payments.filter((p) => before(p.created_at)),
-    partyType,
-  );
-  return { previous, effect, remaining, current: previous + effect };
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
+  for (const inv of invoices) {
+    if (inv.party_id !== invoice.party_id) continue;
+    let delta = 0;
+    if (inv.invoice_type === returnType) delta = -(Number(inv.total) || 0);
+    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
+    else continue;
+    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta });
+  }
+  for (const p of payments) {
+    if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
+    moves.push({ at: new Date(p.created_at).getTime(), id: p.id, isInvoice: false, delta: voucherEffect(p.party_type, p.direction, p.amount) });
+  }
+  // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
+  // statementRows lists them.
+  moves.sort((a, b) => a.at - b.at);
+  let previous = Number(opening) || 0;
+  const index = moves.findIndex((m) => m.isInvoice && m.id === invoice.id);
+  if (index >= 0) {
+    for (let i = 0; i < index; i++) previous += moves[i]!.delta;
+  } else {
+    // The invoice is not in the list handed in: fall back to everything older than it.
+    const at = new Date(invoice.created_at).getTime();
+    for (const m of moves) if (m.at < at) previous += m.delta;
+  }
+  previous = round2(previous);
+  return { previous, effect, remaining, current: round2(previous + effect) };
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */

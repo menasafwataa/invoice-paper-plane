@@ -302,6 +302,23 @@ describe("invoiceBalance", () => {
     const b = invoiceBalance(cur, 50, [old, cur, later], [p({ amount: 50, created_at: "2026-11-02T00:00:00Z" })], "customer");
     expect(b).toEqual({ previous: 400, effect: 100, remaining: 100, current: 500 });
   });
+  it("counts the movements written in the same second, the way the statement does", () => {
+    // Noon in Cairo: every invoice of one day carries this exact stamp.
+    const at = "2026-12-01T10:00:00.000Z";
+    const a = inv({ id: "a", invoice_type: "credit_sale", total: 100, paid_amount: 0, created_at: at });
+    const b = inv({ id: "b", invoice_type: "credit_sale", total: 50, paid_amount: 0, created_at: at });
+    const balB = invoiceBalance(b, 0, [a, b], [], "customer");
+    expect(balB).toEqual({ previous: 100, effect: 50, remaining: 50, current: 150 });
+    expect(balB.current).toBe(statementRows("c1", 0, [a, b], [], "customer").at(-1)!.balance);
+  });
+  it("leaves a cheque stamped at the same noon out of the invoice's previous balance, like the statement", () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const a = inv({ id: "a", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: at });
+    const cheque = p({ id: "v1", amount: 400, created_at: at });
+    const bal = invoiceBalance(a, 0, [a], [cheque], "customer");
+    expect(bal.previous).toBe(0);
+    expect(bal.current).toBe(statementRows("c1", 0, [a], [cheque], "customer").find((r) => r.invoiceId === "a")!.balance);
+  });
   it("a return lowers the balance by its total", () => {
     const old = inv({ id: "a", invoice_type: "purchase", total: 1000, created_at: "2026-11-01T00:00:00Z" });
     const ret = inv({ id: "r", invoice_type: "purchase_return", total: 200, created_at: "2026-11-03T00:00:00Z" });
