@@ -35,39 +35,6 @@ export function storedKindOf(
 }
 
 /**
- * The paid figure once the invoice total has moved under it. Null means there is nothing to change.
- *
- * A figure typed for a bigger invoice used to stay in the box after a line was removed or a discount
- * was entered, and the difference was saved as a payment on the party's account: a receipt for money
- * no one handed over. The box is held to the total whenever the total itself changes. A total of zero
- * is the screen still filling itself in, not a real invoice, and nothing is held there.
- */
-export function paidAfterTotalChange(paid: number, total: number): number | null {
-  const typed = Math.max(Number(paid) || 0, 0);
-  const all = Math.max(Number(total) || 0, 0);
-  if (!(all > 0)) return null;
-  if (typed <= all + 0.004) return null;
-  return Math.round(all * 100) / 100;
-}
-
-/**
- * What he paid over the invoice itself. A figure above the total is not a bigger invoice: the
- * invoice stays paid up to its total, and the rest is a payment on the party's account with its own
- * voucher. Before this the excess was quietly dropped and the money left his books.
- */
-export function excessPaidOnEdit(input: {
-  isReturn: boolean;
-  cashMode: boolean;
-  typedPaid: number;
-  total: number;
-}): number {
-  if (input.isReturn || input.cashMode) return 0;
-  return (
-    Math.round(Math.max((Number(input.typedPaid) || 0) - (Number(input.total) || 0), 0) * 100) / 100
-  );
-}
-
-/**
  * The paid amount an edit sends: the invoice's own figure, never the form's — unless the screen
  * changed نقدي/آجل, and then the money follows the choice, in full, both ways.
  */
@@ -87,8 +54,9 @@ export function paidAmountOnSave(input: {
 }): number {
   if (input.isReturn) return 0;
   if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
-    const all = Math.max(Number(input.total) || 0, 0);
-    return Math.round(Math.min(Math.max(input.editedPaid, 0), all) * 100) / 100;
+    // Kept as typed, above the total as well: the paid figure is money that actually moved, and the
+    // part above the invoice comes off the party's previous balance (Mena, 10 December 2026).
+    return Math.round(Math.max(input.editedPaid, 0) * 100) / 100;
   }
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
@@ -102,13 +70,10 @@ export function paidAmountOnSave(input: {
       // invoice look paid on the screen until the queue finished.
       return paidForKind(input.kind, all);
     }
-    const paid = Math.max(Number(input.editing.paid_amount) || 0, 0);
-    // The invoice's own paid figure is never above its own total. An edit that lowered the total
-    // under it used to leave paid > total, and the balance reads that as money the party is owed —
-    // a credit nobody gave. The excess is a voucher on the account, never a bigger paid amount.
-    // A caller with no total in hand (the paper preview) keeps the figure it was given.
-    if (!Number.isFinite(Number(input.total))) return paid;
-    return Math.round(Math.min(paid, all) * 100) / 100;
+    // The invoice's own paid figure, held only at zero from below. An edit that lowers the total
+    // under it keeps the money as it was recorded: the difference is a credit on the party's account,
+    // which is what the balance, the statement and the printed «الحساب الحالي» line already show.
+    return Math.max(Number(input.editing.paid_amount) || 0, 0);
   }
   return Math.max(Number(input.paidNow) || 0, 0);
 }
@@ -131,8 +96,10 @@ export function balanceAfterEdit(input: {
   const storedPaid = Number(input.stored.paid_amount) || 0;
   const storedReturn =
     input.stored.invoice_type === "sale_return" || input.stored.invoice_type === "purchase_return";
-  const before = storedReturn ? -storedTotal : Math.max(storedTotal - storedPaid, 0);
-  const after = input.next.isReturn ? -input.next.total : Math.max(input.next.total - input.next.paid, 0);
+  // Signed, not clamped at zero: an invoice paid above its total lowers the balance, and clamping
+  // here made the line he reads before saving disagree with the balance it leaves behind.
+  const before = storedReturn ? -storedTotal : storedTotal - storedPaid;
+  const after = input.next.isReturn ? -input.next.total : input.next.total - input.next.paid;
   return Math.round((input.balance - before + after) * 100) / 100;
 }
 

@@ -3,9 +3,7 @@ import {
   balanceAfterEdit,
   balanceStaysPut,
   collectibleOnEdit,
-  excessPaidOnEdit,
   formIsDirty,
-  paidAfterTotalChange,
   paidAmountOnSave,
   paidForKind,
   storedKindOf,
@@ -196,43 +194,45 @@ describe("paidAmountOnSave when نقدي/آجل changed", () => {
   });
 });
 
-describe("paidAmountOnSave holds paid to the invoice total", () => {
-  it("brings a paid amount down when an edit lowers the total under it", () => {
-    // The edit that took 1,593 down to 1,413 left paid at 1,593, and the balance read the 180 as a
-    // credit the customer never had.
+describe("paidAmountOnSave keeps the money that actually moved", () => {
+  it("keeps a paid amount above the invoice total on an edit", () => {
+    // Mena, 10 December 2026: the invoice carries the full collected amount, and the part above the
+    // total comes off the party's previous balance. Clamping it here erased the money from the record.
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "purchase", paid_amount: 11821.5 },
+        paidNow: 21000,
+        kind: "credit",
+        total: 11821.5,
+        editedPaid: 21000,
+      }),
+    ).toBe(21000);
+  });
+
+  it("keeps the stored figure above the total when the edit left the paid box alone", () => {
     expect(
       paidAmountOnSave({
         isReturn: false,
         editing: { invoice_type: "credit_sale", paid_amount: 1593 },
-        paidNow: 1413,
+        paidNow: 0,
         kind: "credit",
         total: 1413,
       }),
-    ).toBe(1413);
-  });
-
-  it("leaves the figure alone when the caller has no total (paper preview)", () => {
-    expect(
-      paidAmountOnSave({ isReturn: false, editing: { paid_amount: 1593 }, paidNow: 0 }),
     ).toBe(1593);
   });
-});
 
-describe("paidAfterTotalChange", () => {
-  it("holds a figure that is now above the total", () => {
-    expect(paidAfterTotalChange(1593, 1413)).toBe(1413);
-    expect(paidAfterTotalChange(1590, 1587)).toBe(1587);
-  });
-
-  it("says nothing when the figure fits", () => {
-    expect(paidAfterTotalChange(1413, 1413)).toBeNull();
-    expect(paidAfterTotalChange(1000, 1413)).toBeNull();
-    expect(paidAfterTotalChange(0, 0)).toBeNull();
-  });
-
-  it("does not act while the screen is still filling itself in", () => {
-    // Items arrive after the first draw; a total of zero is not an invoice with nothing on it.
-    expect(paidAfterTotalChange(1590, 0)).toBeNull();
+  it("still holds a negative figure at zero", () => {
+    expect(
+      paidAmountOnSave({
+        isReturn: false,
+        editing: { invoice_type: "credit_sale", paid_amount: 100 },
+        paidNow: 0,
+        kind: "credit",
+        total: 100,
+        editedPaid: -40,
+      }),
+    ).toBe(0);
   });
 });
 
@@ -280,6 +280,18 @@ describe("balanceAfterEdit", () => {
     ).toBe(1400);
   });
 
+  it("lowers the balance when the invoice is paid above its total", () => {
+    expect(
+      // The balance already holds the invoice as stored (104,099.49 of previous debt + 11,821.5 on
+      // this invoice); paying 21,000 leaves the 9,178.5 difference off the party's balance.
+      balanceAfterEdit({
+        balance: 115920.99,
+        stored: { invoice_type: "purchase", total: 11821.5, paid_amount: 0 },
+        next: { isReturn: false, total: 11821.5, paid: 21000 },
+      }),
+    ).toBe(94920.99);
+  });
+
   it("handles a return on either side", () => {
     expect(
       balanceAfterEdit({
@@ -293,36 +305,14 @@ describe("balanceAfterEdit", () => {
 
 describe("a paid figure typed on an edit", () => {
   const credit = { invoice_type: "credit_sale", paid_amount: 0 };
-  it("replaces the stored paid amount, held between nothing and the total", () => {
+  it("replaces the stored paid amount, held at nothing from below only", () => {
     expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: 1010 })).toBe(1010);
-    expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: 5000 })).toBe(1110);
+    // Above the total is kept: it is money that moved, and the difference comes off the old balance.
+    expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: 5000 })).toBe(5000);
     expect(paidAmountOnSave({ isReturn: false, editing: credit, paidNow: 0, kind: "credit", total: 1110, editedPaid: -5 })).toBe(0);
   });
   it("leaves the stored figure alone when nothing was typed", () => {
     expect(paidAmountOnSave({ isReturn: false, editing: { ...credit, paid_amount: 300 }, paidNow: 0, kind: "credit", total: 1110, editedPaid: null })).toBe(300);
-  });
-});
-
-describe("excessPaidOnEdit", () => {
-  // The invoice keeps its own paid figure and the excess becomes a voucher on the party's account.
-  it("takes the money over the invoice, to the piastre", () => {
-    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 21000, total: 11821.5 })).toBe(9178.5);
-  });
-
-  it("takes nothing when he paid the invoice exactly", () => {
-    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 11821.5, total: 11821.5 })).toBe(0);
-  });
-
-  it("takes nothing when he paid less than the invoice", () => {
-    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 5000, total: 11821.5 })).toBe(0);
-  });
-
-  it("takes nothing on a نقدي invoice, where the paid field is not offered", () => {
-    expect(excessPaidOnEdit({ isReturn: false, cashMode: true, typedPaid: 21000, total: 11821.5 })).toBe(0);
-  });
-
-  it("takes nothing on a return", () => {
-    expect(excessPaidOnEdit({ isReturn: true, cashMode: false, typedPaid: 21000, total: 11821.5 })).toBe(0);
   });
 });
 
