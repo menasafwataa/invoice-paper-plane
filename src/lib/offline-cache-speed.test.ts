@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
   hydrateOfflineCache,
+  readOfflineEntry,
   resetOfflineCacheForTests,
   offlineStorageKey,
   persistOfflineCache,
@@ -112,11 +113,14 @@ describe("a move between screens while offline", () => {
     expect(localStorage.getItem(offlineStorageKey(user))).toBe(before);
   });
 
-  it("still saves a list that really changed", async () => {
+  it("saves the list that changed, and moves the copy onto one record per list", async () => {
     const user = "u-changed";
     localStorage.setItem(
       offlineStorageKey(user),
-      serializeSnapshot({ products: { data: [{ id: "old" }], savedAt: 1700000000000 } } as never),
+      serializeSnapshot({
+        products: { data: [{ id: "old" }], savedAt: 1700000000000 },
+        customers: { data: [{ id: "c1" }], savedAt: 1700000000000 },
+      } as never),
     );
     const qc = new QueryClient();
     await hydrateOfflineCache(qc, user);
@@ -125,8 +129,35 @@ describe("a move between screens while offline", () => {
     await new Promise((r) => setTimeout(r, 900));
     stop();
 
-    const saved = JSON.parse(localStorage.getItem(offlineStorageKey(user)) ?? "{}");
-    expect(saved.products.data).toEqual([{ id: "new" }]);
+    expect(await readOfflineEntry("products", user)).toEqual([{ id: "new" }]);
+    // The list that did not change is still there, from the record it already had.
+    expect(await readOfflineEntry("customers", user)).toEqual([{ id: "c1" }]);
+    // The old single record is gone: the copy is per list from now on.
+    expect(localStorage.getItem(offlineStorageKey(user))).toBeNull();
+  });
+
+  it("reads a copy saved before the change, then keeps it per list", async () => {
+    const user = "u-migrate";
+    localStorage.setItem(
+      offlineStorageKey(user),
+      serializeSnapshot({
+        products: { data: [{ id: "p1" }], savedAt: 1700000000000 },
+        payments: { data: [{ id: "pay1" }], savedAt: 1700000000000 },
+      } as never),
+    );
+    const qc = new QueryClient();
+    await hydrateOfflineCache(qc, user); // the old single record is what it finds
+    expect(qc.getQueryData(["products"])).toEqual([{ id: "p1" }]);
+    expect(qc.getQueryData(["payments"])).toEqual([{ id: "pay1" }]);
+
+    qc.setQueryData(["payments"], [{ id: "pay2" }]);
+    const stop = persistOfflineCache(qc, user);
+    await new Promise((r) => setTimeout(r, 900));
+    stop();
+
+    // Both lists survive the move: the one that changed and the one that did not.
+    expect(await readOfflineEntry("products", user)).toEqual([{ id: "p1" }]);
+    expect(await readOfflineEntry("payments", user)).toEqual([{ id: "pay2" }]);
   });
 });
 

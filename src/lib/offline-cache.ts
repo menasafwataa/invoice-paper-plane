@@ -242,6 +242,92 @@ async function writeRaw(userId: string, text: string, snap?: OfflineSnapshot): P
   snapshotCache = snap ? { uid: userId, marker: await storageMarker(userId), snap } : null;
 }
 
+/* ---- one record per list, so a change writes that list and not the whole copy ---- */
+
+const LIST_KEY = (userId: string, name: string) => `${VERSION}:list:${userId}:${name}`;
+const INDEX_KEY = (userId: string) => `${VERSION}:index:${userId}`;
+
+/** The names this device has a record for, or null when the copy is still the old single record. */
+async function readIndex(userId: string): Promise<string[] | null> {
+  const text = await readRawKey(INDEX_KEY(userId));
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text);
+    return Array.isArray(v) ? v.map((n) => String(n)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function dropKey(key: string): Promise<void> {
+  try {
+    localStore()?.removeItem(key);
+  } catch {
+    /* storage disabled */
+  }
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      tx.objectStore(DB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * The copy the way it was saved before this change: one record holding every list.
+ *
+ * Reading it is only the fallback for a device that has not written since the update; the first
+ * write moves the copy onto one record per list and drops this one, so it is not read twice.
+ */
+async function loadSnapshot(userId: string): Promise<OfflineSnapshot> {
+  const names = await readIndex(userId);
+  if (!names) return parseSnapshot(await readRaw(userId));
+  const snap: OfflineSnapshot = {};
+  for (const name of names) {
+    const text = await readRawKey(LIST_KEY(userId, name));
+    if (!text) continue;
+    try {
+      snap[name] = JSON.parse(text) as OfflineEntry;
+    } catch {
+      // A record that cannot be read is a list this device does not have: the screen says so.
+    }
+  }
+  return snap;
+}
+
+/**
+ * Saves the lists that changed, and only those.
+ *
+ * The copy is 5.7 MB on his account, and writing it whole after a saved invoice cost a fifth of a
+ * second on the phone for one list that had changed. Each list is its own record now, so a voucher
+ * or a settings change writes its own few kilobytes.
+ */
+async function writeChanged(
+  userId: string,
+  changed: [string, OfflineEntry][],
+  snap: OfflineSnapshot,
+): Promise<void> {
+  if (!changed.length) return;
+  const names = new Set((await readIndex(userId)) ?? []);
+  // Records first, the index after: an index that names a record that was never written would lose
+  // the list, while a record the index does not name yet is simply picked up by the next write.
+  for (const [name, entry] of changed) {
+    await writeRawKey(LIST_KEY(userId, name), JSON.stringify(entry));
+    names.add(name);
+  }
+  await writeRawKey(INDEX_KEY(userId), JSON.stringify([...names]));
+  await dropKey(userKey(userId));
+  await bumpRev(userId);
+  snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+}
+
 async function lastUser(): Promise<string | null> {
   const db = await openDb();
   if (db) {
@@ -319,7 +405,7 @@ async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
     return snapshotCache.snap;
   }
-  const snap = parseSnapshot(await readRaw(userId));
+  const snap = await loadSnapshot(userId);
   // The marker is taken after the read: reading can migrate an older copy into place.
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
   return snap;
@@ -438,8 +524,15 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
     if (entry && Array.isArray(entry.data))
       snap[key] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) };
   }
+  const touched: [string, OfflineEntry][] = [];
+  for (const key of Object.keys(snap)) {
+    if (!invoiceLists.includes(key.split(":")[0] ?? "")) continue;
+    const entry = snap[key];
+    if (entry) touched.push([key, entry]);
+  }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
-  await writeRaw(userId, serializeSnapshot(snap), snap);
+  await dropKey(LIST_KEY(userId, `invoice:${invoiceId}`));
+  await writeChanged(userId, touched, snap);
 }
 
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
@@ -586,7 +679,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
-      let changed = false;
+      const changedNames = new Set<string>();
       for (const q of qc.getQueryCache().getAll()) {
         const k = q.queryKey;
         if (!Array.isArray(k) || k.length === 0) continue;
@@ -617,7 +710,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
         // whole copy after every visit is what made moving between screens heavy.
         if (previous && previous.data === data && previous.savedAt === savedAt) continue;
         snap[name] = { data, savedAt, queryKey: k.map((part) => String(part)) };
-        changed = true;
+        changedNames.add(name);
       }
       // Lines of invoices that were opened (their detail query is ["invoice", id]).
       for (const q of qc.getQueryCache().getAll()) {
@@ -634,15 +727,20 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
           const previous = snap[`invoice:${k[1]}`];
           if (previous && previous.data === q.state.data && previous.savedAt === savedAt) continue;
           snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt };
-          changed = true;
+          changedNames.add(`invoice:${k[1]}`);
         }
       }
       // Nothing new on the device: the copy it has is already what the screens are showing.
-      if (!changed) {
+      if (!changedNames.size) {
         await setLastUser(userId);
         return;
       }
-      await writeRaw(userId, serializeSnapshot(snap), snap);
+      const written: [string, OfflineEntry][] = [];
+      for (const name of changedNames) {
+        const entry = snap[name];
+        if (entry) written.push([name, entry]);
+      }
+      await writeChanged(userId, written, snap);
       await setLastUser(userId);
     })();
   };
@@ -666,6 +764,18 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
  */
 export function clearOfflineMirror(userId: string): void {
   if (!userId) return;
+  // The lists this session knew about, plus whatever the index names: every record goes, so nothing
+  // comes back on the next start from a copy that was supposed to be thrown away.
+  const known = new Set(Object.keys(snapshotCache?.snap ?? {}));
+  void (async () => {
+    try {
+      for (const name of (await readIndex(userId)) ?? []) known.add(name);
+      for (const name of known) await dropKey(LIST_KEY(userId, name));
+      await dropKey(INDEX_KEY(userId));
+    } catch {
+      // Storage disabled: there is nothing to delete.
+    }
+  })();
   try {
     localStorage.removeItem(offlineStorageKey(userId));
     localStorage.removeItem(LINES_KEY(userId));
