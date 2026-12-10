@@ -438,7 +438,7 @@ function Statement() {
         {voucherButtons(partyType).map((choice) => (
           <Button
             key={choice.dir}
-            variant={choice.dir === normalDirection(partyType) ? "success" : "default"}
+            variant={choice.dir === normalDirection(partyType) ? "success" : "outline"}
             className="h-12 w-full gap-2 text-sm"
             onClick={() => {
               setDir(choice.dir);
