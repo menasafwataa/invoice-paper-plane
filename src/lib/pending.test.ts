@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
+import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -281,5 +281,25 @@ describe("the team changed on the device", () => {
   it("leaves the team alone when nothing is waiting", () => {
     const before = team();
     expect(applyTeamPending(before, [])).toBe(before);
+  });
+});
+
+describe("a cheque collected with no connection", () => {
+  it("is money on the customer's account at once, dated the day it was cashed", () => {
+    const writes = [
+      {
+        qid: "W1",
+        clientId: "ch1",
+        createdAt: Date.now(),
+        op: "cheque_collect",
+        args: {
+          paymentId: "pay-1",
+          cheque: { id: "ch1", customer_id: "c1", customer_name: "عميل", amount: 700, cheque_number: "123", bank: null, due_date: "2026-12-20", status: "pending", notes: null, created_at: "2026-12-01T00:00:00Z" },
+        },
+      },
+    ] as unknown as QueuedWrite[];
+    const [p] = pendingAsPayments(writes);
+    expect(p).toMatchObject({ id: "pay-1", party_id: "c1", party_type: "customer", amount: 700, method: "شيك", reference: "123" });
+    expect(p!.created_at).toBe(new Date("2026-12-20T12:00:00").toISOString());
   });
 });

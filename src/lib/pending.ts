@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
+import { categoriesQuery, chequeDay, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
@@ -314,13 +314,33 @@ export function usePendingWrites(): QueuedWrite[] {
  */
 export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
   return writes
-    .filter((w) => w.op === "payment")
-    .map((w) => ({
-      ...(w as Extract<QueuedWrite, { op: "payment" }>).args,
-      branch_id: w.branchId ?? null,
-      id: w.clientId,
-      created_at: new Date(w.createdAt).toISOString(),
-    })) as Payment[];
+    .filter((w) => w.op === "payment" || w.op === "cheque_collect")
+    .map((w) => {
+      // A cheque collected with no connection is money on the customer's account now, not after the
+      // sync: the balance has to move the moment the shop sees «محصل».
+      if (w.op === "cheque_collect") {
+        const c = w.args.cheque;
+        return {
+          id: w.args.paymentId,
+          party_type: "customer",
+          party_id: c.customer_id,
+          party_name: c.customer_name,
+          amount: Number(c.amount) || 0,
+          direction: "in",
+          method: "شيك",
+          reference: c.cheque_number,
+          notes: c.notes ?? null,
+          branch_id: w.branchId ?? null,
+          created_at: chequeDay(c.due_date),
+        };
+      }
+      return {
+        ...(w as Extract<QueuedWrite, { op: "payment" }>).args,
+        branch_id: w.branchId ?? null,
+        id: w.clientId,
+        created_at: new Date(w.createdAt).toISOString(),
+      };
+    }) as Payment[];
 }
 
 export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {

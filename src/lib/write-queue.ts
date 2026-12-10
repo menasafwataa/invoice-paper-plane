@@ -3,6 +3,7 @@ import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
   deletePromotion, deleteQuotation, deleteRow, removeMember, removeWarehouse, renameCompany, saveCheque, saveCompanyLogo,
   saveExpense, savePayment, savePriceList, saveSettings, setMemberRole, setNotifyThresholds, uploadLogo,
+  collectCheque, deleteCheque, returnCheque,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   uploadReceipt, upsertParty, upsertProduct,
@@ -15,6 +16,7 @@ import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
+import type { Cheque } from "./types";
 import { runSheetImport } from "./sheet/run";
 import type { SheetValues } from "./sheet/plan";
 import type { SheetKind } from "./sheet/table";
@@ -88,6 +90,11 @@ export type WriteOp =
   /** A cheque he took or wrote in a shop with no signal. */
   | { op: "cheque"; args: Parameters<typeof saveCheque>[0] }
   | { op: "cheque_update"; args: { id: string; patch: Parameters<typeof updateCheque>[1] } }
+  /** Cleared at the bank: one payment (its id made here) and the cheque's state, in one entry. */
+  | { op: "cheque_collect"; args: { cheque: Cheque; paymentId: string } }
+  /** Bounced: the payment that cheque added comes back off, then the cheque reads «مرتجع». */
+  | { op: "cheque_return"; args: { cheque: Cheque } }
+  | { op: "cheque_delete"; args: { cheque: Cheque } }
   | { op: "promotion"; args: Parameters<typeof savePromotion>[0] }
   | { op: "price_list"; args: { name: string; id?: string } }
   /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
@@ -202,6 +209,18 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "cheque": return saveCheque(w.args);
     // Setting the same values again is harmless, so a replayed edit changes nothing.
     case "cheque_update": return updateCheque(w.args.id, w.args.patch);
+    // The payment carries the id made when this was queued: a replay writes the same receipt.
+    case "cheque_collect": return collectCheque(w.args.cheque, w.args.paymentId);
+    // Taking the payment off twice is harmless: the second delete finds nothing to delete.
+    case "cheque_return": return returnCheque(w.args.cheque);
+    // A delete replayed after an answer was lost finds no cheque left, which is done.
+    case "cheque_delete":
+      try {
+        return await deleteCheque(w.args.cheque);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
     case "promotion": return savePromotion(w.args);
     case "price_list": return savePriceList(w.args.name, w.args.id);
     case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
