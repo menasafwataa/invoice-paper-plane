@@ -1013,11 +1013,18 @@ export function chequeDay(dueDate: string): string {
   return new Date(y, m - 1, d, 12, 0, 0).toISOString();
 }
 
-/** Cleared at the bank: the money is real now, so it becomes a payment on the customer's account. */
-export async function collectCheque(c: Cheque) {
+/**
+ * Cleared at the bank: the money is real now, so it becomes a payment on the customer's account.
+ *
+ * The id is made on the device when the collection is queued, so a retry after a lost answer lands
+ * on the same row instead of a second receipt. The database then answers 23505, which means the
+ * money is already there - not a failure.
+ */
+export async function collectCheque(c: Cheque, paymentId?: string) {
   const day = chequeDay(c.due_date);
   const { data, error } = await fromAny("payments")
     .insert({
+      ...(paymentId ? { id: paymentId } : {}),
       party_type: "customer",
       party_id: c.customer_id,
       party_name: c.customer_name,
@@ -1028,13 +1035,13 @@ export async function collectCheque(c: Cheque) {
       created_at: day,
     })
     .select("id");
-  if (error) throw error;
-  const paymentId = (data as Array<{ id?: string }> | null)?.[0]?.id ?? null;
+  if (error && String((error as { code?: string }).code ?? "") !== "23505") throw error;
+  const paymentId2 = (data as Array<{ id?: string }> | null)?.[0]?.id ?? paymentId ?? null;
   await updateCheque(c.id, {
     status: "collected",
     collected_at: day,
     returned_at: null,
-    payment_id: paymentId,
+    payment_id: paymentId2,
   });
 }
 

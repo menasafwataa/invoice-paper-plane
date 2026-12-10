@@ -7,10 +7,10 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
+import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
-import { formatMoney } from "@/lib/format";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
@@ -124,6 +124,16 @@ function AppLayout() {
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
+  // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
+  const offlineNotice = useTransientNotice(!online);
+  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
+  /**
+   * How far down the screen's own header reaches, so the notices float under it and never over
+   * the title or the back arrow. A tap on back during those two seconds has to land on back.
+   * Every screen puts a <header> at the top of the page, sticky or not, so one measurement
+   * covers all of them; it is redone when the screen changes or the phone turns.
+   */
+  const [noticeTop, setNoticeTop] = useState(0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -135,6 +145,28 @@ function AppLayout() {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
+
+  // The notices float just under the screen's header, so the title and the back arrow stay visible
+  // and tappable while one is showing.
+  useEffect(() => {
+    const measure = () => {
+      const header = document.querySelector("main header") as HTMLElement | null;
+      if (!header) {
+        setNoticeTop(0);
+        return;
+      }
+      setNoticeTop(Math.max(0, Math.round(header.getBoundingClientRect().bottom)));
+    };
+    measure();
+    const header = document.querySelector("main header") as HTMLElement | null;
+    const observer = header && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (header && observer) observer.observe(header);
+    window.addEventListener("resize", measure);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [pathname]);
 
   // A session the server has really dropped ends here, with the login screen and a reason. A session
   // that only lost its connection keeps the app exactly where it is, so nothing about being offline
@@ -530,34 +562,47 @@ function AppLayout() {
       )}
       <ActiveSessionGuard />
       <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
-        <StaleDataBanner />
         {user && <KeepAccountBanner userId={user.id} />}
-        <SyncChip />
         <WarmProgress />
         {/*
-          The connection and queue notices are part of the page, not a layer over it. They used to be
-          fixed above the bottom bar and landed on top of «عرض المزيد» in the invoices list, so a tap
-          went to the wrong thing. In the flow they push the page down instead of covering it.
+          The staleness notices are transient and out of the page flow.
+
+          They used to sit in the flow, permanently, and on a phone that works offline all day that
+          meant «لا يوجد اتصال», «آخر تحديث من السيرفر» and «الأرقام دي من نسخة محفوظة» were on every
+          screen all the time, saying the same thing. Now each one says its piece for two seconds and
+          fades out, and comes back the next time its condition becomes true again.
+
+          They render into an overlay that takes no room, so nothing under them moves when one
+          appears or goes. The overlay is anchored to the top: the old fixed layer was at the bottom
+          and landed on top of «عرض المزيد» in the invoices list, so a tap went to the wrong thing.
         */}
-        {!online && (
-          <div className="mb-2 rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground">
-            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
-            {pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
-            {pendingMoves > 0 ? ` • ${t("{n} حركة بانتظار الإرسال", { n: pendingMoves })}` : ""}
-          </div>
-        )}
-        {(pending > 0 || pendingMoves > 0) && online && (
-          <button
-            type="button"
-            className="mb-2 w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground"
-            onClick={() => setShowPendingWrites(true)}
-          >
-            {pending > 0 ? t("{n} فاتورة مستنية الإرسال", { n: pending }) : ""}
-            {pending > 0 && user ? ` — ${waitingLabel(user.id)}` : ""}
-            {pending > 0 && pendingMoves > 0 ? " • " : ""}
-            {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
-          </button>
-        )}
+        <div
+          className="pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-lg flex-col gap-1 px-4"
+          style={{ top: noticeTop }}
+        >
+          {offlineNotice.shown && (
+            <div
+              className={`rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card ${noticeFadeClass(offlineNotice.fading)}`}
+            >
+              {t("لا يوجد اتصال — البيانات من الموبايل")}
+            </div>
+          )}
+          {pendingNotice.shown && (
+            <button
+              type="button"
+              className={`pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card ${noticeFadeClass(pendingNotice.fading)}`}
+              onClick={() => setShowPendingWrites(true)}
+            >
+              {pending > 0 && pendingMoves > 0
+                ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
+                : pending > 0
+                  ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
+                  : t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves })}
+            </button>
+          )}
+          <SyncChip />
+          <StaleDataBanner />
+        </div>
       <UpdatePrompt />
         <Outlet />
       </main>
@@ -585,11 +630,3 @@ function AppLayout() {
   );
 }
 
-/** The waiting invoices by name and amount, so the chip answers «which one» without a tap. */
-function waitingLabel(userId: string): string {
-  const waiting = readQueue(userId).filter((q) => q.kind !== "update");
-  const first = waiting[0];
-  if (!first) return "";
-  const label = `${first.invoice.party_name?.trim() || t("بدون عميل")} • ${formatMoney(Number(first.invoice.total) || 0)}`;
-  return waiting.length > 1 ? `${label} +${waiting.length - 1}` : label;
-}

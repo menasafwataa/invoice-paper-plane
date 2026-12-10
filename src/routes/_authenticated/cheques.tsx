@@ -3,9 +3,9 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { chequesQuery, collectCheque, deleteCheque, editCheque, partiesQuery, returnCheque, saveCheque, settingsQuery } from "@/lib/data";
+import { chequeDay, chequesQuery, partiesQuery, settingsQuery } from "@/lib/data";
 import { formatMoney, parseNumber } from "@/lib/format";
-import { writeOrQueue } from "@/lib/write-queue";
+import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -199,13 +199,29 @@ function ChequesLoaded() {
     }
   };
 
-  const act = async (c: Cheque, run: (c: Cheque) => Promise<void>, ok: string, fallback: string) => {
+  /** A cheque id for the money row, made on the device so a retried collection cannot pay twice. */
+  const newId = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+
+  /**
+   * Every cheque action goes through the queue: a cheque is cashed at the bank, where the signal is
+   * the last thing anyone has. On the device first, and the server hears about it when it can.
+   */
+  const act = async (c: Cheque, op: WriteOp, ok: string, fallback: string, apply: (list: Cheque[]) => Cheque[]) => {
     setBusy(c.id);
     try {
-      await run(c);
-      await refresh();
+      const how = await writeOrQueue(op);
+      if (how === "queued") {
+        // Shown at once: a collection recorded at the bank must read as done without a signal.
+        qc.setQueryData<Cheque[]>(chequesQuery().queryKey, (old) => (old ? apply(old) : old));
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+      } else {
+        await refresh();
+        toast.success(ok);
+      }
       setOpen(false);
-      toast.success(ok);
     } catch (error) {
       failure(error, fallback);
     } finally {
@@ -367,12 +383,41 @@ function ChequesLoaded() {
             <>
               <div className="grid grid-cols-2 gap-2">
                 {editing.status !== "collected" && (
-                  <Button variant="outline" className="text-success" disabled={busy === editing.id} onClick={() => void act(editing, collectCheque, t("اتحصل الشيك واتخصم من رصيد العميل"), t("مقدرتش أسجل التحصيل"))}>
+                  <Button
+                    variant="outline"
+                    className="text-success"
+                    disabled={busy === editing.id}
+                    onClick={() => {
+                      const paymentId = newId();
+                      const collected = { ...editing, payment_id: paymentId, status: "collected" as const, collected_at: chequeDay(editing.due_date), returned_at: null };
+                      void act(
+                        editing,
+                        { op: "cheque_collect", args: { cheque: collected, paymentId } },
+                        t("اتحصل الشيك واتخصم من رصيد العميل"),
+                        t("مقدرتش أسجل التحصيل"),
+                        (list) => list.map((x) => (x.id === editing.id ? collected : x)),
+                      );
+                    }}
+                  >
                     <Check className="size-4" /> {t("اتحصل")}
                   </Button>
                 )}
                 {editing.status !== "returned" && (
-                  <Button variant="outline" className="text-destructive" disabled={busy === editing.id} onClick={() => void act(editing, returnCheque, t("اتسجل الشيك مرتجع، ورصيد العميل رجع زي ما كان"), t("مقدرتش أسجل الارتجاع"))}>
+                  <Button
+                    variant="outline"
+                    className="text-destructive"
+                    disabled={busy === editing.id}
+                    onClick={() => {
+                      const bounced = { ...editing, status: "returned" as const, returned_at: new Date().toISOString(), collected_at: null, payment_id: null };
+                      void act(
+                        editing,
+                        { op: "cheque_return", args: { cheque: editing } },
+                        t("اتسجل الشيك مرتجع، ورصيد العميل رجع زي ما كان"),
+                        t("مقدرتش أسجل الارتجاع"),
+                        (list) => list.map((x) => (x.id === editing.id ? bounced : x)),
+                      );
+                    }}
+                  >
                     <Undo2 className="size-4" /> {t("مرتجع")}
                   </Button>
                 )}
@@ -401,7 +446,14 @@ function ChequesLoaded() {
         onConfirm={() => {
           const c = toDelete;
           setToDelete(null);
-          if (c) void act(c, deleteCheque, t("اتحذف الشيك"), t("مقدرتش أحذف الشيك"));
+          if (c)
+            void act(
+              c,
+              { op: "cheque_delete", args: { cheque: c } },
+              t("اتحذف الشيك"),
+              t("مقدرتش أحذف الشيك"),
+              (list) => list.filter((x) => x.id !== c.id),
+            );
         }}
       />
     </div>
