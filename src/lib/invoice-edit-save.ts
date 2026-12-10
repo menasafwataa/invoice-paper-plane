@@ -35,6 +35,23 @@ export function storedKindOf(
 }
 
 /**
+ * What he paid over the invoice itself. A figure above the total is not a bigger invoice: the
+ * invoice stays paid up to its total, and the rest is a payment on the party's account with its own
+ * voucher. Before this the excess was quietly dropped and the money left his books.
+ */
+export function excessPaidOnEdit(input: {
+  isReturn: boolean;
+  cashMode: boolean;
+  typedPaid: number;
+  total: number;
+}): number {
+  if (input.isReturn || input.cashMode) return 0;
+  return (
+    Math.round(Math.max((Number(input.typedPaid) || 0) - (Number(input.total) || 0), 0) * 100) / 100
+  );
+}
+
+/**
  * The paid amount an edit sends: the invoice's own figure, never the form's — unless the screen
  * changed نقدي/آجل, and then the money follows the choice, in full, both ways.
  */
@@ -107,6 +124,27 @@ export function collectibleOnEdit(
   if (type !== "credit_sale" && type !== "purchase") return false;
   const remaining = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
   return remaining > 0.005;
+}
+
+/**
+ * Whether the balance row may still say «الرصيد زي ما هو». Only when this save cannot move the
+ * balance: a نقدي invoice that was already نقدي, with no excess going onto the account. A credit
+ * invoice switched to نقدي pays the balance down, and an excess lowers it further — both make the
+ * claim false, and a row that contradicts itself is how he learns not to trust the other numbers.
+ */
+export function balanceStaysPut(input: {
+  cashMode: boolean;
+  extraPaid: number;
+  stored: {
+    invoice_type?: string | null;
+    paid_amount?: number | string | null;
+    total?: number | string | null;
+  } | null;
+}): boolean {
+  if (!input.cashMode) return false;
+  if ((Number(input.extraPaid) || 0) !== 0) return false;
+  if (!input.stored) return true;
+  return storedKindOf(input.stored, Number(input.stored.total) || 0) === "cash";
 }
 
 /** A form is dirty only against a known clean copy; before that it is still settling. */

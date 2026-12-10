@@ -60,6 +60,11 @@ export interface QueuedInvoice {
 }
 
 export interface QueuedPayment {
+  /**
+   * The voucher's own id, made when the payment is queued. A retry sends the same id, so a payment
+   * that already landed comes back instead of being recorded a second time.
+   */
+  id?: string;
   party_type: "customer" | "supplier";
   party_id: string | null;
   party_name: string | null;
@@ -234,6 +239,7 @@ export function enqueueInvoiceUpdate(
   items: InvoiceItem[],
   now = Date.now(),
   paidParts?: PaidPart[] | null,
+  extraPayment?: QueuedPayment,
 ): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -244,6 +250,7 @@ export function enqueueInvoiceUpdate(
     items,
     attempts: 0,
     ...(paidParts === undefined ? {} : { paidParts }),
+    ...(extraPayment ? { extraPayment } : {}),
   };
   const rest = readQueue(userId).filter((q) => !(q.kind === "update" && q.invoiceId === invoiceId));
   write(userId, [...rest, entry]);
@@ -376,6 +383,16 @@ export async function flushQueue(
           FLUSH_ENTRY_WAIT_MS,
         );
         if (edited === null) throw new Error("timeout: the edit did not reach the server");
+        // What he paid over the invoice itself is a payment on the party's account, not a bigger
+        // invoice. Its id was made when the edit was queued, so a retry after a lost answer records
+        // it once. The entry stays until both are in, and both can safely go again.
+        if (entry.extraPayment && sendPayment) {
+          const paid = await withDeadline(
+            withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)),
+            FLUSH_ENTRY_WAIT_MS,
+          );
+          if (paid === null) throw new Error("timeout: the payment did not reach the server");
+        }
         queue = queue.filter((q) => q.localId !== entry.localId);
         write(userId, queue);
         updated++;

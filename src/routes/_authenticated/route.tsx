@@ -15,8 +15,8 @@ import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, warmLinesMirror } from "@/lib/data";
-import { isOnline, withDeadline } from "@/lib/offline-errors";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror } from "@/lib/data";
+import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
 import { flushQueue, readQueue } from "@/lib/offline-queue";
@@ -309,7 +309,23 @@ function AppLayout() {
               return saved;
             }),
           undefined,
-          (p) => savePayment(p),
+          // A voucher carries the id it was made with on the phone, so the same payment sent again
+          // after a lost answer is refused as a duplicate. That is the money already being in: the
+          // row is brought to the figures being sent instead of a second one being added or a real
+          // payment being reported as a failure.
+          async (p) => {
+            try {
+              await savePayment(p);
+            } catch (e) {
+              if (!p.id || !alreadyRecorded(e)) throw e;
+              await updatePayment(p.id, {
+                amount: p.amount,
+                notes: p.notes ?? null,
+                method: p.method ?? null,
+                reference: p.reference ?? null,
+              });
+            }
+          },
           (id, inv, items, paidParts) =>
             updateInvoice(id, inv, items).then(async (saved) => {
               // The edit moved what was paid: the split of methods moves with it, on the row that

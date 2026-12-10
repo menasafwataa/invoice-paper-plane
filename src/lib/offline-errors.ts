@@ -170,6 +170,16 @@ export function isThenable(e: unknown): boolean {
  * The server said the caller is not signed in, or has no company yet. That is not a verdict on the
  * invoice: a fresh sign-in fixes it, so it must never be counted as a refusal and parked.
  */
+/**
+ * A payment the device already recorded. The voucher's id is made on the phone, so a second send of
+ * the same voucher is refused by the database as a duplicate key — which means the money is in, not
+ * that anything failed.
+ */
+export function alreadyRecorded(e: unknown): boolean {
+  const err = e as { code?: string; message?: string } | null | undefined;
+  return String(err?.code ?? "") === "23505" && /payments/i.test(String(err?.message ?? ""));
+}
+
 export function isSessionProblem(e: unknown): boolean {
   const err = e as { message?: unknown; code?: unknown } | null;
   const text = `${String(err?.message ?? (typeof e === "string" ? e : ""))} ${String(err?.code ?? "")}`;

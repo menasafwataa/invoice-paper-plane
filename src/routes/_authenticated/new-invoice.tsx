@@ -85,7 +85,9 @@ import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } 
 import { normalizePaidParts, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
+  balanceStaysPut,
   collectibleOnEdit,
+  excessPaidOnEdit,
   formIsDirty,
   paidAmountOnSave,
   storedKindOf,
@@ -619,9 +621,20 @@ function NewInvoice() {
       ? crypto.randomUUID()
       : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
+  // The id of the voucher the excess becomes, made once and reused: a retry after a lost answer
+  // records the same payment instead of a second one.
+  const excessPaymentId = useRef<string | null>(null);
+  const newVoucherId = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
   // What the last save attempt was sending, so a connection failure can park it on the device.
   const numberRef = useRef<{ key: string; number: string; type: InvoiceType } | null>(null);
-  const editAttempt = useRef<{ payload: unknown; items: InvoiceItem[] } | null>(null);
+  const editAttempt = useRef<{
+    payload: unknown;
+    items: InvoiceItem[];
+    extra?: QueuedPayment | undefined;
+  } | null>(null);
   const lastAttempt = useRef<{
     payload: NewInvoiceData;
     items: InvoiceItem[];
@@ -857,10 +870,28 @@ function NewInvoice() {
     : paidSplit.length
       ? round2(Math.min(splitTotal, total))
       : round2(Math.min(typedPaid, total));
-  // Paying above the invoice is allowed with no upper limit: the whole excess is saved as a payment,
-  // so anything beyond the old balance becomes a credit balance in the party's favor.
-  const extraPaid =
-    cashMode || editing || isReturnType ? 0 : round2(Math.max(typedPaid - total, 0));
+  // Paying above the invoice is allowed with no upper limit, on an edit as well as on a new invoice:
+  // the invoice keeps its own paid figure and the whole excess is saved as a payment on the party's
+  // account, so anything beyond the old balance becomes a credit balance in his favor.
+  const extraPaid = excessPaidOnEdit({ isReturn: isReturnType, cashMode, typedPaid, total });
+  /**
+   * The excess as a voucher on the account, with the id fixed here: the queue can try as often as it
+   * needs to and the payment is still recorded once.
+   */
+  const excessPayment = (): QueuedPayment | undefined => {
+    if (!(extraPaid > 0) || !selected) return undefined;
+    excessPaymentId.current ??= newVoucherId();
+    return {
+      id: excessPaymentId.current,
+      party_type: partyType,
+      party_id: selected.id,
+      party_name: selected.name,
+      amount: extraPaid,
+      notes: t("دفعة مع تعديل فاتورة"),
+      method: t(METHODS.find((m) => m.key === method)?.label ?? ""),
+      reference: null,
+    };
+  };
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
   // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
   const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
@@ -885,17 +916,21 @@ function NewInvoice() {
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
   const balanceAfter = editing
-    ? balanceAfterEdit({
+    ? // The excess becomes a voucher on the account, so the line he reads before saving already
+      // shows the balance it will leave — the same way the new-invoice line does.
+      balanceAfterEdit({
         balance,
         stored: editing,
         next: { isReturn: isReturnType, total, paid: paidToSave },
-      })
+      }) - extraPaid
     : balance +
       (type === "sale_return" || type === "purchase_return"
         ? -total
         : Math.max(total - paidNow, 0) - extraPaid);
   /** What the change does to the party's balance: shown next to the choice, before it is saved. */
   const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
+  /** The row may only say «الرصيد زي ما هو» when this save cannot move the balance. */
+  const cashNoteTrue = balanceStaysPut({ cashMode, extraPaid, stored: editing ?? null });
 
   // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
   const { data: partyItems, isFetched: partyItemsFetched } = useQuery({
@@ -1901,7 +1936,10 @@ function NewInvoice() {
         // on the network first cost eleven seconds on a phone that was online but had no connection.
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts);
+          // The voucher is parked with the edit: they are one attempt, and neither is lost alone.
+          const attempt = { payload, items: savedItems, extra: excessPayment() };
+          editAttempt.current = attempt;
+          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts, attempt.extra);
           const merged = {
             ...editing,
             ...payload,
@@ -1994,7 +2032,7 @@ function NewInvoice() {
       }
       // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
-      if (editing) editAttempt.current = { payload, items: savedItems };
+      if (editing) editAttempt.current = { payload, items: savedItems, extra: excessPayment() };
       const inv = editing
         ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
         : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, oldBalancePayment)));
@@ -2118,7 +2156,7 @@ function NewInvoice() {
       if (editing && editAttempt.current && !isDefiniteRejection(e)) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts);
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts, editAttempt.current.extra);
           toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
@@ -2173,13 +2211,10 @@ function NewInvoice() {
    * dialog already up, so the money is written where money is written.
    */
   const goCollect = () => {
-    const inv = editing;
-    if (!inv?.party_id) return;
-    const side: "customers" | "suppliers" =
-      inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return"
-        ? "suppliers"
-        : "customers";
-    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: inv.party_id }, search: { pay: true } });
+    const partyId = editing?.party_id ?? selected?.id;
+    if (!partyId) return;
+    const side: "customers" | "suppliers" = isPurchase ? "suppliers" : "customers";
+    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: partyId }, search: { pay: true } });
   };
 
   const selectParty = (p: Party) => {
@@ -2402,7 +2437,10 @@ function NewInvoice() {
           />
           {editedPaid != null && Number(paid) > total + 0.004 && (
             <p className="mt-1 text-[11px] text-warning">
-              {t("المدفوع أكبر من الفاتورة — هيتسجل بقيمة الفاتورة، والزيادة سجّلها دفعة من كشف الحساب")}
+              {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتتسجل دفعة على حساب {name}", {
+                v: formatMoney(extraPaid),
+                name: partyName.trim(),
+              })}
             </p>
           )}
           <p className="mt-1 text-[11px] text-muted-foreground">
@@ -2426,7 +2464,22 @@ function NewInvoice() {
               {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}{" "}
               {balanceSide(balanceAfter, isPurchase)}
               {cashMode && (
-                <span className="text-[10px]"> ({t("مدفوعة نقداً — الرصيد زي ما هو")})</span>
+                <span className="text-[10px]">
+                  {" ("}
+                  {/* The note claims the balance did not move, so it is said only when that is
+                      true of this save. */}
+                  {cashNoteTrue ? t("مدفوعة نقداً — الرصيد زي ما هو") : t("مدفوعة نقداً")}
+                  {")"}
+                </span>
+              )}
+              {cashMode && editing && selected && !balancesMissing && Math.abs(round2(balance)) > 0.004 && (
+                <button
+                  type="button"
+                  className="ms-1 text-[10px] text-primary underline"
+                  onClick={goCollect}
+                >
+                  {t("دفع زيادة على الحساب")}
+                </button>
               )}
             </span>
           )}

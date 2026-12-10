@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   balanceAfterEdit,
+  balanceStaysPut,
   collectibleOnEdit,
+  excessPaidOnEdit,
   formIsDirty,
   paidAmountOnSave,
   paidForKind,
@@ -255,5 +257,51 @@ describe("a paid figure typed on an edit", () => {
   });
   it("leaves the stored figure alone when nothing was typed", () => {
     expect(paidAmountOnSave({ isReturn: false, editing: { ...credit, paid_amount: 300 }, paidNow: 0, kind: "credit", total: 1110, editedPaid: null })).toBe(300);
+  });
+});
+
+describe("excessPaidOnEdit", () => {
+  // The invoice keeps its own paid figure and the excess becomes a voucher on the party's account.
+  it("takes the money over the invoice, to the piastre", () => {
+    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 21000, total: 11821.5 })).toBe(9178.5);
+  });
+
+  it("takes nothing when he paid the invoice exactly", () => {
+    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 11821.5, total: 11821.5 })).toBe(0);
+  });
+
+  it("takes nothing when he paid less than the invoice", () => {
+    expect(excessPaidOnEdit({ isReturn: false, cashMode: false, typedPaid: 5000, total: 11821.5 })).toBe(0);
+  });
+
+  it("takes nothing on a نقدي invoice, where the paid field is not offered", () => {
+    expect(excessPaidOnEdit({ isReturn: false, cashMode: true, typedPaid: 21000, total: 11821.5 })).toBe(0);
+  });
+
+  it("takes nothing on a return", () => {
+    expect(excessPaidOnEdit({ isReturn: true, cashMode: false, typedPaid: 21000, total: 11821.5 })).toBe(0);
+  });
+});
+
+describe("balanceStaysPut", () => {
+  // The row says «الرصيد زي ما هو» only when that is true of this save.
+  it("holds on a نقدي invoice that was already نقدي", () => {
+    expect(balanceStaysPut({ cashMode: true, extraPaid: 0, stored: { invoice_type: "cash_sale", total: 500, paid_amount: 500 } })).toBe(true);
+  });
+
+  it("is dropped when a credit invoice is switched to نقدي", () => {
+    expect(balanceStaysPut({ cashMode: true, extraPaid: 0, stored: { invoice_type: "credit_sale", total: 500, paid_amount: 0 } })).toBe(false);
+  });
+
+  it("is dropped when an excess is being recorded", () => {
+    expect(balanceStaysPut({ cashMode: true, extraPaid: 9178.5, stored: { invoice_type: "cash_sale", total: 500, paid_amount: 500 } })).toBe(false);
+  });
+
+  it("holds on a new نقدي invoice, which changes nothing either", () => {
+    expect(balanceStaysPut({ cashMode: true, extraPaid: 0, stored: null })).toBe(true);
+  });
+
+  it("is never said on آجل", () => {
+    expect(balanceStaysPut({ cashMode: false, extraPaid: 0, stored: null })).toBe(false);
   });
 });

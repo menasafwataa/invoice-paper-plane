@@ -445,3 +445,84 @@ describe("an invoice the server says is gone", () => {
     expect(isDeleted("u1", entry.localId)).toBe(true);
   });
 });
+
+describe("an edit that pays more than the invoice", () => {
+  beforeEach(() => localStorage.clear());
+
+  const excess = {
+    id: "pay-10649",
+    party_type: "customer" as const,
+    party_id: "c1",
+    party_name: "محمود عليان",
+    amount: 9178.5,
+    notes: "دفعة مع تعديل فاتورة",
+    method: null,
+    reference: null,
+  };
+
+  it("sends the edit once and the excess once, as its own voucher", async () => {
+    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
+    const updates: string[] = [];
+    const payments: { id?: string; amount: number }[] = [];
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw new Error("no creates in this queue");
+      },
+      () => true,
+      async (p) => void payments.push(p),
+      async (id) => void updates.push(id),
+    );
+    expect(updates).toEqual(["inv-10649"]);
+    expect(payments).toEqual([excess]);
+    expect(r.updated).toBe(1);
+    expect(r.remaining).toBe(0);
+  });
+
+  it("keeps the same voucher id when the answer is lost, so a retry records it once", async () => {
+    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
+    const ids: (string | undefined)[] = [];
+    const noCreates = async () => {
+      throw new Error("no creates in this queue");
+    };
+    // The edit lands, the payment's answer never comes: the entry stays and is tried again.
+    await flushQueue(
+      "u1",
+      noCreates,
+      () => true,
+      async (p) => {
+        ids.push(p.id);
+        throw new TypeError("Failed to fetch");
+      },
+      async () => undefined,
+    );
+    expect(readQueue("u1")).toHaveLength(1);
+    await flushQueue(
+      "u1",
+      noCreates,
+      () => true,
+      async (p) => void ids.push(p.id),
+      async () => undefined,
+    );
+    expect(ids).toEqual(["pay-10649", "pay-10649"]);
+    expect(readQueue("u1")).toHaveLength(0);
+  });
+
+  it("keeps the edit waiting when the payment is refused, rather than dropping the money", async () => {
+    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
+    const r = await flushQueue(
+      "u1",
+      async () => {
+        throw new Error("no creates in this queue");
+      },
+      () => true,
+      async () => {
+        throw new Error("invalid amount");
+      },
+      async () => undefined,
+    );
+    expect(r.updated).toBe(0);
+    expect(readQueue("u1")).toHaveLength(1);
+    expect(readQueue("u1")[0]!.lastError).toBeTruthy();
+  });
+});

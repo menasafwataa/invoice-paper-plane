@@ -105,8 +105,12 @@ export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice 
     extra_charges: extras,
     extra_total: extras.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
     total,
-    // A cash sale is paid in full by definition; anything else keeps what the edit says.
-    paid_amount: edited.invoice_type === "cash_sale" ? total : Number(edited.paid_amount) || 0,
+    // A cash sale is paid in full by definition; anything else keeps what the edit says. The excess
+    // paid over the invoice is a payment on the account, counted here too, so the balance on the
+    // device is already right while that voucher is still waiting to be sent.
+    paid_amount:
+      (edited.invoice_type === "cash_sale" ? total : Number(edited.paid_amount) || 0) +
+      (q.extraPayment?.amount ?? 0),
     notes: edited.notes ?? null,
     ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
     warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,

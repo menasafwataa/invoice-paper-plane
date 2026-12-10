@@ -561,6 +561,22 @@ function InvoiceDetail() {
         </div>
       )}
       <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
+        {/* Money on the account is taken where money is written: the party's statement, with the
+            receipt open. Only when there is a balance to pay against. */}
+        {invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              navigate({
+                to: "/statement/$kind/$id",
+                params: { kind: purchaseSide ? "suppliers" : "customers", id: invoice.party_id! },
+                search: { pay: true },
+              })
+            }
+          >
+            {t("دفع")}
+          </Button>
+        )}
         {!hasReturns && (
           <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
             {t("تعديل الفاتورة")}
