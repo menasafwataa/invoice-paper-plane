@@ -434,18 +434,18 @@ function Statement() {
         <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
         {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-1 gap-2">
         {voucherButtons(partyType).map((choice) => (
           <Button
             key={choice.dir}
             variant={choice.dir === normalDirection(partyType) ? "success" : "default"}
-            className="h-14 flex-col gap-1 text-xs"
+            className="h-12 w-full gap-2 text-sm"
             onClick={() => {
               setDir(choice.dir);
               setPayOpen(true);
             }}
           >
-            <HandCoins /> {t(choice.label)}
+            <HandCoins className="size-5" /> {t(choice.label)}
           </Button>
         ))}
       </div>
