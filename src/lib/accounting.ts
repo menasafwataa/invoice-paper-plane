@@ -1,10 +1,51 @@
 import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
-import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, Product, Expense } from "./types";
+import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, PaymentDirection, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
+
+/** Which way a voucher moves money for this party when nobody chose: the party's normal one. */
+export function normalDirection(partyType: PartyType): PaymentDirection {
+  return partyType === "customer" ? "in" : "out";
+}
+
+/** The direction a stored voucher carries, with the party type answering for the older rows. */
+export function directionOf(p: Pick<Payment, "party_type" | "direction">): PaymentDirection {
+  return p.direction ?? normalDirection(p.party_type);
+}
+
+/**
+ * A voucher's signed effect on the party balance: the same number the database's generated
+ * balance_effect column holds. Negative in the party's normal direction, positive in the
+ * opposite one, so a refund adds to the balance instead of taking from it.
+ *
+ * A row with no direction was written before vouchers had one. It means the normal direction,
+ * and its effect is then exactly the `- amount` this file used for every voucher, so nothing
+ * that was on the phone before this change moves by a piastre.
+ */
+export function voucherEffect(
+  partyType: PartyType,
+  direction: PaymentDirection | null | undefined,
+  amount: number,
+): number {
+  const value = Number(amount) || 0;
+  return (direction ?? normalDirection(partyType)) === normalDirection(partyType) ? -value : value;
+}
+
+/**
+ * The one place the credit rule lives, mirroring public.balance_after_vouchers() in the database.
+ * Mena decided on 10 December 2026 that money paid past the debt stays on the account as the party's
+ * credit, so a balance may go below zero and reads as credit in the party's favour.
+ *
+ * It stays one body on purpose: if he ever reverses the rule, this becomes
+ * `return Math.max(balance, 0);` and every balance in the app follows, because every balance is
+ * built on this call.
+ */
+export function balanceAfterVouchers(balance: number): number {
+  return balance;
+}
 
 /** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
 export function stockSign(type: InvoiceType): 1 | -1 {
@@ -32,9 +73,9 @@ export function partyBalance(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    bal -= Number(p.amount);
+    bal += voucherEffect(p.party_type, p.direction, p.amount);
   }
-  return bal;
+  return balanceAfterVouchers(bal);
 }
 
 /**
@@ -59,14 +100,14 @@ export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<s
   }
   for (const p of payments) {
     if (!p.party_id) continue;
-    add(p.party_type, p.party_id, -Number(p.amount));
+    add(p.party_type, p.party_id, voucherEffect(p.party_type, p.direction, p.amount));
   }
   return map;
 }
 
 /** Balance of one party from a precomputed map (see partyBalanceMap). */
 export function balanceFromMap(map: Map<string, number>, partyType: PartyType, partyId: string, opening: number): number {
-  return (Number(opening) || 0) + (map.get(`${partyType}:${partyId}`) ?? 0);
+  return balanceAfterVouchers((Number(opening) || 0) + (map.get(`${partyType}:${partyId}`) ?? 0));
 }
 
 /**
@@ -201,20 +242,26 @@ export function statementRows(
   // money as three receipts, and the total is the sum of the voucher's own parts, never anything else.
   const voucherRow = (parts: Payment[]): Omit<StatementRow, "balance"> => {
     const first = parts[0]!;
-    const total = parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const methods = [...new Set(parts.map((p) => p.method).filter((m): m is string => !!m))];
     // A collected cheque reads as what it is, with its number, not as a plain receipt voucher.
     const isCheque = parts.length === 1 && (first.method ?? "") === "شيك";
+    // The voucher's own effect decides which side of the statement it lands on: a normal voucher
+    // lowers the balance, a refund raises it. Reading the party type here put every refund on the
+    // wrong side and made the closing balance disagree with the party balance.
+    const effect = parts.reduce((sum, p) => sum + voucherEffect(partyType, p.direction, p.amount), 0);
+    const isRefund = effect > 0;
     const base = isCheque
       ? `${t("تحصيل شيك")}${first.reference ? ` ${t("رقم {n}", { n: first.reference })}` : ""}`
-      : partyType === "supplier"
-        ? t("سند صرف")
-        : t("سند قبض");
+      : isRefund
+        ? t("سند دفع")
+        : partyType === "supplier"
+          ? t("سند صرف")
+          : t("سند قبض");
     return {
       date: parts.reduce((d, p) => (new Date(p.created_at) < new Date(d) ? p.created_at : d), first.created_at),
       label: methods.length > 1 ? `${base} — ${methods.join(" + ")}` : base,
-      debit: 0,
-      credit: total,
+      debit: effect > 0 ? effect : 0,
+      credit: effect < 0 ? -effect : 0,
       paymentId: first.id,
       ...(parts.length > 1
         ? { parts: parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) }
@@ -527,8 +574,10 @@ export function buildReport(
   }
   for (const p of payments) {
     if (!inRange(p.created_at, range, now, win)) continue;
-    if (p.party_type === "customer") r.collections += Number(p.amount) || 0;
-    else r.supplierPaid += Number(p.amount) || 0;
+    // Net of refunds: a voucher in the opposite direction takes the money back out.
+    const cash = -voucherEffect(p.party_type, p.direction, p.amount);
+    if (p.party_type === "customer") r.collections += cash;
+    else r.supplierPaid += cash;
   }
   r.cashIn += r.collections;
   r.expenses = expenses.filter((e) => inRange(e.created_at, range, now, win)).reduce((s, e) => s + Number(e.amount), 0);
@@ -891,12 +940,12 @@ export function agingBuckets(
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    const amount = Number(p.amount) || 0;
-    // A negative payment is money we paid out on this account (the old app used customer
-    // accounts as wallets too). partyBalance adds it to what the party owes; aging used to
-    // swallow it as a negative credit and report nothing owed, so the two disagreed.
-    if (amount < 0) debts.push({ at: new Date(p.created_at).getTime(), amount: round2(-amount) });
-    else credits += amount;
+    // A voucher in the opposite direction (a refund, or the old app's negative amount) is a new
+    // debt dated the day it happened; a normal one is credit that settles the oldest debt first.
+    // The database's party_aging splits on the same sign.
+    const effect = voucherEffect(p.party_type, p.direction, p.amount);
+    if (effect > 0) debts.push({ at: new Date(p.created_at).getTime(), amount: round2(effect) });
+    else credits += -effect;
   }
   debts.sort((a, b) => a.at - b.at);
   for (const d of debts) {
