@@ -53,6 +53,23 @@ function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; la
       ];
 }
 
+/**
+ * The same two directions as buttons on the statement itself, with the short names a shop owner
+ * uses: «سند قبض» and «سند دفع» on a customer, «سند صرف» and «سند قبض» on a supplier. Both are
+ * visible without opening anything; the dialog keeps its longer wording for the direction itself.
+ */
+function voucherButtons(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
+  return partyType === "customer"
+    ? [
+        { dir: "in", label: "سند قبض" },
+        { dir: "out", label: "سند دفع" },
+      ]
+    : [
+        { dir: "out", label: "سند صرف" },
+        { dir: "in", label: "سند قبض" },
+      ];
+}
+
 export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   head: () => ({
     meta: [
@@ -417,8 +434,22 @@ function Statement() {
         <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
         {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
       </div>
-      <div className="mt-3 grid grid-cols-4 gap-2">
-        <Button variant="success" className="h-14 flex-col gap-1 text-xs" onClick={() => setPayOpen(true)}><HandCoins /> {isSupplier ? t("سند صرف") : t("سند قبض")}</Button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {voucherButtons(partyType).map((choice) => (
+          <Button
+            key={choice.dir}
+            variant={choice.dir === normalDirection(partyType) ? "success" : "default"}
+            className="h-14 flex-col gap-1 text-xs"
+            onClick={() => {
+              setDir(choice.dir);
+              setPayOpen(true);
+            }}
+          >
+            <HandCoins /> {t(choice.label)}
+          </Button>
+        ))}
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2">
         <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDocPages(pagesHtml(), { text: text() })}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button
