@@ -105,6 +105,14 @@ function Statement() {
    * this screen offered before, and the dialog lets him flip it.
    */
   const [dir, setDir] = useState<PaymentDirection>(isSupplier ? "out" : "in");
+  /**
+   * What to send with the voucher. A voucher in the party's normal direction sends no direction at
+   * all: that is exactly what a database without the column already understands, because its
+   * trigger fills the normal one, so this build keeps working on a database that has not had the
+   * migration yet. Only the opposite direction needs the column, and until it is there the server
+   * refuses the row instead of quietly storing a refund as an ordinary voucher.
+   */
+  const directionField = dir === normalDirection(partyType) ? {} : { direction: dir };
   // One collection can arrive in more than one way. Each part is a row with its own method, and all
   // the parts of one voucher share a group_id, so the voucher stays one document.
   const [parts, setParts] = useState<Array<{ id?: string; amount: number; method: string; reference: string }>>([
@@ -312,7 +320,7 @@ function Statement() {
       for (const part of filled) {
         const reference = needsReference(part.method) ? part.reference.trim() || null : null;
         if (part.id) {
-          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, direction: dir, notes: note.trim() || null, method: part.method, reference };
+          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, ...directionField, notes: note.trim() || null, method: part.method, reference };
           if (moved) patch.created_at = moved;
           // The first part also carries the group, so a plain voucher that gained a second method
           // becomes a voucher with parts instead of a second loose row.
@@ -324,7 +332,7 @@ function Statement() {
             party_id: party.id,
             party_name: party.name,
             amount: part.amount,
-            direction: dir,
+            ...directionField,
             notes: note.trim() || null,
             method: part.method,
             reference,
@@ -361,7 +369,7 @@ function Statement() {
           party_id: party.id,
           party_name: party.name,
           amount: part.amount,
-          direction: dir,
+          ...directionField,
           notes: note.trim() || null,
           method: part.method,
           reference: needsReference(part.method) ? part.reference.trim() || null : null,
@@ -376,8 +384,11 @@ function Statement() {
       setNote("");
       toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حفظ السند"));
       interstitialAtBreak();
-    } catch {
-      toast.error(t("تعذر حفظ السند"));
+    } catch (e) {
+      // A database that has not had the direction migration yet refuses the row and names the column.
+      // Say that plainly rather than a bare "could not save", and never store a refund as a normal one.
+      const missingColumn = String((e as { message?: string } | null)?.message ?? "").includes("direction");
+      toast.error(missingColumn ? t("قاعدة البيانات لسه ما اتحدّثتش — سند الدفع يتسجل بعد التحديث") : t("تعذر حفظ السند"));
     } finally {
       setSaving(false);
     }
