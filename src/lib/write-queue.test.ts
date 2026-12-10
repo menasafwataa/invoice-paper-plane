@@ -23,6 +23,9 @@ vi.mock("./data", () => ({
   addVisit: (_a: { customer_id: string | null }, c?: string) => act("visit", {}, c),
   deleteInvoice: (id: string) => act("invoice_delete", { id }),
   updateExpense: (id: string) => act("expense_update", { id }),
+  collectCheque: (_c: { id: string }, paymentId?: string) => act("cheque_collect", paymentId ? { id: paymentId } : {}),
+  returnCheque: (c: { id: string }) => act("cheque_return", { id: c.id }),
+  deleteCheque: (c: { id: string }) => act("cheque_delete", { id: c.id }),
   uploadReceipt: async () => "u1/receipt.jpg",
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) } } }));
@@ -55,6 +58,21 @@ describe("write queue", () => {
     expect(readWrites("u1")).toHaveLength(0);
     // Dropping something that is already gone is not an error.
     expect(dropWrite("u1", "W-nope")).toBe(false);
+  });
+
+  it("a cheque collected with no signal pays once, with the id made on the device", async () => {
+    const cheque = {
+      id: "ch1", customer_id: "c1", customer_name: "ع", amount: 700, cheque_number: "123",
+      bank: null, due_date: "2026-12-20", status: "pending" as const, notes: null,
+      created_at: "2026-12-01T00:00:00Z",
+    };
+    behaviour = "network";
+    expect(await writeOrQueue({ op: "cheque_collect", args: { cheque, paymentId: "pay-1" } })).toBe("queued");
+    expect(calls).toHaveLength(0);
+    behaviour = "ok";
+    expect(await flushWrites("u1", () => true)).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    // The receipt carries the id made on the device: a retry writes the same row, never a second one.
+    expect(calls).toEqual([{ fn: "cheque_collect", id: "pay-1" }]);
   });
 
   it("is on the device at once and waits on nothing, even when online", async () => {

@@ -209,6 +209,12 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: `${t("شيك")} — ${w.args.customer_name ?? ""}`, amount: Number(w.args.amount) };
     case "cheque_update":
       return { label: t("تعديل شيك"), amount: Number(w.args.patch.amount) };
+    case "cheque_collect":
+      return { label: `${t("تحصيل شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
+    case "cheque_return":
+      return { label: `${t("ارتجاع شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
+    case "cheque_delete":
+      return { label: `${t("حذف شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
     case "promotion":
       return { label: t("عرض") };
     case "price_list":
