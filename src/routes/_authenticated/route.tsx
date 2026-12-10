@@ -7,6 +7,7 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
+import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
@@ -124,6 +125,9 @@ function AppLayout() {
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
+  // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
+  const offlineNotice = useTransientNotice(!online);
+  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -514,34 +518,46 @@ function AppLayout() {
       )}
       <ActiveSessionGuard />
       <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
-        <StaleDataBanner />
         {user && <KeepAccountBanner userId={user.id} />}
-        <SyncChip />
         <WarmProgress />
         {/*
-          The connection and queue notices are part of the page, not a layer over it. They used to be
-          fixed above the bottom bar and landed on top of «عرض المزيد» in the invoices list, so a tap
-          went to the wrong thing. In the flow they push the page down instead of covering it.
+          The staleness notices are transient and out of the page flow.
+
+          They used to sit in the flow, permanently, and on a phone that works offline all day that
+          meant «لا يوجد اتصال», «آخر تحديث من السيرفر» and «الأرقام دي من نسخة محفوظة» were on every
+          screen all the time, saying the same thing. Now each one says its piece for two seconds and
+          fades out, and comes back the next time its condition becomes true again.
+
+          They render into an overlay that takes no room, so nothing under them moves when one
+          appears or goes. The overlay is anchored to the top: the old fixed layer was at the bottom
+          and landed on top of «عرض المزيد» in the invoices list, so a tap went to the wrong thing.
         */}
-        {!online && (
-          <div className="mb-2 rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground">
-            {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
-            {pending > 0 ? ` • ${t("{n} فاتورة بانتظار الإرسال", { n: pending })}` : ""}
-            {pendingMoves > 0 ? ` • ${t("{n} حركة بانتظار الإرسال", { n: pendingMoves })}` : ""}
-          </div>
-        )}
-        {(pending > 0 || pendingMoves > 0) && online && (
-          <button
-            type="button"
-            className="mb-2 w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground"
-            onClick={() => setShowPendingWrites(true)}
-          >
-            {pending > 0 ? t("{n} فاتورة مستنية الإرسال", { n: pending }) : ""}
-            {pending > 0 && user ? ` — ${waitingLabel(user.id)}` : ""}
-            {pending > 0 && pendingMoves > 0 ? " • " : ""}
-            {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
-          </button>
-        )}
+        <div
+          className="pointer-events-none fixed inset-x-0 top-0 z-50 mx-auto flex max-w-lg flex-col gap-1 px-4"
+          style={{ paddingTop: "env(safe-area-inset-top)" }}
+        >
+          {offlineNotice.shown && (
+            <div
+              className={`rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card ${noticeFadeClass(offlineNotice.fading)}`}
+            >
+              {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
+            </div>
+          )}
+          {pendingNotice.shown && (
+            <button
+              type="button"
+              className={`pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card ${noticeFadeClass(pendingNotice.fading)}`}
+              onClick={() => setShowPendingWrites(true)}
+            >
+              {pending > 0 ? t("{n} فاتورة مستنية الإرسال", { n: pending }) : ""}
+              {pending > 0 && user ? ` — ${waitingLabel(user.id)}` : ""}
+              {pending > 0 && pendingMoves > 0 ? " • " : ""}
+              {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
+            </button>
+          )}
+          <SyncChip />
+          <StaleDataBanner />
+        </div>
       <UpdatePrompt />
         <Outlet />
       </main>
