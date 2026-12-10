@@ -11,7 +11,6 @@ import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientN
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
-import { formatMoney } from "@/lib/format";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
@@ -585,7 +584,7 @@ function AppLayout() {
             <div
               className={`rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card ${noticeFadeClass(offlineNotice.fading)}`}
             >
-              {t("لا يوجد اتصال بالإنترنت — تُعرض البيانات المحفوظة على الجهاز")}
+              {t("لا يوجد اتصال — البيانات من الموبايل")}
             </div>
           )}
           {pendingNotice.shown && (
@@ -594,10 +593,11 @@ function AppLayout() {
               className={`pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card ${noticeFadeClass(pendingNotice.fading)}`}
               onClick={() => setShowPendingWrites(true)}
             >
-              {pending > 0 ? t("{n} فاتورة مستنية الإرسال", { n: pending }) : ""}
-              {pending > 0 && user ? ` — ${waitingLabel(user.id)}` : ""}
-              {pending > 0 && pendingMoves > 0 ? " • " : ""}
-              {pendingMoves > 0 ? t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves }) : ""}
+              {pending > 0 && pendingMoves > 0
+                ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
+                : pending > 0
+                  ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
+                  : t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves })}
             </button>
           )}
           <SyncChip />
@@ -630,11 +630,3 @@ function AppLayout() {
   );
 }
 
-/** The waiting invoices by name and amount, so the chip answers «which one» without a tap. */
-function waitingLabel(userId: string): string {
-  const waiting = readQueue(userId).filter((q) => q.kind !== "update");
-  const first = waiting[0];
-  if (!first) return "";
-  const label = `${first.invoice.party_name?.trim() || t("بدون عميل")} • ${formatMoney(Number(first.invoice.total) || 0)}`;
-  return waiting.length > 1 ? `${label} +${waiting.length - 1}` : label;
-}

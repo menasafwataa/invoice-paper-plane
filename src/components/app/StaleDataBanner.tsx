@@ -62,8 +62,8 @@ export function StaleDataBanner() {
     >
       <span>
         {oldest > 0
-          ? t("الأرقام دي من نسخة محفوظة على الجهاز — آخر تحديث {d}", { d: formatDateTime(new Date(oldest).toISOString()) })
-          : t("الأرقام دي من نسخة محفوظة على الجهاز")}
+          ? t("الأرقام من نسخة محفوظة — {d}", { d: formatDateTime(new Date(oldest).toISOString()) })
+          : t("الأرقام من نسخة محفوظة")}
       </span>
       <button
         type="button"
