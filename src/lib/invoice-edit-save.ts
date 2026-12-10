@@ -94,14 +94,12 @@ export function paidAmountOnSave(input: {
     const stored = storedKindOf(input.editing, input.total);
     const all = Math.max(Number(input.total) || 0, 0);
     if (input.kind && stored && input.kind !== stored) {
-      // A نقدي sale switched to آجل keeps what was received. The database keys the paid amount on
-      // the type the invoice already had (`v_old.invoice_type = 'cash_sale' → paid = v_total`), so
-      // sending 0 here only made the screen disagree with the server by the whole invoice until the
-      // next refresh. A purchase has one stored type and reads its kind from what was paid, so there
-      // the switch still follows the choice.
-      if (input.kind === "credit" && input.editing.invoice_type === "cash_sale") {
-        return Math.round(all * 100) / 100;
-      }
+      // Mena's rule, 10 December 2026: switching a نقدي invoice to آجل means the customer has not
+      // paid, and only what was actually paid counts — so the invoice owes its whole total again.
+      // The device sends 0 and the server ends up there too: `update_invoice` keys the paid amount on
+      // the type the row already had, then `updateInvoice` moves the type in a second call
+      // (`setInvoiceKind`), which writes paid = 0 for آجل. Sending anything else here only made the
+      // invoice look paid on the screen until the queue finished.
       return paidForKind(input.kind, all);
     }
     const paid = Math.max(Number(input.editing.paid_amount) || 0, 0);

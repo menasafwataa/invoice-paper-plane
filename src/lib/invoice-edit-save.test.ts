@@ -128,10 +128,9 @@ describe("paidForKind", () => {
 });
 
 describe("paidAmountOnSave when نقدي/آجل changed", () => {
-  it("keeps a نقدي invoice paid when it becomes آجل, the way the server does", () => {
-    // The database keys the paid amount on the stored type (`v_old.invoice_type = 'cash_sale' →
-    // paid = v_total`), so sending 0 only made the screen say «مدفوع 0» until the next refresh while
-    // the server kept the invoice paid in full. The screen now sends what the server will keep.
+  it("stops a نقدي invoice being paid when it becomes آجل", () => {
+    // Mena's rule, 10 December 2026: آجل means the customer has not paid, and only what was actually
+    // paid counts. The invoice owes its whole total again, on the device and on the server.
     expect(
       paidAmountOnSave({
         isReturn: false,
@@ -140,7 +139,7 @@ describe("paidAmountOnSave when نقدي/آجل changed", () => {
         kind: "credit",
         total: 800,
       }),
-    ).toBe(800);
+    ).toBe(0);
   });
 
   it("pays a credit sale in full when it becomes نقدي", () => {
