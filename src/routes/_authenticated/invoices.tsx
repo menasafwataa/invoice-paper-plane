@@ -7,6 +7,7 @@ import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery } from "
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
+import { searchTextFor } from "@/lib/invoice-search-text";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
@@ -84,6 +85,7 @@ export function localDay(iso: string | Date): string {
 /** Rows in the live first page (invoicesFirstPageQuery's default limit). */
 const FIRST_PAGE = 300;
 
+
 function InvoicesPage() {
   const navigate = useNavigate();
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
@@ -153,16 +155,7 @@ function InvoicesPage() {
   // seconds on a phone, so the field looked like it was not accepting typing at all.
   const searchText = useMemo(() => {
     const map = new Map<string, string>();
-    for (const inv of invoices) {
-      const day = localDay(inv.created_at);
-      const [y, m, d] = day.split("-");
-      map.set(
-        inv.id,
-        [invoiceNo(inv.number), inv.number, inv.party_name, INVOICE_TYPE_LABELS[inv.invoice_type], day, `${d}/${m}/${y}`, `${d}/${m}`, String(inv.total), formatMoney(inv.total)]
-          .join(" ")
-          .toLowerCase(),
-      );
-    }
+    for (const inv of invoices) map.set(inv.id, searchTextFor(inv));
     return map;
   }, [invoices]);
 
