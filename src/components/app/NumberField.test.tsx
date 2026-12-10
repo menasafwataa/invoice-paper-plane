@@ -74,4 +74,34 @@ describe("NumberField", () => {
     render(<Harness />);
     expect(box().value).toBe("");
   });
+
+  it("reads a thousands comma as a thousand, and keeps it while he types", () => {
+    const seen: number[] = [];
+    render(<Harness onValue={(n) => seen.push(n)} />);
+    type("1,500");
+    // The text stays as typed: wiping it mid-typing is what turned 1,500 into 1.5.
+    expect(box().value).toBe("1,500");
+    expect(seen.at(-1)).toBe(1500);
+    leave();
+    expect(box().value).toBe("1500");
+  });
+
+  it("still shows a number that changed from somewhere else", () => {
+    function Outside() {
+      const [value, setValue] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setValue(99)}>
+            set
+          </button>
+          <NumberField aria-label="السعر" value={value} onValue={setValue} />
+        </>
+      );
+    }
+    render(<Outside />);
+    type("1,500");
+    expect(box().value).toBe("1,500");
+    fireEvent.click(screen.getByText("set"));
+    expect(box().value).toBe("99");
+  });
 });

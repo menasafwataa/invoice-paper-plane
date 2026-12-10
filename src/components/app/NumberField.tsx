@@ -37,7 +37,11 @@ export function NumberField({ value, onValue, emptyWhenZero = true, onBlur, onFo
   const lastValue = useRef(value);
   if (lastValue.current !== value) {
     lastValue.current = value;
-    if (text !== null) setText(null);
+    // The number moved from somewhere else (a copy, the line menu, a promotion): show it.
+    // When it moved because of this box's own typing, parseNumber of what he typed IS that number,
+    // so the text stays exactly as he wrote it - including "1,500", which used to be wiped back to
+    // "1.5" and saved as one pound fifty.
+    if (text !== null && Math.abs(parseNumber(text) - Number(value)) > 0.004) setText(null);
   }
   // The box shows money and quantities the way the paper does: two decimals. A stored unit price can
   // carry more (164 over 6 kilos is 27.3333), and the raw number ran out of the cell and read as a
