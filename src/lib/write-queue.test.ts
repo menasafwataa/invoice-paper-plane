@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: Array<{ fn: string; id?: string | undefined }> = [];
-let behaviour: "ok" | "network" | "dup" | "refuse" | "gone" = "ok";
+let behaviour: "ok" | "network" | "dup" | "refuse" | "gone" | "slow" = "ok";
+// A save that is still in the air: the test decides when the server answers.
+let slowGate: Promise<void> = Promise.resolve();
 const act = async (fn: string, a: { id?: string }, clientId?: string) => {
   calls.push({ fn, id: a?.id ?? clientId });
+  if (behaviour === "slow") {
+    await slowGate;
+    throw new Error("Failed to fetch");
+  }
   if (behaviour === "network") throw new Error("Failed to fetch");
   if (behaviour === "dup") throw Object.assign(new Error("duplicate key value violates unique constraint payments_pkey"), { code: "23505" });
   if (behaviour === "refuse") throw Object.assign(new Error("new row violates row-level security"), { code: "42501" });
@@ -16,6 +22,7 @@ vi.mock("./data", () => ({
   saveQuotation: (a: { id?: string }, c?: string) => act("quotation", a, c),
   upsertProduct: (_i: unknown, _p: unknown, c?: string) => act("product", {}, c),
   setProductStopped: (id: string) => act("product_stop", { id }),
+  setProductQty: (id: string) => act("stock_count", { id }),
   updatePayment: (id: string) => act("payment_update", { id }),
   deleteRow: (_t: string, id: string) => act("payment_delete", { id }),
   NotAllowedError: class NotAllowedError extends Error {},
@@ -35,7 +42,7 @@ vi.mock("./offline-cache", async () => {
   return { ...actual, lastUserId: async () => "u1" };
 });
 
-import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue } from "./write-queue";
+import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue, type QueuedWrite } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
 
@@ -103,6 +110,22 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r.remaining).toBe(0);
     expect(r.sent).toBe(1);
+  });
+
+  it("a count typed while the pass before it is still in the air stays on the device", async () => {
+    let open: () => void = () => {};
+    slowGate = new Promise<void>((r) => { open = r; });
+    behaviour = "slow";
+    expect(await writeOrQueue({ op: "stock_count", args: { id: "prod-0", qty: 5, base: 1 } })).toBe("queued");
+    const pass = flushWrites("u1", () => true);
+    // The first count is on its way to the server, and the next row is counted behind it.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await writeOrQueue({ op: "stock_count", args: { id: "prod-1", qty: 3, base: 2 } })).toBe("queued");
+    open();
+    const r = await pass;
+    // The link drops on the first one: both counts are still on the device, and neither went back.
+    expect(readWrites("u1").map((w) => (w as Extract<QueuedWrite, { op: "stock_count" }>).args.id)).toEqual(["prod-0", "prod-1"]);
+    expect(r.remaining).toBe(2);
   });
 
   it("a refusal comes back on the send, stays on the device with its reason, and nothing is lost", async () => {
