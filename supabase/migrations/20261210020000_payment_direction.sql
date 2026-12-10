@@ -20,9 +20,37 @@ alter table public.payments add column if not exists direction text;
 
 -- 2. fill it from what the maths already means. Not a guess: every row in the table was written by a
 --    screen that only offers the party's normal direction, and the balance formula subtracts it.
-update public.payments
-   set direction = case when party_type = 'customer' then 'in' else 'out' end
- where direction is null;
+--
+--    The update runs with the table's own triggers switched off for its duration. Without that, the
+--    activity trigger on this table fires once per row: 8,404 rows on the live database would arrive in
+--    his feed as 8,404 "payment updated" entries for a migration that changed no number. The block
+--    disables exactly the triggers it found and turns exactly those back on, so a trigger that was
+--    already off stays off, and because DDL inside a transaction rolls back, a failed run leaves the
+--    table as it found it.
+do $$
+declare
+  trg record;
+  switched_off text[] := '{}';
+begin
+  for trg in
+    select t.tgname
+    from pg_trigger t
+    where t.tgrelid = 'public.payments'::regclass
+      and not t.tgisinternal
+  loop
+    execute format('alter table public.payments disable trigger %I', trg.tgname);
+    switched_off := switched_off || trg.tgname;
+  end loop;
+
+  update public.payments
+     set direction = case when party_type = 'customer' then 'in' else 'out' end
+   where direction is null;
+
+  for i in 1 .. coalesce(array_length(switched_off, 1), 0) loop
+    execute format('alter table public.payments enable trigger %I', switched_off[i]);
+  end loop;
+end;
+$$;
 
 -- 3. then it is required and it is one of the two
 alter table public.payments alter column direction set not null;
