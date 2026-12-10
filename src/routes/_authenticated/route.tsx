@@ -128,6 +128,13 @@ function AppLayout() {
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
   const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
+  /**
+   * How far down the screen's own header reaches, so the notices float under it and never over
+   * the title or the back arrow. A tap on back during those two seconds has to land on back.
+   * Every screen puts a <header> at the top of the page, sticky or not, so one measurement
+   * covers all of them; it is redone when the screen changes or the phone turns.
+   */
+  const [noticeTop, setNoticeTop] = useState(0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -139,6 +146,28 @@ function AppLayout() {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
+
+  // The notices float just under the screen's header, so the title and the back arrow stay visible
+  // and tappable while one is showing.
+  useEffect(() => {
+    const measure = () => {
+      const header = document.querySelector("main header") as HTMLElement | null;
+      if (!header) {
+        setNoticeTop(0);
+        return;
+      }
+      setNoticeTop(Math.max(0, Math.round(header.getBoundingClientRect().bottom)));
+    };
+    measure();
+    const header = document.querySelector("main header") as HTMLElement | null;
+    const observer = header && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (header && observer) observer.observe(header);
+    window.addEventListener("resize", measure);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [pathname]);
 
   // A session the server has really dropped ends here, with the login screen and a reason. A session
   // that only lost its connection keeps the app exactly where it is, so nothing about being offline
@@ -549,8 +578,8 @@ function AppLayout() {
           and landed on top of «عرض المزيد» in the invoices list, so a tap went to the wrong thing.
         */}
         <div
-          className="pointer-events-none fixed inset-x-0 top-0 z-50 mx-auto flex max-w-lg flex-col gap-1 px-4"
-          style={{ paddingTop: "env(safe-area-inset-top)" }}
+          className="pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-lg flex-col gap-1 px-4"
+          style={{ top: noticeTop }}
         >
           {offlineNotice.shown && (
             <div
