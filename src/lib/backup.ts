@@ -256,6 +256,14 @@ export const BACKUP_TABLE_LABELS: Record<string, string> = {
   warehouses: "المخازن",
   product_stock: "أرصدة المخازن",
   promotions: "العروض",
+  stock_transfers: "التحويلات بين المخازن",
+  rep_advances: "عهد المندوبين",
+  orders: "الطلبات",
+  wanted_items: "قايمة النواقص",
+  member_targets: "تارجت الفريق",
+  activity_log: "سجل الحركة",
+  memberships: "العضويات",
+  activation_requests: "طلبات التفعيل",
   targets: "التارجت",
   app_settings: "الإعدادات",
   companies: "الشركة",
@@ -604,6 +612,34 @@ export interface RestoreResult {
   skipped: Record<string, number>;
   /** Rows folded into the one that already had the same name, per table. */
   merged: Record<string, number>;
+  /** What did not come back at all, per table. A row here is missing from the account. */
+  lost: Record<string, number>;
+  /** Why the database refused it, per table, in its own words. */
+  lostReasons: Record<string, string>;
+}
+
+/** One table a restore could not bring back, ready to be shown as a line on the screen. */
+export interface RestoreLoss {
+  table: string;
+  label: string;
+  rows: number;
+  reason: string | null;
+}
+
+/**
+ * The tables a restore could not take, the biggest first. The screen says these out loud: a restore
+ * that lost something must not look like a restore that worked.
+ */
+export function restoreLosses(result: RestoreResult): RestoreLoss[] {
+  return Object.entries(result.lost ?? {})
+    .map(([table, n]) => ({
+      table,
+      label: backupTableLabel(table),
+      rows: Number(n || 0),
+      reason: (result.lostReasons?.[table] ?? "").trim() || null,
+    }))
+    .filter((x) => x.rows > 0)
+    .sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
 }
 
 export interface RestoreProgress {
@@ -702,16 +738,34 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     onProgress?.({ done, total, label: steps[done]?.label ?? "" });
   }
   let extra = 0;
+  const lost: Record<string, number> = {};
+  const lostReasons: Record<string, string> = {};
   if (Object.keys(extraPayload).length > 0) {
-    try {
-      const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
-      if (!extraError) extra = Number(more ?? 0);
-    } catch {
-      extra = 0;
+    // restore_extra_v2 answers with what it took, what was already there, and what it could not take
+    // and why. The older restore_extra answers with a count alone, so a missing table stayed silent;
+    // it is only used until that migration is run.
+    const v2 = await client.rpc("restore_extra_v2", { p_data: extraPayload });
+    const report = v2.data as { applied_total?: number; lost?: Record<string, number>; reasons?: Record<string, string> } | null;
+    if (!v2.error && report && typeof report === "object") {
+      extra = Number(report.applied_total ?? 0);
+      for (const [table, n] of Object.entries(report.lost ?? {})) {
+        const count = Number(n ?? 0);
+        if (count > 0) lost[table] = count;
+      }
+      for (const [table, why] of Object.entries(report.reasons ?? {})) {
+        if (typeof why === "string" && why.trim()) lostReasons[table] = why.trim();
+      }
+    } else {
+      try {
+        const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
+        if (!extraError) extra = Number(more ?? 0);
+      } catch {
+        extra = 0;
+      }
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  return { restored: core + extra, extra, skipped, merged };
+  return { restored: core + extra, extra, skipped, merged, lost, lostReasons };
 }
 
 /* ---------- bytes ---------- */
