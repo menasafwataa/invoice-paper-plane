@@ -256,6 +256,11 @@ export interface Payment {
   party_type: PartyType;
   party_id: string | null;
   party_name: string | null;
+  /**
+   * The invoice this voucher was paid against, when he picked one. Optional and display-only: a
+   * voucher with no invoice behaves exactly as before, and no balance reads this column.
+   */
+  invoice_id?: string | null;
   amount: number;
   /**
    * Which way the money moved. Absent on rows written before vouchers had a direction, and on

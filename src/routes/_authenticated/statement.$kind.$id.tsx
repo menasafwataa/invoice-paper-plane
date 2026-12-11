@@ -144,6 +144,9 @@ function Statement() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [editing, setEditing] = useState<Payment | null>(null);
+  // The invoice this voucher is paid against, when he picks one. Nothing reads it but the screen:
+  // a voucher with no invoice stays a plain receipt against the party's balance.
+  const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
   const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -256,6 +259,7 @@ function Statement() {
 
   const startEdit = (p: Payment) => {
     setEditing(p);
+    setInvoiceId(p.invoice_id ?? null);
     setDir(directionOf(p));
     // Editing a split voucher edits all of its parts, never one of them behind the others' back.
     // A part with nothing in it is dropped here: an empty row he never typed is not a method.
@@ -276,6 +280,7 @@ function Statement() {
   const closeDialog = () => {
     setPayOpen(false);
     setEditing(null);
+    setInvoiceId(null);
     setDir(normalDirection(partyType));
     setParts([{ amount: 0, method: "نقدي", reference: "" }]);
     setNote("");
@@ -349,6 +354,8 @@ function Statement() {
         const reference = needsReference(part.method) ? part.reference.trim() || null : null;
         if (part.id) {
           const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, ...directionField, notes: note.trim() || null, method: part.method, reference };
+          // Only the voucher that carries the amount carries the link: a split voucher links once.
+          if (!editing.group_id || part.id === editing.id) patch.invoice_id = invoiceId;
           if (moved) patch.created_at = moved;
           // The first part also carries the group, so a plain voucher that gained a second method
           // becomes a voucher with parts instead of a second loose row.
@@ -365,6 +372,7 @@ function Statement() {
             method: part.method,
             reference,
             group_id: groupId,
+            invoice_id: invoiceId,
           } });
         }
       }
@@ -403,6 +411,7 @@ function Statement() {
           method: part.method,
           reference: needsReference(part.method) ? part.reference.trim() || null : null,
           group_id: groupId,
+          invoice_id: invoiceId,
         } });
         if (outcome === "queued") queued = true;
       }
@@ -576,6 +585,22 @@ function Statement() {
                   {t(choice.label)}
                 </button>
               ))}
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-muted-foreground">{t("على فاتورة (اختياري)")}</span>
+              <Select value={invoiceId ?? "none"} onValueChange={(v) => setInvoiceId(v === "none" ? null : v)}>
+                <SelectTrigger aria-label={t("على فاتورة (اختياري)")}>
+                  <SelectValue placeholder={t("بدون فاتورة")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t("بدون فاتورة — على رصيد الحساب")}</SelectItem>
+                  {invoices.map((inv) => (
+                    <SelectItem key={inv.id} value={inv.id}>
+                      {t("فاتورة {n}", { n: String(inv.number ?? "") })} · {formatMoney(Number(inv.total) || 0)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {parts.map((part, i) => (
               <div key={i} className="space-y-1.5 rounded-xl border border-border p-2">

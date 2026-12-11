@@ -86,6 +86,17 @@ describe("customer balance", () => {
   });
 });
 
+describe("a voucher linked to an invoice", () => {
+  // The link is a note on the voucher, never a second payment: the balance reads the amount once.
+  it("moves the balance exactly like the same voucher with no invoice", () => {
+    const invoices = [inv({ invoice_type: "credit_sale", total: 1000, paid_amount: 200 })];
+    const plain: Payment[] = [{ id: "p", party_type: "customer", party_id: "c1", party_name: null, amount: 300, notes: null, created_at: "" }];
+    const linked: Payment[] = [{ ...plain[0]!, invoice_id: "inv-1" }];
+    expect(partyBalance("c1", 0, invoices, linked, "customer")).toBe(partyBalance("c1", 0, invoices, plain, "customer"));
+    expect(partyBalance("c1", 0, invoices, linked, "customer")).toBe(800 - 300);
+  });
+});
+
 describe("product movement", () => {
   it("counts sale returns as incoming stock", () => {
     const invoices = [
