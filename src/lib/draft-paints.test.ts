@@ -46,8 +46,10 @@ describe("the draft opens without the lists the phone never downloaded", () => {
     }
     // An empty list is the answer when the list is not on the phone: the draft still draws.
     expect(SOURCE).toContain("const { data: promos = [] } = useQuery(promotionsQuery());");
-    expect(SOURCE).toContain('const { data: customers = [] } = useQuery(partiesQuery("customers"));');
-    expect(SOURCE).toContain('const { data: suppliers = [] } = useQuery(partiesQuery("suppliers"));');
+    // The two party lists carry what the queue still holds, so the picker has a customer made with
+    // no connection. Still a plain read: the draft never waits on them.
+    expect(SOURCE).toContain('const serverCustomers = useQuery(partiesQuery("customers")).data ?? [];');
+    expect(SOURCE).toContain('const serverSuppliers = useQuery(partiesQuery("suppliers")).data ?? [];');
     expect(SOURCE).toContain("const { data: quotations = [] } = useQuery(quotationsQuery());");
     // Settings have no empty list to fall back to: a paper still needs a currency and a price mode.
     expect(SOURCE).toContain("const settings = storedSettings ?? EMPTY_SETTINGS;");

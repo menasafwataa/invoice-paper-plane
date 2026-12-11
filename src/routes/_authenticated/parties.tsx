@@ -61,7 +61,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -111,7 +111,9 @@ function PartiesPage() {
   // لسه بتجيب؟ ما تقولش «مفيش حسابات» والبيانات المحلية بتتحمّل.
   const listBusy = useIsFetching({ queryKey: [kind] }) > 0;
   const partyType = isSupplier ? "supplier" : "customer";
-  const { data: parties } = useSuspenseQuery(partiesQuery(kind));
+  // الأطراف اللي لسه على الجهاز بتظهر مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم يتشاف
+  // ويتعمل له فاتورة، وتعديل اتعمل أوف لاين لازم يبان على طول مش بعد ما يوصل.
+  const parties = usePartiesWithPending(kind);
   // الرصيد بييجي من السيرفر (party_balances) زي الرئيسية و«كل الحسابات»، وكشف الحساب بيحسب نفس
   // المعادلة من حركات الطرف نفسه. قبل كده الاتنين كانوا بيقروا تحميل كامل لكل فواتير الشركة،
   // والتحميل ده بيعدّي الـ٤ ثواني على شبكة بطيئة فبيرجع لنسخة قديمة محفوظة على الجهاز من قبل
@@ -459,7 +461,14 @@ function PartiesPage() {
                 params={{ kind, id: p.id }}
                 className="min-w-0 flex-1"
               >
-                <p className="truncate font-bold">{p.name}</p>
+                <p className="truncate font-bold">
+                  {(p as PendingParty).pending && (
+                    <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      {t("بانتظار الإرسال")}
+                    </span>
+                  )}
+                  {p.name}
+                </p>
                 {p.phone && (
                   <p className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Phone className="size-3" />
@@ -469,7 +478,14 @@ function PartiesPage() {
                 <p
                   className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}
                 >
-                  {isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}: {balancesMissing ? "—" : formatMoney(bal)}
+                  {isSupplier
+                    ? bal < -0.004
+                      ? t("رصيد لنا عند المورد")
+                      : t("المستحق للمورد")
+                    : bal < -0.004
+                      ? t("رصيد للعميل (له)")
+                      : t("المستحق على العميل")}
+                  : {balancesMissing ? "—" : formatMoney(bal < -0.004 ? Math.abs(bal) : bal)}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}`
                     : ""}
@@ -508,7 +524,7 @@ function PartiesPage() {
                   <FileText className="text-info" />
                 </Link>
               </Button>
-              {isAdmin && (
+              {isAdmin && !(p as PendingParty).pending && (
                 <>
                   <Button
                     variant="ghost"

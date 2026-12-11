@@ -11,7 +11,12 @@ import type { NewInvoice } from "./data";
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
 
 describe("offline queue", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    // The lines copy is only trusted in a known company and epoch: the device has both here.
+    localStorage.setItem("scope-v1:u1", JSON.stringify({ company_id: "c-test", branch_id: null }));
+    localStorage.setItem("ocache-v2:epoch:u1", "e-test");
+  });
 
   it("keeps entries per user and in order", () => {
     enqueueInvoice("u1", inv(1), [], 1000);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyDeletes, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
+import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
-import type { Invoice, Order, Payment, Product } from "./types";
+import type { Invoice, Order, Party, Payment, Product } from "./types";
 
 const q = (type: string, total: number, paid: number, qty: number): QueuedInvoice =>
   ({
@@ -301,5 +301,45 @@ describe("a cheque collected with no connection", () => {
     const [p] = pendingAsPayments(writes);
     expect(p).toMatchObject({ id: "pay-1", party_id: "c1", party_type: "customer", amount: 700, method: "شيك", reference: "123" });
     expect(p!.created_at).toBe(new Date("2026-12-20T12:00:00").toISOString());
+  });
+
+  it("does not count a voucher twice while it is on the device and on the server", () => {
+    const row = { id: "p1", party_type: "customer", party_id: "c1", amount: 500, created_at: "2026-12-10T10:00:00Z" } as never;
+    const writes = [{ op: "payment", qid: "W-1", clientId: "p1", createdAt: 1, attempts: 0, args: row }] as never;
+    // The row the server wrote is already in the list, and the entry that carried it has not been
+    // cleared yet: one receipt, not two.
+    expect(applyQueuedPaymentWrites([row], writes as never).filter((p) => p.id === "p1")).toHaveLength(1);
+  });
+});
+
+const party = (id: string, name: string, phone: string | null = null): Party =>
+  ({ id, name, phone, address: null, opening_balance: 0, created_at: "2026-12-01T00:00:00.000Z" }) as Party;
+
+const partyWrite = (id: string | null, clientId: string, name: string, kind: "customers" | "suppliers" = "customers") =>
+  ({ op: "party", args: { kind, id, payload: { name, phone: null, address: null, opening_balance: 0 } }, qid: `W-${clientId}`, clientId, createdAt: 1700000000000, attempts: 0 }) as unknown as QueuedWrite;
+
+describe("pending parties overlay", () => {
+  it("shows a customer made with no connection, marked as still on its way", () => {
+    const rows = applyQueuedPartyWrites([party("c1", "قديم")], [partyWrite(null, "new-1", "عميل أوف لاين")], "customers");
+    expect(rows.map((p) => p.name)).toEqual(["عميل أوف لاين", "قديم"]);
+    expect((rows[0] as { pending?: boolean }).pending).toBe(true);
+    expect(rows[0]!.id).toBe("new-1");
+    expect((rows[1] as { pending?: boolean }).pending).toBeUndefined();
+  });
+
+  it("shows an offline edit at once instead of the values the server still has", () => {
+    const rows = applyQueuedPartyWrites([party("c1", "اسم قديم")], [partyWrite("c1", "c1", "اسم جديد")], "customers");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.name).toBe("اسم جديد");
+    expect((rows[0] as { pending?: boolean }).pending).toBe(true);
+  });
+
+  it("takes out a customer deleted on the device and leaves the other list alone", () => {
+    const writes = [
+      { op: "party_delete", args: { kind: "customers", id: "c1" }, qid: "W-1", clientId: "c1", createdAt: 1, attempts: 0 } as unknown as QueuedWrite,
+      partyWrite(null, "s1", "مورد أوف لاين", "suppliers"),
+    ];
+    expect(applyQueuedPartyWrites([party("c1", "قديم")], writes, "customers")).toHaveLength(0);
+    expect(applyQueuedPartyWrites([party("sup-1", "مورد")], writes, "suppliers").map((p) => p.name)).toEqual(["مورد أوف لاين", "مورد"]);
   });
 });

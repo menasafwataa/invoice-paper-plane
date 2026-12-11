@@ -20,6 +20,24 @@ const VERSION = "ocache-v2";
 const LAST_KEY = `${VERSION}:last`;
 const DB_NAME = "mandoob-offline";
 const DB_STORE = "snapshots";
+/**
+ * One record per mirrored entry, keyed `${userKey}|${name}`.
+ *
+ * The copy used to be a single JSON blob, so a change to any list rewrote all of it and the whole
+ * thing was stringified on the main thread - megabytes of it, several times a minute on a busy
+ * morning. A record per entry means a change writes a few kilobytes, and nothing is stringified at
+ * all: IndexedDB keeps the objects as they are.
+ */
+const DB_ENTRIES = "entries";
+/** The stamp that changes on every write, so a read knows the copy it parsed is still current. */
+const DB_META = "meta";
+/**
+ * A copy this big is never written to localStorage: that write is synchronous on the main thread
+ * and the quota is about 5 MB, so the attempt fails and the attempt itself stalls the screen.
+ */
+const LOCAL_COPY_LIMIT = 1_000_000;
+/** How many opened invoices keep their lines in the copy. The oldest are dropped first. */
+export const INVOICE_ENTRY_LIMIT = 200;
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 /** Deadline for the server figures (balances, home totals, aging): small answers, slow link. */
@@ -67,6 +85,12 @@ export interface OfflineEntry {
    * which is why the invoice list came back empty offline even after it had been used online.
    */
   queryKey?: string[];
+  /**
+   * The moment a change on this device moved this list, when the new list had not been fetched yet.
+   * The copy is still served (a phone with no link has nothing better), but it is never treated as
+   * fresh again: the next read asks the server, even when the copy was written a second ago.
+   */
+  staleAt?: number;
 }
 /** Keyed by list name, plus `invoice:<id>` for the lines of invoices that were opened. */
 export type OfflineSnapshot = Partial<Record<string, OfflineEntry>>;
@@ -97,13 +121,18 @@ function openDb(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        if (!db.objectStoreNames.contains(DB_ENTRIES)) db.createObjectStore(DB_ENTRIES);
+        if (!db.objectStoreNames.contains(DB_META)) db.createObjectStore(DB_META);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
+      // Another tab holding the old connection blocks the upgrade. Waiting on that is a screen
+      // that never opens: the copy is a cache, and a session without it still runs.
+      req.onblocked = () => resolve(null);
     } catch {
       resolve(null);
     }
@@ -153,9 +182,15 @@ async function writeRawKey(key: string, text: string): Promise<void> {
     });
     if (ok) return;
     // The write failed (quota, blocked storage, a transaction killed by the browser). Say so
-    // instead of silently freezing the mirror, and try the smaller localStorage copy so the
-    // next start still gets a recent snapshot. The stale IndexedDB copy is dropped first,
-    // because reads prefer it and it would shadow the newer one.
+    // instead of silently freezing the mirror. The copy is only retried in localStorage while it
+    // fits there: a multi-megabyte synchronous write against a 5 MB quota fails anyway, and the
+    // attempt alone stalls the screen for long enough to look like a freeze.
+    if (text.length > LOCAL_COPY_LIMIT) {
+      console.warn(
+        "offline mirror: IndexedDB refused the write and the copy is too big for localStorage, the mirror stays as it was",
+      );
+      return;
+    }
     let stored = false;
     try {
       const ls = localStore();
@@ -168,10 +203,12 @@ async function writeRawKey(key: string, text: string): Promise<void> {
     }
     console.warn(
       stored
-        ? "offline mirror: IndexedDB write failed, kept the snapshot in localStorage"
+        ? "offline mirror: IndexedDB write failed, kept the copy in localStorage"
         : "offline mirror: IndexedDB and localStorage writes both failed, the mirror stays as it was",
     );
     if (!stored) return;
+    // The stale IndexedDB copy is dropped, because reads prefer it and it would shadow the newer
+    // one. Only for a copy small enough to have been written above.
     await new Promise<void>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readwrite");
@@ -182,6 +219,15 @@ async function writeRawKey(key: string, text: string): Promise<void> {
         resolve();
       }
     });
+    return;
+  }
+  if (text.length > LOCAL_COPY_LIMIT) {
+    // No IndexedDB on this device, and the copy is too big to write here: the mirror stays as it
+    // was. A synchronous multi-megabyte write against a 5 MB quota fails, and the attempt alone
+    // stalls the screen for long enough to look like a freeze.
+    console.warn(
+      "offline mirror: the copy is too big for localStorage, the mirror stays as it was",
+    );
     return;
   }
   try {
@@ -218,28 +264,154 @@ async function readRaw(userId: string): Promise<string | null> {
  * it again costs more than the lists themselves. The stamp is a few bytes and is shared by every
  * tab, so a write from another tab is noticed too.
  */
-const REV_KEY = (userId: string) => `${VERSION}:rev:${userId}`;
+/** The key space of one user's records in the entries store. */
+const entryPrefix = (userId: string) => `${userKey(userId)}|`;
 
-async function readRev(userId: string): Promise<string | null> {
-  try {
-    return await readRawKey(REV_KEY(userId));
-  } catch {
-    return null;
-  }
+/** Every entry saved for this user, or null when this device has none of them yet. */
+async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnapshot | null> {
+  const out: OfflineSnapshot = {};
+  let any = false;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx
+        .objectStore(DB_ENTRIES)
+        .openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        any = true;
+        out[String(cursor.key).slice(prefix.length)] = cursor.value as OfflineEntry;
+        cursor.continue();
+      };
+      req.onerror = () => resolve();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  return any ? out : null;
 }
 
-async function bumpRev(userId: string): Promise<void> {
-  await writeRawKey(REV_KEY(userId), `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`);
+/** Writes these entries, drops those names, and moves the stamp, in one transaction. */
+async function entriesPut(
+  db: IDBDatabase,
+  prefix: string,
+  snap: OfflineSnapshot,
+  names: string[],
+  removeNames: string[] = [],
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES, DB_META], "readwrite");
+      const store = tx.objectStore(DB_ENTRIES);
+      for (const name of names) {
+        const entry = snap[name];
+        if (entry) store.put(entry, prefix + name);
+        else store.delete(prefix + name);
+      }
+      for (const name of removeNames) store.delete(prefix + name);
+      tx.objectStore(DB_META).put(
+        `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+        `${prefix}rev`,
+      );
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/** The stamp of this user's copy: a few bytes, and it changes on every write from any tab. */
+async function metaStamp(db: IDBDatabase, prefix: string): Promise<string> {
+  return new Promise<string>((resolve) => {
+    try {
+      const tx = db.transaction(DB_META, "readonly");
+      const req = tx.objectStore(DB_META).get(`${prefix}rev`);
+      req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : "");
+      req.onerror = () => resolve("");
+    } catch {
+      resolve("");
+    }
+  });
+}
+
+/** Drops every record of this user's copy (a discarded epoch, or a sign-out). */
+async function entriesWipe(db: IDBDatabase, prefix: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES, DB_META], "readwrite");
+      const store = tx.objectStore(DB_ENTRIES);
+      const req = store.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        cursor.delete();
+        cursor.continue();
+      };
+      tx.objectStore(DB_META).delete(`${prefix}rev`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/** Removes the one-blob copy an older version wrote, once its records are in place. */
+async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      tx.objectStore(DB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 /**
- * Writes the copy and moves its stamp. `snap` is the parsed copy that was just written: keeping it
- * means the next screen reads it from memory instead of parsing the same megabytes again.
+ * Writes these entries and nothing else, then keeps the parsed copy as the one this session reads.
+ *
+ * On a device with IndexedDB that is a few kilobytes per changed list and no serialisation at all.
+ * Without it the copy is one string in localStorage, and only while it fits there.
  */
-async function writeRaw(userId: string, text: string, snap?: OfflineSnapshot): Promise<void> {
-  await writeRawKey(userKey(userId), text);
-  await bumpRev(userId);
-  snapshotCache = snap ? { uid: userId, marker: await storageMarker(userId), snap } : null;
+async function writeEntries(
+  userId: string,
+  snap: OfflineSnapshot,
+  putNames: string[],
+  removeNames: string[] = [],
+): Promise<void> {
+  const db = await openDb();
+  if (db) {
+    const ok = await entriesPut(db, entryPrefix(userId), snap, putNames, removeNames);
+    if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
+  } else {
+    await writeRawKey(userKey(userId), serializeSnapshot(snap));
+  }
+  snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+}
+
+/**
+ * One entry written on its own, so the copy the screen reads is the row the server just returned
+ * instead of the one it had before the edit.
+ */
+export async function writeOfflineEntry(
+  userId: string,
+  name: string,
+  entry: OfflineEntry,
+): Promise<void> {
+  if (!userId || !name) return;
+  const snap = await read(userId);
+  snap[name] = entry;
+  await writeEntries(userId, snap, [name]);
 }
 
 async function lastUser(): Promise<string | null> {
@@ -289,17 +461,19 @@ async function setLastUser(userId: string): Promise<void> {
 /**
  * What identifies the copy on the device right now, and how to know it cheaply.
  *
- * A copy kept in localStorage is read in one cheap call, so its own size identifies it. The big
- * IndexedDB copy is never read just to check it: the stamp beside it is a few bytes.
+ * A copy kept in localStorage is read in one cheap call, so its own size identifies it. The records
+ * are never read just to check them: the stamp beside them is a few bytes.
  */
 async function storageMarker(userId: string): Promise<string> {
+  const db = await openDb();
+  if (db) return `r:${await metaStamp(db, entryPrefix(userId))}`;
   try {
     const text = localStore()?.getItem(userKey(userId));
     if (text != null) return `l:${text.length}`;
   } catch {
     /* storage disabled */
   }
-  return `r:${(await readRev(userId)) ?? ""}`;
+  return "l:";
 }
 
 /**
@@ -313,13 +487,45 @@ async function storageMarker(userId: string): Promise<string> {
  */
 let snapshotCache: { uid: string; marker: string; snap: OfflineSnapshot } | null = null;
 
+/** A wipe that was started and not finished yet: no read may see the records half-deleted. */
+let wiping: Promise<void> | null = null;
+
+/**
+ * Every entry of the copy, from the records.
+ *
+ * A copy written by an older version is one JSON blob: it is split into records once, and dropped
+ * only after they are all in. A phone that has been offline since before the change must not come
+ * up with nothing because the shape moved under it.
+ */
+async function loadSnapshot(userId: string): Promise<OfflineSnapshot> {
+  const db = await openDb();
+  if (db) {
+    const stored = await entriesRead(db, entryPrefix(userId));
+    if (stored) return stored;
+    const legacy = await readRaw(userId);
+    if (!legacy) return {};
+    const snap = parseSnapshot(legacy);
+    const names = Object.keys(snap);
+    if (names.length > 0 && (await entriesPut(db, entryPrefix(userId), snap, names))) {
+      await blobDelete(db, userKey(userId));
+    }
+    return snap;
+  }
+  try {
+    return parseSnapshot(localStore()?.getItem(userKey(userId)) ?? null);
+  } catch {
+    return {};
+  }
+}
+
 async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (!userId) return {};
+  if (wiping) await wiping;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
     return snapshotCache.snap;
   }
-  const snap = parseSnapshot(await readRaw(userId));
+  const snap = await loadSnapshot(userId);
   // The marker is taken after the read: reading can migrate an older copy into place.
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
   return snap;
@@ -393,7 +599,6 @@ export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): bo
   return storedDataEpoch(userId) !== epoch;
 }
 
-
 export async function hydrateOfflineCache(
   qc: QueryClient,
   userId: string,
@@ -418,9 +623,13 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
     if (!entry) continue;
     // A list keyed with a parameter is restored under the key the screen asks for, not the name
     // it is stored under.
-    if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt: entry.savedAt });
+    // A copy a change already outran is restored as old, whatever the clock says: the row on it is
+    // the row from before the receipt, and a screen that believed it was fresh showed that number
+    // as if nothing had happened.
+    const updatedAt = entry.staleAt ? 0 : entry.savedAt;
+    if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
     else if ((OFFLINE_KEYS as readonly string[]).includes(key))
-      qc.setQueryData([key], entry.data, { updatedAt: entry.savedAt });
+      qc.setQueryData([key], entry.data, { updatedAt });
   }
 }
 
@@ -432,14 +641,37 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
   if (!userId) return;
   const snap = await currentSnapshot(userId);
   const invoiceLists = ["invoices", "invoices_recent", "invoices_page"];
+  const touched: string[] = [];
   for (const key of Object.keys(snap)) {
     if (!invoiceLists.includes(key.split(":")[0] ?? "")) continue;
     const entry = snap[key];
-    if (entry && Array.isArray(entry.data))
+    if (entry && Array.isArray(entry.data)) {
       snap[key] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) };
+      touched.push(key);
+    }
   }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
-  await writeRaw(userId, serializeSnapshot(snap), snap);
+  await writeEntries(userId, snap, touched, [`invoice:${invoiceId}`]);
+}
+
+/**
+ * Says these saved lists were written before a change the user just made, so the next read asks the
+ * server for them instead of trusting the copy.
+ *
+ * The rows are kept: a phone with no link still opens the list, on the last number it had. What
+ * changes is that the copy no longer counts as current - the customers list kept showing the
+ * balance from before a receipt because the copy was written a moment earlier and looked fresh.
+ */
+export async function markOfflineStale(names: string[], userId: string | null = null): Promise<void> {
+  if (names.length === 0) return;
+  const uid = userId ?? storedUserId() ?? (await lastUser());
+  if (!uid) return;
+  const snap = await currentSnapshot(uid);
+  const touched = names.filter((n) => snap[n]);
+  if (touched.length === 0) return;
+  const at = Date.now();
+  for (const name of touched) snap[name] = { ...snap[name]!, staleAt: at };
+  await writeEntries(uid, snap, touched);
 }
 
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
@@ -473,6 +705,11 @@ const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
  * every change to any list.
  */
 export interface LinesMirror {
+  /**
+   * Where the copy was written: user, company and data epoch. A record without it (written by an
+   * older version) or with a different one is never served, even when it could not be deleted.
+   */
+  scope?: string;
   rows: Invoice[];
   /** The start of the window that was saved (ISO), or null when every line ever written was. */
   fromIso: string | null;
@@ -488,21 +725,87 @@ export interface LinesMirror {
  */
 let parsedLines: { uid: string; savedAt: number; mirror: LinesMirror } | null = null;
 
+/**
+ * The scope a lines copy belongs to: user, company on screen and the data epoch this device is on.
+ * Read at the moment of use, so a company switch or an epoch change makes every older copy
+ * unreadable at once, without waiting for the deletion to finish.
+ */
+export function linesScopeKey(userId: string): string | null {
+  const company = cacheScope(userId);
+  // The company is not resolved yet: a copy cannot be placed, so nothing is read or written.
+  if (company === "none") return null;
+  // No epoch recorded on this device: the copy cannot be shown to belong to the data the company has.
+  const epoch = storedDataEpoch(userId);
+  if (!epoch) return null;
+  return `${userId}|${company}|${epoch}|${linesNonce(userId)}`;
+}
+
+const NONCE_KEY = (userId: string) => `${VERSION}:lines-nonce:${userId}`;
+
+/**
+ * Changes every time the copy is invalidated and is part of the scope, so a copy that could not be
+ * deleted (storage refused, app killed mid-delete) is still unreadable, and coming back to the same
+ * company and epoch later does not bring it back.
+ */
+function linesNonce(userId: string): string {
+  try {
+    return localStorage.getItem(NONCE_KEY(userId)) ?? "0";
+  } catch {
+    return "0";
+  }
+}
+
+function bumpLinesNonce(userId: string): void {
+  try {
+    localStorage.setItem(NONCE_KEY(userId), `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+  } catch {
+    /* storage disabled: nothing was saved there either */
+  }
+}
+
+/** Bumped each time the copy is invalidated, so work that started before it cannot write after it. */
+let linesGeneration = 0;
+
+export interface LinesToken {
+  scope: string | null;
+  gen: number;
+}
+
+/** Taken BEFORE a fetch starts and handed to the save: a fetch from a previous scope is dropped. */
+export function linesToken(userId: string): LinesToken {
+  return { scope: linesScopeKey(userId), gen: linesGeneration };
+}
+
 export async function readLinesMirror(userId?: string | null): Promise<LinesMirror | undefined> {
   const uid = userId ?? (await lastUser());
   if (!uid) return undefined;
+  // A read that starts while an invalidation is running waits for it.
+  if (wiping) await wiping;
+  const scopeNow = linesScopeKey(uid);
+  if (scopeNow === null) return undefined;
+  const genAtStart = linesGeneration;
   const text = await readRawKey(LINES_KEY(uid));
+  // The read is asynchronous: the scope or the copy may have been invalidated while it ran.
+  if (genAtStart !== linesGeneration || scopeNow !== linesScopeKey(uid)) return undefined;
   if (!text) {
     parsedLines = null;
     return undefined;
   }
   const stamp = Number(/"savedAt":(\d+)/.exec(text)?.[1] ?? NaN);
-  if (parsedLines && parsedLines.uid === uid && Number.isFinite(stamp) && parsedLines.savedAt === stamp) {
+  if (
+    parsedLines &&
+    parsedLines.uid === uid &&
+    Number.isFinite(stamp) &&
+    parsedLines.savedAt === stamp &&
+    parsedLines.mirror.scope === scopeNow
+  ) {
     return parsedLines.mirror;
   }
   try {
     const v = JSON.parse(text) as LinesMirror;
     if (!Array.isArray(v?.rows)) return undefined;
+    // Unscoped (older version) or from another company / epoch: not served. The next fetch rebuilds it.
+    if (v.scope !== scopeNow) return undefined;
     if (Number.isFinite(stamp)) parsedLines = { uid, savedAt: stamp, mirror: v };
     return v;
   } catch {
@@ -521,12 +824,14 @@ export async function saveLinesFromQuery(
   rows: Invoice[],
   fromIso: string | null,
   userId?: string | null,
+  token?: LinesToken,
 ): Promise<void> {
   const uid = userId ?? (await lastUser());
   if (!uid) return;
+  const tk = token ?? linesToken(uid);
   const existing = await readLinesMirror(uid);
   if (!existing) {
-    await writeLinesMirror(uid, rows, fromIso);
+    await writeLinesMirror(uid, rows, fromIso, tk);
     return;
   }
   // The wider of the two windows is the one the merged copy can honestly claim.
@@ -539,17 +844,59 @@ export async function saveLinesFromQuery(
   const byId = new Map(existing.rows.map((r) => [r.id, r]));
   for (const r of rows) byId.set(r.id, r);
   const all = [...byId.values()].filter((r) => !from || r.created_at >= from);
-  await writeLinesMirror(uid, all, from);
+  await writeLinesMirror(uid, all, from, tk);
+}
+
+async function deleteLinesIfScope(userId: string, scope: string): Promise<void> {
+  const key = LINES_KEY(userId);
+  const mine = (text: unknown) =>
+    typeof text === "string" && text.includes(`"scope":${JSON.stringify(scope)}`);
+  try {
+    if (mine(localStorage.getItem(key))) localStorage.removeItem(key);
+  } catch {
+    /* nothing saved there */
+  }
+  const db = await openDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      // One transaction: the check and the delete cannot have another write between them.
+      const tx = db.transaction(DB_STORE, "readwrite");
+      const store = tx.objectStore(DB_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => {
+        if (mine(req.result)) store.delete(key);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 export async function writeLinesMirror(
   userId: string,
   rows: Invoice[],
   fromIso: string | null,
+  token?: LinesToken,
 ): Promise<void> {
   if (!userId) return;
-  const snap: LinesMirror = { rows, fromIso, savedAt: Date.now() };
+  const tk = token ?? linesToken(userId);
+  // Rows fetched under another company or epoch, or before an invalidation, are dropped.
+  if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
+  if (wiping) await wiping;
+  if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
+  const snap: LinesMirror = { scope: tk.scope, rows, fromIso, savedAt: Date.now() };
   await writeRawKey(LINES_KEY(userId), JSON.stringify(snap));
+  if (tk.gen !== linesGeneration) {
+    // An invalidation ran while this write was in flight: take back what just landed.
+    parsedLines = null;
+    // Only the record this write made: a newer write in the new scope shares the same key and stays.
+    await deleteLinesIfScope(userId, snap.scope as string);
+    return;
+  }
   // The copy just written is the one every screen will read next: keep it parsed.
   parsedLines = { uid: userId, savedAt: snap.savedAt, mirror: snap };
 }
@@ -576,6 +923,22 @@ function slimInvoices(rows: Invoice[]): Invoice[] {
   return out;
 }
 
+/**
+ * Keeps the newest opened invoices' lines and drops the rest.
+ *
+ * The copy grows by one entry every time an invoice is opened, so by the end of a working day it is
+ * bigger than it was at the start - and so is everything that walks it. A fixed number of recent
+ * invoices is what the reports and a re-opened invoice actually need.
+ */
+function capInvoiceEntries(snap: OfflineSnapshot): string[] {
+  const invoices = Object.keys(snap).filter((name) => name.startsWith("invoice:"));
+  if (invoices.length <= INVOICE_ENTRY_LIMIT) return [];
+  invoices.sort((a, b) => (snap[a]?.savedAt ?? 0) - (snap[b]?.savedAt ?? 0));
+  const dropped = invoices.slice(0, invoices.length - INVOICE_ENTRY_LIMIT);
+  for (const name of dropped) delete (snap as Record<string, unknown>)[name];
+  return dropped;
+}
+
 /** Mirrors tracked query results to the device as they change (debounced). Returns unsubscribe. */
 export function persistOfflineCache(qc: QueryClient, userId: string): () => void {
   if (!userId) return () => {};
@@ -587,6 +950,8 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
       let changed = false;
+      // The entries this pass really touched: those are the only ones written back.
+      const names: string[] = [];
       for (const q of qc.getQueryCache().getAll()) {
         const k = q.queryKey;
         if (!Array.isArray(k) || k.length === 0) continue;
@@ -617,6 +982,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
         // whole copy after every visit is what made moving between screens heavy.
         if (previous && previous.data === data && previous.savedAt === savedAt) continue;
         snap[name] = { data, savedAt, queryKey: k.map((part) => String(part)) };
+        names.push(name);
         changed = true;
       }
       // Lines of invoices that were opened (their detail query is ["invoice", id]).
@@ -634,15 +1000,17 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
           const previous = snap[`invoice:${k[1]}`];
           if (previous && previous.data === q.state.data && previous.savedAt === savedAt) continue;
           snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt };
+          names.push(`invoice:${k[1]}`);
           changed = true;
         }
       }
       // Nothing new on the device: the copy it has is already what the screens are showing.
-      if (!changed) {
+      const dropped = capInvoiceEntries(snap);
+      if (!changed && dropped.length === 0) {
         await setLastUser(userId);
         return;
       }
-      await writeRaw(userId, serializeSnapshot(snap), snap);
+      await writeEntries(userId, snap, names, dropped);
       await setLastUser(userId);
     })();
   };
@@ -670,13 +1038,27 @@ export function clearOfflineMirror(userId: string): void {
     localStorage.removeItem(offlineStorageKey(userId));
     localStorage.removeItem(LINES_KEY(userId));
     localStorage.removeItem(LAST_LIVE_KEY);
-    localStorage.removeItem(REV_KEY(userId));
   } catch {
     // Storage disabled: nothing was saved in the first place.
   }
   snapshotCache = null;
   parsedLines = null;
+  linesGeneration++;
+  bumpLinesNonce(userId);
   lastLiveAt = 0;
+  // The records go asynchronously, and a read waits for the wipe rather than seeing half of it.
+  const previous = wiping ?? Promise.resolve();
+  wiping = previous
+    .then(async () => {
+      const db = await openDb();
+      if (!db) return;
+      await entriesWipe(db, entryPrefix(userId));
+      await blobDelete(db, userKey(userId));
+      await blobDelete(db, LINES_KEY(userId));
+    })
+    .finally(() => {
+      wiping = null;
+    });
 }
 
 /**

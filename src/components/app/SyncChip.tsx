@@ -1,4 +1,8 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { formatDateTime } from "@/lib/format";
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import type { Payment } from "@/lib/types";
 import { t } from "@/lib/i18n";
 import { useLastSyncedAt, useOnlineNow } from "@/lib/offline-status";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
@@ -9,6 +13,21 @@ import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientN
  * seconds, and goes; it comes back if that becomes true again later.
  */
 export function SyncChip() {
+  const qc = useQueryClient();
+  // A voucher the server has just written is put in the list the screens read, and the balances are
+  // read again, before the queue entry that carried it goes. The copy on the device is written from
+  // that list, so without this a receipt taken just before the signal went left the account
+  // statement showing the balance from before it.
+  useEffect(() => {
+    const onLanded = (event: Event) => {
+      const row = (event as CustomEvent).detail as Payment | undefined;
+      if (!row?.id) return;
+      qc.setQueryData<Payment[]>(["payments"], (rows) => [row, ...(rows ?? []).filter((x) => x.id !== row.id)]);
+      refreshAfterMoneyChange(qc);
+    };
+    window.addEventListener("oqueue-payment-landed", onLanded);
+    return () => window.removeEventListener("oqueue-payment-landed", onLanded);
+  }, [qc]);
   const last = useLastSyncedAt();
   const online = useOnlineNow();
   const old = last > 0 && Date.now() - last > 60 * 60 * 1000;
