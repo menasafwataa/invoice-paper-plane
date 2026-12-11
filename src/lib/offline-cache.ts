@@ -269,6 +269,63 @@ async function readRaw(userId: string): Promise<string | null> {
 /** The key space of one user's records in the entries store. */
 const entryPrefix = (userId: string) => `${userKey(userId)}|`;
 
+/**
+ * Moves every stored copy from one id to another, for a device whose session was replaced.
+ *
+ * Only the id inside the key changes: the company scope, the payloads and the saved-at stamps stay
+ * as they were, so the copy still knows which company it belongs to and when it was taken. Keys the
+ * new id already has are left alone — the device never writes over a session's own rows.
+ */
+export async function adoptStoredCopies(fromUserId: string, toUserId: string): Promise<number> {
+  if (!fromUserId || !toUserId || fromUserId === toUserId) return 0;
+  const db = await openDb();
+  if (!db) return 0;
+  const fromEntry = entryPrefix(fromUserId);
+  const toEntry = entryPrefix(toUserId);
+  const fromSnap = userKey(fromUserId);
+  const toSnap = userKey(toUserId);
+  return new Promise<number>((resolve) => {
+    let moved = 0;
+    try {
+      const tx = db.transaction([DB_STORE, DB_ENTRIES, DB_META], "readwrite");
+      const entries = tx.objectStore(DB_ENTRIES);
+      const cursor = entries.openCursor(IDBKeyRange.bound(fromEntry, `${fromEntry}\uffff`));
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c) return;
+        const name = String(c.key).slice(fromEntry.length);
+        entries.put(c.value, toEntry + name);
+        entries.delete(c.key);
+        moved += 1;
+        c.continue();
+      };
+      // The old whole-snapshot text and its revision stamp move the same way.
+      const snapshots = tx.objectStore(DB_STORE);
+      const getSnap = snapshots.get(fromSnap);
+      getSnap.onsuccess = () => {
+        if (typeof getSnap.result === "string") {
+          snapshots.put(getSnap.result, toSnap);
+          snapshots.delete(fromSnap);
+          moved += 1;
+        }
+      };
+      const meta = tx.objectStore(DB_META);
+      const getRev = meta.get(`${fromSnap}rev`);
+      getRev.onsuccess = () => {
+        if (getRev.result !== undefined) {
+          meta.put(getRev.result, `${toSnap}rev`);
+          meta.delete(`${fromSnap}rev`);
+        }
+      };
+      tx.oncomplete = () => resolve(moved);
+      tx.onerror = () => resolve(moved);
+      tx.onabort = () => resolve(moved);
+    } catch {
+      resolve(moved);
+    }
+  });
+}
+
 /** Every entry saved for this user, or null when this device has none of them yet. */
 async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnapshot | null> {
   const out: OfflineSnapshot = {};

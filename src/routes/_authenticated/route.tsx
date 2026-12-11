@@ -28,7 +28,8 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { adoptLocalData, isDeviceOnlyAccount, readDeviceOwner, rememberDeviceOwner, shouldAdoptDeviceData } from "@/lib/device-owner";
+import { adoptStoredCopies, copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
 import { cacheScope, ensureScope } from "@/lib/scope";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
@@ -76,6 +77,18 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
+    // The device owns its data. A session that was replaced (browser data cleared, app reinstalled,
+    // a new phone with the same copy) opens a fresh anonymous id, and without this the invoices are
+    // still in storage under the old id and the screen looks empty. Nothing leaves the device, and
+    // nothing is written over: see `shouldAdoptDeviceData` for the exact conditions.
+    const sessionIsAnonymous = isDeviceOnlyAccount({ email: user.email });
+    const previousOwner = readDeviceOwner();
+    if (shouldAdoptDeviceData({ owner: previousOwner, currentUserId: user.id, currentAnonymous: sessionIsAnonymous })) {
+      const from = previousOwner!.userId;
+      adoptLocalData(from, user.id);
+      await withDeadline(adoptStoredCopies(from, user.id), 3000).catch(() => 0);
+    }
+    rememberDeviceOwner(user.id, sessionIsAnonymous);
     // The copy on the device goes up first. A screen that waits out a network deadline before
     // showing numbers the phone already holds is the freeze he calls «البرنامج بيهنج», and the copy
     // is only ever read under the company the device already stored: with no stored scope there is
