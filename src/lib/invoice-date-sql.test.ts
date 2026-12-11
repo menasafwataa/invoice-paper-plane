@@ -27,9 +27,14 @@ describe("an invoice keeps the date it was given", () => {
     expect(SQL).toContain("THEN v_when := now();");
   });
 
-  it("is the last word on save_invoice", () => {
-    // A later migration that redefines the function without this would silently undo it.
+  it("is carried by every later definition of save_invoice", () => {
+    // The function can only be changed by redefining it whole, so a later migration has to bring this
+    // rule with it — otherwise the fix it carries silently undoes the date.
     const later = MIGRATIONS.filter((f) => f > FILE).filter((f) => /CREATE OR REPLACE FUNCTION public\.save_invoice\(/i.test(readFileSync(resolve(process.cwd(), "supabase/migrations", f), "utf8")));
-    expect(later).toEqual([]);
+    for (const f of later) {
+      const sql = readFileSync(resolve(process.cwd(), "supabase/migrations", f), "utf8");
+      expect(sql, f).toContain("p_invoice->>'created_at'");
+      expect(sql, f).toMatch(/v_when > now\(\) \+ interval '1 day'/);
+    }
   });
 });

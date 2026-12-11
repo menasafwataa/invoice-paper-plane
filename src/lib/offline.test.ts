@@ -272,12 +272,21 @@ describe("offline fallback never waits on the network", () => {
   });
 });
 
-describe("extra payment with queued invoice", () => {
+describe("a voucher an older build queued beside the invoice", () => {
   beforeEach(() => localStorage.clear());
   const pay = { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 385, notes: null };
+  /** A queue entry as a build from before 11 December wrote it: the invoice plus its own voucher. */
+  const queueWithVoucher = (sent = false) => {
+    const e = enqueueInvoice("u1", inv(115), [], 1000);
+    const key = `oqueue-v2:u1:${cacheScope("u1")}`;
+    const queue = (JSON.parse(localStorage.getItem(key) as string) as Record<string, unknown>[]).map((q) =>
+      q["localId"] === e.localId ? { ...q, extraPayment: pay, ...(sent ? { invoiceSent: true } : {}) } : q,
+    );
+    localStorage.setItem(key, JSON.stringify(queue));
+  };
 
   it("sends the invoice and its payment in one call", async () => {
-    enqueueInvoice("u1", inv(115), [], 1000, pay);
+    queueWithVoucher();
     const payments: unknown[] = [];
     const r = await flushQueue("u1", async (_inv, _items, _key, payment) => void payments.push(payment), () => true, async () => { throw new Error("never used"); });
     expect(payments).toEqual([pay]);
@@ -285,9 +294,7 @@ describe("extra payment with queued invoice", () => {
   });
 
   it("keeps an old entry whose invoice went out before the payment did", async () => {
-    const e = enqueueInvoice("u1", inv(115), [], 1000, pay);
-    const queue = readQueue("u1").map((q) => (q.localId === e.localId ? { ...q, invoiceSent: true } : q));
-    localStorage.setItem(`oqueue-v2:u1:${cacheScope("u1")}`, JSON.stringify(queue));
+    queueWithVoucher(true);
     let invoices = 0;
     let paid = 0;
     const r = await flushQueue("u1", async () => void invoices++, () => true, async () => void paid++);
@@ -408,7 +415,7 @@ describe("an invoice the server says is gone", () => {
     expect(r.remaining).toBe(0);
     expect(readDeleted("u1")).toContain(entry.localId);
     // The screen retrying the same save key must not put it back in the queue.
-    enqueueInvoice("u1", inv(1), [], 2000, undefined, entry.localId);
+    enqueueInvoice("u1", inv(1), [], 2000, entry.localId);
     expect(readQueue("u1")).toHaveLength(0);
   });
 
@@ -449,6 +456,71 @@ describe("an invoice the server says is gone", () => {
 describe("an edit that pays more than the invoice", () => {
   beforeEach(() => localStorage.clear());
 
+  // A purchase of 11,821.50 that he settled with 21,000: the invoice carries the whole 21,000 and the
+  // 9,178.50 above it is the party's credit. Nothing else is written — a voucher beside a paid figure
+  // is the same money twice, which is what put 9,178.50 on محمود عليان's account twice on 10 December.
+  const paidAbove = (total: number, paid: number): NewInvoice => ({
+    invoice_type: "purchase",
+    party_id: "s1",
+    party_name: "وليد عادل",
+    subtotal: total,
+    discount: 0,
+    total,
+    paid_amount: paid,
+    notes: null,
+  });
+  const noCreates = async () => {
+    throw new Error("no creates in this queue");
+  };
+
+  it("sends the edit once and no voucher: the invoice carries the whole paid amount", async () => {
+    enqueueInvoiceUpdate("u1", "inv-10649", paidAbove(11821.5, 21000), [], 1000);
+    const updates: { id: string; paid?: number }[] = [];
+    const payments: { id?: string; amount: number }[] = [];
+    const r = await flushQueue(
+      "u1",
+      noCreates,
+      () => true,
+      async (p) => void payments.push(p),
+      async (id, invoice) => void updates.push({ id, paid: invoice.paid_amount }),
+    );
+    expect(updates).toEqual([{ id: "inv-10649", paid: 21000 }]);
+    expect(payments).toEqual([]);
+    expect(r.updated).toBe(1);
+    expect(r.remaining).toBe(0);
+  });
+
+  it("writes nothing extra when the same edit is saved a second time", async () => {
+    const payments: { id?: string; amount: number }[] = [];
+    const updates: string[] = [];
+    const flush = () =>
+      flushQueue(
+        "u1",
+        noCreates,
+        () => true,
+        async (p) => void payments.push(p),
+        async (id) => void updates.push(id),
+      );
+    enqueueInvoiceUpdate("u1", "inv-10649", paidAbove(11821.5, 21000), [], 1000);
+    await flush();
+    // He opens the invoice again, changes nothing about the money, and saves.
+    enqueueInvoiceUpdate("u1", "inv-10649", paidAbove(11821.5, 21000), [], 2000);
+    await flush();
+    expect(updates).toEqual(["inv-10649", "inv-10649"]);
+    expect(payments).toEqual([]);
+    expect(readQueue("u1")).toHaveLength(0);
+  });
+
+  /** An entry a phone queued with a build from before 11 December: invoice plus its own voucher. */
+  const queueOldEntryWithVoucher = (excess: Record<string, unknown>) => {
+    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000);
+    const key = Object.keys(localStorage).find((k) => k.startsWith("oqueue-v2:u1:"));
+    expect(key, "the queue key").toBeTruthy();
+    const stored = JSON.parse(localStorage.getItem(key as string) as string);
+    stored[0].extraPayment = excess;
+    localStorage.setItem(key as string, JSON.stringify(stored));
+  };
+
   const excess = {
     id: "pay-10649",
     party_type: "customer" as const,
@@ -460,61 +532,27 @@ describe("an edit that pays more than the invoice", () => {
     reference: null,
   };
 
-  it("sends the edit once and the excess once, as its own voucher", async () => {
-    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
-    const updates: string[] = [];
+  it("still sends the voucher an older build queued beside the invoice", async () => {
+    queueOldEntryWithVoucher(excess);
     const payments: { id?: string; amount: number }[] = [];
+    const updates: string[] = [];
     const r = await flushQueue(
       "u1",
-      async () => {
-        throw new Error("no creates in this queue");
-      },
+      noCreates,
       () => true,
       async (p) => void payments.push(p),
       async (id) => void updates.push(id),
     );
     expect(updates).toEqual(["inv-10649"]);
     expect(payments).toEqual([excess]);
-    expect(r.updated).toBe(1);
     expect(r.remaining).toBe(0);
   });
 
-  it("keeps the same voucher id when the answer is lost, so a retry records it once", async () => {
-    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
-    const ids: (string | undefined)[] = [];
-    const noCreates = async () => {
-      throw new Error("no creates in this queue");
-    };
-    // The edit lands, the payment's answer never comes: the entry stays and is tried again.
-    await flushQueue(
-      "u1",
-      noCreates,
-      () => true,
-      async (p) => {
-        ids.push(p.id);
-        throw new TypeError("Failed to fetch");
-      },
-      async () => undefined,
-    );
-    expect(readQueue("u1")).toHaveLength(1);
-    await flushQueue(
-      "u1",
-      noCreates,
-      () => true,
-      async (p) => void ids.push(p.id),
-      async () => undefined,
-    );
-    expect(ids).toEqual(["pay-10649", "pay-10649"]);
-    expect(readQueue("u1")).toHaveLength(0);
-  });
-
-  it("keeps the edit waiting when the payment is refused, rather than dropping the money", async () => {
-    enqueueInvoiceUpdate("u1", "inv-10649", inv(11821.5), [], 1000, undefined, excess);
+  it("keeps that old edit waiting when its voucher is refused, rather than dropping the money", async () => {
+    queueOldEntryWithVoucher(excess);
     const r = await flushQueue(
       "u1",
-      async () => {
-        throw new Error("no creates in this queue");
-      },
+      noCreates,
       () => true,
       async () => {
         throw new Error("invalid amount");

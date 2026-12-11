@@ -40,7 +40,13 @@ export interface QueuedInvoice {
    * saying «بيحاول تاني لوحده» forever and nobody ever finds out why.
    */
   stuck?: boolean;
-  /** Money paid above the invoice total: recorded as a payment against the old balance. */
+  /**
+   * A voucher queued beside the invoice by a build from before 11 December 2026, when money paid
+   * above the total was kept off the invoice and written as its own payment. Nothing creates one any
+   * more: the invoice carries the whole paid amount and the party's balance holds the excess as
+   * credit. The field stays so an entry still sitting on an old phone sends what it promised instead
+   * of losing that money.
+   */
   extraPayment?: QueuedPayment;
   /** The invoice itself already reached the server; only the extra payment is left to send. */
   invoiceSent?: boolean;
@@ -178,7 +184,7 @@ function write(userId: string, q: QueuedInvoice[]) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
 }
 
-export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), extraPayment?: QueuedPayment, key?: string, orderId?: string, quotationId?: string): QueuedInvoice {
+export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): QueuedInvoice {
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -187,7 +193,6 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     invoice,
     items,
     attempts: 0,
-    ...(extraPayment ? { extraPayment } : {}),
     ...(orderId ? { orderId } : {}),
     ...(quotationId ? { quotationId } : {}),
   };
@@ -239,7 +244,6 @@ export function enqueueInvoiceUpdate(
   items: InvoiceItem[],
   now = Date.now(),
   paidParts?: PaidPart[] | null,
-  extraPayment?: QueuedPayment,
 ): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -250,7 +254,6 @@ export function enqueueInvoiceUpdate(
     items,
     attempts: 0,
     ...(paidParts === undefined ? {} : { paidParts }),
-    ...(extraPayment ? { extraPayment } : {}),
   };
   const rest = readQueue(userId).filter((q) => !(q.kind === "update" && q.invoiceId === invoiceId));
   write(userId, [...rest, entry]);
@@ -383,10 +386,12 @@ export async function flushQueue(
           FLUSH_ENTRY_WAIT_MS,
         );
         if (edited === null) throw new Error("timeout: the edit did not reach the server");
-        // What he paid over the invoice itself is a payment on the party's account, not a bigger
-        // invoice. Its id was made when the edit was queued, so a retry after a lost answer records
-        // it once. The entry stays until both are in, and both can safely go again.
+        // An edit sends one thing: the invoice, with the whole paid amount on it. Money paid above
+        // the total is not a second document — the invoice carries it and the party's balance holds
+        // the excess as credit, so there is nothing else to send and nothing that can be recorded
+        // twice when the same edit is saved again.
         if (entry.extraPayment && sendPayment) {
+          // Only an entry queued by an older build carries one; it is sent so that money is not lost.
           const paid = await withDeadline(
             withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)),
             FLUSH_ENTRY_WAIT_MS,

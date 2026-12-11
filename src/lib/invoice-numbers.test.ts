@@ -55,9 +55,9 @@ describe("invoice numbers taken on the device", () => {
 
   it("numbers what is already waiting on the device, and only the new invoices", () => {
     addBlock(uid, 700, 701);
-    enqueueInvoice(uid, invoice(), [], 1, undefined, "L-a");
-    enqueueInvoice(uid, invoice(), [], 2, undefined, "L-b");
-    enqueueInvoice(uid, invoice("CS-00001"), [], 3, undefined, "L-c");
+    enqueueInvoice(uid, invoice(), [], 1, "L-a");
+    enqueueInvoice(uid, invoice(), [], 2, "L-b");
+    enqueueInvoice(uid, invoice("CS-00001"), [], 3, "L-c");
     enqueueInvoiceUpdate(uid, "server-id", invoice(), [], 4);
     // The owner has no rep code: null means «known to be none», not «unknown».
     expect(numberQueuedInvoices(uid, null)).toBe(2);
@@ -70,14 +70,14 @@ describe("invoice numbers taken on the device", () => {
     const edit = q.find((x) => x.kind === "update")!;
     expect(edit.invoice.number).toBeUndefined();
     // Nothing left: a third queued invoice stays without one until the next block.
-    enqueueInvoice(uid, invoice(), [], 5, undefined, "L-d");
+    enqueueInvoice(uid, invoice(), [], 5, "L-d");
     expect(numberQueuedInvoices(uid, null)).toBe(0);
     expect(readQueue(uid).find((x) => x.localId === "L-d")!.invoice.number).toBeUndefined();
   });
 
   it("writes nothing while the rep code is unknown", () => {
     addBlock(uid, 800, 801);
-    enqueueInvoice(uid, invoice(), [], 1, undefined, "L-x");
+    enqueueInvoice(uid, invoice(), [], 1, "L-x");
     // undefined = the team row has not loaded: a number built without his rep code would be refused
     // by the server, so it is left for the server to give.
     expect(numberQueuedInvoices(uid, undefined)).toBe(0);
