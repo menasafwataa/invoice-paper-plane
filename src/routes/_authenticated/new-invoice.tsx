@@ -30,7 +30,7 @@ import {
 } from "@/lib/data";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
-import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued, type QueuedPayment } from "@/lib/offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
@@ -630,12 +630,10 @@ function NewInvoice() {
   const editAttempt = useRef<{
     payload: unknown;
     items: InvoiceItem[];
-    extra?: QueuedPayment | undefined;
   } | null>(null);
   const lastAttempt = useRef<{
     payload: NewInvoiceData;
     items: InvoiceItem[];
-    extra?: QueuedPayment | undefined;
   } | null>(null);
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? warehouses[0] ?? null;
@@ -1460,7 +1458,7 @@ function NewInvoice() {
     if (!network) return false;
     const uid = await currentUserId();
     if (!uid) return false;
-    enqueueInvoice(uid, a.payload, a.items, Date.now(), a.extra, saveKey.current);
+    enqueueInvoice(uid, a.payload, a.items, Date.now(), saveKey.current);
     beforeLeaveSaved();
     navigate({ to: "/invoices" });
     return true;
@@ -1920,7 +1918,7 @@ function NewInvoice() {
         // on the network first cost eleven seconds on a phone that was online but had no connection.
         const uid = await currentUserId();
         if (uid) {
-          const attempt = { payload, items: savedItems, extra: undefined };
+          const attempt = { payload, items: savedItems };
           editAttempt.current = attempt;
           enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts);
           const merged = {
@@ -1943,7 +1941,7 @@ function NewInvoice() {
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoice(uid, payload, savedItems, Date.now(), undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          enqueueInvoice(uid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
@@ -1959,14 +1957,14 @@ function NewInvoice() {
       const creditAlertText = (number?: string | null) =>
         `${t("تجاوز حد الائتمان")}: ${creditOverride?.name ?? ""} — ${t("رصيده")} ${formatMoney(creditOverride?.projected ?? 0)} (${t("الحد")} ${formatMoney(creditOverride?.limit ?? 0)})` +
         (number ? ` — ${t("فاتورة")} ${invoiceNo(number)}` : "");
-      lastAttempt.current = editing ? null : { payload, items: savedItems, extra: undefined };
+      lastAttempt.current = editing ? null : { payload, items: savedItems };
       // A new invoice is on the device BEFORE the request leaves: if the app is killed while the
       // request is in the air, or the answer never comes back, the sale is still here and goes out
       // again under the same key (the server returns the same invoice, never a second one).
       if (!editing) {
         queuedUid = await currentUserId();
         if (queuedUid) {
-          enqueueInvoice(queuedUid, payload, savedItems, Date.now(), undefined, saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          enqueueInvoice(queuedUid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
           // The sale is on the device: that IS the save. The screen closes now and the send goes out
           // in the background (the queue sends it, retries it, and tells him when it has landed), so
           // nothing here waits on the network. The same key makes a repeat harmless.
@@ -1984,7 +1982,7 @@ function NewInvoice() {
       }
       // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
-      if (editing) editAttempt.current = { payload, items: savedItems, extra: undefined };
+      if (editing) editAttempt.current = { payload, items: savedItems };
       const inv = editing
         ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
         : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
@@ -2108,7 +2106,7 @@ function NewInvoice() {
       if (editing && editAttempt.current && !isDefiniteRejection(e)) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts, editAttempt.current.extra);
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts);
           toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
