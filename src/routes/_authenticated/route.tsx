@@ -25,9 +25,9 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness, writeOfflineEntry } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
-import { ensureScope } from "@/lib/scope";
+import { cacheScope, ensureScope } from "@/lib/scope";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
@@ -73,20 +73,52 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
-    // Which company this device works in, before anything is read from the device: the copy and the
-    // queue are keyed by it, and the server's answers depend on it too.
-    await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
-    // The cache is an optimisation: it must never be the reason a screen cannot open.
-    // Which data the company is on now. A copy saved under a different epoch is data about a
-    // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
-    const epoch = await withDeadline(
-      context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
-      2500,
-    ).catch(() => null);
-    await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
-    // What is on the device now was either just checked against the epoch or not: record which, so
-    // a screen showing a saved figure knows whether it can print it or has to show «—».
-    recordCopyFreshness(user.id, epoch ?? null);
+    // The copy on the device goes up first. A screen that waits out a network deadline before
+    // showing numbers the phone already holds is the freeze he calls «البرنامج بيهنج», and the copy
+    // is only ever read under the company the device already stored: with no stored scope there is
+    // nothing to read it under, so it waits for the scope as before instead of reaching for another
+    // company.
+    //
+    // Nothing has been read yet, so nothing can disagree: hydrating with no epoch keeps the copy and
+    // marks it as the device's, and every screen opens on it saying where it came from. The two
+    // checks that need the server run behind it and correct it.
+    const knownScope = cacheScope(user.id) !== "none";
+    if (knownScope) {
+      markCopyCheckPending(true);
+      await withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
+      // Not proven yet: a figure that needs the epoch still reads «—» until the check lands.
+      recordCopyFreshness(user.id, null);
+    }
+    void (async () => {
+      // Which company this device works in: the copy and the queue are keyed by it, and the
+      // server's answers depend on it too.
+      await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
+      // The cache is an optimisation: it must never be the reason a screen cannot open.
+      // Which data the company is on now. A copy saved under a different epoch is data about a
+      // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
+      const epoch = await withDeadline(
+        context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
+        2500,
+      ).catch(() => null);
+      // Only a copy that is about to be thrown away is worth a refetch here. Everything else on the
+      // screen is already stale from the time it was hydrated, so it refetches on mount by itself -
+      // invalidating every query at this point only starts a second wave of reads, and every answer
+      // writes the copy back to the device.
+      const cleared = epoch !== null && copyIsFromAnotherEpoch(user.id, epoch);
+      if (cleared || !knownScope) {
+        // The copy is thrown away and rebuilt from the server, or it was never put up early and this
+        // is the only hydration of the start.
+        await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
+      } else {
+        // The copy on the screen is the right one: only the stamp it is judged by next start changes.
+        stampCopyEpoch(user.id, epoch);
+      }
+      // What is on the device now was either just checked against the epoch or not: record which, so
+      // a screen showing a saved figure knows whether it can print it or has to show «—».
+      recordCopyFreshness(user.id, epoch ?? null);
+      markCopyCheckPending(false);
+      if (cleared) void context.queryClient.invalidateQueries().catch(() => undefined);
+    })();
     return { user };
   },
   component: AppLayout,

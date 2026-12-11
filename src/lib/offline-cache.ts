@@ -599,6 +599,17 @@ export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): bo
   return storedDataEpoch(userId) !== epoch;
 }
 
+/**
+ * Records the epoch the device's copy is on, without touching the copy itself.
+ *
+ * Used when the copy was already put on the screen before the check and the check agreed: the stamp
+ * still has to be written, or the next start compares against an older one and throws a good copy
+ * away - and a device that discards once keeps discarding every start.
+ */
+export function stampCopyEpoch(userId: string, epoch: string | null): void {
+  stampEpoch(userId, epoch);
+}
+
 export async function hydrateOfflineCache(
   qc: QueryClient,
   userId: string,
@@ -1448,6 +1459,19 @@ export function recordCopyFreshness(userId: string, epoch: string | null): void 
 
 let copyProvablyCurrent = false;
 
+/**
+ * The epoch check for this start has not answered yet.
+ *
+ * The copy is on the screen before the check runs, so for those first moments it is a copy of
+ * unknown standing: the rows are the device's, and a figure that needs the epoch to be right must
+ * say «—» instead of printing a number nobody has confirmed.
+ */
+let copyCheckPending = false;
+
+export function markCopyCheckPending(pending: boolean): void {
+  copyCheckPending = pending;
+}
+
 export function savedCopyProvablyCurrent(): boolean {
-  return copyProvablyCurrent;
+  return !copyCheckPending && copyProvablyCurrent;
 }
