@@ -1,4 +1,7 @@
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
+import { AnonymousNotice } from "@/components/app/AnonymousNotice";
+import { isDeviceOnlyAccount } from "@/lib/anon-notice";
+import { useInvoicesWithPending } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -131,6 +134,9 @@ const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();
+  // A document of his own, on the device or waiting to be sent: the moment there is something real
+  // to lose is the moment the device-only account is worth mentioning in full.
+  const documentsOnDevice = useInvoicesWithPending().length;
   const { pathname } = useLocation();
   const qc = useQueryClient();
   // An account created while the signup trigger was missing has no company row at all, and every
@@ -624,7 +630,7 @@ function AppLayout() {
       )}
       <ActiveSessionGuard />
       <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
-        {user && <KeepAccountBanner userId={user.id} />}
+        {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         <WarmProgress />
         {/*
           The staleness notices are transient and out of the page flow.
@@ -664,7 +670,15 @@ function AppLayout() {
           )}
           <SyncChip />
           <StaleDataBanner />
+
         </div>
+      {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a
+          banner under them would be covered by the first toast that arrives. */}
+      <AnonymousNotice
+        userId={user.id}
+        deviceOnly={isDeviceOnlyAccount({ email: user.email })}
+        hasDocuments={documentsOnDevice > 0}
+      />
       <UpdatePrompt />
         <Outlet />
       </main>
