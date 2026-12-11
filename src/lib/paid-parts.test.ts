@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePaidParts, paidFromInput, paidPartsGap, partsTotal } from "./paid-parts";
+import { normalizePaidParts, paidFromInput, paidPartsGap, partsTotal, paidPartLabel, paidWithoutMethodLabel } from "./paid-parts";
 
 describe("how an invoice's paid amount is split", () => {
   it("keeps every method with its own amount", () => {
@@ -79,5 +79,22 @@ describe("paidPartsGap", () => {
 
   it("keeps half pounds exact instead of drifting in floating point", () => {
     expect(paidPartsGap([{ amount: 12.5 }, { amount: 0.1 }], 12.6)).toBe(0);
+  });
+});
+
+describe("the method shown beside a paid part", () => {
+  it("never prints «آجل» as if it were a way money arrived", () => {
+    // A paid amount recorded while the screen sat on «آجل» used to print «آجل: 1,600» under
+    // «المدفوع 1,600» — the same invoice contradicting itself on one line.
+    expect(paidPartLabel("آجل")).toBe(paidWithoutMethodLabel);
+    expect(paidPartLabel("credit")).toBe(paidWithoutMethodLabel);
+    expect(paidPartLabel("")).toBe(paidWithoutMethodLabel);
+    expect(paidPartLabel(null)).toBe(paidWithoutMethodLabel);
+  });
+
+  it("leaves a real method alone", () => {
+    expect(paidPartLabel("نقدي")).toBe("نقدي");
+    expect(paidPartLabel("إنستا باي")).toBe("إنستا باي");
+    expect(paidPartLabel("تحويل بنكي")).toBe("تحويل بنكي");
   });
 });

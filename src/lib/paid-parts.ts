@@ -49,6 +49,20 @@ export function normalizePaidParts(
 export const paidWithoutMethodLabel = "مدفوع مع الفاتورة";
 
 /**
+ * What to call the method of one paid part on the screen.
+ *
+ * «آجل» is not a way money arrived: it is the invoice being on credit. A paid amount recorded while
+ * the screen sat on «آجل» used to print as «آجل: 1,600» right under «المدفوع 1,600» — the paper
+ * contradicting itself. The amount is real, the method was never chosen, so it reads as the same
+ * line an old invoice with no breakdown reads.
+ */
+export function paidPartLabel(method: string | null | undefined): string {
+  const m = (method ?? "").trim();
+  if (!m || m === "آجل" || m === "credit") return paidWithoutMethodLabel;
+  return m;
+}
+
+/**
  * The split to store after an edit moved the paid amount, or `undefined` when the stored one still
  * adds up to it and must be left alone. One method keeps its name with the new amount. Several
  * methods cannot be re-divided without inventing it, and an unknown method is never relabelled, so
