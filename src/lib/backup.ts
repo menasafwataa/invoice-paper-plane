@@ -103,6 +103,10 @@ const DEVICE_COPIES: Record<string, string> = {
 /** What the device itself can supply for a table, or undefined when it has nothing. */
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   if (table === "invoice_items") {
+    // The whole list first: it is the one the app mirrors for every invoice, so a backup taken
+    // offline holds the paper as it is, not only the invoices someone happened to open.
+    const all = await readOfflineEntry<unknown>("invoice_items");
+    if (Array.isArray(all) && all.length) return all;
     const mirror = await readLinesMirror();
     if (!mirror) return undefined;
     // Lines are kept only for the invoices that were opened; the mirror holds them with their invoice.
@@ -139,18 +143,42 @@ async function currentUserId(): Promise<string> {
 }
 
 /** Reads everything the app owns into one object. No upload, no network beyond the reads. */
-export async function buildBackup(): Promise<Record<string, unknown>> {
+/** How far the copy has got: the table being read and how many rows are in hand. */
+export interface BackupProgress {
+  table: string;
+  rows: number;
+  tablesDone: number;
+  tablesTotal: number;
+}
+
+/**
+ * How long one page of a backup may take before it is given up on.
+ *
+ * The copy reads the database table by table, and a request that never answers used to leave the
+ * button spinning with no message and no end: his 10,667 invoices and 3,896 vouchers are dozens of
+ * pages, and one stalled page was enough. A page that misses this deadline is treated like a failed
+ * page — the device copy answers for that table, or the file says the table is missing.
+ */
+const BACKUP_PAGE_TIMEOUT_MS = 20_000;
+
+export async function buildBackup(onProgress?: (p: BackupProgress) => void): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
   const skipped: string[] = [];
   const device: string[] = [];
   const missing: string[] = [];
+  const total = TABLES.length + EXTRA_TABLES.length;
+  let done = 0;
   for (const t of [...TABLES, ...EXTRA_TABLES]) {
     const rows: unknown[] = [];
+    onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     try {
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await supabase.from(t as never).select("*").order("id").range(from, from + 999);
+        const { data, error } = await withPageDeadline(
+          supabase.from(t as never).select("*").order("id").range(from, from + 999),
+        );
         if (error) throw new Error(error.message);
         rows.push(...(data ?? []));
+        onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
         if ((data ?? []).length < 1000) break;
       }
     } catch (e) {
@@ -173,6 +201,8 @@ export async function buildBackup(): Promise<Record<string, unknown>> {
       continue;
     }
     backup[t] = rows;
+    done += 1;
+    onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
   }
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
@@ -339,8 +369,30 @@ export interface BackupResult {
   complete: boolean;
 }
 
-export async function backupFile(): Promise<BackupResult> {
-  const backup = await buildBackup();
+/**
+ * A page read that cannot hang: the deadline aborts the request and it fails like a dropped page,
+ * which the caller already knows how to report. Without this the button spun for ever.
+ */
+async function withPageDeadline<T extends { abortSignal?: (s: AbortSignal) => T }>(
+  query: T,
+): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BACKUP_PAGE_TIMEOUT_MS);
+  try {
+    const timed = typeof query.abortSignal === "function" ? query.abortSignal(controller.signal) : query;
+    return (await timed) as unknown as {
+      data: unknown[] | null;
+      error: { message: string } | null;
+    };
+  } catch (e) {
+    return { data: null, error: { message: (e as Error)?.message || "backup page timed out" } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
+  const backup = await buildBackup(onProgress);
   const meta = backup["_meta"] as
     | { skipped?: string[]; device?: string[]; missing?: string[]; complete?: boolean }
     | undefined;
@@ -352,6 +404,68 @@ export async function backupFile(): Promise<BackupResult> {
     type: "application/gzip",
   });
   return { file, skipped: meta?.skipped ?? [], device, missing, complete };
+}
+
+/**
+ * The same backup, built from the phone alone: no request goes out at all.
+ *
+ * This is the copy a shopkeeper can take in the street with the phone in airplane mode, and it is
+ * the one the screen now offers first. Every table comes from the device's own mirror of the app's
+ * lists, and the invoice lines come with it, so the file holds the whole paper. A table the phone
+ * has never downloaded is named in `missing` — the file is then marked short and the screen says so
+ * instead of handing him a copy that looks complete.
+ */
+export async function buildDeviceBackup(
+  onProgress?: (p: BackupProgress) => void,
+): Promise<Record<string, unknown>> {
+  const backup: Record<string, unknown> = {};
+  // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
+  // yet (the copy is short today and can be whole tomorrow), and a table that never lives on the
+  // phone at all (companies, memberships, the activity log) — only the server copy carries those.
+  const missing: string[] = [];
+  const unavailable: string[] = [];
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const total = tables.length;
+  let done = 0;
+  for (const t of tables) {
+    onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+    const rows = await deviceRows(t).catch(() => undefined);
+    if (rows) backup[t] = rows;
+    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    else unavailable.push(t);
+    done += 1;
+    onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });
+  }
+  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+  const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
+  if (settingsRows.length) backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
+  else missing.push("app_settings");
+  backup["_meta"] = {
+    exported_at: new Date().toISOString(),
+    version: 4,
+    skipped: [],
+    device: [],
+    missing,
+    unavailable,
+    complete: missing.length === 0,
+    source: "device",
+  };
+  return backup;
+}
+
+/** The device-only copy, as a file ready to share. Nothing here can touch the network. */
+export async function deviceBackupFile(
+  onProgress?: (p: BackupProgress) => void,
+): Promise<BackupResult> {
+  const backup = await buildDeviceBackup(onProgress);
+  const meta = backup["_meta"] as { missing?: string[]; complete?: boolean } | undefined;
+  const missing = meta?.missing ?? [];
+  const bytes = await gzip(JSON.stringify(backup));
+  const complete = meta?.complete ?? missing.length === 0;
+  const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
+    type: "application/gzip",
+  });
+  return { file, skipped: [], device: [], missing, complete };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */

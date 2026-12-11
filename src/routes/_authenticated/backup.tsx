@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
+  deviceBackupFile,
   backupTableLabel,
   inspectBackup,
   listCloudBackups,
@@ -78,7 +79,7 @@ function BackupPage() {
   const [local, setLocal] = useState<BackupCopy[]>([]);
   const [cloud, setCloud] = useState<BackupCopy[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | null>(null);
+  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "server" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
@@ -94,6 +95,12 @@ function BackupPage() {
     conflicts?: Record<string, number>;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  // How far the copy has got. Without this the button was a spinner with no end and no message, on
+  // ten thousand invoices that is minutes of not knowing whether anything is happening.
+  const [progress, setProgress] = useState<{ table: string; rows: number; done: number; total: number } | null>(null);
+  // The phone has never downloaded a whole table: the copy is short, and the server one is offered
+  // as a separate, explicit button. It is never taken behind his back.
+  const [serverCopy, setServerCopy] = useState(false);
   const autoRan = useRef(false);
   const pickRef = useRef<HTMLInputElement>(null);
 
@@ -118,11 +125,50 @@ function BackupPage() {
     }
   }, []);
 
+  /**
+   * The server copy, on demand only. The device is the first answer; this button exists for the phone
+   * that has never downloaded a whole table, and it says what it is before it runs.
+   */
+  const makeFromServer = useCallback(async () => {
+    setBusy("server");
+    try {
+      const { file, skipped, device, missing, complete } = await backupFile((p) =>
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
+      );
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
+      if (complete) {
+        await saveLocalBackup(file);
+        await refresh(true);
+        setServerCopy(false);
+        toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      } else {
+        const parts: string[] = [];
+        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        toast.warning(t("نسخة ناقصة — {parts}", { parts: parts.join(" · ") }), { duration: 20_000 });
+      }
+      setSaving(true);
+      const res = await shareOrDownloadFile(file);
+      setSaving(false);
+      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
+    } catch {
+      setSaving(false);
+      toast.error(t("تعذر تجهيز النسخة من السيرفر. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
+    } finally {
+      setProgress(null);
+      setBusy(null);
+    }
+  }, [refresh]);
+
   /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const { file, skipped, device, missing, complete } = await backupFile();
+      const { file, skipped, device, missing, complete } = await deviceBackupFile((p) =>
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
+      );
+      setServerCopy(!complete);
       // A table this account does not have is left out of the file. That is said here, loudly,
       // instead of being left in _meta where nobody reads it.
       const warning = skippedTablesWarning(skipped);
@@ -139,7 +185,7 @@ function BackupPage() {
         // lose the last good backup to it. He is told exactly what is short, in the street, instead
         // of finding out months later that his only backup was missing a table.
         const parts: string[] = [];
-        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+        if (missing.length) parts.push(t("مفيش نسخة كاملة على الجهاز: {tables}", { tables: missing.join("، ") }));
         if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
         toast.warning(
           t("نسخة ناقصة — مفيش نت. {parts}. مش هتتحفظ في التطبيق عشان ما تمسحش نسخة كاملة، وهتتبعت كملف.", {
@@ -154,8 +200,9 @@ function BackupPage() {
       if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
     } catch {
       setSaving(false);
-      toast.error(t("تعذر تجهيز النسخة الاحتياطية. تأكد من الاتصال."));
+      toast.error(t("تعذر تجهيز النسخة الاحتياطية. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
     } finally {
+      setProgress(null);
       setBusy(null);
     }
   }, [refresh]);
@@ -384,9 +431,43 @@ function BackupPage() {
       <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
-      </p>
+      {progress ? (
+        <div className="mt-2 rounded-lg bg-muted px-3 py-2" role="status" aria-live="polite">
+          <p className="text-xs font-semibold">
+            {t("بنجهّز النسخة: {table} — {rows} صف", {
+              table: t(backupTableLabel(progress.table) ?? progress.table),
+              rows: String(progress.rows),
+            })}
+          </p>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+            <div
+              className="h-full rounded-full bg-primary transition-all"
+              style={{ width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("جدول {done} من {total} — سيب الشاشة مفتوحة لحد ما تخلص", {
+              done: String(progress.done),
+              total: String(progress.total),
+            })}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
+        </p>
+      )}
+
+      {serverCopy && (
+        <Button
+          variant="outline"
+          className="mt-2 w-full"
+          onClick={() => void makeFromServer()}
+          disabled={busy !== null || saving}
+        >
+          {busy === "server" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة من السيرفر")}
+        </Button>
+      )}
 
       {reportMissing && (
         <div className="mt-3 rounded-xl border border-amber-500/60 bg-amber-500/10 p-4" role="status">

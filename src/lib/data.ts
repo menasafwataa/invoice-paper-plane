@@ -111,6 +111,9 @@ async function fetchAllRows<T>(
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
     out.push(...rows);
+    // A page bigger than the page size means the answer was not paginated at all: everything is in
+    // hand, and asking again would only append the same rows for ever.
+    if (rows.length > pageSize) break;
     if (rows.length < pageSize) {
       if (!untilCount || out.length >= expected || shortTries >= 3) break;
       // The page came back short before the server's count: ask again from where this list ends.
@@ -853,11 +856,24 @@ export async function warmLinesMirror(
   return false;
 }
 
-/** Every invoice line (heavy). Fetched only by the reports screen, when it opens. */
+/**
+ * Every invoice line (heavy). The reports screen reads it, and so does the backup: the invoice
+ * without its lines is not a document, and the backup is built from the phone alone.
+ *
+ * It is mirrored to the device like the other lists, waits as long as the answer takes, and insists
+ * on the server's own row count — a short list of lines is a report and a backup that are both wrong.
+ */
 export const invoiceItemsQuery = () =>
   queryOptions({
     queryKey: ["invoice_items"],
-    queryFn: () => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true),
+    queryFn: () =>
+      withOfflineFallback(
+        "invoice_items",
+        (signal) => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true, signal, true),
+        [] as InvoiceItem[],
+        NO_DEADLINE,
+      ),
+    staleTime: 10 * 60_000,
   });
 
 /** Specific invoices by id, with their lines: a return's original, which may sit outside the period. */
