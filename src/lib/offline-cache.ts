@@ -68,6 +68,7 @@ export const OFFLINE_KEYS = [
   "customers",
   "suppliers",
   "invoices",
+  "invoice_items",
   "invoices_recent",
   "invoices_page",
   "home_summary",

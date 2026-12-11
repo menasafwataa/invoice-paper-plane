@@ -18,7 +18,7 @@ import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror } from "@/lib/data";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -300,6 +300,17 @@ function AppLayout() {
   // carries on here by itself, in small rounds. He is never asked to save the cost again.
   useEffect(() => {
     resumeCostBackfillIfPending(qc);
+  }, [qc]);
+
+  // Every invoice line on the device, so a backup taken in the street holds the whole paper and
+  // not just the invoice headers. Runs once per session, quietly, a few seconds after the app is
+  // usable; it is a big list and nothing waits on it.
+  useEffect(() => {
+    if (!navigator.onLine) return undefined;
+    const timer = setTimeout(() => {
+      void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
+    }, 8000);
+    return () => clearTimeout(timer);
   }, [qc]);
 
   // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
