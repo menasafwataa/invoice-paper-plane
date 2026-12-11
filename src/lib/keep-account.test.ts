@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ASK_AFTER_DAYS, ASK_AGAIN_DAYS, dismissAsk, noteFirstOpen, readDismissed, shouldAskForContact } from "./keep-account";
+import { ASK_AGAIN_DAYS, dismissAsk, noteFirstOpen, readDismissed, shouldAskForContact } from "./keep-account";
 
 const DAY = 86_400_000;
 const T0 = 1_800_000_000_000;
 
 describe("keep-account reminder", () => {
-  it("does not ask before 7 days", () => {
-    expect(shouldAskForContact({ now: T0 + 6 * DAY, firstOpenAt: T0, dismissedAt: null, hasContact: false })).toBe(false);
-  });
-  it("asks after 7 days when nothing is attached", () => {
-    expect(shouldAskForContact({ now: T0 + ASK_AFTER_DAYS * DAY, firstOpenAt: T0, dismissedAt: null, hasContact: false })).toBe(true);
+  it("asks from the first open, not after a week", () => {
+    // A device-only account is one cleared browser away from an empty app on day one.
+    expect(shouldAskForContact({ now: T0, firstOpenAt: T0, dismissedAt: null, hasContact: false })).toBe(true);
+    expect(shouldAskForContact({ now: T0, firstOpenAt: T0, dismissedAt: null, hasContact: true })).toBe(false);
   });
   it("never asks someone with an email or phone", () => {
     expect(shouldAskForContact({ now: T0 + 30 * DAY, firstOpenAt: T0, dismissedAt: null, hasContact: true })).toBe(false);

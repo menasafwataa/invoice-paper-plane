@@ -1,11 +1,12 @@
 /**
- * تذكير حفظ الحساب: بعد أسبوع من أول استخدام، البرنامج بيقول للمستخدم إن بياناته مربوطة بالجهاز
- * وإنه لازم يربط بريد (أو رقم) عشان ما يضيعهاش لو غيّر الموبايل أو مسح البرنامج.
+ * تذكير حفظ الحساب: البرنامج بيقول للمستخدم إن بياناته على الجهاز ده بس، وإنه لازم يربط بريد (أو
+ * رقم) عشان ما يضيعهاش لو غيّر الموبايل أو مسح البرنامج.
  *
- * في البرنامج بس: مفيش SMS ولا واتساب ولا أي قناة بفلوس. ومابيمنعش أي شغل، وبيتقفل، ويرجع تاني
- * بعد كام يوم لو لسه ما ربطش.
+ * بيظهر من أول فتح، مش بعد أسبوع: اللي شغال من غير حساب بيخسر شغله في اللحظة اللي الجلسة تضيع،
+ * مش بعد سبع ليال. وبيتقفل بزر واحد، ويرجع تاني بعد كام يوم لو لسه ما ربطش.
+ *
+ * في البرنامج بس: مفيش SMS ولا واتساب ولا أي قناة بفلوس. ومابيمنعش أي شغل.
  */
-export const ASK_AFTER_DAYS = 7;
 /** بعد ما يقفله، يرجع تاني بعد المدة دي لو لسه ما ربطش. */
 export const ASK_AGAIN_DAYS = 3;
 
@@ -19,10 +20,18 @@ export function shouldAskForContact(args: {
   dismissedAt: number | null;
   /** عنده بريد أو رقم مربوط بالحساب. */
   hasContact: boolean;
+  /**
+   * فيه شغل حقيقي على الجهاز (فاتورة واحدة على الأقل).
+   *
+   * اللي لسه ماعملش حاجة، مفيش حاجة تتقاله عليها. أول ما يبقى عنده شغل، التنبيه بيظهر على طول —
+   * مش بعد أسبوع — لأن ده الشغل اللي بيضيع لو الجلسة ضاعت.
+   */
+  hasDocuments?: boolean;
 }): boolean {
   if (args.hasContact) return false;
   if (args.firstOpenAt === null) return false;
-  if (args.now - args.firstOpenAt < ASK_AFTER_DAYS * DAY) return false;
+  // Said from the first open: a device-only account is one lost browser away from an empty app, and
+  // that is true before the first invoice as much as after it.
   if (args.dismissedAt !== null && args.now - args.dismissedAt < ASK_AGAIN_DAYS * DAY) return false;
   return true;
 }
