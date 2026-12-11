@@ -17,7 +17,7 @@ import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
-import type { Cheque } from "./types";
+import type { Cheque, Payment } from "./types";
 import { runSheetImport } from "./sheet/run";
 import type { SheetValues } from "./sheet/plan";
 import type { SheetKind } from "./sheet/table";
@@ -159,10 +159,20 @@ function writeAll(userId: string, q: QueuedWrite[]) {
  */
 export async function runWrite(w: WriteOp, clientId: string, replay = false, userId?: string): Promise<unknown> {
   switch (w.op) {
-    case "payment_update": return updatePayment(w.args.id, w.args.patch);
+    case "payment_update": {
+      const done = await updatePayment(w.args.id, w.args.patch);
+      // An edited voucher is the same row with a new amount: the copies the device reads carry the
+      // edit too, or the statement keeps printing the amount from before it.
+      if (userId) await editLandedPayment(userId, w.args.id, (row) => ({ ...row, ...w.args.patch })).catch(() => undefined);
+      return done;
+    }
     case "payment_delete":
       try {
-        return await deleteRow("payments", w.args.id);
+        const done = await deleteRow("payments", w.args.id);
+        // A deleted voucher must leave the copies as well: the statement reads the party's own copy
+        // first, and a row left in it is a receipt the man already cancelled.
+        if (userId) await editLandedPayment(userId, w.args.id, () => null).catch(() => undefined);
+        return done;
       } catch (e) {
         if (replay && e instanceof NotAllowedError) return;
         throw e;
@@ -354,13 +364,68 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
   }
 }
 
-/** The voucher the server wrote is put in the list kept on the device, newest first, once. */
-async function rememberLandedPayment(userId: string, row: { id?: string } | undefined) {
+/** The name a party's own vouchers are saved under. The statement reads this copy first. */
+const partyPaymentsCopy = (partyId: string) => `party_payments:${partyId}`;
+
+/**
+ * The voucher the server wrote is put in the lists kept on the device, newest first, once.
+ *
+ * Two lists, because two screens read them: the whole company's vouchers, and the party's own. The
+ * queue entry that carried the receipt is cleared the moment the server takes it, and the party's
+ * list is read again afterwards - a read that on a weak link answers from the copy from before the
+ * receipt. Writing the row the server returned into that copy is what keeps the receipt, and the
+ * balance it moves, on the statement instead of coming back to the amount owed before it.
+ */
+async function rememberLandedPayment(userId: string, row: (Payment & { id?: string }) | undefined) {
   if (!row?.id) return;
-  const saved = await readOfflineEntry<{ id?: string }[]>("payments", userId);
+  await editPartyCopy(userId, row.party_id, (list) => [row, ...list.filter((x) => x?.id !== row.id)]);
+  const saved = await readOfflineEntry<Payment[]>("payments", userId);
   const rows = Array.isArray(saved) ? saved : [];
-  const next = [row, ...rows.filter((x) => x?.id !== row.id)];
-  await writeOfflineEntry(userId, "payments", { data: next, savedAt: Date.now(), queryKey: ["payments"] });
+  await writeOfflineEntry(userId, "payments", {
+    data: [row, ...rows.filter((x) => x?.id !== row.id)],
+    savedAt: Date.now(),
+    queryKey: ["payments"],
+  });
+}
+
+/** Applies an edit to one voucher in the copies on the device; `null` removes it. */
+async function editLandedPayment(userId: string, id: string, edit: (row: Payment) => Payment | null) {
+  if (!id) return;
+  const saved = await readOfflineEntry<Payment[]>("payments", userId);
+  const rows = Array.isArray(saved) ? saved : null;
+  const found = rows?.find((x) => x?.id === id);
+  if (rows) {
+    await writeOfflineEntry(userId, "payments", { data: changeRow(rows, id, edit), savedAt: Date.now(), queryKey: ["payments"] });
+  }
+  await editPartyCopy(userId, found?.party_id, (list) => changeRow(list, id, edit));
+}
+
+/**
+ * One party's own vouchers on the device, edited only when the device already has that list.
+ *
+ * A copy made here from a single row would be a statement with one voucher and no history, so a
+ * party the phone has never saved is left alone: the next read fills it properly.
+ */
+async function editPartyCopy(userId: string, partyId: string | null | undefined, edit: (rows: Payment[]) => Payment[]) {
+  if (!partyId) return;
+  const key = partyPaymentsCopy(partyId);
+  const saved = await readOfflineEntry<Payment[]>(key, userId);
+  if (!Array.isArray(saved)) return;
+  await writeOfflineEntry(userId, key, { data: edit(saved), savedAt: Date.now(), queryKey: ["party_payments", partyId] });
+}
+
+/** One row of a device copy replaced, or taken out when the edit answers null. */
+function changeRow(rows: Payment[], id: string, edit: (row: Payment) => Payment | null): Payment[] {
+  const out: Payment[] = [];
+  for (const row of rows) {
+    if (row?.id !== id) {
+      out.push(row);
+      continue;
+    }
+    const next = edit(row);
+    if (next) out.push(next);
+  }
+  return out;
 }
 
 const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));

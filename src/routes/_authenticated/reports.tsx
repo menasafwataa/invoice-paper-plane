@@ -12,7 +12,7 @@ import { buildReport, inRange, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { profitRanking } from "@/lib/profit-rank";
+import { profitRanking, unknownProfitLines } from "@/lib/profit-rank";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -147,6 +147,11 @@ function Reports() {
   const top = { item: rank.items[0], invoice: rank.invoices[0] };
   // The card carries its own period to the list, so the list adds up to the number on the card.
   const rankSearch = win ? { from: win.from, to: win.to } : { range: "all" as const };
+  // A period with sales but no costs has no profit to rank: the cards say so and open the list of
+  // the items whose price is missing, instead of showing a zero that looks like a real answer.
+  const unknownItems = unknownProfitLines(rank, "item");
+  const unknownInvoices = unknownProfitLines(rank, "invoice");
+  const uncostedSearch = win ? { from: win.from, to: win.to } : { range: "all" as const };
 
   // The printed sheet says what the screen says: one side of the ledger, never both.
   const docRows: Array<[string, string]> = isPurchaseReport
@@ -259,30 +264,38 @@ function Reports() {
       )}
       {!isPurchaseReport && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
-        <Link to="/profit-rank" search={{ kind: "item", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
-          <Trophy className="size-5 text-success" />
-          <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
-          {top.item ? (
-            <>
-              <p className="truncate text-sm font-bold">{top.item.name}</p>
-              <p className={`text-lg font-bold ${top.item.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item.profit)}</p>
-            </>
-          ) : (
-            <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
-          )}
-        </Link>
-        <Link to="/profit-rank" search={{ kind: "invoice", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
-          <Trophy className="size-5 text-success" />
-          <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
-          {top.invoice ? (
-            <>
-              <p className="truncate text-sm font-bold">{top.invoice.label}</p>
-              <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
-            </>
-          ) : (
-            <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
-          )}
-        </Link>
+        {unknownItems > 0 ? (
+          <UnknownProfitCard label={t("المنتج الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
+        ) : (
+          <Link to="/profit-rank" search={{ kind: "item", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <Trophy className="size-5 text-success" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+            {top.item ? (
+              <>
+                <p className="truncate text-sm font-bold">{top.item.name}</p>
+                <p className={`text-lg font-bold ${top.item.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item.profit)}</p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
+            )}
+          </Link>
+        )}
+        {unknownInvoices > 0 ? (
+          <UnknownProfitCard label={t("الفاتورة الأكثر ربحاً")} lines={unknownInvoices} search={uncostedSearch} />
+        ) : (
+          <Link to="/profit-rank" search={{ kind: "invoice", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <Trophy className="size-5 text-success" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            {top.invoice ? (
+              <>
+                <p className="truncate text-sm font-bold">{top.invoice.label}</p>
+                <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
+            )}
+          </Link>
+        )}
       </div>
       )}
       {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />}
@@ -528,4 +541,25 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint }: { label: stri
     default:
       return <Link to="/profits" className={card}>{body}</Link>;
   }
+}
+
+/**
+ * A profit card for a period that has sales but no costs: it says what is missing and opens the
+ * list of the items whose purchase price is not recorded yet, which is the one action that makes
+ * the figure real. Not a link to the ranking: a ranking of unknown profits is a list of zeros.
+ */
+function UnknownProfitCard({ label, lines, search }: { label: string; lines: number; search: { from: string; to: string } | { range: ReportRange } }) {
+  return (
+    <div className="rounded-xl border border-warning/50 bg-warning/10 p-3.5 shadow-card">
+      <Trophy className="size-5 text-warning" />
+      <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-bold leading-snug text-warning">
+        {t("الربح مش معروف — {n} بنود من غير تكلفة", { n: String(lines) })}
+      </p>
+      <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-[11px] font-bold text-primary-foreground">
+        {t("سجّل سعر الشراء")}
+        <ChevronLeft className="size-3.5" />
+      </Link>
+    </div>
+  );
 }

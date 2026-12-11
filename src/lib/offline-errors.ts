@@ -239,3 +239,22 @@ export function invoiceSendProblem(e: unknown): string {
   for (const [re, text] of known) if (re.test(raw)) return text;
   return userFacingError(e);
 }
+
+/**
+ * What a row that failed earlier says on screen now.
+ *
+ * The Arabic words above are worked out when a save fails. A row parked by an older build kept the
+ * server's own English sentence instead - `new row violates row-level security policy for table
+ * "invoices" (42501)` - and the app drew it as it was: a stuck invoice explained in a language the
+ * man reading it does not use. The words are worked out again here, at the moment the row is drawn,
+ * so every row already on the phone reads the same as a fresh failure.
+ */
+export function shownSendProblem(stored: string | null | undefined, what: "invoice" | "movement" = "invoice"): string | null {
+  const text = String(stored ?? "").trim();
+  if (!text) return null;
+  // Already Arabic: it was written by this app and says what it means.
+  if (/[\u0600-\u06FF]/.test(text)) return text;
+  const words = invoiceSendProblem(text);
+  // The same refusals reach vouchers and items, where «الفاتورة» would be the wrong noun.
+  return what === "movement" ? words.replace("الفاتورة", "الحركة") : words;
+}

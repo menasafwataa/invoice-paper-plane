@@ -153,8 +153,11 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
   const patches = new Map<string, Partial<Payment>>();
   const deleted = new Set<string>();
   for (const w of writes) {
-    if (w.op === "payment_update") patches.set(w.args.id, w.args.patch as Partial<Payment>);
-    else if (w.op === "payment_delete") deleted.add(w.args.id);
+    // A half-written entry is not a voucher: it is skipped here instead of becoming a row the
+    // statement then has to draw with no party, no amount and no id.
+    if (!w || !w.args) continue;
+    if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
+    else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
   const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
   const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
@@ -162,8 +165,23 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
   // moment: the entry stays until the row is written down, so the same voucher must not be
   // counted twice while both are there.
   const onDevice = new Set(created.map((p) => p.id));
-  const rows = server.filter((p) => !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  const rows = (server ?? []).filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
   return [...created, ...rows];
+}
+
+/**
+ * Two lists of vouchers as one, by id: the rows already on screen first, then any that are not
+ * among them.
+ *
+ * A receipt is on the device before it is on the server, and it is on the server a moment before
+ * the party's own list has been read back. The screen holds the party's list in its cache, so the
+ * row the server confirmed is merged into that cache: without it the voucher leaves the queue the
+ * instant it lands and the statement reads as if the money was never collected.
+ */
+export function mergePayments(rows: Payment[] | undefined, incoming: Payment[] | undefined): Payment[] {
+  const have = new Set((rows ?? []).map((p) => p?.id).filter((id): id is string => !!id));
+  const extra = (incoming ?? []).filter((p) => p?.id && !have.has(p.id));
+  return extra.length ? [...(rows ?? []), ...extra] : (rows ?? []);
 }
 
 /** An account saved on the device that has not reached the server yet. */
@@ -370,6 +388,7 @@ export function usePendingWrites(): QueuedWrite[] {
  */
 export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
   return writes
+    .filter((w) => !!w && !!w.args)
     .filter((w) => w.op === "payment" || w.op === "cheque_collect")
     .map((w) => {
       // A cheque collected with no connection is money on the customer's account now, not after the
