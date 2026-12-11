@@ -608,6 +608,12 @@ export async function previewRestore(parsed: object): Promise<RestorePreview> {
 export interface RestoreResult {
   restored: number;
   extra: number;
+  /**
+   * True when the database does not have the version that reports what it could not take, so the
+   * restore ran on the old count-only function. The screen says it: a restore with no report is not
+   * the same thing as a restore that had nothing to report.
+   */
+  reportUnavailable?: boolean;
   /** What the database refused because it was already there, per table. */
   skipped: Record<string, number>;
   /** Rows folded into the one that already had the same name, per table. */
@@ -701,12 +707,28 @@ export function restoreSteps(data: Record<string, unknown>): RestoreStep[] {
   return steps;
 }
 
+/**
+ * Whether the error means «this database has not had the migration yet», the one case where the old
+ * count-only function is allowed to answer. Any other error — a broken body, a missing column, a
+ * refusal — must stop the restore and be shown: falling back there restores half a backup and says
+ * it worked. That is exactly how a warehouse went missing with nobody told.
+ */
+function functionNotThere(error: { message?: string; code?: string } | null | undefined): boolean {
+  const message = (error?.message ?? "").toLowerCase();
+  if (error?.code === "PGRST202" || error?.code === "42883") return true;
+  if (message.includes("could not find the function")) return true;
+  // «function ... does not exist» is a missing migration; «column m.id does not exist» is a broken
+  // function and must not be read as one.
+  return message.includes("does not exist") && !message.includes("column");
+}
+
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
   const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
   let core = 0;
+  let reportUnavailable = false;
   const skipped: Record<string, number> = {};
   const steps = restoreSteps(parsed);
   const extraPayload: Record<string, unknown> = {};
@@ -726,6 +748,12 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
         if (n > 0) skipped[k] = (skipped[k] ?? 0) + n;
       }
     } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const e = new Error(v2.error.message ?? "restore failed");
+        (e as Error & { step?: string }).step = step.label;
+        throw Object.assign(e, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
       const { data, error } = await client.rpc("restore_backup", { p_data: step.payload });
       if (error) {
         const e = new Error(error.message ?? "restore failed");
@@ -756,6 +784,12 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
         if (typeof why === "string" && why.trim()) lostReasons[table] = why.trim();
       }
     } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const err = new Error(v2.error.message ?? "restore failed");
+        (err as Error & { step?: string }).step = "الباقي";
+        throw Object.assign(err, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
       try {
         const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
         if (!extraError) extra = Number(more ?? 0);
@@ -765,7 +799,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  return { restored: core + extra, extra, skipped, merged, lost, lostReasons };
+  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, reportUnavailable };
 }
 
 /* ---------- bytes ---------- */

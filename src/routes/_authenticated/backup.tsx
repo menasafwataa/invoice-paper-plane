@@ -84,6 +84,7 @@ function BackupPage() {
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
   // restore that lost rows must not look like one that worked.
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
+  const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
   const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean } | null>(null);
   const [counts, setCounts] = useState<{
@@ -313,6 +314,9 @@ function BackupPage() {
       await refresh(true);
       const losses = restoreLosses(r);
       setRestoreLoss(losses);
+      // No report is not the same as nothing lost: the database answered with a bare count, so the
+      // screen says the count is all we have instead of letting it read like a clean restore.
+      setReportMissing(Boolean(r.reportUnavailable) && losses.length === 0);
       const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
       if (lostRows > 0) {
         toast.warning(
@@ -374,6 +378,18 @@ function BackupPage() {
       <p className="mt-2 text-xs text-muted-foreground">
         {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
       </p>
+
+      {reportMissing && (
+        <div className="mt-3 rounded-xl border border-amber-500/60 bg-amber-500/10 p-4" role="status">
+          <p className="font-bold text-amber-700">{t("الاسترجاع خلص، بس قاعدة البيانات مابعتهاش تقرير")}</p>
+          <p className="mt-1 text-xs leading-relaxed">
+            {t("النسخة اللي على القاعدة لسه ماحدّثتش، فمقدرناش نتأكد إن كل حاجة رجعت — الأرقام اللي فوق هي كل اللي عندنا. اتأكد من المخازن وأرصدتها.")}
+          </p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setReportMissing(false)}>
+            {t("تمام")}
+          </Button>
+        </div>
+      )}
 
       {restoreLoss.length > 0 && (
         <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/5 p-4" role="alert">
