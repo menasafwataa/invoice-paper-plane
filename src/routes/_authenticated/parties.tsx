@@ -120,6 +120,9 @@ function PartiesPage() {
   // الاستيراد — قايمة العملاء تقول رقم والكشف يقول حاجة تانية. دلوقتي الاتنين بيقروا داتا كاملة.
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
   const balMap = usePartyBalanceMap();
+  const [showDisagreements, setShowDisagreements] = useState(false);
+  // The names this screen already has, so the disagreement list reads as names and not ids.
+  const nameOf = (id: string) => parties.find((p) => p.id === id)?.name ?? null;
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
   // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
   // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
@@ -558,7 +561,18 @@ function PartiesPage() {
       </div>
 
       {!notLoaded && (
-        <div className="mt-3 overflow-hidden rounded-xl border border-border shadow-card">
+        <div className="mt-3 rounded-xl border border-border shadow-card">
+          {balMap.disagreements.length > 0 && (
+            <button
+              type="button"
+              className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
+              onClick={() => setShowDisagreements(true)}
+            >
+              {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
+                n: String(balMap.disagreements.length),
+              })}
+            </button>
+          )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
             <span className="font-bold">{formatMoney(totals.customers)}</span>
@@ -573,6 +587,40 @@ function PartiesPage() {
             </span>
             <span className="font-bold">{formatMoney(Math.abs(totals.net))}</span>
           </div>
+          {balMap.disagreements.length > 0 && (
+            <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
+              <DialogContent className="max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>{t("أرقام السيرفر مش زي المستندات")}</DialogTitle>
+                </DialogHeader>
+                <p className="text-xs text-muted-foreground">
+                  {t("الرقم اللي على الشاشة محسوب من الفواتير والسندات. ده اللي السيرفر شايله، والفرق بينهم:")}
+                </p>
+                <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-xs">
+                  {balMap.disagreements.slice(0, 100).map((d) => (
+                    <li key={`${d.partyType}:${d.partyId}`} className="rounded-lg border border-border p-2">
+                      <p className="font-bold">
+                        {nameOf(d.partyId) ?? t("{kind} — {id}", {
+                          kind: d.partyType === "supplier" ? t("مورد") : t("عميل"),
+                          id: d.partyId.slice(0, 8),
+                        })}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
+                          a: formatMoney(d.device),
+                          b: formatMoney(d.server),
+                          c: formatMoney(d.difference),
+                        })}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <Button variant="outline" className="mt-3 w-full" onClick={() => setShowDisagreements(false)}>
+                  {t("تمام")}
+                </Button>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
       )}
 

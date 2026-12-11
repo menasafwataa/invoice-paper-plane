@@ -16,6 +16,7 @@ import {
   type StockMovement,
 } from "./local-ledger";
 import { voucherEffect, type PartyBalances } from "./accounting";
+import { balanceDisagreements, devicePartyBalances, type BalanceDisagreement } from "./party-balances";
 import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
@@ -563,16 +564,31 @@ export function useExpensesWithPending(): Expense[] {
   return useMemo(() => applyQueuedExpenseWrites(data, writes), [data, writes]);
 }
 
-/** Server party balances plus the effect of invoices still queued on the device. */
-export function usePartyBalanceMap(): PartyBalances {
+/**
+ * Every party's balance, computed on the device from the documents it holds, plus the effect of what
+ * is still queued here.
+ *
+ * The server's stored rows are read for one purpose only: to say where they disagree with the
+ * documents. A stale server row used to be the number the list showed while the statement computed
+ * its own, so the same party read 2,326 in one screen and 1 in the other. The documents are the
+ * truth on both screens now.
+ */
+export function usePartyBalanceMap(): PartyBalances & { disagreements: BalanceDisagreement[] } {
   const { data: server } = useSuspenseQuery(partyBalancesQuery());
   const { data: serverInvoices } = useSuspenseQuery(invoicesQuery());
   const { data: serverPayments } = useSuspenseQuery(paymentsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   return useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of server.rows) map.set(`${r.party_type}:${r.party_id}`, Number(r.balance) || 0);
+    const map = devicePartyBalances({
+      customers,
+      suppliers,
+      invoices: serverInvoices,
+      payments: serverPayments,
+    });
+    const disagreements = balanceDisagreements(map, server.rows);
     const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
       if (!partyId || !delta) return;
       const key = `${type}:${partyId}`;
@@ -623,8 +639,8 @@ export function usePartyBalanceMap(): PartyBalances {
       if (!pay.party_id) continue;
       add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
     }
-    return { map, withOpening: server.withOpening };
-  }, [server, serverInvoices, serverPayments, queue, writes]);
+    return { map, withOpening: server.withOpening, disagreements };
+  }, [server, serverInvoices, serverPayments, customers, suppliers, queue, writes]);
 }
 
 /** Products with queued invoices' stock effect applied. */
