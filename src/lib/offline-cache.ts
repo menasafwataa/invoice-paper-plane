@@ -52,6 +52,14 @@ export const FIGURE_WAIT_MS = 15_000;
  * answer, and then the screen says the number is from a copy.
  */
 export const LIST_WAIT_MS = 30_000;
+/**
+ * No deadline at all: the read finishes however long it takes.
+ *
+ * A balance is a sum over every document, so half the documents is not half a balance, it is a wrong
+ * number. The two document lists therefore never give up on a live answer: they either arrive whole
+ * or the read fails, and a failed read is the only thing that lets the saved copy answer.
+ */
+export const NO_DEADLINE = 0;
 
 export const OFFLINE_KEYS = [
   "orders",
@@ -1422,7 +1430,11 @@ export async function withOfflineFallback<T>(
     const deadline = linkIsDown() ? Math.min(waitMs, LINK_RETRY_WAIT_MS) : waitMs;
     let live: T | null;
     try {
-      live = await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise]);
+      live =
+        waitMs > 0
+          ? await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise])
+          : // No deadline: wait for the whole answer. Only a proven-dead link ends it early.
+            await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);
     } finally {
       down.stop();
     }

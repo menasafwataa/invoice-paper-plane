@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
-import { isOfflineNow, servedSavedAt } from "./offline-cache";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
@@ -19,10 +18,8 @@ import {
 import { voucherEffect, type PartyBalances } from "./accounting";
 import {
   balanceDisagreements,
-  balanceKey,
   devicePartyBalances,
   missingDocumentCount,
-  serverFirstBalances,
   type BalanceDisagreement,
 } from "./party-balances";
 import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
@@ -583,8 +580,6 @@ export function useExpensesWithPending(): Expense[] {
  */
 export function usePartyBalanceMap(): PartyBalances & {
   disagreements: BalanceDisagreement[];
-  /** Where the numbers on screen came from: the server's rows, or the device's own documents. */
-  source: "server" | "device";
   /** How many documents the device holds fewer than the server (0 when it is up to date). */
   missingDocs: number;
 } {
@@ -603,21 +598,13 @@ export function usePartyBalanceMap(): PartyBalances & {
       invoices: serverInvoices,
       payments: serverPayments,
     });
-    const disagreements = balanceDisagreements(device, server.rows);
     /**
-     * The server answered this session, so its rows are the numbers: each one is summed inside the
-     * database over every document, while the device's sum is only as complete as the lists it has
-     * downloaded. Offline the device's own sum is the only one there is, and the screen says so.
+     * The number on screen is the device's own sum over the documents it holds — no server call in
+     * the path that draws it. The server's rows are read for one thing only: to say where the two
+     * disagree, which is the sign that the device is missing a document.
      */
-    // Offline counts as the device answering, even when the rows on screen were hydrated from the
-    // saved copy without a request: the figure is then as old as that copy, and the screen says so.
-    const serverAnswered = servedSavedAt("party_balances") === undefined && !isOfflineNow();
-    const opening = new Map<string, number>();
-    for (const c of customers) opening.set(balanceKey("customer", c.id), Number(c.opening_balance) || 0);
-    for (const s of suppliers) opening.set(balanceKey("supplier", s.id), Number(s.opening_balance) || 0);
-    const map = serverAnswered
-      ? serverFirstBalances(device, server.rows, (t, id) => opening.get(balanceKey(t, id)) ?? 0, server.withOpening)
-      : device;
+    const map = device;
+    const disagreements = balanceDisagreements(map, server.rows);
     const missingDocs = missingDocumentCount(counts, serverInvoices.length, serverPayments.length);
     const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
       if (!partyId || !delta) return;
@@ -669,8 +656,8 @@ export function usePartyBalanceMap(): PartyBalances & {
       if (!pay.party_id) continue;
       add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
     }
-    // The map carries the opening balance in both paths, so nothing may add it a second time.
-    return { map, withOpening: true, disagreements, source: serverAnswered ? "server" : "device", missingDocs };
+    // The map carries the opening balance itself, so nothing may add it a second time.
+    return { map, withOpening: true, disagreements, missingDocs };
   }, [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes]);
 }
 
