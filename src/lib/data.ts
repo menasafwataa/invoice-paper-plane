@@ -617,7 +617,10 @@ export const partyInvoicesQuery = (partyId: string) =>
     queryKey: ["party_invoices", partyId],
     // With nothing saved for "invoices" this comes back empty and marked not-loaded, instead of
     // throwing: a statement that cannot read its rows has to say so, not fall over.
-    queryFn: () => withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[]),
+    // This party's own rows are saved on the device under their own name, so a statement opens with
+    // its rows and its balance without waiting for a link that is not there.
+    queryFn: () =>
+      withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[], undefined, `party_invoices:${partyId}`),
     staleTime: 30_000,
   });
 
@@ -648,7 +651,8 @@ async function fetchPartyPayments(partyId: string): Promise<Payment[]> {
 export const partyPaymentsQuery = (partyId: string) =>
   queryOptions({
     queryKey: ["party_payments", partyId],
-    queryFn: () => withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[]),
+    queryFn: () =>
+      withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[], undefined, `party_payments:${partyId}`),
     staleTime: 30_000,
   });
 
