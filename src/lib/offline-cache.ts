@@ -1399,6 +1399,13 @@ export async function withOfflineFallback<T>(
   waitMs: number = NETWORK_WAIT_MS,
   /** The saved copy of this exact list, when it is stored under its own name. */
   exactName?: string,
+  /**
+   * While the phone is online, a read that fails must fail: the caller retries it and the screen
+   * says it is still coming. Serving yesterday's copy instead is how a list that stopped halfway
+   * looked like a finished one — 981 invoices with lines out of 10,667, in a backup that was then
+   * handed over as if it were whole.
+   */
+  strictOnline = false,
 ): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
     const copy = await readCopy<T>(key, exactName);
@@ -1442,6 +1449,7 @@ export async function withOfflineFallback<T>(
     if (live === null) {
       // The deadline passed with nothing back: the link is down, not just this list.
       linkDown(controller);
+      if (strictOnline && !isOfflineNow()) throw new NeedsConnectionError();
       const copy = await saved();
       if (copy !== undefined) return copy;
       if (empty !== undefined) {
@@ -1459,6 +1467,7 @@ export async function withOfflineFallback<T>(
     // A request that never reached the server (or was cancelled by the link going down) says the
     // link is down. A refusal by the server carries a code and says nothing about the link.
     if (isNetworkFailure(e)) linkDown(controller);
+    if (strictOnline && !isOfflineNow()) throw e;
     // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
     // blank screen or a number that looks live. Only a key with nothing saved still throws.
     const copy = await saved();
