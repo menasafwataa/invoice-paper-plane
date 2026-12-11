@@ -872,8 +872,15 @@ export const invoiceItemsQuery = () =>
         (signal) => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true, signal, true),
         [] as InvoiceItem[],
         NO_DEADLINE,
+        undefined,
+        // A page that fails must not be answered with a half list: the read retries, and the screen
+        // shows «لسه بتنزل» with a button instead of a backup that quietly lost nine thousand
+        // invoices' lines.
+        true,
       ),
     staleTime: 10 * 60_000,
+    retry: 3,
+    retryDelay: (attempt: number) => Math.min(2000 * (attempt + 1), 8000),
   });
 
 /** Specific invoices by id, with their lines: a return's original, which may sit outside the period. */
