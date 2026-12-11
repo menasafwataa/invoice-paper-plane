@@ -6,7 +6,7 @@ import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import {
   FIGURE_WAIT_MS,
-  LIST_WAIT_MS,
+  NO_DEADLINE,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -77,9 +77,26 @@ async function fetchAllRows<T>(
   order: string,
   ascending: boolean,
   signal?: AbortSignal,
+  /**
+   * Keep asking until the server's own count is reached.
+   *
+   * A list that stops short is the whole bug behind a wrong balance: 9,300 invoices arriving as
+   * 9,000 is a number that looks complete. The count is one tiny answer, and the loop is bounded so
+   * a server that keeps refusing cannot spin here forever.
+   */
+  untilCount = false,
 ): Promise<T[]> {
   const pageSize = 1000;
   const out: T[] = [];
+  let expected = 0;
+  if (untilCount) {
+    const { count, error } = await supabase
+      .from(table)
+      .select("id", { count: "exact", head: true });
+    if (error) throw error;
+    expected = count ?? 0;
+  }
+  let shortTries = 0;
   for (let from = 0; ; from += pageSize) {
     // The screen gave up on this read, so the pages it has not asked for yet are not asked for.
     if (signal?.aborted) throw new NeedsConnectionError();
@@ -94,7 +111,13 @@ async function fetchAllRows<T>(
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
     out.push(...rows);
-    if (rows.length < pageSize) break;
+    if (rows.length < pageSize) {
+      if (!untilCount || out.length >= expected || shortTries >= 3) break;
+      // The page came back short before the server's count: ask again from where this list ends.
+      shortTries += 1;
+      from = out.length - pageSize;
+      continue;
+    }
   }
   return out;
 }
@@ -196,12 +219,11 @@ export const invoicesQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "invoices",
-        (signal) => fetchAllRows<Invoice>("invoices", "*", "created_at", false, signal),
+        (signal) => fetchAllRows<Invoice>("invoices", "*", "created_at", false, signal, true),
         [] as Invoice[],
-        // Every party balance is built from this list: it gets the long deadline, not the four
-        // seconds a small answer gets, so a phone link finishes the ten pages instead of falling
-        // back to yesterday's copy. See LIST_WAIT_MS.
-        LIST_WAIT_MS,
+        // Every party balance is built from this list. It gets no deadline at all and it insists on
+        // the server's own row count, because a list that stops short is a balance that is wrong.
+        NO_DEADLINE,
       ),
   });
 
@@ -973,9 +995,9 @@ export const paymentsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "payments",
-        (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal),
+        (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true),
         [] as Payment[],
-        LIST_WAIT_MS,
+        NO_DEADLINE,
       ),
   });
 

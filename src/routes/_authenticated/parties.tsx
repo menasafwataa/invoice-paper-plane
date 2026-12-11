@@ -411,17 +411,14 @@ function PartiesPage() {
           </div>
         }
       />
-      {balMap.source === "device" && (
-        // The server did not answer this session, so these numbers are the device's own sum over the
-        // documents it holds. It may be short, and that has to be said on the same screen as the
-        // number: a customer read 2,325 here while the database had another figure, and nothing on
-        // screen said which of the two was complete.
+      {balMap.missingDocs > 0 && (
+        // The number is the device's own sum over the documents it holds, so a missing document is a
+        // missing amount. That is said on the same screen as the number, never left to be discovered:
+        // a customer read 2,325 here while the database had another figure.
         <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
-          {balMap.missingDocs > 0
-            ? t("الأرقام من نسخة محفوظة على الموبايل وممكن تكون ناقصة — ناقص {n} مستند لسه ما نزلش", {
-                n: String(balMap.missingDocs),
-              })
-            : t("الأرقام من نسخة محفوظة على الموبايل وممكن تكون ناقصة")}
+          {t("مستندات الموبايل لسه بتنزل — ناقص {n} مستند، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
+            n: String(balMap.missingDocs),
+          })}
         </p>
       )}
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
@@ -568,13 +565,13 @@ function PartiesPage() {
 
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
-          {balMap.source === "server" && balMap.disagreements.length > 0 && (
+          {balMap.disagreements.length > 0 && (
             <button
               type="button"
               className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
               onClick={() => setShowDisagreements(true)}
             >
-              {t("الرقم المعروض هو رقم السيرفر. في {n} طرف حساب الموبايل من المستندات اللي عنده بيختلف عن السيرفر — اضغط للتفاصيل", {
+              {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
                 n: String(balMap.disagreements.length),
               })}
             </button>
@@ -600,7 +597,7 @@ function PartiesPage() {
                   <DialogTitle>{t("أرقام السيرفر مش زي المستندات")}</DialogTitle>
                 </DialogHeader>
                 <p className="text-xs text-muted-foreground">
-                  {t("الرقم اللي على الشاشة هو رقم السيرفر (محسوب من كل المستندات). وده اللي المستندات اللي على الموبايل بتطلعه، والفرق:")}
+                  {t("الرقم اللي على الشاشة محسوب من الفواتير والسندات اللي على الموبايل. ده اللي السيرفر شايله، والفرق بينهم:")}
                 </p>
                 <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-xs">
                   {balMap.disagreements.slice(0, 100).map((d) => (
@@ -612,9 +609,9 @@ function PartiesPage() {
                         })}
                       </p>
                       <p className="text-muted-foreground">
-                        {t("السيرفر (المعروض): {a} · المستندات على الموبايل: {b} · الفرق: {c}", {
-                          a: formatMoney(d.server),
-                          b: formatMoney(d.device),
+                        {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
+                          a: formatMoney(d.device),
+                          b: formatMoney(d.server),
                           c: formatMoney(d.difference),
                         })}
                       </p>
