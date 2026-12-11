@@ -17,6 +17,14 @@ const uploads: Array<{ path: string }> = [];
 const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
 // restore_backup_v2 arrives with a migration; until he runs it the function is missing.
 let v2Missing = false;
+// restore_extra_v2 is the same story: until it is run, only the old count comes back.
+let extraV2Missing = false;
+// The function is there but its body is broken — the production case that lost a warehouse silently.
+let v2Broken = false;
+// What the database could not write at all, in its own words.
+let extraErrors: Record<string, string> = {};
+let extraLost: Record<string, number> = {};
+let extraReasons: Record<string, string> = {};
 // A page that dies mid-read (timeout, dropped connection) and a table this account does not have.
 let failingTable: string | null = null;
 let missingOnAccount: string | null = null;
@@ -72,10 +80,28 @@ vi.mock("@/integrations/supabase/client", () => {
       if (this !== client) throw new Error("rpc called detached");
       if (fn !== "ensure_my_company") rpcs.push({ fn, args });
       if (fn === "restore_backup_v2") {
+        if (v2Broken) return Promise.resolve({ data: null, error: { message: "column m.id does not exist", code: "42703" } });
         return Promise.resolve(
           v2Missing
             ? { data: null, error: { message: "Could not find the function public.restore_backup_v2" } }
             : { data: { total: 5, skipped: { invoices: 1 } }, error: null },
+        );
+      }
+      if (fn === "restore_extra_v2") {
+        return Promise.resolve(
+          extraV2Missing
+            ? { data: null, error: { message: "Could not find the function public.restore_extra_v2" } }
+            : {
+                data: {
+                  applied: { cheques: 2 },
+                  applied_total: 2,
+                  already_there: {},
+                  lost: extraLost,
+                  reasons: extraReasons,
+                  errors: extraErrors,
+                },
+                error: null,
+              },
         );
       }
       const n = fn === "restore_backup" ? 3 : fn === "restore_extra" ? 2 : null;
@@ -85,13 +111,16 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: client };
 });
 
-import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, skippedTablesWarning } from "./backup";
+import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, restoreIsClean, restoreLosses, skippedTablesWarning } from "./backup";
 
 describe("backup in the app", () => {
   beforeEach(() => {
     uploads.length = 0;
     rpcs.length = 0;
     v2Missing = false;
+    extraV2Missing = false;
+    extraLost = {};
+    extraReasons = {};
     failingTable = null;
     missingOnAccount = null;
   });
@@ -182,8 +211,69 @@ describe("backup in the app", () => {
     expect(back.restored).toBe(7);
     expect(back.skipped).toEqual({ invoices: 1 });
     expect(rpcs[1]!.fn).toBe("restore_backup_v2");
-    // restore_extra is asked for too; the mock answers, so the counts add up.
-    expect(rpcs.map((r) => r.fn)).toContain("restore_extra");
+    // restore_extra_v2 is asked for too; the mock answers, so the counts add up.
+    expect(rpcs.map((r) => r.fn)).toContain("restore_extra_v2");
+    expect(back.lost).toEqual({});
+  });
+
+  it("says which tables did not come back, and why, instead of reporting a clean restore", async () => {
+    extraLost = { product_stock: 3, stock_transfers: 1 };
+    extraReasons = { product_stock: "المخزن بتاع 3 صنف مش موجود في الحساب ده" };
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
+    expect(back.lost).toEqual({ product_stock: 3, stock_transfers: 1 });
+    expect(back.lostReasons["product_stock"]).toContain("مش موجود");
+    // The screen reads these lines: Arabic name, the count, and the reason the database gave.
+    expect(restoreLosses(back)).toEqual([
+      { table: "product_stock", label: "أرصدة المخازن", rows: 3, reason: "المخزن بتاع 3 صنف مش موجود في الحساب ده" },
+      { table: "stock_transfers", label: "التحويلات بين المخازن", rows: 1, reason: null },
+    ]);
+  });
+
+  it("reads what the database could not write at all, and never calls that clean", async () => {
+    // The half that has no count: the database refused the table outright. It must reach the screen
+    // with its own words, and the restore must not read as a success.
+    extraErrors = { product_stock: 'column "id" does not exist' };
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
+    expect(back.errors).toEqual({ product_stock: 'column "id" does not exist' });
+    expect(restoreLosses(back)).toEqual([
+      { table: "product_stock", label: "أرصدة المخازن", rows: 0, reason: 'column "id" does not exist' },
+    ]);
+    expect(restoreIsClean(back)).toBe(false);
+    extraErrors = {};
+  });
+
+  it("calls a restore clean only when nothing is missing and nothing failed", async () => {
+    const clean = await restoreBackup({ invoices: [{ id: "i1" }] });
+    expect(restoreLosses(clean)).toEqual([]);
+    expect(restoreIsClean(clean)).toBe(true);
+  });
+
+  it("takes the old count when the new restore function has not been run yet", async () => {
+    extraV2Missing = true;
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
+    expect(back.restored).toBe(7);
+    // An old function answers with a number alone: nothing is claimed lost, because nothing is known.
+    expect(back.lost).toEqual({});
+    expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2", "restore_extra_v2", "restore_extra"]);
+  });
+
+  it("stops instead of falling back when the restore function is there but broken", async () => {
+    // A column that does not exist inside restore_backup_v2 is not a missing migration. Falling back
+    // to the old count-only function restores half a backup and reports success: that is how a
+    // warehouse went missing in production with nobody told.
+    v2Broken = true;
+    await expect(restoreBackup({ invoices: [{ id: "i1" }], warehouses: [{ id: "w1" }] })).rejects.toThrow(/m\.id/);
+    expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2"]);
+    v2Broken = false;
+  });
+
+  it("says the report is missing when the old function answered", async () => {
+    v2Missing = true;
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
+    // The count came back and nothing is claimed lost — but the screen must not read like a clean
+    // restore, because the database never said what it could not take.
+    expect(back.lost).toEqual({});
+    expect(back.reportUnavailable).toBe(true);
   });
 
   it("still restores through the old function when the migration has not been run", async () => {
@@ -191,7 +281,7 @@ describe("backup in the app", () => {
     const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
     expect(back.restored).toBe(5);
     expect(back.skipped).toEqual({});
-    expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2", "restore_backup", "restore_extra"]);
+    expect(rpcs.map((r) => r.fn)).toEqual(["restore_backup_v2", "restore_backup", "restore_extra_v2"]);
   });
 
   it("still lists the copies made before, marked as on the account", async () => {

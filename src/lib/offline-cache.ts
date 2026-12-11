@@ -55,6 +55,8 @@ export const OFFLINE_KEYS = [
   "home_summary",
   "party_balances",
   "party_aging",
+  "party_invoices",
+  "party_payments",
   "member_cash",
   "payments",
   "cheques",
@@ -1253,11 +1255,17 @@ function markLive(): void {
 }
 
 /** The saved copy for key with the time it was saved. */
-async function readCopy<T>(key: OfflineKey): Promise<{ data: T; savedAt: number } | undefined> {
+async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data: T; savedAt: number } | undefined> {
   // The session on the device is who is signed in now. The last-user stamp is only the fallback:
   // with two accounts on one phone it handed the second user the first user's saved lists.
   const userId = storedUserId() ?? (await lastUser());
   const snap = await read(userId);
+  // One party's own rows are saved under their own name. They are read by that name first: the
+  // company-wide list is the wrong answer for a party whose rows the phone has never downloaded.
+  if (exactName) {
+    const exact = snap[exactName];
+    if (exact) return { data: exact.data as T, savedAt: exact.savedAt };
+  }
   const own = snap[key];
   if (own) return { data: own.data as T, savedAt: own.savedAt };
   // A list keyed with a parameter is stored as `invoices_page:300`: any saved copy of it will do.
@@ -1369,9 +1377,11 @@ export async function withOfflineFallback<T>(
   empty?: T,
   /** Deadline for this read only; the shared one is too short for a figure on a slow link. */
   waitMs: number = NETWORK_WAIT_MS,
+  /** The saved copy of this exact list, when it is stored under its own name. */
+  exactName?: string,
 ): Promise<T> {
   const saved = async (): Promise<T | undefined> => {
-    const copy = await readCopy<T>(key);
+    const copy = await readCopy<T>(key, exactName);
     if (copy) {
       markServed(key, copy.savedAt);
       clearNotLoaded(key);

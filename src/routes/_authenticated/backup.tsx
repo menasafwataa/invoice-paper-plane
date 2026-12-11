@@ -16,10 +16,13 @@ import {
   readLocalBackup,
   restoreBackup,
   restoreFailureReason,
+  restoreIsClean,
+  restoreLosses,
   saveLocalBackup,
   skippedTablesWarning,
   type BackupCopy,
   type BackupInspection,
+  type RestoreLoss,
 } from "@/lib/backup";
 import { isOfflineNow } from "@/lib/offline-cache";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
@@ -79,6 +82,10 @@ function BackupPage() {
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
+  // What the last restore could not bring back. It stays on the screen until he dismisses it: a
+  // restore that lost rows must not look like one that worked.
+  const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
+  const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
   const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean } | null>(null);
   const [counts, setCounts] = useState<{
@@ -306,7 +313,31 @@ function BackupPage() {
       const r = await restoreBackup(confirm.parsed, setRestoreProgress);
       await qc.invalidateQueries();
       await refresh(true);
-      toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      const losses = restoreLosses(r);
+      setRestoreLoss(losses);
+      // No report is not the same as nothing lost: the database answered with a bare count, so the
+      // screen says the count is all we have instead of letting it read like a clean restore.
+      setReportMissing(Boolean(r.reportUnavailable) && losses.length === 0);
+      const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
+      // Clean means the database said nothing failed and nothing is missing. Anything else is
+      // «خلص، بس…» — never a plain success over a restore that lost a table.
+      if (!restoreIsClean(r)) {
+        toast.warning(
+          // The count is only honest when every missing line has one. A table the database could not
+          // write at all has no count, so the sentence says «فيه حاجات» instead of a smaller number.
+          lostRows > 0 && losses.every((l) => l.rows > 0)
+            ? t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+                lost: String(lostRows),
+              })
+            : t("اتسترجع {restored} سجل، بس فيه حاجات مارجعتش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+              }),
+          { duration: 12_000 },
+        );
+      } else {
+        toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      }
       const mergedTotal = Object.values(r.merged ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
       if (mergedTotal > 0) {
         toast.warning(t("{n} اسم مكرر اتدمج مع اللي موجود، وحركاته اتربطت بيه", { n: String(mergedTotal) }), { duration: 12_000 });
@@ -356,6 +387,39 @@ function BackupPage() {
       <p className="mt-2 text-xs text-muted-foreground">
         {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
       </p>
+
+      {reportMissing && (
+        <div className="mt-3 rounded-xl border border-amber-500/60 bg-amber-500/10 p-4" role="status">
+          <p className="font-bold text-amber-700">{t("الاسترجاع خلص، بس قاعدة البيانات مابعتهاش تقرير")}</p>
+          <p className="mt-1 text-xs leading-relaxed">
+            {t("النسخة اللي على القاعدة لسه ماحدّثتش، فمقدرناش نتأكد إن كل حاجة رجعت — الأرقام اللي فوق هي كل اللي عندنا. اتأكد من المخازن وأرصدتها.")}
+          </p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setReportMissing(false)}>
+            {t("تمام")}
+          </Button>
+        </div>
+      )}
+
+      {restoreLoss.length > 0 && (
+        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/5 p-4" role="alert">
+          <p className="font-bold text-destructive">{t("الاسترجاع خلص، بس فيه حاجات مارجعتش")}</p>
+          <ul className="mt-2 space-y-1 text-xs leading-relaxed">
+            {restoreLoss.map((l) => (
+              <li key={l.table}>
+                <span className="font-semibold">{l.label}:</span>{" "}
+                {l.rows > 0 ? t("{n} سجل", { n: String(l.rows) }) : t("مارجعش")}
+                {l.reason ? ` — ${l.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("الباقي اتسجل. الحاجات دي لسه في ملف النسخة اللي معاك.")}
+          </p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setRestoreLoss([])}>
+            {t("تمام")}
+          </Button>
+        </div>
+      )}
 
       {paid ? (
         <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">

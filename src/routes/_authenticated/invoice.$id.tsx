@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { applyQueuedPaymentWrites, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
+import { paidPartLabel } from "@/lib/paid-parts";
 
 export const Route = createFileRoute("/_authenticated/invoice/$id")({
   head: () => ({
@@ -516,7 +517,7 @@ function InvoiceDetail() {
           invoice.paid_parts?.length && Math.abs(invoice.paid_parts.reduce((n, p) => n + Number(p.amount || 0), 0) - Number(invoice.paid_amount)) < 0.01 ? (
             invoice.paid_parts.map((part, i) => (
               <p key={i} className="text-xs text-muted-foreground">
-                {part.method}
+                {t(paidPartLabel(part.method))}
                 {part.reference ? ` • ${part.reference}` : ""}: {formatMoney(part.amount)}
               </p>
             ))

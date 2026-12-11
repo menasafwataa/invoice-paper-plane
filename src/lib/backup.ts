@@ -256,6 +256,14 @@ export const BACKUP_TABLE_LABELS: Record<string, string> = {
   warehouses: "المخازن",
   product_stock: "أرصدة المخازن",
   promotions: "العروض",
+  stock_transfers: "التحويلات بين المخازن",
+  rep_advances: "عهد المندوبين",
+  orders: "الطلبات",
+  wanted_items: "قايمة النواقص",
+  member_targets: "أهداف المندوبين",
+  activity_log: "سجل الحركة",
+  memberships: "العضويات",
+  activation_requests: "طلبات التفعيل",
   targets: "التارجت",
   app_settings: "الإعدادات",
   companies: "الشركة",
@@ -600,10 +608,65 @@ export async function previewRestore(parsed: object): Promise<RestorePreview> {
 export interface RestoreResult {
   restored: number;
   extra: number;
+  /**
+   * True when the database does not have the version that reports what it could not take, so the
+   * restore ran on the old count-only function. The screen says it: a restore with no report is not
+   * the same thing as a restore that had nothing to report.
+   */
+  reportUnavailable?: boolean;
   /** What the database refused because it was already there, per table. */
   skipped: Record<string, number>;
   /** Rows folded into the one that already had the same name, per table. */
   merged: Record<string, number>;
+  /** What did not come back at all, per table. A row here is missing from the account. */
+  lost: Record<string, number>;
+  /** Why the database refused it, per table, in its own words. */
+  lostReasons: Record<string, string>;
+  /**
+   * Tables the database could not write at all, with its own words. This is the harder half of
+   * `lost`: a table here did not come back, full stop, and nothing may be called a clean restore
+   * while it has an entry.
+   */
+  errors: Record<string, string>;
+}
+
+/** One table a restore could not bring back, ready to be shown as a line on the screen. */
+export interface RestoreLoss {
+  table: string;
+  label: string;
+  rows: number;
+  reason: string | null;
+}
+
+/**
+ * The tables a restore could not take, the biggest first. The screen says these out loud: a restore
+ * that lost something must not look like a restore that worked.
+ */
+export function restoreLosses(result: RestoreResult): RestoreLoss[] {
+  const lost = result.lost ?? {};
+  const errors = result.errors ?? {};
+  const tables = new Set([...Object.keys(lost), ...Object.keys(errors)]);
+  return [...tables]
+    .map((table) => ({
+      table,
+      label: backupTableLabel(table),
+      rows: Number(lost[table] || 0),
+      // The database's own words: the reason it gave for the rows it refused, or what it said when
+      // it could not write the table at all.
+      reason: (result.lostReasons?.[table] ?? errors[table] ?? "").trim() || null,
+    }))
+    // A table with a count of rows that did not come back, or one the database could not write at
+    // all — both are missing from the account and both are said out loud.
+    .filter((x) => x.rows > 0 || (errors[x.table] ?? "").trim().length > 0)
+    .sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+}
+
+/**
+ * Whether a restore may be called clean. Only when the database said nothing failed and nothing is
+ * missing: a restore with no report, or with any table it could not write, is «خلص، بس…».
+ */
+export function restoreIsClean(result: RestoreResult): boolean {
+  return !result.reportUnavailable && restoreLosses(result).length === 0;
 }
 
 export interface RestoreProgress {
@@ -665,12 +728,28 @@ export function restoreSteps(data: Record<string, unknown>): RestoreStep[] {
   return steps;
 }
 
+/**
+ * Whether the error means «this database has not had the migration yet», the one case where the old
+ * count-only function is allowed to answer. Any other error — a broken body, a missing column, a
+ * refusal — must stop the restore and be shown: falling back there restores half a backup and says
+ * it worked. That is exactly how a warehouse went missing with nobody told.
+ */
+function functionNotThere(error: { message?: string; code?: string } | null | undefined): boolean {
+  const message = (error?.message ?? "").toLowerCase();
+  if (error?.code === "PGRST202" || error?.code === "42883") return true;
+  if (message.includes("could not find the function")) return true;
+  // «function ... does not exist» is a missing migration; «column m.id does not exist» is a broken
+  // function and must not be read as one.
+  return message.includes("does not exist") && !message.includes("column");
+}
+
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
   const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
   let core = 0;
+  let reportUnavailable = false;
   const skipped: Record<string, number> = {};
   const steps = restoreSteps(parsed);
   const extraPayload: Record<string, unknown> = {};
@@ -690,6 +769,12 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
         if (n > 0) skipped[k] = (skipped[k] ?? 0) + n;
       }
     } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const e = new Error(v2.error.message ?? "restore failed");
+        (e as Error & { step?: string }).step = step.label;
+        throw Object.assign(e, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
       const { data, error } = await client.rpc("restore_backup", { p_data: step.payload });
       if (error) {
         const e = new Error(error.message ?? "restore failed");
@@ -702,16 +787,50 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     onProgress?.({ done, total, label: steps[done]?.label ?? "" });
   }
   let extra = 0;
+  const errors: Record<string, string> = {};
+  const lost: Record<string, number> = {};
+  const lostReasons: Record<string, string> = {};
   if (Object.keys(extraPayload).length > 0) {
-    try {
-      const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
-      if (!extraError) extra = Number(more ?? 0);
-    } catch {
-      extra = 0;
+    // restore_extra_v2 answers with what it took, what was already there, and what it could not take
+    // and why. The older restore_extra answers with a count alone, so a missing table stayed silent;
+    // it is only used until that migration is run.
+    const v2 = await client.rpc("restore_extra_v2", { p_data: extraPayload });
+    const report = v2.data as { applied_total?: number; lost?: Record<string, number>; reasons?: Record<string, string> } | null;
+    if (!v2.error && report && typeof report === "object") {
+      extra = Number(report.applied_total ?? 0);
+      for (const [table, n] of Object.entries(report.lost ?? {})) {
+        const count = Number(n ?? 0);
+        if (count > 0) lost[table] = count;
+      }
+      for (const [table, why] of Object.entries(report.reasons ?? {})) {
+        if (typeof why === "string" && why.trim()) lostReasons[table] = why.trim();
+      }
+      // `errors` is what the database could not write at all. Read when it is there; an older
+      // report without it changes nothing.
+      const reported = (report as { errors?: Record<string, unknown> }).errors;
+      if (reported && typeof reported === "object") {
+        for (const [table, why] of Object.entries(reported)) {
+          const text = typeof why === "string" ? why.trim() : "";
+          if (text) errors[table] = text;
+        }
+      }
+    } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const err = new Error(v2.error.message ?? "restore failed");
+        (err as Error & { step?: string }).step = "الباقي";
+        throw Object.assign(err, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
+      try {
+        const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
+        if (!extraError) extra = Number(more ?? 0);
+      } catch {
+        extra = 0;
+      }
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  return { restored: core + extra, extra, skipped, merged };
+  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable };
 }
 
 /* ---------- bytes ---------- */

@@ -5,6 +5,8 @@ const calls: Call[] = [];
 const upserts: { target: string; seq: number }[] = [];
 let failOn: { target: string; seq: number; error: unknown } | null = null;
 let finalizeInvoices = 0;
+// What commit_legacy_chunk answers with: the server's own count of what it took and what it refused.
+let chunkAnswer: { target: string; seq: number; answer: Record<string, unknown> } | null = null;
 
 vi.mock("@/integrations/supabase/client", () => {
   const table = () => ({
@@ -24,6 +26,9 @@ vi.mock("@/integrations/supabase/client", () => {
           const error = failOn.error;
           failOn = null;
           return { data: null, error };
+        }
+        if (fn === "commit_legacy_chunk" && chunkAnswer && args["p_target"] === chunkAnswer.target && args["p_seq"] === chunkAnswer.seq) {
+          return { data: chunkAnswer.answer, error: null };
         }
         if (fn === "commit_legacy_finalize") return { data: { company_invoices: finalizeInvoices }, error: null };
         return { data: null, error: null };
@@ -60,6 +65,7 @@ describe("runImport commits one staged chunk at a time", () => {
     calls.length = 0;
     upserts.length = 0;
     failOn = null;
+    chunkAnswer = null;
     finalizeInvoices = 900;
   });
 
@@ -74,6 +80,22 @@ describe("runImport commits one staged chunk at a time", () => {
     expect(commit[0]).toMatchObject({ done: 0, total: 7 });
     expect(commit[commit.length - 1]).toMatchObject({ done: 7, total: 7 });
     expect(localStorage.getItem("k")).toBeNull();
+  });
+
+  it("says on the screen which rows the server refused, even when the import as a whole worked", async () => {
+    // The server took 399 of a 400-row chunk and said so itself.
+    chunkAnswer = { target: "invoices", seq: 1, answer: { found: true, rows: 399, received: 400, skipped: 1 } };
+    const out = await runImport(plan(), "co-1", "k", () => {});
+    expect(out.skipped).toEqual({ invoices: 1 });
+    expect(out.skippedNote).toContain("فواتير: 1");
+    // Everything else went in, and the import did not fail: the line is the only place he hears it.
+    expect(calls.filter((c) => c.fn === "commit_legacy_finalize")).toHaveLength(1);
+  });
+
+  it("says nothing when every row went in", async () => {
+    const out = await runImport(plan(), "co-1", "k", () => {});
+    expect(out.skipped).toEqual({});
+    expect(out.skippedNote).toBeNull();
   });
 
   it("resumes after a failed chunk without repeating a committed chunk or re-uploading", async () => {

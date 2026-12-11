@@ -65,6 +65,13 @@ describe("write queue", () => {
     Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
   });
 
+  it("keeps the invoice a voucher was paid against when it waits on the device", async () => {
+    behaviour = "network";
+    expect(await writeOrQueue({ op: "payment", args: { ...pay.args, invoice_id: "inv-9" } })).toBe("queued");
+    // The link travels with the voucher: the queued row carries it, so the server writes it later.
+    expect((readWrites("u1")[0]!.args as { invoice_id?: string }).invoice_id).toBe("inv-9");
+  });
+
   it("throws away a write the server keeps refusing, so it stops counting in the balances", async () => {
     behaviour = "network";
     expect(await writeOrQueue(pay)).toBe("queued");
