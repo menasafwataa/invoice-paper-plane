@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
-import { servedSavedAt } from "./offline-cache";
+import { isOfflineNow, servedSavedAt } from "./offline-cache";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
@@ -609,7 +609,9 @@ export function usePartyBalanceMap(): PartyBalances & {
      * database over every document, while the device's sum is only as complete as the lists it has
      * downloaded. Offline the device's own sum is the only one there is, and the screen says so.
      */
-    const serverAnswered = servedSavedAt("party_balances") === undefined;
+    // Offline counts as the device answering, even when the rows on screen were hydrated from the
+    // saved copy without a request: the figure is then as old as that copy, and the screen says so.
+    const serverAnswered = servedSavedAt("party_balances") === undefined && !isOfflineNow();
     const opening = new Map<string, number>();
     for (const c of customers) opening.set(balanceKey("customer", c.id), Number(c.opening_balance) || 0);
     for (const s of suppliers) opening.set(balanceKey("supplier", s.id), Number(s.opening_balance) || 0);
