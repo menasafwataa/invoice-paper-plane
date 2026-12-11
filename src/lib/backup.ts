@@ -419,7 +419,11 @@ export async function buildDeviceBackup(
   onProgress?: (p: BackupProgress) => void,
 ): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
+  // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
+  // yet (the copy is short today and can be whole tomorrow), and a table that never lives on the
+  // phone at all (companies, memberships, the activity log) — only the server copy carries those.
   const missing: string[] = [];
+  const unavailable: string[] = [];
   const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
   const total = tables.length;
   let done = 0;
@@ -427,7 +431,8 @@ export async function buildDeviceBackup(
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else missing.push(t);
+    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    else unavailable.push(t);
     done += 1;
     onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });
   }
@@ -441,6 +446,7 @@ export async function buildDeviceBackup(
     skipped: [],
     device: [],
     missing,
+    unavailable,
     complete: missing.length === 0,
     source: "device",
   };
