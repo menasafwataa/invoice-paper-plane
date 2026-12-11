@@ -111,6 +111,9 @@ async function fetchAllRows<T>(
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
     out.push(...rows);
+    // A page bigger than the page size means the answer was not paginated at all: everything is in
+    // hand, and asking again would only append the same rows for ever.
+    if (rows.length > pageSize) break;
     if (rows.length < pageSize) {
       if (!untilCount || out.length >= expected || shortTries >= 3) break;
       // The page came back short before the server's count: ask again from where this list ends.
