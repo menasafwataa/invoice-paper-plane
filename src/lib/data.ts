@@ -1812,32 +1812,70 @@ export async function setInvoiceKind(
   return row as Invoice;
 }
 
-/** Edits an invoice (number and date stay). Stock is corrected by the database. */
+/**
+ * A نقدي/آجل change the database would not make. It is thrown before anything else is written, so the
+ * invoice is exactly as it was and the screen can say why instead of reporting a save that did not
+ * happen. Network failures are not wrapped in it: those still queue.
+ */
+export class KindSwitchError extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "KindSwitchError";
+    this.cause = cause;
+  }
+}
+
+/**
+ * Edits an invoice (number and date stay). Stock is corrected by the database.
+ *
+ * A نقدي/آجل change goes FIRST, before the lines are written. update_invoice leaves the type alone and
+ * keys the paid amount on the type the row already has (a cash sale is paid in full, anything else
+ * takes what was sent), so switching first is what makes the money follow the new type: the switch
+ * writes paid = the new total for نقدي and 0 for آجل, and update_invoice then keeps that rule on the
+ * invoice's new total. Switching second meant two writes whose first one already rewrote the money,
+ * and a switch that failed left the invoice looking saved with the old type — the save Mena made on
+ * عطا نجع الطواب that came back as it was.
+ *
+ * A switch that fails now stops the edit before anything is written: the invoice is exactly as it
+ * was, and the screen says why instead of reporting a save that did not happen.
+ */
 export async function updateInvoice(
   id: string,
   invoice: Partial<NewInvoice>,
   items: InvoiceItem[],
 ): Promise<Invoice> {
+  const wanted = invoice.invoice_type;
+  const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
+  if (sale(wanted)) {
+    // The invoice's type as it stands, so an edit that does not touch the switch costs nothing.
+    const { data: current, error: readError } = await supabase
+      .from("invoices")
+      .select("invoice_type,total")
+      .eq("id", id)
+      .maybeSingle();
+    const now = (current as { invoice_type?: string } | null)?.invoice_type;
+    // The total the switch keys the paid amount on: what the edit sends, else the invoice's own.
+    const total = Number(invoice.total ?? (current as { total?: number } | null)?.total) || 0;
+    // When the type cannot be read the switch is attempted anyway: the database returns the invoice
+    // untouched when it is already that type, and a switch that cannot be made has to fail loudly
+    // rather than let the edit land under the old type.
+    if (readError || !now || (sale(now) && now !== wanted)) {
+      try {
+        await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+      } catch (e) {
+        // A connection that dropped is not a refusal: the edit queues and the switch goes with it.
+        if (isNetworkFailure(e)) throw e;
+        throw new KindSwitchError("kind switch failed", e);
+      }
+    }
+  }
   const { data, error } = await supabase.rpc("update_invoice", {
     p_id: id,
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
   });
   if (error) throw error;
-  const saved = data as unknown as Invoice;
-  const wanted = invoice.invoice_type;
-  // update_invoice writes the lines, the totals and the paid amount, and leaves the invoice's own
-  // type alone: a sale that came in as آجل stays آجل. The screen can change it now, so the type and
-  // the money move here, after the lines, in one call that writes both together.
-  const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
-  if (!sale(wanted) || !sale(saved.invoice_type) || wanted === saved.invoice_type) return saved;
-  try {
-    return await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", Number(saved.total) || 0);
-  } catch {
-    // The edit itself is saved; only the type did not move. The screen says exactly that instead of
-    // reporting a failed save, and the invoice is left consistent: its own type with its own money.
-    return { ...saved, kind_change_failed: true } as Invoice & { kind_change_failed?: boolean };
-  }
+  return data as unknown as Invoice;
 }
 
 export async function deleteInvoice(id: string) {

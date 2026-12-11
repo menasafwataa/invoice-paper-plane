@@ -60,6 +60,7 @@ import {
   notifyLargeInvoiceOnce,
   pushNotification,
   quotationsQuery,
+  KindSwitchError,
   saveInvoiceOnce,
   settingsQuery,
   stockQuery,
@@ -2079,18 +2080,20 @@ function NewInvoice() {
       }
       // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
       // something he should wait for, so it runs after the screen has changed.
-      if (editing && (inv as Invoice & { kind_change_failed?: boolean }).kind_change_failed) {
-        // The edit is saved and the invoice is still consistent; only the type did not move.
-        toast.error(t("اتحفظت الفاتورة — لكن نوعها (نقدي/آجل) لم يتغير. جرّب تاني."));
-      } else {
-        toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
-      }
+      toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
       beforeLeaveSaved();
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
       void qc.invalidateQueries();
     } catch (e) {
+      // The type change is the one step that stops the save: nothing else was written, the invoice is
+      // still as it was, and saying so is the difference between a save that failed and a save that
+      // silently kept the old due.
+      if (e instanceof KindSwitchError) {
+        toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
+        return;
+      }
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
       // the device under the same key, so sending it later cannot make a second invoice.
       if (queuedUid && !editing && !isDefiniteRejection(e)) {
