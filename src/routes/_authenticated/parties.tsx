@@ -561,11 +561,11 @@ function PartiesPage() {
       </div>
 
       {!notLoaded && (
-        <div className="mt-3 overflow-hidden rounded-xl border border-border shadow-card">
+        <div className="mt-3 rounded-xl border border-border shadow-card">
           {balMap.disagreements.length > 0 && (
             <button
               type="button"
-              className="w-full border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-start text-[11px] font-semibold leading-relaxed text-warning-foreground"
+              className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
               onClick={() => setShowDisagreements(true)}
             >
               {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
