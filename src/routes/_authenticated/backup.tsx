@@ -16,6 +16,7 @@ import {
   readLocalBackup,
   restoreBackup,
   restoreFailureReason,
+  restoreIsClean,
   restoreLosses,
   saveLocalBackup,
   skippedTablesWarning,
@@ -318,12 +319,20 @@ function BackupPage() {
       // screen says the count is all we have instead of letting it read like a clean restore.
       setReportMissing(Boolean(r.reportUnavailable) && losses.length === 0);
       const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
-      if (lostRows > 0) {
+      // Clean means the database said nothing failed and nothing is missing. Anything else is
+      // «خلص، بس…» — never a plain success over a restore that lost a table.
+      if (!restoreIsClean(r)) {
         toast.warning(
-          t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
-            restored: String(r.restored),
-            lost: String(lostRows),
-          }),
+          // The count is only honest when every missing line has one. A table the database could not
+          // write at all has no count, so the sentence says «فيه حاجات» instead of a smaller number.
+          lostRows > 0 && losses.every((l) => l.rows > 0)
+            ? t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+                lost: String(lostRows),
+              })
+            : t("اتسترجع {restored} سجل، بس فيه حاجات مارجعتش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+              }),
           { duration: 12_000 },
         );
       } else {
@@ -397,7 +406,8 @@ function BackupPage() {
           <ul className="mt-2 space-y-1 text-xs leading-relaxed">
             {restoreLoss.map((l) => (
               <li key={l.table}>
-                <span className="font-semibold">{l.label}:</span> {t("{n} سجل", { n: String(l.rows) })}
+                <span className="font-semibold">{l.label}:</span>{" "}
+                {l.rows > 0 ? t("{n} سجل", { n: String(l.rows) }) : t("مارجعش")}
                 {l.reason ? ` — ${l.reason}` : ""}
               </li>
             ))}

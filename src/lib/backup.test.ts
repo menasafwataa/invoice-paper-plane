@@ -21,6 +21,8 @@ let v2Missing = false;
 let extraV2Missing = false;
 // The function is there but its body is broken — the production case that lost a warehouse silently.
 let v2Broken = false;
+// What the database could not write at all, in its own words.
+let extraErrors: Record<string, string> = {};
 let extraLost: Record<string, number> = {};
 let extraReasons: Record<string, string> = {};
 // A page that dies mid-read (timeout, dropped connection) and a table this account does not have.
@@ -96,6 +98,7 @@ vi.mock("@/integrations/supabase/client", () => {
                   already_there: {},
                   lost: extraLost,
                   reasons: extraReasons,
+                  errors: extraErrors,
                 },
                 error: null,
               },
@@ -108,7 +111,7 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: client };
 });
 
-import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, restoreLosses, skippedTablesWarning } from "./backup";
+import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, restoreIsClean, restoreLosses, skippedTablesWarning } from "./backup";
 
 describe("backup in the app", () => {
   beforeEach(() => {
@@ -224,6 +227,25 @@ describe("backup in the app", () => {
       { table: "product_stock", label: "أرصدة المخازن", rows: 3, reason: "المخزن بتاع 3 صنف مش موجود في الحساب ده" },
       { table: "stock_transfers", label: "التحويلات بين المخازن", rows: 1, reason: null },
     ]);
+  });
+
+  it("reads what the database could not write at all, and never calls that clean", async () => {
+    // The half that has no count: the database refused the table outright. It must reach the screen
+    // with its own words, and the restore must not read as a success.
+    extraErrors = { product_stock: 'column "id" does not exist' };
+    const back = await restoreBackup({ invoices: [{ id: "i1" }], cheques: [{ id: "c1" }] });
+    expect(back.errors).toEqual({ product_stock: 'column "id" does not exist' });
+    expect(restoreLosses(back)).toEqual([
+      { table: "product_stock", label: "أرصدة المخازن", rows: 0, reason: 'column "id" does not exist' },
+    ]);
+    expect(restoreIsClean(back)).toBe(false);
+    extraErrors = {};
+  });
+
+  it("calls a restore clean only when nothing is missing and nothing failed", async () => {
+    const clean = await restoreBackup({ invoices: [{ id: "i1" }] });
+    expect(restoreLosses(clean)).toEqual([]);
+    expect(restoreIsClean(clean)).toBe(true);
   });
 
   it("takes the old count when the new restore function has not been run yet", async () => {

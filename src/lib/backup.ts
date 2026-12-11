@@ -260,7 +260,7 @@ export const BACKUP_TABLE_LABELS: Record<string, string> = {
   rep_advances: "عهد المندوبين",
   orders: "الطلبات",
   wanted_items: "قايمة النواقص",
-  member_targets: "تارجت الفريق",
+  member_targets: "أهداف المندوبين",
   activity_log: "سجل الحركة",
   memberships: "العضويات",
   activation_requests: "طلبات التفعيل",
@@ -622,6 +622,12 @@ export interface RestoreResult {
   lost: Record<string, number>;
   /** Why the database refused it, per table, in its own words. */
   lostReasons: Record<string, string>;
+  /**
+   * Tables the database could not write at all, with its own words. This is the harder half of
+   * `lost`: a table here did not come back, full stop, and nothing may be called a clean restore
+   * while it has an entry.
+   */
+  errors: Record<string, string>;
 }
 
 /** One table a restore could not bring back, ready to be shown as a line on the screen. */
@@ -637,15 +643,30 @@ export interface RestoreLoss {
  * that lost something must not look like a restore that worked.
  */
 export function restoreLosses(result: RestoreResult): RestoreLoss[] {
-  return Object.entries(result.lost ?? {})
-    .map(([table, n]) => ({
+  const lost = result.lost ?? {};
+  const errors = result.errors ?? {};
+  const tables = new Set([...Object.keys(lost), ...Object.keys(errors)]);
+  return [...tables]
+    .map((table) => ({
       table,
       label: backupTableLabel(table),
-      rows: Number(n || 0),
-      reason: (result.lostReasons?.[table] ?? "").trim() || null,
+      rows: Number(lost[table] || 0),
+      // The database's own words: the reason it gave for the rows it refused, or what it said when
+      // it could not write the table at all.
+      reason: (result.lostReasons?.[table] ?? errors[table] ?? "").trim() || null,
     }))
-    .filter((x) => x.rows > 0)
+    // A table with a count of rows that did not come back, or one the database could not write at
+    // all — both are missing from the account and both are said out loud.
+    .filter((x) => x.rows > 0 || (errors[x.table] ?? "").trim().length > 0)
     .sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+}
+
+/**
+ * Whether a restore may be called clean. Only when the database said nothing failed and nothing is
+ * missing: a restore with no report, or with any table it could not write, is «خلص، بس…».
+ */
+export function restoreIsClean(result: RestoreResult): boolean {
+  return !result.reportUnavailable && restoreLosses(result).length === 0;
 }
 
 export interface RestoreProgress {
@@ -766,6 +787,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     onProgress?.({ done, total, label: steps[done]?.label ?? "" });
   }
   let extra = 0;
+  const errors: Record<string, string> = {};
   const lost: Record<string, number> = {};
   const lostReasons: Record<string, string> = {};
   if (Object.keys(extraPayload).length > 0) {
@@ -783,6 +805,15 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
       for (const [table, why] of Object.entries(report.reasons ?? {})) {
         if (typeof why === "string" && why.trim()) lostReasons[table] = why.trim();
       }
+      // `errors` is what the database could not write at all. Read when it is there; an older
+      // report without it changes nothing.
+      const reported = (report as { errors?: Record<string, unknown> }).errors;
+      if (reported && typeof reported === "object") {
+        for (const [table, why] of Object.entries(reported)) {
+          const text = typeof why === "string" ? why.trim() : "";
+          if (text) errors[table] = text;
+        }
+      }
     } else {
       if (v2.error && !functionNotThere(v2.error)) {
         const err = new Error(v2.error.message ?? "restore failed");
@@ -799,7 +830,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, reportUnavailable };
+  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable };
 }
 
 /* ---------- bytes ---------- */
