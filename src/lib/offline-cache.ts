@@ -280,43 +280,36 @@ export async function adoptStoredCopies(fromUserId: string, toUserId: string): P
   if (!fromUserId || !toUserId || fromUserId === toUserId) return 0;
   const db = await openDb();
   if (!db) return 0;
-  const fromEntry = entryPrefix(fromUserId);
-  const toEntry = entryPrefix(toUserId);
-  const fromSnap = userKey(fromUserId);
-  const toSnap = userKey(toUserId);
+  // The id is matched as a whole segment inside the key, never by rebuilding the key from
+  // `userKey()`: that would need the company scope, and the scope key has already moved by the time
+  // this runs — it would look up «none» and find nothing.
+  const renamed = (key: string): string | null => {
+    const parts = key.split(":");
+    if (!parts.includes(fromUserId)) return null;
+    return parts.map((p) => (p === fromUserId ? toUserId : p)).join(":");
+  };
   return new Promise<number>((resolve) => {
     let moved = 0;
     try {
       const tx = db.transaction([DB_STORE, DB_ENTRIES, DB_META], "readwrite");
-      const entries = tx.objectStore(DB_ENTRIES);
-      const cursor = entries.openCursor(IDBKeyRange.bound(fromEntry, `${fromEntry}\uffff`));
-      cursor.onsuccess = () => {
-        const c = cursor.result;
-        if (!c) return;
-        const name = String(c.key).slice(fromEntry.length);
-        entries.put(c.value, toEntry + name);
-        entries.delete(c.key);
-        moved += 1;
-        c.continue();
+      const moveStore = (storeName: string) => {
+        const store = tx.objectStore(storeName);
+        const cursor = store.openCursor();
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) return;
+          const next = renamed(String(c.key));
+          if (next && next !== c.key) {
+            store.put(c.value, next);
+            store.delete(c.key);
+            moved += 1;
+          }
+          c.continue();
+        };
       };
-      // The old whole-snapshot text and its revision stamp move the same way.
-      const snapshots = tx.objectStore(DB_STORE);
-      const getSnap = snapshots.get(fromSnap);
-      getSnap.onsuccess = () => {
-        if (typeof getSnap.result === "string") {
-          snapshots.put(getSnap.result, toSnap);
-          snapshots.delete(fromSnap);
-          moved += 1;
-        }
-      };
-      const meta = tx.objectStore(DB_META);
-      const getRev = meta.get(`${fromSnap}rev`);
-      getRev.onsuccess = () => {
-        if (getRev.result !== undefined) {
-          meta.put(getRev.result, `${toSnap}rev`);
-          meta.delete(`${fromSnap}rev`);
-        }
-      };
+      moveStore(DB_ENTRIES);
+      moveStore(DB_STORE);
+      moveStore(DB_META);
       tx.oncomplete = () => resolve(moved);
       tx.onerror = () => resolve(moved);
       tx.onabort = () => resolve(moved);

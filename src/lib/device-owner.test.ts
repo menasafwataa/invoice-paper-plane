@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   adoptLocalData,
   hasLocalDataFor,
-  isDeviceOnlyAccount,
   keysFor,
   readDeviceOwner,
   rememberDeviceOwner,
@@ -12,13 +11,6 @@ import {
 describe("who owns the data on this device", () => {
   beforeEach(() => {
     localStorage.clear();
-  });
-
-  it("tells a device-only account from one with a way back", () => {
-    expect(isDeviceOnlyAccount({ email: "" })).toBe(true);
-    expect(isDeviceOnlyAccount({ is_anonymous: true })).toBe(true);
-    expect(isDeviceOnlyAccount({ email: "a@b.c" })).toBe(false);
-    expect(isDeviceOnlyAccount({ phone: "+2010" })).toBe(false);
   });
 
   it("remembers the owner once and keeps the date it started", () => {

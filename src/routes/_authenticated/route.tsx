@@ -28,7 +28,7 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { adoptLocalData, isDeviceOnlyAccount, readDeviceOwner, rememberDeviceOwner, shouldAdoptDeviceData } from "@/lib/device-owner";
+import { adoptLocalData, readDeviceOwner, rememberDeviceOwner, shouldAdoptDeviceData } from "@/lib/device-owner";
 import { adoptStoredCopies, copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
 import { cacheScope, ensureScope } from "@/lib/scope";

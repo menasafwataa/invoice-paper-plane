@@ -11,13 +11,6 @@
  * - مش بننقل غير لما الاتنين (القديم والجديد) يكونوا مجهولين: شغل حساب فيه بريد مابيتنقلش أبدًا.
  * - مش بننقل لو المعرّف الجديد عنده أي حاجة أصلًا.
  */
-/** An account with no email and no phone: a device-only account, the way the app opens by default. */
-export function isDeviceOnlyAccount(user: { email?: string | null | undefined; phone?: string | null | undefined; is_anonymous?: boolean | undefined } | null | undefined): boolean {
-  if (!user) return false;
-  if (user.is_anonymous === true) return true;
-  return (user.email ?? "").trim() === "" && (user.phone ?? "").trim() === "";
-}
-
 export interface DeviceOwner {
   userId: string;
   anonymous: boolean;
