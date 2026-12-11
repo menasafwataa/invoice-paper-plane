@@ -30,9 +30,7 @@ import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balancesFromCopy, balancesTrusted, displayedBalance,
-  dayKey,
-} from "@/lib/accounting";
+import { balancesTrusted, displayedBalance, dayKey } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -114,6 +112,12 @@ function PartiesPage() {
   // الأطراف اللي لسه على الجهاز بتظهر مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم يتشاف
   // ويتعمل له فاتورة، وتعديل اتعمل أوف لاين لازم يبان على طول مش بعد ما يوصل.
   const parties = usePartiesWithPending(kind);
+  // The other side of the ledger, so the footer can total both without a second screen. Loaded here
+  // rather than below because the disagreement list names parties from both sides.
+  const { data: otherParties = [] } = useQuery(
+    partiesQuery(isSupplier ? "customers" : "suppliers"),
+  );
+  const otherNames = new Map(otherParties.map((p) => [p.id, p.name]));
   // الرصيد بييجي من السيرفر (party_balances) زي الرئيسية و«كل الحسابات»، وكشف الحساب بيحسب نفس
   // المعادلة من حركات الطرف نفسه. قبل كده الاتنين كانوا بيقروا تحميل كامل لكل فواتير الشركة،
   // والتحميل ده بيعدّي الـ٤ ثواني على شبكة بطيئة فبيرجع لنسخة قديمة محفوظة على الجهاز من قبل
@@ -121,8 +125,11 @@ function PartiesPage() {
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
   const balMap = usePartyBalanceMap();
   const [showDisagreements, setShowDisagreements] = useState(false);
-  // The names this screen already has, so the disagreement list reads as names and not ids.
-  const nameOf = (id: string) => parties.find((p) => p.id === id)?.name ?? null;
+  // The names this screen already has, so the disagreement list reads as names and not ids. Both
+  // sides: a customer shows up in the list while the suppliers tab is open, and that is where the
+  // id was printed instead of the name.
+  const nameOf = (id: string) =>
+    parties.find((p) => p.id === id)?.name ?? otherNames.get(id) ?? null;
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
   // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
   // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
@@ -349,10 +356,6 @@ function PartiesPage() {
       ],
     );
 
-  // The other side of the ledger, so the footer can total both without a second screen.
-  const { data: otherParties = [] } = useQuery(
-    partiesQuery(isSupplier ? "customers" : "suppliers"),
-  );
   const totals = useMemo(() => {
     const sumOf = (rows: Party[], type: "customer" | "supplier") =>
       round2(
@@ -408,14 +411,17 @@ function PartiesPage() {
           </div>
         }
       />
-      {(!balMap.withOpening || balancesFromCopy()) && (
-        // Which path produced the numbers on this screen. The new server figure carries the opening
-        // balance itself; the old one leaves it to the device, which is where a stale number came
-        // from. `balancesFromCopy()` is checked too because `withOpening` is stored inside the
-        // cached answer: one good read ever and the marker would stay off while every later read
-        // failed and the copy answered.
+      {balMap.source === "device" && (
+        // The server did not answer this session, so these numbers are the device's own sum over the
+        // documents it holds. It may be short, and that has to be said on the same screen as the
+        // number: a customer read 2,325 here while the database had another figure, and nothing on
+        // screen said which of the two was complete.
         <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
-          {t("الأرصدة بالطريقة القديمة — شغّل ملف party_balances_full عشان تبقى من السيرفر بالكامل")}
+          {balMap.missingDocs > 0
+            ? t("الأرقام من نسخة محفوظة على الموبايل وممكن تكون ناقصة — ناقص {n} مستند لسه ما نزلش", {
+                n: String(balMap.missingDocs),
+              })
+            : t("الأرقام من نسخة محفوظة على الموبايل وممكن تكون ناقصة")}
         </p>
       )}
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
@@ -562,13 +568,13 @@ function PartiesPage() {
 
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
-          {balMap.disagreements.length > 0 && (
+          {balMap.source === "server" && balMap.disagreements.length > 0 && (
             <button
               type="button"
               className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
               onClick={() => setShowDisagreements(true)}
             >
-              {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
+              {t("الرقم المعروض هو رقم السيرفر. في {n} طرف حساب الموبايل من المستندات اللي عنده بيختلف عن السيرفر — اضغط للتفاصيل", {
                 n: String(balMap.disagreements.length),
               })}
             </button>
@@ -594,7 +600,7 @@ function PartiesPage() {
                   <DialogTitle>{t("أرقام السيرفر مش زي المستندات")}</DialogTitle>
                 </DialogHeader>
                 <p className="text-xs text-muted-foreground">
-                  {t("الرقم اللي على الشاشة محسوب من الفواتير والسندات. ده اللي السيرفر شايله، والفرق بينهم:")}
+                  {t("الرقم اللي على الشاشة هو رقم السيرفر (محسوب من كل المستندات). وده اللي المستندات اللي على الموبايل بتطلعه، والفرق:")}
                 </p>
                 <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-xs">
                   {balMap.disagreements.slice(0, 100).map((d) => (
@@ -606,9 +612,9 @@ function PartiesPage() {
                         })}
                       </p>
                       <p className="text-muted-foreground">
-                        {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
-                          a: formatMoney(d.device),
-                          b: formatMoney(d.server),
+                        {t("السيرفر (المعروض): {a} · المستندات على الموبايل: {b} · الفرق: {c}", {
+                          a: formatMoney(d.server),
+                          b: formatMoney(d.device),
                           c: formatMoney(d.difference),
                         })}
                       </p>

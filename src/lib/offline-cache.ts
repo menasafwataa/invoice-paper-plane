@@ -42,6 +42,16 @@ export const INVOICE_ENTRY_LIMIT = 200;
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 /** Deadline for the server figures (balances, home totals, aging): small answers, slow link. */
 export const FIGURE_WAIT_MS = 15_000;
+/**
+ * Deadline for the two lists every party balance is built from (invoices, payments).
+ *
+ * Four seconds is enough for a small answer and not for ten pages of invoices over a phone link, so
+ * the balance used to be computed from whatever copy the device held from the last fast read: a
+ * customer read 2,118 on the phone and 3,652 in the database, and nothing on screen said so. The
+ * lists are allowed to take their time; only if they still have not arrived does the saved copy
+ * answer, and then the screen says the number is from a copy.
+ */
+export const LIST_WAIT_MS = 30_000;
 
 export const OFFLINE_KEYS = [
   "orders",
@@ -54,6 +64,7 @@ export const OFFLINE_KEYS = [
   "invoices_page",
   "home_summary",
   "party_balances",
+  "doc_counts",
   "party_aging",
   "party_invoices",
   "party_payments",

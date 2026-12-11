@@ -6,6 +6,7 @@ import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import {
   FIGURE_WAIT_MS,
+  LIST_WAIT_MS,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -197,6 +198,10 @@ export const invoicesQuery = () =>
         "invoices",
         (signal) => fetchAllRows<Invoice>("invoices", "*", "created_at", false, signal),
         [] as Invoice[],
+        // Every party balance is built from this list: it gets the long deadline, not the four
+        // seconds a small answer gets, so a phone link finishes the ten pages instead of falling
+        // back to yesterday's copy. See LIST_WAIT_MS.
+        LIST_WAIT_MS,
       ),
   });
 
@@ -970,7 +975,43 @@ export const paymentsQuery = () =>
         "payments",
         (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal),
         [] as Payment[],
+        LIST_WAIT_MS,
       ),
+  });
+
+/**
+ * How many invoices and vouchers the server holds: the yardstick the device's own copy is measured
+ * against.
+ *
+ * A balance computed on the phone can only be right when the phone holds every document. The two
+ * counts are two tiny answers (no rows), so the device can tell whether its list is short, and say
+ * how many documents are missing instead of printing a number that looks complete.
+ */
+export interface DocCounts {
+  invoices: number;
+  payments: number;
+}
+
+export const docCountsQuery = () =>
+  queryOptions({
+    queryKey: ["doc_counts"],
+    queryFn: () =>
+      withOfflineFallback<DocCounts | null>(
+        "doc_counts",
+        async (): Promise<DocCounts> => {
+          const countOf = async (table: "invoices" | "payments") => {
+            const { count, error } = await supabase
+              .from(table)
+              .select("id", { count: "exact", head: true });
+            if (error) throw error;
+            return count ?? 0;
+          };
+          return { invoices: await countOf("invoices"), payments: await countOf("payments") };
+        },
+        null,
+        FIGURE_WAIT_MS,
+      ),
+    staleTime: 60_000,
   });
 
 /**

@@ -112,3 +112,48 @@ export function balanceDisagreements(
   }
   return out.sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference));
 }
+
+/**
+ * The map the screens print: the server's row wherever the server answered, the device's own sum
+ * for anything the server did not list.
+ *
+ * The server's row is computed inside the database from every invoice and every voucher, so it
+ * cannot be short. The device's sum is only as complete as the lists it holds — a phone that has
+ * not finished downloading them printed 2,118 for a customer the database had at 3,652, and 11 of
+ * 13 wrong parties in one screen were exactly that: documents the phone did not have yet.
+ *
+ * `serverHasOpening` is false only on a database that has not had `party_balances_full` yet; then
+ * the opening balance is added here, once, from the party row — the device map already carries it.
+ */
+export function serverFirstBalances(
+  device: Map<string, number>,
+  serverRows: Array<{ party_type: string; party_id: string; balance: number }>,
+  openingOf: (partyType: "customer" | "supplier", partyId: string) => number,
+  serverHasOpening: boolean,
+): Map<string, number> {
+  const map = new Map(device);
+  for (const row of serverRows) {
+    const partyType = row.party_type === "supplier" ? "supplier" : "customer";
+    const value = (Number(row.balance) || 0) + (serverHasOpening ? 0 : openingOf(partyType, row.party_id));
+    map.set(balanceKey(partyType, row.party_id), Math.round(value * 100) / 100);
+  }
+  return map;
+}
+
+/**
+ * How many documents the device is short of the server's count.
+ *
+ * Zero when the server has not said (no answer this session and nothing saved), because "unknown"
+ * must not read as "complete" and must not read as "missing" either.
+ */
+export function missingDocumentCount(
+  counts: { invoices: number; payments: number } | null | undefined,
+  deviceInvoices: number,
+  devicePayments: number,
+): number {
+  if (!counts) return 0;
+  const missing =
+    Math.max(0, (Number(counts.invoices) || 0) - deviceInvoices) +
+    Math.max(0, (Number(counts.payments) || 0) - devicePayments);
+  return missing;
+}
