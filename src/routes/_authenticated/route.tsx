@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
+import { BackupReminder } from "@/components/app/BackupReminder";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { useInvoicesWithPending } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -644,6 +645,7 @@ function AppLayout() {
       <ActiveSessionGuard />
       <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
+        {user && <BackupReminder userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         <WarmProgress />
         {/*
           The staleness notices are transient and out of the page flow.

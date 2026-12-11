@@ -25,6 +25,7 @@ import {
   type RestoreLoss,
 } from "@/lib/backup";
 import { isOfflineNow } from "@/lib/offline-cache";
+import { noteBackupTaken } from "@/lib/backup-reminder";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
@@ -132,6 +133,8 @@ function BackupPage() {
         // saved first and named out loud. The share sheet is the second step, not the only way to keep
         // the file. That is the difference between «اتحفظت نسخة» and «مفيش حفظ».
         await saveLocalBackup(file);
+        // The weekly reminder counts from a copy that was really taken, wherever it was taken from.
+        noteBackupTaken(user.id);
         await refresh(true);
         toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
       } else {

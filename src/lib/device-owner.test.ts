@@ -79,6 +79,19 @@ describe("adopting the device's data into a new session", () => {
     expect(localStorage.getItem("owrites-v1:new")).toBe("new-rows");
   });
 
+  it("takes the old rows over an empty placeholder the new session wrote on boot", () => {
+    // The app writes an empty queue and an empty write list for a session with nothing before the
+    // adoption runs. That placeholder is not «someone else's rows»: it is what dropped a queued
+    // invoice on the floor in the browser test.
+    localStorage.setItem("oqueue-v2:old:co", '[{"localId":"a"}]');
+    localStorage.setItem("owrites-v1:old", '[{"op":"x"}]');
+    localStorage.setItem("oqueue-v2:new:co", "[]");
+    localStorage.setItem("owrites-v1:new", "[]");
+    adoptLocalData("old", "new");
+    expect(localStorage.getItem("oqueue-v2:new:co")).toBe('[{"localId":"a"}]');
+    expect(localStorage.getItem("owrites-v1:new")).toBe('[{"op":"x"}]');
+  });
+
   it("finds the keys of one id and not a lookalike", () => {
     localStorage.setItem("owrites-v1:abc", "1");
     localStorage.setItem("owrites-v1:abcd", "2");

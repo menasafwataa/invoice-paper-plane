@@ -110,8 +110,12 @@ export function adoptLocalData(fromUserId: string, toUserId: string): { keys: nu
       if (oldKey === newKey) continue;
       const value = localStorage.getItem(oldKey);
       if (value === null) continue;
-      // Never land on top of a key the new session already has.
-      if (localStorage.getItem(newKey) !== null) continue;
+      const existing = localStorage.getItem(newKey);
+      // Never land on top of a key the new session already wrote — except when what is there is an
+      // empty placeholder. The app writes «[]» and «{}» for a session that has nothing before the
+      // adoption runs, and treating that as «someone's rows» is what dropped a queued invoice.
+      const emptyPlaceholder = existing === null || existing === "" || existing === "[]" || existing === "{}" || existing === "null";
+      if (!emptyPlaceholder) continue;
       localStorage.setItem(newKey, value);
       localStorage.removeItem(oldKey);
       moved += 1;
