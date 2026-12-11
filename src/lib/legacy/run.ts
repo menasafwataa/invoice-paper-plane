@@ -14,6 +14,14 @@ export interface RunProgress {
   total: number;
 }
 
+/** What an import finished with: the rows the database would not take, said out loud. */
+export interface ImportOutcome {
+  /** Rows the server refused, per table, in the import's own words. */
+  skipped: Record<string, number>;
+  /** The line the screen shows, or null when everything went in. */
+  skippedNote: string | null;
+}
+
 interface RunState {
   batchId: string;
   /** fingerprints the file, so a different file never resumes onto the old staged rows */
@@ -121,7 +129,7 @@ export async function runImport(
   companyId: string,
   storageKey: string,
   onProgress: (p: RunProgress) => void,
-): Promise<void> {
+): Promise<ImportOutcome> {
   // Silence the large-invoice / high-discount notifications for the duration of the import, then
   // restore the owner's thresholds.
   let restore: { notify_invoice_over: number | null; notify_discount_pct: number | null } | null = null;
@@ -244,12 +252,15 @@ export async function runImport(
       for (let b = Math.min(state.committed[target] ?? 0, n); b < n; b++) {
         const { data: ans, error } = await callRpc("commit_legacy_chunk", { p_batch: state.batchId, p_target: target, p_seq: b });
         if (error) throw commitError("تثبيت الاستيراد", error);
-        const a = (ans ?? {}) as { found?: boolean; rows?: number };
+        const a = (ans ?? {}) as { found?: boolean; rows?: number; received?: number; skipped?: number };
         if (!target.startsWith("zero_")) {
           const sent = chunk(rowsByTarget[target], chunkSize[target])[b]?.length ?? 0;
-          // A chunk the server no longer had counts as all skipped, never as written.
+          // A chunk the server no longer had counts as all skipped, never as written. The server's
+          // own count is used when it answers with one (commit_legacy_chunk after the new SQL);
+          // before that it only says how many it wrote, and the difference is the shortfall.
           const wrote = a.found === false ? 0 : Number(a.rows ?? sent);
-          if (wrote < sent) skippedBy[target] = (skippedBy[target] ?? 0) + (sent - wrote);
+          const short = a.found === false ? sent : Number(a.skipped ?? sent - wrote);
+          if (short > 0) skippedBy[target] = (skippedBy[target] ?? 0) + short;
         }
         state.committed[target] = b + 1;
         saveState(storageKey, state);
@@ -287,6 +298,13 @@ export async function runImport(
       // nothing to clear
     }
     onProgress({ stage: "done", done: 1, total: 1 });
+    // Whatever the server refused is said on the screen even when the import as a whole worked:
+    // a table that came in short is not a success story.
+    const skippedTotal = Object.values(skippedBy).reduce((sum, n) => sum + Number(n || 0), 0);
+    return {
+      skipped: { ...skippedBy },
+      skippedNote: skippedTotal > 0 ? skippedNote : null,
+    };
   } finally {
     if (restore) {
       try {

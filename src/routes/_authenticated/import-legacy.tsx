@@ -46,6 +46,9 @@ function ImportLegacyPage() {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [progress, setProgress] = useState<RunProgress | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  // What the database would not take. Kept on the done screen: a table that came in short must not
+  // read as a clean import.
+  const [skippedNote, setSkippedNote] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   // The company this import runs into: the account's own, or the one restore just created for a
   // brand-new account.
@@ -108,12 +111,13 @@ function ImportLegacyPage() {
     try {
       const cid = importCompany.current ?? companyId;
       if (!cid) return;
-      await runImport(plan, cid, storageKey, setProgress);
+      const outcome = await runImport(plan, cid, storageKey, setProgress);
       await qc.invalidateQueries();
       setLastError(null);
+      setSkippedNote(outcome.skippedNote);
       setPhase("done");
-      toast.success(t("تم الاستيراد بنجاح"));
-    } catch (e) {
+      if (outcome.skippedNote) toast.warning(t("الاستيراد خلص، بس فيه صفوف السيرفر ماخدهاش — التفاصيل تحت"), { duration: 12_000 });
+      else toast.success(t("تم الاستيراد بنجاح"));    } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setLastError(msg);
       toast.error(t("تعذر الاستيراد. جرّب تاني، هيكمل من حيث توقف."));
@@ -314,7 +318,16 @@ function ImportLegacyPage() {
           <p className="text-sm text-muted-foreground">
             {t("اتسجّلت")} {plan.stats.invoices} {t("فاتورة و")} {plan.stats.vouchers} {t("سند و")} {plan.stats.partiesNew} {t("عميل/مورد. هتلاقيهم في شاشاتهم المعتادة وكشوفات الحساب جاهزة.")}
           </p>
-          <Button className="w-full" onClick={() => { setPhase("pick"); setPlan(null); }}>{t("استيراد ملف تاني")}</Button>
+          {skippedNote && (
+            <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-start" role="alert">
+              <p className="text-xs font-bold text-destructive">{t("فيه صفوف السيرفر ماخدهاش")}</p>
+              <p className="mt-1 text-xs leading-relaxed">{skippedNote}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("غالبًا ليها نفس المعرّف أو نفس الرقم عندك بالفعل. الباقي كله اتسجل، ومفيش حاجة اتمسحت.")}
+              </p>
+            </div>
+          )}
+          <Button className="w-full" onClick={() => { setPhase("pick"); setPlan(null); setSkippedNote(null); }}>{t("استيراد ملف تاني")}</Button>
         </section>
       )}
     </div>
