@@ -477,29 +477,33 @@ export function flushWrites(userId: string, isOnline: () => boolean = () => (typ
 }
 
 async function runWritePass(userId: string, isOnline: () => boolean): Promise<WriteFlushResult> {
-  let q = readWrites(userId);
+  const start = readWrites(userId);
   let sent = 0;
   let failed = 0;
-  for (const entry of [...q].sort((a, b) => a.createdAt - b.createdAt)) {
+  // Every change lands on the queue as it is on the device at that moment, never on the list this
+  // pass started with. A count typed while the one before it is still in the air is a new entry: a
+  // pass that wrote its own stale list back would take that entry with it, and the number he just
+  // typed would go back to what it was with nothing on the screen to say so.
+  const change = (edit: (list: QueuedWrite[]) => QueuedWrite[]) => writeAll(userId, edit(readWrites(userId)));
+  for (const entry of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     try {
       const landed = await withDeadline(withServerBranch(entry.branchId, () => runWrite(entry, entry.clientId, true, userId)), FLUSH_ENTRY_WAIT_MS);
       if (landed === null) throw new Error("timeout: the write did not reach the server");
-      q = q.filter((x) => x.qid !== entry.qid);
-      writeAll(userId, q);
+      change((list) => list.filter((x) => x.qid !== entry.qid));
       sent++;
     } catch (e) {
       if (alreadyThere(e)) {
-        q = q.filter((x) => x.qid !== entry.qid);
-        writeAll(userId, q);
+        change((list) => list.filter((x) => x.qid !== entry.qid));
         sent++;
         continue;
       }
       failed++;
-      q = q.map((x) => (x.qid === entry.qid ? { ...x, attempts: x.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : x));
-      writeAll(userId, q);
+      change((list) =>
+        list.map((x) => (x.qid === entry.qid ? { ...x, attempts: x.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : x)),
+      );
       if (isNetworkFailure(e)) break;
     }
   }
-  return { sent, failed, remaining: q.length };
+  return { sent, failed, remaining: readWrites(userId).length };
 }

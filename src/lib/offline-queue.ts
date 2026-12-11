@@ -372,6 +372,13 @@ export async function flushQueue(
   let waiting = 0;
   let repaired = 0;
   let stuck = 0;
+  // Every change lands on the queue as it is on the device at that moment, never on the list this
+  // pass started with. An invoice saved while the one before it is in the air is a new entry: a pass
+  // that wrote its own stale list back would take that sale with it, and nothing would say so.
+  const change = (edit: (list: QueuedInvoice[]) => QueuedInvoice[]) => {
+    queue = edit(readQueue(userId));
+    write(userId, queue);
+  };
   entries: for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     // Already refused for the last time: it waits for him, not for another silent attempt.
@@ -398,30 +405,26 @@ export async function flushQueue(
           );
           if (paid === null) throw new Error("timeout: the payment did not reach the server");
         }
-        queue = queue.filter((q) => q.localId !== entry.localId);
-        write(userId, queue);
+        change((list) => list.filter((q) => q.localId !== entry.localId));
         updated++;
       } catch (e) {
         // A lost connection, or a session that needs signing in again, is not a refusal: the edit
         // stays queued and is tried again, with nothing on the card telling him his work is wrong.
         if (isNetworkFailure(e) || isSessionProblem(e)) {
           waiting++;
-          queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
-          write(userId, queue);
+          change((list) => list.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q)));
           break;
         }
         if (goneForGood(e)) {
           // The invoice this edit belongs to is not there any more: the edit has nowhere to go.
           markDeleted(userId, entry.localId);
-          queue = queue.filter((q) => q.localId !== entry.localId);
-          write(userId, queue);
+          change((list) => list.filter((q) => q.localId !== entry.localId));
           continue;
         }
         failed++;
         const after = refused(entry, e);
         if (after.stuck) stuck++;
-        queue = queue.map((q) => (q.localId === entry.localId ? after : q));
-        write(userId, queue);
+        change((list) => list.map((q) => (q.localId === entry.localId ? after : q)));
         if (!isOnline()) break;
       }
       continue;
@@ -452,8 +455,7 @@ export async function flushQueue(
         const paid = await withDeadline(withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)), FLUSH_ENTRY_WAIT_MS);
         if (paid === null) throw new Error("timeout: the payment did not reach the server");
       }
-      queue = queue.filter((q) => q.localId !== entry.localId);
-      write(userId, queue);
+      change((list) => list.filter((q) => q.localId !== entry.localId));
       sent++;
       break attempts;
     } catch (e) {
@@ -461,16 +463,14 @@ export async function flushQueue(
       // and nothing is shown as wrong: it stays queued and the next beat tries again.
       if (isNetworkFailure(e) || isSessionProblem(e)) {
         waiting++;
-        queue = queue.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q));
-        write(userId, queue);
+        change((list) => list.map((q) => (q.localId === entry.localId ? clearedOfError(q) : q)));
         break entries;
       }
       // The invoice itself is gone on the server: no retry can bring it back, and a retry is what
       // used to make it reappear as a new invoice. It leaves the queue and its key is never reused.
       if (goneForGood(e)) {
         markDeleted(userId, entry.localId);
-        queue = queue.filter((q) => q.localId !== entry.localId);
-        write(userId, queue);
+        change((list) => list.filter((q) => q.localId !== entry.localId));
         break attempts;
       }
       // The number the device picked is refused — invalid, outside the block, or already used by a
@@ -488,24 +488,21 @@ export async function flushQueue(
         if (fresh) {
           repaired++;
           invoice = { ...invoice, number: fresh };
-          queue = queue.map((q) => (q.localId === entry.localId ? { ...q, invoice, attempts: q.attempts + 1 } : q));
-          write(userId, queue);
+          change((list) => list.map((q) => (q.localId === entry.localId ? { ...q, invoice, attempts: q.attempts + 1 } : q)));
           if (attempt < 2) continue;
         } else {
           // No number left anywhere: drop the number and let the server number it itself.
           repaired++;
           const dropped = withoutNumber(entry);
           invoice = dropped.invoice;
-          queue = queue.map((q) => (q.localId === entry.localId ? dropped : q));
-          write(userId, queue);
+          change((list) => list.map((q) => (q.localId === entry.localId ? dropped : q)));
           if (attempt < 2) continue;
         }
       }
       failed++;
       const after = refused(entry, e);
       if (after.stuck) stuck++;
-      queue = queue.map((q) => (q.localId === entry.localId ? after : q));
-      write(userId, queue);
+      change((list) => list.map((q) => (q.localId === entry.localId ? after : q)));
       if (!isOnline()) break entries;
       break attempts;
     }
