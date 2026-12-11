@@ -215,16 +215,19 @@ export interface StatementRow {
 export function statementRows(
   partyId: string,
   opening: number,
-  invoices: Invoice[],
-  payments: Payment[],
-  partyType: PartyType,
+  invoices: Invoice[] = [],
+  payments: Payment[] = [],
+  partyType: PartyType = "customer",
   cheques: Cheque[] = [],
 ): StatementRow[] {
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   const rows: Omit<StatementRow, "balance">[] = [];
-  for (const inv of invoices) {
-    if (inv.party_id !== partyId) continue;
+  // A row with nothing in it is not a movement. One bad row (a queue entry half written, a copy
+  // from an older version) used to take the whole statement down with a TypeError, on the screen a
+  // man opens to check whether a customer paid: it is skipped here instead.
+  for (const inv of invoices ?? []) {
+    if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
@@ -269,8 +272,8 @@ export function statementRows(
     };
   };
   const groups = new Map<string, Payment[]>();
-  for (const p of payments) {
-    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+  for (const p of payments ?? []) {
+    if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
     if (p.group_id) {
       const list = groups.get(p.group_id);
       if (list) list.push(p);
@@ -279,7 +282,7 @@ export function statementRows(
       rows.push(voucherRow([p]));
     }
   }
-  for (const list of groups.values()) rows.push(voucherRow(list));
+  for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
   rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const all: Omit<StatementRow, "balance">[] = [];
   if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
@@ -291,7 +294,7 @@ export function statementRows(
   });
   // Cheques still under collection: shown so the customer sees them, and the balance is untouched.
   if (partyType === "customer") {
-    for (const c of [...cheques].filter((c) => c.customer_id === partyId && c.status === "pending").sort((a, b) => (a.due_date < b.due_date ? -1 : 1))) {
+    for (const c of [...(cheques ?? [])].filter((c) => c && c.customer_id === partyId && c.status === "pending").sort((a, b) => (a.due_date < b.due_date ? -1 : 1))) {
       out.push({
         date: "",
         label: `${t("شيك تحت التحصيل")}${c.cheque_number ? ` ${t("رقم {n}", { n: c.cheque_number })}` : ""} — ${t("يستحق {d}", { d: formatDate(c.due_date) })}`,

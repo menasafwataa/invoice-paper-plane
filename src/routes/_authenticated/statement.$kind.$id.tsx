@@ -2,9 +2,10 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { RouteError } from "@/components/app/RouteError";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
@@ -26,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import {applyQueuedInvoiceWrites,
   applyQueuedPaymentWrites,
+  mergePayments,
   usePendingQueue,
   usePendingWrites,
   usePartiesWithPending,
@@ -90,7 +92,21 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
     return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(settingsQuery())]);
   },
   component: Statement,
+  // Whatever a screen does with a half-written row, the man never reads an English exception on
+  // the statement: the money is safe, and the page says so and offers the retry.
+  errorComponent: StatementError,
 });
+
+function StatementError({ error, reset }: ErrorComponentProps) {
+  return (
+    <div>
+      <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning">
+        {t("السند والفاتورة محفوظين على الجهاز — الكشف محتاج يفتح تاني.")}
+      </p>
+      <RouteError error={error} reset={reset} />
+    </div>
+  );
+}
 
 function Statement() {
   const params = Route.useParams();
@@ -119,6 +135,24 @@ function Statement() {
   const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
+  /**
+   * A voucher this phone has just sent, put on the screen the moment the server takes it.
+   *
+   * The queue entry that carried the receipt is cleared as it lands, and the party's own list is
+   * read again after that - a read that answers from the copy from before the receipt when the
+   * link is weak. Between the two the voucher used to leave the statement and the balance went
+   * back to what was owed before it, which reads as a collection that never happened. The row the
+   * server confirmed goes into this screen's own copy of the list, so it never leaves.
+   */
+  useEffect(() => {
+    const onLanded = (e: Event) => {
+      const row = (e as CustomEvent<Payment | undefined>).detail;
+      if (!row?.id || row.party_id !== params.id) return;
+      qc.setQueryData<Payment[]>(["party_payments", params.id], (rows) => mergePayments(rows, [row]));
+    };
+    window.addEventListener("oqueue-payment-landed", onLanded);
+    return () => window.removeEventListener("oqueue-payment-landed", onLanded);
+  }, [qc, params.id]);
   const { pay: openPay } = Route.useSearch();
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
   /**

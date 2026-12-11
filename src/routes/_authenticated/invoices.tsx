@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -349,7 +350,7 @@ function InvoicesPage() {
               {(inv as PendingInvoice).lastError && (
                 <div className="mt-1">
                   <p className={`text-[11px] ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
-                    {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {(inv as PendingInvoice).lastError}
+                    {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem((inv as PendingInvoice).lastError)}
                   </p>
                   {(inv as PendingInvoice).lastErrorRaw && (
                     <p dir="ltr" className="mt-0.5 text-[10px] text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>

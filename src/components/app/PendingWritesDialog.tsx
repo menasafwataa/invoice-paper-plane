@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { shownSendProblem } from "@/lib/offline-errors";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
@@ -73,7 +74,7 @@ export function PendingWritesDialog({
                   {formatDateTime(new Date(q.createdAt).toISOString())}
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
-                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{q.lastError}</p>}
+                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(q.lastError)}</p>}
                 {q.lastErrorRaw && (
                   <p dir="ltr" className="mt-0.5 break-words text-[10px] text-muted-foreground">{q.lastErrorRaw}</p>
                 )}
@@ -115,7 +116,7 @@ export function PendingWritesDialog({
                   {w.attempts > 0 ? ` · ${t("محاولات {n}", { n: w.attempts })}` : ""}
                 </p>
                 {w.lastError && (
-                  <p className="mt-1 break-words text-[10px] text-destructive">{w.lastError}</p>
+                  <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
                 <div className="mt-1.5 flex justify-end">
                   <Button

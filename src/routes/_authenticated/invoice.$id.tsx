@@ -6,7 +6,7 @@ import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-r
 import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
-import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
 import { FULL_HISTORY_DAYS, LINES_MIRROR_DAYS, warmLinesMirror } from "@/lib/data";
 
 /** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
@@ -552,7 +552,7 @@ function InvoiceDetail() {
           {queuedEdit.lastError && (
             <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
               <p className={queuedEdit.stuck ? "font-semibold text-destructive" : ""}>
-                {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {queuedEdit.lastError}
+                {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(queuedEdit.lastError)}
               </p>
               {queuedEdit.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{queuedEdit.lastErrorRaw}</p>}
               {queuedEdit.stuck && (
@@ -581,7 +581,7 @@ function InvoiceDetail() {
           {localInvoice?.lastError && (
             <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
               <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
-                {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {localInvoice.lastError}
+                {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(localInvoice.lastError)}
               </p>
               {localInvoice.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{localInvoice.lastErrorRaw}</p>}
               {localInvoice.stuck && (

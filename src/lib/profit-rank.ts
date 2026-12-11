@@ -109,3 +109,20 @@ export function profitRanking(
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
   return { items, invoices: rankedInvoices, skippedLines, skippedSales };
 }
+
+/**
+ * How many lines of the period are missing a cost, when a profit card has no figure it can trust.
+ *
+ * «الفاتورة الأكثر ربحاً — ٠» and «المنتج الأكثر ربحاً: لا مبيعات» were both saying the same wrong
+ * thing: the period has sales, but none of them carries a purchase price, so the card was reading a
+ * figure nobody worked out as if it were a real one. Zero when the card has a winner with a real
+ * profit, or when nothing was sold at all (the card then says «لا مبيعات», which is true).
+ */
+export function unknownProfitLines(rank: ProfitRanking, which: "item" | "invoice"): number {
+  if (rank.skippedLines <= 0) return 0;
+  const winner = which === "item" ? rank.items[0] : rank.invoices[0];
+  // A winner whose profit is exactly zero, in a period where lines have no cost at all, is the
+  // zero this function exists for: it cannot be told apart from "not known".
+  if (!winner) return rank.skippedLines;
+  return winner.profit === 0 ? rank.skippedLines : 0;
+}
