@@ -59,6 +59,9 @@ begin
     'نوع الفاتورة: ' || case when v_inv.invoice_type = 'cash_sale' then 'نقدي' else 'آجل' end
       || ' → ' || case when p_kind = 'cash_sale' then 'نقدي' else 'آجل' end,
     true);
+  -- الرقم ما بيتغيّرش هنا بقصد: الرقم نهائي من لحظة الطباعة، وبادئته (CS/CR) بتفضل بادئة النوع اللي
+  -- اتعملت بيه الفاتورة. النوع بيتقرا من invoice_type في كل شاشة وكل ورقة، ومفيش حاجة بتستنتج النوع
+  -- من بادئة الرقم. عشان كده فاتورة اتغيّر نوعها بيفضل رقمها القديم، وده صح.
   update public.invoices
      set invoice_type = p_kind,
          paid_amount = v_paid,

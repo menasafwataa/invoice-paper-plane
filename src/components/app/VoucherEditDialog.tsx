@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { NotAllowedError, updatePayment } from "@/lib/data";
+import { NotAllowedError, settingsQuery, updatePayment } from "@/lib/data";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { directionOf, voucherEffect } from "@/lib/accounting";
+import { formatMoney } from "@/lib/format";
+import { balanceSide, sideAmount } from "@/lib/share";
+import { usePartyBalanceMap } from "@/lib/pending";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import type { Payment } from "@/lib/types";
@@ -30,6 +35,10 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
   const [reference, setReference] = useState("");
   const [day, setDay] = useState("");
   const [saving, setSaving] = useState(false);
+  // What this voucher leaves behind, the same two lines the statement shows while he types: the
+  // screen he edits from and the statement must not disagree about the same receipt.
+  const balances = usePartyBalanceMap();
+  const { data: settings } = useSuspenseQuery(settingsQuery());
 
   useEffect(() => {
     if (!payment) return;
@@ -94,6 +103,35 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
           {needsReference(method) && <Input placeholder={method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")} value={reference} onChange={(e) => setReference(e.target.value)} />}
           <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={day} onChange={setDay} /></label>
+          {(() => {
+            if (!payment || !(amount > 0)) return null;
+            const current = balances.map.get(`${payment.party_type}:${payment.party_id}`);
+            // No figure on the device for this party: say nothing rather than print a number
+            // nobody computed.
+            if (current === undefined) return null;
+            const isSupplier = payment.party_type === "supplier";
+            const dir = directionOf(payment);
+            const was = voucherEffect(payment.party_type, payment.direction, Number(payment.amount) || 0);
+            const now = voucherEffect(payment.party_type, dir, amount);
+            const before = Math.round((current - was) * 100) / 100;
+            const after = Math.round((before + now) * 100) / 100;
+            return (
+              <div className="rounded-xl border border-border bg-secondary/40 p-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
+                  <span className="font-bold">
+                    {formatMoney(before)} {settings.currency}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
+                  <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                    {formatMoney(balanceSide(after, isSupplier) ? sideAmount(after) : after)} {settings.currency} {balanceSide(after, isSupplier)}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
         <DialogFooter className="gap-2 sm:justify-start">
           <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

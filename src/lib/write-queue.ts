@@ -11,6 +11,7 @@ import {
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
+import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
@@ -156,7 +157,7 @@ function writeAll(userId: string, q: QueuedWrite[]) {
  * same values again, and a delete of a row that is already gone counts as done (only on a replay,
  * so a refusal shown to someone online is still shown).
  */
-export async function runWrite(w: WriteOp, clientId: string, replay = false, userId?: string): Promise<void> {
+export async function runWrite(w: WriteOp, clientId: string, replay = false, userId?: string): Promise<unknown> {
   switch (w.op) {
     case "payment_update": return updatePayment(w.args.id, w.args.patch);
     case "payment_delete":
@@ -166,7 +167,14 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
         if (replay && e instanceof NotAllowedError) return;
         throw e;
       }
-    case "payment": return savePayment({ ...w.args, id: clientId });
+    case "payment": {
+      const row = await savePayment({ ...w.args, id: clientId });
+      // The voucher goes into the copy on the device before the entry that carried it is cleared.
+      // Without this the phone held an empty voucher list after a receipt, and the account
+      // statement with no connection worked out the balance without it.
+      if (userId) await rememberLandedPayment(userId, row).catch(() => undefined);
+      return row;
+    }
     case "expense": {
       // The photo was taken with no connection: upload it now, then save the expense with its path.
       let receiptPath = w.args.receipt_path ?? null;
@@ -346,6 +354,15 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
   }
 }
 
+/** The voucher the server wrote is put in the list kept on the device, newest first, once. */
+async function rememberLandedPayment(userId: string, row: { id?: string } | undefined) {
+  if (!row?.id) return;
+  const saved = await readOfflineEntry<{ id?: string }[]>("payments", userId);
+  const rows = Array.isArray(saved) ? saved : [];
+  const next = [row, ...rows.filter((x) => x?.id !== row.id)];
+  await writeOfflineEntry(userId, "payments", { data: next, savedAt: Date.now(), queryKey: ["payments"] });
+}
+
 const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
 
 /**
@@ -490,6 +507,12 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
     try {
       const landed = await withDeadline(withServerBranch(entry.branchId, () => runWrite(entry, entry.clientId, true, userId)), FLUSH_ENTRY_WAIT_MS);
       if (landed === null) throw new Error("timeout: the write did not reach the server");
+      // A voucher that has just landed goes to the screens and to the copy on the device before the
+      // entry that carried it is cleared: the phone may lose the signal in that moment, and the
+      // account statement then has to work out the balance with the receipt already in it.
+      if (entry.op === "payment" && landed && typeof landed === "object" && "id" in landed && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("oqueue-payment-landed", { detail: landed }));
+      }
       change((list) => list.filter((x) => x.qid !== entry.qid));
       sent++;
     } catch (e) {

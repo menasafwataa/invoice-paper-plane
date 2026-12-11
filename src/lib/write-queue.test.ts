@@ -16,7 +16,11 @@ const act = async (fn: string, a: { id?: string }, clientId?: string) => {
   if (behaviour === "gone") throw new Error("invoice not found");
 };
 vi.mock("./data", () => ({
-  savePayment: (a: { id?: string }) => act("payment", a),
+  // The real save returns the row the server wrote; the queue carries it to the device.
+  savePayment: async (a: { id?: string; amount?: number }) => {
+    await act("payment", a);
+    return { id: a.id ?? "srv-pay-1", amount: a.amount ?? 0, party_id: "c1" };
+  },
   saveExpense: (a: { id?: string }) => act("expense", a),
   addAdvance: (a: { id?: string }) => act("advance", a),
   saveQuotation: (a: { id?: string }, c?: string) => act("quotation", a, c),
@@ -39,9 +43,16 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSessio
 // The device remembers who was signed in last; that is what an offline save falls back to.
 vi.mock("./offline-cache", async () => {
   const actual = await vi.importActual<typeof import("./offline-cache")>("./offline-cache");
-  return { ...actual, lastUserId: async () => "u1" };
+  return {
+    ...actual,
+    lastUserId: async () => "u1",
+    // The device copy is written through these two; the test reads what was written.
+    readOfflineEntry: vi.fn(async () => [] as unknown[]),
+    writeOfflineEntry: vi.fn(async () => undefined),
+  };
 });
 
+import { writeOfflineEntry } from "./offline-cache";
 import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue, type QueuedWrite } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
@@ -222,6 +233,21 @@ describe("write queue", () => {
     await writeOrQueue({ op: "product", args: { id: null, payload: { name: "شاي" } as never } });
     const id = readWrites("u1")[0]!.clientId;
     expect(dropQueuedProduct("u1", id)).toBe(true);
+    expect(readWrites("u1")).toHaveLength(0);
+  });
+
+  it("puts the voucher the server wrote in the copy kept on the device", async () => {
+    // The copy on the device is what the account statement reads with no signal. A voucher that
+    // landed but was never put in that copy left the statement working out the balance without it.
+    behaviour = "network";
+    await writeOrQueue(pay);
+    const queued = readWrites("u1")[0]!;
+    behaviour = "ok";
+    await flushWrites("u1", () => true);
+    const call = vi.mocked(writeOfflineEntry).mock.calls.at(-1)!;
+    expect(call[0]).toBe("u1");
+    expect(call[1]).toBe("payments");
+    expect((call[2].data as Array<{ id?: string }>)[0]!.id).toBe(queued.clientId);
     expect(readWrites("u1")).toHaveLength(0);
   });
 

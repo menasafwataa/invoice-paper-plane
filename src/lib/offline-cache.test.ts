@@ -4,6 +4,7 @@ import {
   hydrateOfflineCache,
   isNotLoaded,
   lastLiveAtSnapshot,
+  markOfflineStale,
   offlineLastUserStorageKey,
   offlineStorageKey,
   persistOfflineCache,
@@ -31,6 +32,29 @@ describe("offline mirror freshness", () => {
     // The saved time travels with the data: older than the app's 30s staleTime, so react-query
     // refetches on mount instead of showing the snapshot as if it were current.
     expect(state?.dataUpdatedAt).toBe(savedAt);
+    expect(Date.now() - (state?.dataUpdatedAt ?? 0)).toBeGreaterThan(30_000);
+  });
+
+  it("never trusts a copy a change has already outrun, even one written a second ago", async () => {
+    const savedAt = Date.now();
+    const balance = { rows: [{ party_type: "customer", party_id: "c1", balance: 400 }], withOpening: true };
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({ party_balances: { data: balance, savedAt } }),
+    );
+    const first = new QueryClient();
+    await hydrateOfflineCache(first, USER);
+    expect(first.getQueryState(["party_balances"])?.dataUpdatedAt).toBe(savedAt);
+
+    // A receipt was taken: the copy on the device is now the balance from before it.
+    await markOfflineStale(["party_balances"], USER);
+
+    // The next start still opens the list from the device - a phone with no link needs a number -
+    // but that number is never shown as if it were current.
+    const second = new QueryClient();
+    await hydrateOfflineCache(second, USER);
+    const state = second.getQueryState(["party_balances"]);
+    expect(state?.data).toEqual(balance);
     expect(Date.now() - (state?.dataUpdatedAt ?? 0)).toBeGreaterThan(30_000);
   });
 

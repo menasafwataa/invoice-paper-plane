@@ -20,7 +20,7 @@ import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "
 import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
-import { dropQueuedEdit, retryQueued } from "@/lib/offline-queue";
+import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
@@ -122,6 +122,9 @@ function InvoiceDetail() {
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
+  // An edit to a saved invoice waits on the device the same way a new one does, and the screen
+  // shows what he typed - so it has to say that the server does not have it yet.
+  const queuedEdit = isLocal ? undefined : queuedUpdateFor(queue, id);
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
   const invoice: Invoice | undefined = (isLocal ? localInvoice : invoiceRead.data) ?? undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
@@ -322,7 +325,7 @@ function InvoiceDetail() {
    * those. Offline, or when a source cannot be read live, the paper goes out without the lines and
    * says so, never with a number that might be days old.
    */
-  const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice }> => {
+  const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice } | null> => {
     if (bal) return { bal, inv: invoice };
     const side = purchaseSide ? "supplier" : "customer";
     // Nothing is read from the server here: the paper is made from what is on the device, and says
@@ -353,7 +356,14 @@ function InvoiceDetail() {
         return { bal: asOf ? { ...b, asOf } : b, inv };
       }
     }
-    if (invoice.party_id || invoice.party_name?.trim()) toast.error(t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح»"));
+    if (invoice.party_id || invoice.party_name?.trim()) {
+      // A paper that says «الرصيد غير متاح» where the customer's account belongs is one he may not
+      // want to hand over: he decides, instead of finding out after it is printed.
+      const go = window.confirm(
+        t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+      );
+      if (!go) return null;
+    }
     return { bal: undefined, inv: invoice };
   };
 
@@ -362,6 +372,7 @@ function InvoiceDetail() {
     setBusy(true);
     try {
       const pb = await balanceForPaper();
+      if (!pb) return;
       const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
@@ -389,6 +400,7 @@ function InvoiceDetail() {
     setBusy(true);
     try {
       const pb = await balanceForPaper();
+      if (!pb) return;
       const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "shared" || result === "downloaded") noteOnPaper();
@@ -420,6 +432,7 @@ function InvoiceDetail() {
     setPrinting(true);
     try {
       const pb = await balanceForPaper();
+      if (!pb) return;
       await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal), { text: invoiceText(pb.inv, settings, pb.bal) });
       // The paper now carries this number, so a notice about an older one has done its job.
       const uid = storedUserId();
@@ -530,6 +543,33 @@ function InvoiceDetail() {
         <p className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
           {t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
         </p>
+      )}
+
+      {queuedEdit && (
+        <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p>{t("التعديل محفوظ على الجهاز ولسه ماوصلش للسيرفر. اللي على الشاشة هو اللي كتبته، والفاتورة على السيرفر هتتحدّث لما التعديل يتبعت.")}</p>
+          {queuedEdit.lastError && (
+            <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
+              <p className={queuedEdit.stuck ? "font-semibold text-destructive" : ""}>
+                {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {queuedEdit.lastError}
+              </p>
+              {queuedEdit.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{queuedEdit.lastErrorRaw}</p>}
+              {queuedEdit.stuck && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    const uid = storedUserId();
+                    if (uid) retryQueued(uid, queuedEdit.localId);
+                  }}
+                >
+                  {t("جرّب تاني")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {isLocal && (

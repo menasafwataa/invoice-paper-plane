@@ -243,6 +243,18 @@ export function balanceSide(amount: number, purchaseSide: boolean): string {
   return owedToShop ? t("(لنا)") : t("(علينا)");
 }
 
+/**
+ * The figure as it reads beside a direction label.
+ *
+ * The label already says who the money is for, so the sign is dropped from the number: «-100 (لكم)»
+ * is two negatives in one line and leaves the person working out which one wins. The signed value is
+ * untouched everywhere it is stored, summed and compared - this is only how it is written next to
+ * its own label.
+ */
+export function sideAmount(amount: number | string | null | undefined): number {
+  return Math.abs(Number(amount) || 0);
+}
+
 export interface AccountLine {
   label: string;
   value: string;
@@ -268,18 +280,26 @@ export function accountLines(
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const unavailable = t("الرصيد غير متاح");
   const withSide = (label: string, amount: number) => [label, side(amount, purchaseSide)].filter(Boolean).join(" ");
+  // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
+  const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
   const out: AccountLine[] = [];
   const hasParty = !!invoice.party_id;
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? money(bal.previous) : unavailable });
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("اجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? money(bal.current) : unavailable, strong: true });
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount)), strong: true });
   return out;
 }
 
-/** The A4 sheet is read by the other party, like the old program's: «عليكم» is what they owe. */
-function sheetSide(amount: number, purchaseSide: boolean): string {
+/**
+ * The words the paper carries. Both papers - the A4 sheet and the thermal receipt - read this one
+ * function, so the two can never say different things about the same invoice.
+ *
+ * The sheet is read by the other party, like the old program's: «عليكم» is what they owe on a sale,
+ * and a purchase keeps the shop's own wording, exactly as the A4 purchase already did.
+ */
+export function paperSide(amount: number, purchaseSide: boolean): string {
   if (purchaseSide) return balanceSide(amount, purchaseSide);
   const value = Number(amount) || 0;
   if (Math.abs(value) < 0.004) return "";
@@ -437,7 +457,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
-    ...accountLines(invoice, bal, money, sheetSide).flatMap((l) => {
+    ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
       const out = [row(l.label, l.value, !!l.strong)];
       // The old program's sheet adds previous account and invoice up, right under the invoice total.
       if (bal && l.label === t("اجمالي الفاتورة")) out.push(row(t("الاجمالي"), money(previous + invoiceEffect)));
@@ -449,7 +469,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      <div>${t("الرقم:")} ${invoice.number ? escapeHtml(invoiceNo(invoice.number)) : t("مسودة")}</div>
+      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
       <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -617,9 +637,13 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
-    ...accountLines(invoice, bal, money, balanceSide).map((l) =>
-      l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value),
-    ),
+    ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
+      const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value)];
+      // The same footer the A4 sheet carries: previous account and invoice added up, right under the
+      // invoice total, so the narrow paper says the five lines he is used to, not four.
+      if (bal && l.label === t("اجمالي الفاتورة")) out.push(kv(t("الاجمالي"), money(sideAmount(previous + invoiceEffect))));
+      return out;
+    }),
   ].join("");
 
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
@@ -663,7 +687,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
-      ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : t("مسودة"))}
+      ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
       ${cell(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
       ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
     </div>

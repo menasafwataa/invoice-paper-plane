@@ -1,7 +1,7 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
-import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -11,10 +11,10 @@ import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyP
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
-import { directionOf, normalDirection, statementInRange, statementRows } from "@/lib/accounting";
+import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
-import { balanceSide, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
 import type { PartyKind } from "@/lib/types";
@@ -27,7 +27,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {applyQueuedInvoiceWrites,
   applyQueuedPaymentWrites,
   usePendingQueue,
-  usePendingWrites,} from "@/lib/pending";
+  usePendingWrites,
+  usePartiesWithPending,
+} from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
@@ -95,7 +97,9 @@ function Statement() {
   const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
-  const { data: parties } = useSuspenseQuery(partiesQuery(kind));
+  // الأطراف اللي لسه على الجهاز مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم كشفه يفتح
+  // ويوريه رصيده الافتتاحي وحركاته، مش «لم يتم العثور على الحساب».
+  const parties = usePartiesWithPending(kind);
   // كشف الحساب بيقرا حركات الطرف نفسه من السيرفر: عدد محدود من الصفوف بدل تحميل كل فواتير الشركة
   // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
   const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
@@ -218,7 +222,7 @@ function Statement() {
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
     rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
+    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
     downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
@@ -235,14 +239,16 @@ function Statement() {
    */
   /** The parts of a split voucher, as the paper needs them: one line per method and amount. */
   const paperParts = (p: Payment) => {
-    const list = voucherParts(p);
+    // A part with nothing in it is not a way the money arrived: printing it would put a zero line on
+    // the voucher and make the methods look like they add up to more than the amount above them.
+    const list = voucherParts(p).filter((x) => (Number(x.amount) || 0) > 0);
     return list.length > 1
       ? list.map((x) => ({ method: x.method ?? null, amount: Number(x.amount) || 0, reference: x.reference ?? null }))
       : undefined;
   };
 
   const printableVoucher = (p: Payment): Payment => {
-    const list = voucherParts(p);
+    const list = voucherParts(p).filter((x) => (Number(x.amount) || 0) > 0);
     if (list.length < 2) return p;
     const methods = [...new Set(list.map((x) => x.method).filter((m): m is string => !!m))];
     return { ...p, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
@@ -252,14 +258,16 @@ function Statement() {
     setEditing(p);
     setDir(directionOf(p));
     // Editing a split voucher edits all of its parts, never one of them behind the others' back.
-    setParts(
-      voucherParts(p).map((x) => ({
+    // A part with nothing in it is dropped here: an empty row he never typed is not a method.
+    const filledParts = voucherParts(p)
+      .filter((x) => (Number(x.amount) || 0) > 0)
+      .map((x) => ({
         id: x.id,
         amount: Number(x.amount),
         method: x.method || "نقدي",
         reference: x.reference ?? "",
-      })),
-    );
+      }));
+    setParts(filledParts.length > 0 ? filledParts : [{ amount: Number(p.amount) || 0, method: p.method || "نقدي", reference: p.reference ?? "", id: p.id }]);
     setNote(p.notes ?? "");
     const d = new Date(p.created_at);
     setEditDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
@@ -284,7 +292,10 @@ function Statement() {
       const gone = new Set(doomed.map((x) => x.id));
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
       await qc.invalidateQueries({ queryKey: ["payments"] });
-      refreshAfterMoneyChange(qc);
+      // A delete that is still on the device has not moved the server's balance yet: reading it now
+      // would paint the due from before the delete. It is read when the queue says it landed.
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
       toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
@@ -358,7 +369,8 @@ function Statement() {
         }
       }
       await qc.invalidateQueries({ queryKey: ["payments"] });
-      refreshAfterMoneyChange(qc);
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
       closeDialog();
       toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم تعديل السند"));
     } catch (e) {
@@ -395,7 +407,11 @@ function Statement() {
         if (outcome === "queued") queued = true;
       }
       await qc.invalidateQueries({ queryKey: ["payments"] });
-      refreshAfterMoneyChange(qc);
+      // A receipt taken with no connection, or one the queue has not sent yet, is not in the
+      // server's balance. Reading the balance here raced the send and the due came straight back
+      // after a customer paid it off; the read now happens when the write lands.
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
       setPayOpen(false);
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
@@ -427,7 +443,7 @@ function Statement() {
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
-        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(balance)} <span className="text-base">{settings.currency}</span></p>
+        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(Math.abs(balance) < 0.004 ? 0 : Math.abs(balance))} <span className="text-base">{settings.currency}</span></p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
         <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
@@ -531,7 +547,7 @@ function Statement() {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
-          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balance)} {settings.currency} {balanceSide(balance, isSupplier)}</span>
+          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance)} {settings.currency} {balanceSide(balance, isSupplier)}</span>
         </div>
       </div>
 
@@ -612,6 +628,34 @@ function Statement() {
                 {t("إجمالي السند: {v0}", { v0: formatMoney(parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0)) })}
               </p>
             )}
+            {/* The balance this voucher leaves behind, as he types: a receipt that takes the account
+                below zero is a credit to the customer, and that is a number he should see before
+                saving, not discover on the statement afterwards. */}
+            {(() => {
+              const typed = parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+              if (!(typed > 0)) return null;
+              const effect = parts.reduce(
+                (sum, x) => sum + voucherEffect(partyType, dir, Number(x.amount) || 0),
+                0,
+              );
+              const after = Math.round((balance + effect) * 100) / 100;
+              return (
+                <div className="rounded-xl border border-border bg-secondary/40 p-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
+                    <span className="font-bold">
+                      {formatMoney(balance)} {settings.currency}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
+                    <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                      {formatMoney(balanceSide(after, isSupplier) ? sideAmount(after) : after)} {settings.currency} {balanceSide(after, isSupplier)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
             {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={editDate} onChange={setEditDate} /></label>}
           </div>

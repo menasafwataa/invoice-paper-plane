@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, chequeDay, expensesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
+import { categoriesQuery, chequeDay, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
@@ -16,7 +16,7 @@ import {
   type StockMovement,
 } from "./local-ledger";
 import { voucherEffect, type PartyBalances } from "./accounting";
-import type { Expense, Invoice, Order, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -152,8 +152,54 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
   }
   const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
   const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
-  const rows = server.filter((p) => !deleted.has(p.id)).map(withPatch);
+  // A voucher that has just landed is on the device and on the server at the same time for a
+  // moment: the entry stays until the row is written down, so the same voucher must not be
+  // counted twice while both are there.
+  const onDevice = new Set(created.map((p) => p.id));
+  const rows = server.filter((p) => !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
   return [...created, ...rows];
+}
+
+/** An account saved on the device that has not reached the server yet. */
+export type PendingParty = Party & { pending: true };
+
+/**
+ * Accounts with the queued edits applied, the queued deletes taken out, and the new ones added.
+ *
+ * A customer or a supplier made with no connection lives on the device until the signal comes back.
+ * A list built from the server's copy alone does not show him, and the man who just wrote him down
+ * cannot invoice him - the program reads as if it lost him. Same rule as the invoices and the
+ * vouchers: what the queue holds is on the screen, marked as still on its way.
+ */
+export function applyQueuedPartyWrites(server: Party[], writes: QueuedWrite[], kind: PartyKind): Party[] {
+  const type: PartyKind = kind;
+  const patches = new Map<string, Partial<Party>>();
+  const deleted = new Set<string>();
+  const created: Party[] = [];
+  for (const w of writes) {
+    if (w.op === "party_delete" && w.args.kind === type) deleted.add(w.args.id);
+    if (w.op !== "party" || w.args.kind !== type) continue;
+    if (w.args.id) patches.set(w.args.id, w.args.payload as Partial<Party>);
+    else
+      created.push({
+        ...(w.args.payload as Omit<Party, "id" | "created_at">),
+        id: w.clientId,
+        created_at: new Date(w.createdAt).toISOString(),
+        pending: true,
+      } as PendingParty);
+  }
+  const withPatch = (p: Party): Party =>
+    patches.has(p.id) ? ({ ...p, ...patches.get(p.id), pending: true } as PendingParty) : p;
+  const onDevice = new Set(created.map((c) => c.id));
+  const rows = server.filter((p) => !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
+/** Every account, including the ones still on the device. What the accounts screen reads. */
+export function usePartiesWithPending(kind: PartyKind): Party[] {
+  const { data } = useSuspenseQuery(partiesQuery(kind));
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedPartyWrites(data, writes, kind), [data, writes, kind]);
 }
 
 /** Expenses with the queued edits applied and the queued deletes taken out. */

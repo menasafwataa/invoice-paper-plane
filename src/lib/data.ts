@@ -9,6 +9,7 @@ import {
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
+  linesToken,
   readOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
@@ -722,10 +723,12 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       }
       try {
+        const uidForToken = storedUserId();
+        const token = uidForToken ? linesToken(uidForToken) : undefined;
         const rows = await withDeadline(fetchInvoicesWithLines(fromIso));
         if (rows) {
           // Keep what came back, so the next time the network is gone this period is here.
-          void saveLinesFromQuery(rows, fromIso).catch(() => undefined);
+          void saveLinesFromQuery(rows, fromIso, undefined, token).catch(() => undefined);
           return rows;
         }
         // The request is still hanging: the phone says it is online but nothing is going through.
@@ -791,6 +794,7 @@ export async function warmLinesMirror(
   force = false,
 ): Promise<boolean> {
   if (!userId || isOfflineNow()) return false;
+  const token = linesToken(userId);
   const existing = await readLinesMirror(userId);
   // Fresh is not the same as wide enough: a phone that only managed 30 days on a weak connection
   // would otherwise keep that short copy for twelve hours and refuse the year it was asked for.
@@ -809,7 +813,7 @@ export async function warmLinesMirror(
       // the reports print a small total for a year the copy does not actually hold, which is the
       // one thing worse than saying the copy is missing.
       if (rows.length === 0 && (existing?.rows.length ?? 0) > 0) continue;
-      await saveLinesFromQuery(rows, from, userId);
+      await saveLinesFromQuery(rows, from, userId, token);
       return true;
     } catch {
       /* try a shorter window */
@@ -1981,8 +1985,11 @@ export async function upsertParty(
 
 export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string }) {
   // fromAny: method and reference are newer than the generated Database types.
-  const { error } = await fromAny("payments").insert(p);
+  // The row comes back so the device can hold the voucher the server actually wrote - with its own
+  // date and id - before the pending entry that carried it is cleared.
+  const { data, error } = await fromAny("payments").insert(p).select("*");
   if (error) throw error;
+  return (Array.isArray(data) ? data[0] : data) as Payment | undefined;
 }
 
 /** Corrects a recorded receipt or payment voucher in place (amount, note, date, method). */

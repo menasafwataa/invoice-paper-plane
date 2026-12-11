@@ -34,7 +34,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued } from "@/lib/offlin
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
-import { rememberInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice } from "@/lib/invoice-cache";
 import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
 import {
   allStoredPurchasePrices,
@@ -82,7 +82,7 @@ import {
   liveLineCost,
   priceVsCost,
 } from "@/lib/accounting";
-import { balanceSide, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { balanceSide, sideAmount, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
@@ -145,8 +145,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 import {
+  applyQueuedPartyWrites,
   useInvoicesWithPending,
   usePartyBalanceMap,
+  usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
 } from "@/lib/pending";
@@ -336,8 +338,13 @@ function NewInvoice() {
   // Suspending on them is what turned a missing device copy into «تعذر تحميل الصفحة» on the tap
   // that converts an order.
   const { data: promos = [] } = useQuery(promotionsQuery());
-  const { data: customers = [] } = useQuery(partiesQuery("customers"));
-  const { data: suppliers = [] } = useQuery(partiesQuery("suppliers"));
+  // الأطراف اللي لسه على الجهاز بتتضم للاختيار: عميل اتكتب من غير شبكة لازم يتعمل له فاتورة
+  // في نفس اللحظة، وإلا الكتابة على الجهاز ملهاش لازمة.
+  const pendingWrites = usePendingWrites();
+  const serverCustomers = useQuery(partiesQuery("customers")).data ?? [];
+  const serverSuppliers = useQuery(partiesQuery("suppliers")).data ?? [];
+  const customers = useMemo(() => applyQueuedPartyWrites(serverCustomers, pendingWrites, "customers"), [serverCustomers, pendingWrites]);
+  const suppliers = useMemo(() => applyQueuedPartyWrites(serverSuppliers, pendingWrites, "suppliers"), [serverSuppliers, pendingWrites]);
   // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
   // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
   const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
@@ -1503,11 +1510,32 @@ function NewInvoice() {
     queryFn: () => fetchPurchaseLines(lookupProductId, lookupQuery),
   });
 
+  /**
+   * The number the paper carries, taken before the invoice is saved.
+   *
+   * A sheet that goes to a customer with «مسودة» where the number should be is a sheet he cannot
+   * hand over. The number comes from the block the server reserved for this device, it is kept, and
+   * the save that follows uses the same one - a paper with one number and a record with another is
+   * worse than no paper at all.
+   */
+  const paperNumber = (): string | null => {
+    if (editing) return editing.number ?? null;
+    const uid = storedUserId();
+    const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+    if (!uid || !me) return null;
+    const wanted = (noParty ? "cash_sale" : type) as InvoiceType;
+    if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
+      const taken = takeInvoiceNumber(uid, wanted, me.rep_code);
+      numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
+    }
+    return numberRef.current?.number ?? null;
+  };
+
   /** What is on the form right now, shaped like a saved invoice, so print and PDF can read it. */
   const draftInvoice = (): Invoice =>
     ({
       id: editing?.id ?? "draft",
-      number: editing?.number ?? null,
+      number: editing?.number ?? paperNumber(),
       // A draft has to print with the name it will be saved under: «فاتورة بيع» not an empty label.
       invoice_type: kind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : kind,
       party_id: partyId,
@@ -1518,7 +1546,9 @@ function NewInvoice() {
       extra_charges: extraLines.length ? extraLines : null,
       extra_total: extraTotal,
       total,
-      paid_amount: paidAmountOnSave({ isReturn: isReturnType, editing, paidNow }),
+      // The figure the save writes, not the form's: an edit whose paid amount he changed prints
+      // the amount he typed, so the sheet and the invoice cannot disagree.
+      paid_amount: paidToSave,
       notes: notes.trim() || null,
       stock_applied: false,
       created_at: editing?.created_at ?? new Date().toISOString(),
@@ -1540,7 +1570,7 @@ function NewInvoice() {
    * now, plus this invoice. Offline, or when the read comes from the copy on the device, there is no
    * number (a wrong «حساب سابق» is money) and the sheet says «الرصيد غير متاح» instead of dropping the line.
    */
-  const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined> => {
+  const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined | null> => {
     if (!inv.party_id) return undefined;
     // From the balances already on the device (the same figure the save dialog shows), never from
     // the server: «حساب سابق» is the balance without this invoice, then this invoice's effect.
@@ -1558,8 +1588,13 @@ function NewInvoice() {
       const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
       return { previous, effect, remaining, current: previous + effect, ...(asOf ? { asOf } : {}) };
     }
-    toast.error(t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح»"));
-    return undefined;
+    // No trusted balance on the device: the sheet would print «الرصيد غير متاح» where the customer's
+    // account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
+    return window.confirm(
+      t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+    )
+      ? undefined
+      : null;
   };
 
   const doPrint = async () => {
@@ -1570,7 +1605,11 @@ function NewInvoice() {
     if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
+      // A sheet with no number is one he cannot hand to a customer: worth one question, never a
+      // silent «مسودة» on paper that leaves the shop.
+      if (!inv.number && !window.confirm(t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"))) return;
       const bal = await draftBalance(inv);
+      if (bal === null) return;
       await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
         text: invoiceText(inv, settings, bal),
       });
@@ -1590,7 +1629,9 @@ function NewInvoice() {
     if (!unsavedPrintOk()) return;
     try {
       const inv = draftInvoice();
+      if (!inv.number && !window.confirm(t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"))) return;
       const bal = await draftBalance(inv);
+      if (bal === null) return;
       const { file } = await sharePdf(
         invoiceHtml(inv, items, settings, bal, "a4"),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(inv.number) || t("جديدة") }),
@@ -2027,6 +2068,16 @@ function NewInvoice() {
       } as unknown as Invoice);
       // Show it on every list straight away instead of waiting for the history to download again.
       rememberInvoice(qc, inv);
+      // And written to the device itself, now: the screen's own cache entry is dropped when the
+      // person leaves the screen, and a phone that goes offline a minute later could not open the
+      // invoice he just made (it is newer than the saved lines of the reports, so those cannot
+      // answer for it either).
+      try {
+        const adoptUid = await currentUserId();
+        if (adoptUid) await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+      } catch {
+        /* the invoice is saved; the device copy is retried the next time the invoice is opened online */
+      }
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
       if (order && !editing) {
@@ -2086,6 +2137,8 @@ function NewInvoice() {
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
       void qc.invalidateQueries();
+      // الأرصدة اللي الفاتورة دي حركتها: تتقرأ تاني دلوقتي، مش لما شاشة تفتح بعد شوية.
+      refreshBalancesNow(qc);
     } catch (e) {
       // The type change is the one step that stops the save: nothing else was written, the invoice is
       // still as it was, and saying so is the difference between a save that failed and a save that
@@ -2409,12 +2462,12 @@ function NewInvoice() {
               balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"
             }
           >
-            {formatMoney(balance)} {balanceSide(balance, isPurchase)}
+            {formatMoney(balanceSide(balance, isPurchase) ? sideAmount(balance) : balance)} {balanceSide(balance, isPurchase)}
           </b>
           {items.length > 0 && (
             <span className="text-muted-foreground">
               {" • "}
-              {t("بعد هذه الفاتورة:")} {formatMoney(balanceAfter)}{" "}
+              {t("بعد هذه الفاتورة:")} {formatMoney(balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter)}{" "}
               {balanceSide(balanceAfter, isPurchase)}
               {cashMode && (
                 <span className="text-[10px]">

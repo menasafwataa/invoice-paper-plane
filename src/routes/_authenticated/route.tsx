@@ -25,13 +25,14 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness } from "@/lib/offline-cache";
+import { hydrateOfflineCache, isOfflineNow, persistOfflineCache, recordCopyFreshness, writeOfflineEntry } from "@/lib/offline-cache";
+import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
 import { ensureScope } from "@/lib/scope";
 import { needsWarmUp, startWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
-import type { AppSettings } from "@/lib/types";
+import type { AppSettings, Payment } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
@@ -325,6 +326,9 @@ function AppLayout() {
       const before = readQueue(user.id);
       // The invoice each queued entry turned into, so the order it came from can be marked invoiced.
       const savedByLocalId = new Map<string, string>();
+      // A voucher is written on the device first and reaches the server a moment later, so the
+      // read that follows the tap is answered before the row is there.
+      let moneyLanded = false;
       try {
         const r = await flushQueue(
           user.id,
@@ -338,6 +342,11 @@ function AppLayout() {
               } catch {
                 /* the invoice is in; a missing breakdown must not hold the queue entry */
               }
+              // The invoice the server made from this entry is kept on the device, so it opens with
+              // no connection even though it is newer than the saved lines.
+              await adoptSavedInvoice(qc, user.id, saved, items).catch(() => undefined);
+              // الفاتورة اللي كانت في الطابور بقت على السيرفر: الأرصدة تتقرأ تاني قبل ما حد يفتح شاشة.
+              refreshBalancesNow(qc);
               return saved;
             }),
           undefined,
@@ -346,8 +355,13 @@ function AppLayout() {
           // row is brought to the figures being sent instead of a second one being added or a real
           // payment being reported as a failure.
           async (p) => {
+            // The voucher is written down on the device the moment the server answers, and only
+            // then does the pending entry that carried it go. A phone that loses the signal in
+            // that moment had a receipt it had just taken disappear from it, because the entry was
+            // cleared and the list on the device had not been read since.
+            let landed: Payment | undefined;
             try {
-              await savePayment(p);
+              landed = await savePayment(p);
             } catch (e) {
               if (!p.id || !alreadyRecorded(e)) throw e;
               await updatePayment(p.id, {
@@ -356,6 +370,17 @@ function AppLayout() {
                 method: p.method ?? null,
                 reference: p.reference ?? null,
               });
+              landed = { ...(p as unknown as Payment) };
+            }
+            moneyLanded = true;
+            if (landed?.id) {
+              const row = landed;
+              qc.setQueryData<Payment[]>(["payments"], (rows) => [
+                row,
+                ...(rows ?? []).filter((x) => x.id !== row.id),
+              ]);
+              void writeOfflineEntry(user.id, "payments", { data: qc.getQueryData(["payments"]), savedAt: Date.now() })
+                .catch(() => undefined);
             }
           },
           (id, inv, items, paidParts) =>
@@ -369,6 +394,10 @@ function AppLayout() {
                   /* the edit is in; the split is tried again only by the next edit */
                 }
               }
+              // The row the server returned goes to the screen and to the copy on the device at
+              // once, before anything refetches: the edit is in, so no screen may keep showing the
+              // value it had before it.
+              await adoptSavedInvoice(qc, user.id, saved, items);
               return saved;
             }),
           // A number the server refuses — used by a server-side save, outside the block, or invalid —
@@ -385,6 +414,7 @@ function AppLayout() {
             },
           },
         );
+        if (moneyLanded) refreshAfterMoneyChange(qc);
         if (r.sent === 1 && savedByLocalId.size === 1) {
           // The invoice he just made reached the server: one tap opens it to print or share.
           const savedId = [...savedByLocalId.values()][0]!;
