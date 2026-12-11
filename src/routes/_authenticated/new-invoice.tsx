@@ -262,6 +262,13 @@ const METHODS = [
 type Method = (typeof METHODS)[number]["key"];
 
 /**
+ * The methods he can actually record money with. «آجل» stays in METHODS only because the invoice
+ * type is held in the same state; it is not a way money arrived and must never be offered as one —
+ * offering it is what put «آجل: 1,600» under «المدفوع 1,600» on the same invoice.
+ */
+const METHOD_CHOICES = METHODS.filter((m) => m.key !== "credit");
+
+/**
  * A copy or a return is one invoice, and the form is built from it the moment it is in hand: the
  * fields take their first value once and keep it. Waiting here for that one invoice means the screen
  * either draws filled or says it could not load it - never an empty draft wearing the old invoice's
@@ -1899,8 +1906,10 @@ function NewInvoice() {
             })
           : "";
       // One place records the methods from now on: the parts on the invoice, not the notes.
+      // A credit invoice's paid amount has no method: he never chose one, the screen just sat on
+      // «آجل». Storing that word as a method is what made the paper contradict itself.
       const methodPart = {
-        method: t(METHODS.find((m) => m.key === method)?.label ?? ""),
+        method: method === "credit" ? "" : t(METHODS.find((m) => m.key === method)?.label ?? ""),
         amount: paidNow,
       };
       const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
@@ -3355,13 +3364,13 @@ function NewInvoice() {
                   className="h-10 w-36 px-2 text-sm"
                   value={method}
                   onChange={(e) => {
+                    // The method no longer decides the type: «آجل» is the type, set by its own chip.
                     const m = e.target.value as Method;
                     setMethod(m);
-                    if (m === "credit") setSaleKind("credit");
                     if (m === "cash") setSaleKind("cash");
                   }}
                 >
-                  {METHODS.map((m) => (
+                  {METHOD_CHOICES.map((m) => (
                     <option key={m.key} value={m.key}>
                       {t(m.label)}
                     </option>
@@ -3394,7 +3403,7 @@ function NewInvoice() {
                         )
                       }
                     >
-                      {METHODS.filter((m) => m.key !== "credit").map((m) => (
+                      {METHOD_CHOICES.map((m) => (
                         <option key={m.key} value={t(m.label)}>
                           {t(m.label)}
                         </option>
@@ -3450,7 +3459,7 @@ function NewInvoice() {
                   setPaidSplit([
                     {
                       amount: typedPaid > 0 ? typedPaid : 0,
-                      method: t(METHODS.find((m) => m.key === method)?.label ?? METHODS[0].label),
+                      method: t(METHOD_CHOICES.find((m) => m.key === method)?.label ?? METHOD_CHOICES[0]!.label),
                     },
                   ])
                 }
@@ -3463,7 +3472,7 @@ function NewInvoice() {
                 type="button"
                 className="text-xs font-bold text-primary"
                 onClick={() =>
-                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHODS[0].label) }])
+                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }])
                 }
               >
                 {t("+ جزء بطريقة تانية")}
