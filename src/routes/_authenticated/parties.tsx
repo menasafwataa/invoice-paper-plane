@@ -560,22 +560,19 @@ function PartiesPage() {
           ))}
       </div>
 
-      {!notLoaded && balMap.disagreements.length > 0 && (
-        // One line, only when there is something to say: the numbers on this screen come from the
-        // documents on the phone, and the server's stored row disagrees for some parties.
-        <button
-          type="button"
-          className="mt-2 w-full rounded-lg border border-warning/50 bg-warning/10 px-3 py-1.5 text-start text-[11px] font-semibold text-warning-foreground"
-          onClick={() => setShowDisagreements(true)}
-        >
-          {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
-            n: String(balMap.disagreements.length),
-          })}
-        </button>
-      )}
-
       {!notLoaded && (
         <div className="mt-3 overflow-hidden rounded-xl border border-border shadow-card">
+          {balMap.disagreements.length > 0 && (
+            <button
+              type="button"
+              className="w-full border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-start text-[11px] font-semibold leading-relaxed text-warning-foreground"
+              onClick={() => setShowDisagreements(true)}
+            >
+              {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
+                n: String(balMap.disagreements.length),
+              })}
+            </button>
+          )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
             <span className="font-bold">{formatMoney(totals.customers)}</span>
