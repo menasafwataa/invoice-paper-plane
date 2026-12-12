@@ -2478,7 +2478,9 @@ function NewInvoice() {
             onValue={setPaid}
             placeholder="0"
           />
-          {editedPaid != null && Number(paid) > total + 0.004 && (
+          {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
+              ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
+          {Number(paid) > total + 0.004 && (
             <p className="mt-1 text-[11px] text-warning">
               {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
                 v: formatMoney(round2(Number(paid) - total)),
