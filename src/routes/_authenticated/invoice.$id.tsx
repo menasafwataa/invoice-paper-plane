@@ -511,7 +511,8 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
-        <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
+        {!refund && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
         {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
             القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
         {refund && (
