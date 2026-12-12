@@ -200,9 +200,13 @@ BEGIN
         END IF;
       END IF;
       UPDATE public.invoices SET refund_kind = 'cash', refund_cash = v_refund WHERE id = v_inv.id;
-    ELSE
+    ELSIF v_kind = 'account' THEN
+      -- «إشعار دائن» بيقولها العميل صراحةً.
       UPDATE public.invoices SET refund_kind = 'account' WHERE id = v_inv.id;
     END IF;
+    -- المفتاح غايب (نسخة قديمة من التطبيق): مفيش UPDATE خالص، فالمرتجع يفضل refund_kind فاضي
+    -- وmember_cash تعامله بالطريقة القديمة بالحرف — خزنة تنقص ورصيد ينقص. لو ختمناه 'account'
+    -- هنا، الخزنة ما كانتش هتنقص والفلوس اللي خرجت مش هتبان.
   END IF;
 
   RETURN v_inv;

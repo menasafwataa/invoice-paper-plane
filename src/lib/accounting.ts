@@ -865,7 +865,12 @@ export function invoiceBalance(
   const total = Number(invoice.total) || 0;
   const paid = Number(invoice.paid_amount) || 0;
   const remaining = isReturn ? 0 : total - paid;
-  const effect = isReturn ? -total : remaining;
+  // A return that handed cash back carries the money it returned in a voucher of its own. That
+  // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
+  // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
+  // party's real balance by exactly the cash that went back.
+  const refundedCash = isReturn ? Math.max(Number((invoice as unknown as { refund_cash?: number | null }).refund_cash) || 0, 0) : 0;
+  const effect = isReturn ? -total + refundedCash : remaining;
   if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";

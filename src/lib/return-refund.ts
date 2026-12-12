@@ -30,3 +30,27 @@ export function refundPlan(o: {
   if (cashAmount <= 0) return { kind: "account", cashAmount: 0 };
   return { kind: "cash", cashAmount };
 }
+
+/**
+ * سطر بيقول المرتجع رجّع فلوسه إزاي، للعرض على شاشة الفاتورة.
+ *
+ * المرتجع القديم (قبل ما الخانة تتولد) مالهوش refund_kind، وبنقول عليه «مرتجع قديم» بدل ما
+ * نخترع إنه كاش ولا إشعار — الرقم اللي عليه هو اللي بيتحسب، واللي يعرف كان إيه هو اللي عمله.
+ */
+export type RefundLine = { label: string; amount: number; cash: boolean } | null;
+
+export function refundLineOf(inv: {
+  invoice_type: string;
+  refund_kind?: string | null;
+  refund_cash?: number | null;
+  total: number;
+}): RefundLine {
+  if (inv.invoice_type !== "sale_return" && inv.invoice_type !== "purchase_return") return null;
+  const kind = inv.refund_kind ?? null;
+  if (kind === "cash") {
+    const amount = round2(Number(inv.refund_cash) || 0);
+    return { label: "cash", amount, cash: true };
+  }
+  if (kind === "account") return { label: "account", amount: round2(Number(inv.total) || 0), cash: false };
+  return { label: "legacy", amount: round2(Number(inv.total) || 0), cash: false };
+}
