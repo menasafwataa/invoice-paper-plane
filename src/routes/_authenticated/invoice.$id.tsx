@@ -13,6 +13,7 @@ import { FULL_HISTORY_DAYS, LINES_MIRROR_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_MIRROR_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
+import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
@@ -234,6 +235,7 @@ function InvoiceDetail() {
     toast.error(t("الفاتورة دي محتاجة نت لتحميل أصنافها — افتحها وأنت متصل"));
     return true;
   };
+  const refund = refundLineOf(invoice as unknown as Parameters<typeof refundLineOf>[0]);
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
 
@@ -510,6 +512,23 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
         </div>
         <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
+        {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
+            القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
+        {refund && (
+          <Line
+            label={t(
+              refund.label === "cash"
+                ? purchaseSide
+                  ? "فلوس رجعت من المورد (كاش)"
+                  : "فلوس رجعت للعميل (كاش)"
+                : refund.label === "account"
+                  ? "إشعار دائن على الحساب"
+                  : "مرتجع قديم — قبل خيار الكاش/الإشعار",
+            )}
+            value={formatMoney(refund.amount)}
+            valueClass={refund.cash ? "text-destructive" : "text-muted-foreground"}
+          />
+        )}
         {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
             invoice and no method — the label says that instead of inventing one. */}
         {Number(invoice.paid_amount) > 0 && (

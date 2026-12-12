@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refundPlan } from "./return-refund";
+import { refundLineOf, refundPlan } from "./return-refund";
 
 describe("refundPlan", () => {
   it("إشعار دائن: مفيش كاش بيتحرك", () => {
@@ -40,5 +40,33 @@ describe("refundPlan", () => {
       kind: "account",
       cashAmount: 0,
     });
+  });
+});
+
+describe("refundLineOf", () => {
+  const ret = (over: Record<string, unknown>) => ({ invoice_type: "sale_return", total: 200, ...over });
+
+  it("مرتجع كاش بيقول المبلغ اللي اترد فعلًا", () => {
+    expect(refundLineOf(ret({ refund_kind: "cash", refund_cash: 150 }))).toEqual({
+      label: "cash",
+      amount: 150,
+      cash: true,
+    });
+  });
+
+  it("إشعار دائن بيقول قيمته", () => {
+    expect(refundLineOf(ret({ refund_kind: "account" }))).toEqual({
+      label: "account",
+      amount: 200,
+      cash: false,
+    });
+  });
+
+  it("مرتجع قديم من غير refund_kind بيتقال عليه قديم", () => {
+    expect(refundLineOf(ret({}))?.label).toBe("legacy");
+  });
+
+  it("الفاتورة العادية مالهاش سطر مرتجع", () => {
+    expect(refundLineOf({ invoice_type: "credit_sale", total: 1000 })).toBeNull();
   });
 });
