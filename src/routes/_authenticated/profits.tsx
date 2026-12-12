@@ -11,6 +11,7 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
+import { profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -139,7 +140,10 @@ function ProfitsLoaded() {
       settings.store_name || t("مبيعاتي"),
       `${t("تقرير الأرباح")} — ${rangeLabel}`,
       ([
-        [tab === "items" ? t("ربح الأصناف") : t("ربح العميل"), `${formatMoney(totalProfit)} ${settings.currency}`],
+        [
+          tab === "items" ? t("ربح الأصناف") : t("ربح العميل"),
+          profitIsUnknown(totalProfit, uncosted) ? `${t("مش معروف")} — ${t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)")}` : `${formatMoney(totalProfit)} ${settings.currency}`,
+        ],
         [t("عدد البنود"), String(shown.length)],
       ] as Array<[string, string]>)
         .concat(discountRows.map(([label, value]) => [label, `${formatMoney(value)} ${settings.currency}`] as [string, string]))
@@ -191,7 +195,10 @@ function ProfitsLoaded() {
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
-        <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
+        <p className="mt-1 font-display text-2xl font-extrabold">
+          {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : formatMoney(totalProfit)}{" "}
+          {!profitIsUnknown(totalProfit, uncosted) && <span className="text-base">{settings.currency}</span>}
+        </p>
       </div>
       {discountRows.length > 0 && (
         <div className="mt-2 rounded-xl border border-border bg-card p-3 shadow-card">

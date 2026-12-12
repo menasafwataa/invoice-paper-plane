@@ -579,7 +579,13 @@ function InvoiceDetail() {
               <p className={queuedEdit.stuck ? "font-semibold text-destructive" : ""}>
                 {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(queuedEdit.lastError)}
               </p>
-              {queuedEdit.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{queuedEdit.lastErrorRaw}</p>}
+              {/* نص السيرفر الخام بيتعرض مترجم زي الرسالة فوق: صف قديم محفوظ من غير ترجمة كان
+                  بيوري جملة إنجليزي عن صلاحيات قاعدة البيانات لمينا. */}
+              {queuedEdit.lastErrorRaw && (
+                <p dir="auto" className="mt-1 text-[10px] opacity-80">
+                  {shownSendProblem(queuedEdit.lastErrorRaw)}
+                </p>
+              )}
               {queuedEdit.stuck && (
                 <Button
                   size="sm"

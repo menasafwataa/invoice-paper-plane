@@ -76,7 +76,7 @@ export function PendingWritesDialog({
                 </p>
                 {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(q.lastError)}</p>}
                 {q.lastErrorRaw && (
-                  <p dir="ltr" className="mt-0.5 break-words text-[10px] text-muted-foreground">{q.lastErrorRaw}</p>
+                  <p dir="auto" className="mt-0.5 break-words text-[10px] text-muted-foreground">{shownSendProblem(q.lastErrorRaw)}</p>
                 )}
                 <div className="mt-1.5 flex justify-end">
                   <Button

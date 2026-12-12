@@ -12,7 +12,7 @@ import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { profitRanking, unknownProfitLines } from "@/lib/profit-rank";
+import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
 import { formatMoney } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
@@ -197,7 +197,12 @@ function Reports() {
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
       (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
         [t("صافي البيع"), `${formatMoney(netSales)} ${settings.currency}`],
-        [r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"), `${formatMoney(r.grossProfit)} ${settings.currency}`],
+        [
+          r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"),
+          profitIsUnknown(r.grossProfit, r.uncostedLines)
+            ? `${t("مش معروف")} — ${t("{n} بند من غير تكلفة", { n: String(r.uncostedLines) })}`
+            : `${formatMoney(r.grossProfit)} ${settings.currency}`,
+        ],
         [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
       ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(scopeLine ? [[t("الفرع"), scopeLine.replace(/^الفرع: /, "")] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
@@ -232,7 +237,14 @@ function Reports() {
       t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
       t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
-      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", { v0: formatMoney(r.grossProfit), v1: formatMoney(r.netProfit), currency: settings.currency, count: r.count }) +
+      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", {
+        v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
+          ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
+          : formatMoney(r.grossProfit),
+        v1: formatMoney(r.netProfit),
+        currency: settings.currency,
+        count: r.count,
+      }) +
       (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
       (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
@@ -368,7 +380,12 @@ function Reports() {
         ))}
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary">{formatMoney(r.grossProfit)}</p>
+          <p className="text-lg font-bold text-primary">
+            {profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : formatMoney(r.grossProfit)}
+          </p>
+          {profitIsUnknown(r.grossProfit, r.uncostedLines) && (
+            <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+          )}
         </Link>
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
