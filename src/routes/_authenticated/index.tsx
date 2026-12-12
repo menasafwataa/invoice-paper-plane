@@ -44,13 +44,13 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { displayedBalance } from "@/lib/accounting";
+import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 import type { Order } from "@/lib/types";
 
-import { useInvoicesWithPending, usePartyBalanceMap, usePendingInvoices, useProductsWithPending } from "@/lib/pending";
+import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -234,7 +234,6 @@ function Home() {
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
   const allInvoices = useInvoicesWithPending();
   const branchView = useBranchView();
-  const pendingInvoices = usePendingInvoices();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
   // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
@@ -286,23 +285,16 @@ function Home() {
       ]
     : ACTIONS;
 
-  // Sales come from the database (home_summary, on the company's local day). Queued (not yet
-  // sent) invoices are not in those totals, so they are added on top here.
-  const { today, month } = useMemo(() => {
-    // Same day and month the database counts on: Cairo, not the device's own timezone.
-    const todayKey = cairoDay(new Date());
-    const monthFrom = firstOfMonth(cairoMonth(new Date()));
-    let today = Number(summary.today_sales) || 0;
-    let month = Number(summary.month_sales) || 0;
-    for (const i of pendingInvoices) {
-      if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
-      const day = cairoDay(i.created_at);
-      const total = Number(i.total) || 0;
-      if (day === todayKey) today += total;
-      if (day >= monthFrom) month += total;
-    }
-    return { today, month };
-  }, [summary, pendingInvoices]);
+  // بيع اليوم والشهر من مستندات الجهاز نفسها (فواتير السيرفر + الطابور)، بنفس قاعدة home_summary:
+  // فواتير البيع بس، على يوم/شهر القاهرة. عشان الرقم يشتغل أوفلاين زي الأرصدة — السيرفر بقى فحص
+  // مش مصدر. قبل كده كان رقم السيرفر + الطابور، فبيعة اتزامنت بعد آخر قراءة كانت بتغيب.
+  const { today, month } = useMemo(
+    () => ({
+      today: salesOnDay(allInvoices, cairoDay(new Date())),
+      month: salesInMonth(allInvoices, cairoMonth(new Date())),
+    }),
+    [allInvoices],
+  );
 
   // The tiles show the same figure the accounts screen prints: the balances added up as they are,
   // so a customer in credit brings the total down by that credit. Showing only the positive side

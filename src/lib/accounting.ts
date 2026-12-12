@@ -1073,3 +1073,34 @@ export function owedTotal(input: {
   if (complete) return owedFromAgingRows(rows, partyType);
   return owedOnDevice(parties, invoices, payments, partyType);
 }
+
+/**
+ * مبيعات يوم واحد من مستندات الجهاز — نفس اللي `home_summary` بتعمله على السيرفر بالحرف:
+ * مجموع `total` لفواتير البيع (نقدي + آجل)، واليوم بتوقيت القاهرة (نفس `cairoDay` اللي كل الشاشات
+ * والتقارير بتستخدمه)، مش توقيت الموبايل ولا UTC.
+ *
+ * السبب: الرقم ده كان بييجي من السيرفر بس، فبيعة اتعملت أوفلاين مكانت تتحسبش غير لما تتزامن.
+ * المستندات موجودة على الجهاز كاملة، فالرقم بيتحسب هنا والشاشة بتعرضه أوفلاين زي أونلاين.
+ */
+export function salesOnDay(invoices: Invoice[], day: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+    if (cairoDay(i.created_at) !== day) continue;
+    sum += Number(i.total) || 0;
+  }
+  return round2(sum);
+}
+
+/** مبيعات الشهر (YYYY-MM) بنفس القاعدة: نفس أنواع الفواتير، والشهر بتوقيت القاهرة. */
+export function salesInMonth(invoices: Invoice[], month: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+    if (cairoMonth(i.created_at) !== month) continue;
+    sum += Number(i.total) || 0;
+  }
+  return round2(sum);
+}
