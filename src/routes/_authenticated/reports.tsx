@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, partyAgingQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
 import { useBranchView } from "@/lib/branch-view";
 import { branchScopeText, filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -115,6 +116,8 @@ function Reports() {
       }),
     [agingUnavailable, customers, pending, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
   );
+  // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
+  const profitUnlocked = featureUnlocked("advancedReports");
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: targets } = useSuspenseQuery(targetsQuery());
   // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
@@ -287,7 +290,19 @@ function Reports() {
           {t("تقرير الأرباح لكل صنف ولكل عميل")}
         </Link>
       )}
-      {!isPurchaseReport && (
+      {!isPurchaseReport && !profitUnlocked && (
+        <Link to="/profits" className="mt-2 flex items-center gap-3 rounded-xl border border-primary/40 bg-primary-soft p-3 text-start shadow-card">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Lock className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">{t("المنتج الأكثر ربحاً والفاتورة الأكثر ربحاً")}</span>
+            <span className="block text-xs text-muted-foreground">{t("جزء من النسخة المدفوعة — باقي التقارير شغال في المجاني.")}</span>
+          </span>
+          <ChevronLeft className="size-4 shrink-0 text-primary" />
+        </Link>
+      )}
+      {!isPurchaseReport && profitUnlocked && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
         {unknownItems > 0 ? (
           <UnknownProfitCard label={t("المنتج الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
