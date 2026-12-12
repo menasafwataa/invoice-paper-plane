@@ -53,3 +53,37 @@ describe("الاسترجاع بيغطي كل اللي النسخة بتحمله"
     }
   });
 });
+
+/**
+ * عقد الدالة مع الشاشة: خانات الرجوع. القاعدة كانت أحدث من الريبو مرة، ونسخة الريبو كانت بترجع
+ * ٥ خانات وتضيّع errors و error_reasons و details — يعني «تم» بلا تفاصيل ولا أخطاء. الاختبار ده
+ * بيثبّت العقد كامل، فأي نسخة جاية تنقص خانة تفشل هنا قبل ما توصل القاعدة.
+ */
+const V2_SQL = readFileSync(resolve(root, "supabase/migrations/20261212140000_restore_extra_v2.sql"), "utf8");
+
+describe("restore_extra_v2 بترجع نفس الخانات اللي الشاشة بتقراها", () => {
+  const KEYS = ["applied", "errors", "error_reasons", "details", "already_there", "lost", "reasons", "applied_total"];
+
+  it("الثمانية كلهم في الرجوع", () => {
+    const at = V2_SQL.lastIndexOf("return jsonb_build_object(");
+    expect(at).toBeGreaterThan(-1);
+    const block = V2_SQL.slice(at, V2_SQL.indexOf(");", at));
+    for (const key of KEYS) expect(block, `خانة ${key} ناقصة`).toContain(`'${key}',`);
+  });
+
+  it("كل حالة فشل بتتسجل في details و errors و error_reasons، مش في lost لوحده", () => {
+    const count = (pat: RegExp) => (V2_SQL.match(pat) ?? []).length;
+    const lost = count(/lost := lost \|\|/g);
+    const details = count(/details := details \|\|/g);
+    const errors = count(/errors := errors \|\|/g);
+    const errorReasons = count(/error_reasons := error_reasons \|\|/g);
+    expect(details).toBeGreaterThanOrEqual(lost);
+    expect(errors).toBe(errorReasons);
+    expect(errors).toBeGreaterThan(0);
+  });
+
+  it("الفروع وإعدادات المحل بيترجعوا فيها", () => {
+    expect(V2_SQL).toContain("insert into public.branches");
+    expect(V2_SQL).toContain("insert into public.company_settings");
+  });
+});
