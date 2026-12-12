@@ -87,3 +87,21 @@ describe("restore_extra_v2 بترجع نفس الخانات اللي الشاش�
     expect(V2_SQL).toContain("insert into public.company_settings");
   });
 });
+
+/**
+ * الفاصلة المنقوطة بعد $function$ مش تفصيلة: من غيرها الملف كله ملفش (syntax error at or near
+ * "revoke")، والـSQL agent اضطر يضيفها بإيده على القاعدة. الحاجة اللي اتشغّلت مش اللي في الريبو.
+ */
+describe("الملف ينفع يتنفّذ زي ما هو", () => {
+  it("قفل جسم الدالة بفاصلة منقوطة", () => {
+    expect(V2_SQL).toContain("$function$;");
+  });
+
+  it("جسم الدالة اتفتح مرة واتقفل مرة، والقفل بفاصلة", () => {
+    expect(V2_SQL.match(/\$function\$/g)?.length).toBe(2);
+    expect(V2_SQL.match(/^\$function\$;\s*$/gm)?.length).toBe(1);
+    // الجملتين اللي بعد الدالة مقفولين كمان
+    expect(V2_SQL).toMatch(/^revoke all on function .*;$/m);
+    expect(V2_SQL).toMatch(/^grant execute on function .*;$/m);
+  });
+});
