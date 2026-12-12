@@ -553,7 +553,12 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={formatMoney(bal.previous)} />
         <Line label={t("قيمة الفاتورة:")} value={formatMoney(invoice.total)} />
         <Line label={t("المدفوع:")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
-        <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass="text-destructive" />
+        <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
+        {Number(bal.overpaid) > 0 && (
+          // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر
+          // في «الرصيد الحالي» تحت. السطر ده بيقولها بالاسم بدل رقم أحمر بالسالب.
+          <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={formatMoney(Number(bal.overpaid))} valueClass="text-success" />
+        )}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
           <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings?.currency ?? ""}</span>

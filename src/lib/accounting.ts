@@ -837,8 +837,14 @@ export interface InvoiceBalance {
   previous: number;
   /** Change this invoice makes to the party's balance (returns are negative). */
   effect: number;
-  /** Unpaid part of this invoice alone (0 for returns). */
+  /** Unpaid part of this invoice alone (0 for returns). Never negative. */
   remaining: number;
+  /**
+   * Money paid past this invoice. It is not a debt and it is not a negative «remaining»: it settles
+   * the party's old balance, which is already inside `current`. مثال مينا: عليه ١٠٠٠٠، فاتورة ٥٠٠٠،
+   * دفع ٧٠٠٠ → الباقي من الفاتورة ٠، والزيادة ٢٠٠٠ بتتخصم من القديم، والحساب الحالي ٨٠٠٠.
+   */
+  overpaid?: number;
   current: number;
   /** Set when the figures come from the copy on the device: when that copy was saved («HH:MM»). */
   asOf?: string;
@@ -875,13 +881,18 @@ export function invoiceBalance(
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const total = Number(invoice.total) || 0;
   const paid = Number(invoice.paid_amount) || 0;
-  const remaining = isReturn ? 0 : total - paid;
+  // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
+  // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
+  const net = isReturn ? 0 : total - paid;
+  const remaining = Math.max(net, 0);
+  const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
   // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
   // party's real balance by exactly the cash that went back.
-  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : remaining;
-  if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : net;
+  const extra = overpaid > 0 ? { overpaid } : {};
+  if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
@@ -910,7 +921,7 @@ export function invoiceBalance(
     for (const m of moves) if (m.at < at) previous += m.delta;
   }
   previous = round2(previous);
-  return { previous, effect, remaining, current: round2(previous + effect) };
+  return { previous, effect, remaining, ...extra, current: round2(previous + effect) };
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
