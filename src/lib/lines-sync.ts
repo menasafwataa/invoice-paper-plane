@@ -1,0 +1,126 @@
+import { supabase } from "@/integrations/supabase/client";
+import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { currentUserId } from "./session";
+
+/**
+ * Every invoice line, downloaded in small pages that are saved as they arrive.
+ *
+ * The first version asked for the whole list in one query. On a phone link that is one request per
+ * thousand rows with nothing written until the last one lands: a page that failed started the whole
+ * list again, and the screen showed a spinner with no number for hours. This keeps what it has,
+ * says how far it got, and carries on from the last saved row next time.
+ */
+
+/** Rows per request. Small enough that a page is seconds even on a weak link. */
+const PAGE = 500;
+/** One page may not hang: it fails and is retried. */
+const PAGE_TIMEOUT_MS = 20_000;
+const PAGE_RETRIES = 3;
+/** How many pages between two writes to the device. A kill loses at most this much. */
+const SAVE_EVERY_PAGES = 4;
+
+export interface LinesProgress {
+  /** Lines in hand. */
+  rows: number;
+  /** Invoices that have at least one line in hand. */
+  invoices: number;
+  /** How many lines the server says it has (0 when it did not say). */
+  total: number;
+  done: boolean;
+}
+
+type LineRow = { id: string; invoice_id?: string | null };
+
+const rowsOf = async (): Promise<LineRow[]> => {
+  const saved = await readOfflineEntry<LineRow[]>("invoice_items").catch(() => undefined);
+  return Array.isArray(saved) ? saved : [];
+};
+
+const countInvoices = (rows: LineRow[]): number => {
+  const ids = new Set<string>();
+  for (const r of rows) if (r.invoice_id) ids.add(String(r.invoice_id));
+  return ids.size;
+};
+
+const save = async (rows: LineRow[]): Promise<void> => {
+  const uid = await currentUserId();
+  if (!uid) return;
+  await writeOfflineEntry(uid, "invoice_items", { data: rows, savedAt: Date.now() } as never);
+};
+
+/** One page, with a deadline and a retry. A page that still fails ends this run, keeping what landed. */
+async function fetchPage(afterId: string | null): Promise<LineRow[]> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= PAGE_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PAGE_TIMEOUT_MS);
+    try {
+      let query = supabase
+        .from("invoice_items" as never)
+        .select("id, invoice_id, product_id, product_name, qty, price, discount, total, cost")
+        .order("id", { ascending: true })
+        .limit(PAGE);
+      if (afterId) query = query.gt("id", afterId);
+      const { data, error } = await (query as unknown as { abortSignal: (s: AbortSignal) => Promise<{ data: unknown; error: { message: string } | null }> }).abortSignal(
+        controller.signal,
+      );
+      if (error) throw new Error(error.message);
+      return (data ?? []) as LineRow[];
+    } catch (e) {
+      lastError = e;
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("page failed");
+}
+
+async function serverCount(): Promise<number> {
+  const { count, error } = await supabase
+    .from("invoice_items" as never)
+    .select("id", { count: "exact", head: true });
+  if (error) return 0;
+  return count ?? 0;
+}
+
+/**
+ * Carries on from what the device already holds. `fromScratch` throws that away and starts again,
+ * which is only for a device whose copy is known to be wrong.
+ */
+export async function syncInvoiceLines(opts: {
+  onProgress?: (p: LinesProgress) => void;
+  shouldStop?: () => boolean;
+  fromScratch?: boolean;
+} = {}): Promise<{ rows: number; invoices: number; stopped: boolean }> {
+  const rows = opts.fromScratch ? [] : await rowsOf();
+  let cursor = rows.length ? String(rows[rows.length - 1]?.id ?? "") || null : null;
+  const total = await serverCount();
+  let pages = 0;
+  let stopped = false;
+  opts.onProgress?.({ rows: rows.length, invoices: countInvoices(rows), total, done: false });
+  for (;;) {
+    if (opts.shouldStop?.()) {
+      stopped = true;
+      break;
+    }
+    const page = await fetchPage(cursor);
+    if (page.length === 0) break;
+    rows.push(...page);
+    cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
+    pages += 1;
+    if (pages % SAVE_EVERY_PAGES === 0) await save(rows);
+    opts.onProgress?.({ rows: rows.length, invoices: countInvoices(rows), total, done: false });
+    if (page.length < PAGE) break;
+  }
+  await save(rows);
+  const result = { rows: rows.length, invoices: countInvoices(rows), stopped };
+  opts.onProgress?.({ ...result, total, done: true });
+  return result;
+}
+
+/** What the device holds right now, without touching the network. */
+export async function linesOnDevice(): Promise<{ rows: number; invoices: number }> {
+  const rows = await rowsOf();
+  return { rows: rows.length, invoices: countInvoices(rows) };
+}
