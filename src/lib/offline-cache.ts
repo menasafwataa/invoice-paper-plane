@@ -1014,6 +1014,16 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
         // A screen that only re-read what the device already had writes nothing. Rewriting the
         // whole copy after every visit is what made moving between screens heavy.
         if (previous && previous.data === data && previous.savedAt === savedAt) continue;
+        // An empty answer never replaces a list the device already has. A link that drops mid-read
+        // answers "nothing", and writing that over ten thousand saved lines is how the screen came
+        // to say «٠ من ١٠٦٦٧» while the download was still running.
+        if (
+          Array.isArray(data) &&
+          data.length === 0 &&
+          Array.isArray(previous?.data) &&
+          (previous?.data as unknown[]).length > 0
+        )
+          continue;
         snap[name] = { data, savedAt, queryKey: k.map((part) => String(part)) };
         names.push(name);
         changed = true;

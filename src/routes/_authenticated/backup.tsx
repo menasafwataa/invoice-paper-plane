@@ -26,7 +26,7 @@ import {
   type RestoreLoss,
 } from "@/lib/backup";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
-import { invoiceItemsQuery } from "@/lib/data";
+import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
@@ -105,6 +105,10 @@ function BackupPage() {
   // How much of the paper the phone actually holds: invoices with lines out of all invoices. The
   // file says the same thing, but he must see it before he takes the copy, not after.
   const [lines, setLines] = useState<{ covered: number; total: number } | null>(null);
+  // Live progress of the line download: rows in hand, invoices covered, and the server's count.
+  const [lineProgress, setLineProgress] = useState<LinesProgress | null>(null);
+  const syncing = useRef(false);
+  const stopLines = useRef(false);
   const autoRan = useRef(false);
   const pickRef = useRef<HTMLInputElement>(null);
 
@@ -247,31 +251,54 @@ function BackupPage() {
   }, [driveKey, refresh]);
 
   const measureLines = useCallback(async () => {
-    const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
-    const items = (await readOfflineEntry<unknown[]>("invoice_items").catch(() => undefined)) ?? [];
-    const covered = new Set(
-      items.map((r) => String((r as { invoice_id?: unknown }).invoice_id ?? "")).filter(Boolean),
-    );
-    setLines({ covered: covered.size, total: invoices.length });
+    // Never leave the block unknown: a read that throws must not hide the button that fixes it.
+    let total = 0;
+    let covered = 0;
+    try {
+      const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
+      total = invoices.length;
+      covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+    } catch {
+      /* the numbers stay zero, and the screen still offers the download */
+    }
+    setLines({ covered, total });
   }, []);
 
   useEffect(() => {
     void measureLines();
   }, [measureLines]);
 
-  /** Downloads the lines the phone is short of, and says what happened. */
+  /**
+   * Downloads the lines in small pages, saving as it goes, and can be stopped and carried on.
+   * The old button asked for the whole list in one request: one failed page started it again from
+   * the beginning, and the screen spun for hours with no number on it.
+   */
   const refreshLines = useCallback(async () => {
-    setBusy("lines");
-    try {
-      await qc.fetchQuery({ ...invoiceItemsQuery(), staleTime: 0 });
-      await measureLines();
-      toast.success(t("بنود الفواتير نزلت"));
-    } catch {
-      toast.error(t("بنود الفواتير مانزلتش. اتأكد من النت وجرّب تاني — مفيش حاجة اتغيرت."));
-    } finally {
-      setBusy(null);
+    if (syncing.current) {
+      stopLines.current = true;
+      return;
     }
-  }, [qc, measureLines]);
+    syncing.current = true;
+    stopLines.current = false;
+    setBusy("lines");
+    setLineProgress({ rows: 0, invoices: 0, total: 0, done: false });
+    try {
+      const result = await syncInvoiceLines({
+        onProgress: (p: LinesProgress) => setLineProgress(p),
+        shouldStop: () => stopLines.current,
+      });
+      await measureLines();
+      if (result.stopped) toast.warning(t("التنزيل وقف. اللي نزل محفوظ، والزرار بيكمّل من عنده."));
+      else toast.success(t("بنود الفواتير نزلت: {n} صف", { n: String(result.rows) }));
+    } catch {
+      await measureLines();
+      toast.error(t("التنزيل وقف عند صفحة مارجعتش. اللي نزل محفوظ — دوس تاني وكمّل من عنده."));
+    } finally {
+      syncing.current = false;
+      setBusy(null);
+      setLineProgress(null);
+    }
+  }, [measureLines]);
 
   useEffect(() => {
     const isAuto = isPaid() && localStorage.getItem(autoKey) === "1";
@@ -459,16 +486,38 @@ function BackupPage() {
     <div>
       <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
 
-      {lines && lines.total > 0 && lines.covered < lines.total && (
+      {(lines === null || lines.total === 0 || lines.covered < lines.total) && (
         <div className="mb-2 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
           <p className="text-xs font-semibold text-foreground">
-            {t("الموبايل شايل بنود {covered} فاتورة من {total} — النسخة الاحتياطية هتطلع ناقصة لحد ما تكمّل", {
-              covered: String(lines.covered),
-              total: String(lines.total),
-            })}
+            {!lines || lines.total === 0
+              ? t("مش عارفين الموبايل شايل بنود كام فاتورة — نزّل البنود الأول")
+              : t("الموبايل شايل بنود {covered} فاتورة من {total} — النسخة الاحتياطية هتطلع ناقصة لحد ما تكمّل", {
+                  covered: String(lines.covered),
+                  total: String(lines.total),
+                })}
           </p>
-          <Button variant="outline" className="mt-2 w-full" onClick={() => void refreshLines()} disabled={busy !== null}>
-            {busy === "lines" ? <Loader2 className="animate-spin" /> : <RefreshCw />}  {t("نزّل بنود الفواتير الناقصة")}
+          {lineProgress && (
+            <div className="mt-2">
+              <p className="text-[11px] font-semibold">
+                {t("نزل {rows} صف من {total} — بنود {invoices} فاتورة", {
+                  rows: String(lineProgress.rows),
+                  total: lineProgress.total ? String(lineProgress.total) : "؟",
+                  invoices: String(lineProgress.invoices),
+                })}
+              </p>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{
+                    width: `${lineProgress.total ? Math.min(100, Math.round((lineProgress.rows / lineProgress.total) * 100)) : 8}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          <Button variant="outline" className="mt-2 w-full" onClick={() => void refreshLines()} disabled={busy !== null && busy !== "lines"}>
+            {busy === "lines" ? <Loader2 className="animate-spin" /> : <RefreshCw />}{" "}
+            {busy === "lines" ? t("إيقاف (اللي نزل محفوظ)") : t("نزّل بنود الفواتير الناقصة")}
           </Button>
         </div>
       )}
