@@ -231,13 +231,26 @@ export function statementRows(
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
-      // An invoice paid in full moves nothing, so it gets no line. An invoice paid MORE than its
-      // total does move something: it leaves the party in credit. Dropping that line made the
-      // statement end on a different figure than the same party's balance everywhere else, because
-      // the balance reads total - paid and the statement read only the positive half of it.
-      const net = round2(Number(inv.total) - Number(inv.paid_amount));
-      if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
-      else if (net < 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: -net, invoiceId: inv.id });
+      // الفاتورة سطر بقيمتها الكاملة، والمدفوع معاها سطر لوحده — مش سطر واحد بالصافي.
+      // مينا بيرجع للكشف يشوف اتحاسب على إيه واتحصّل منه إيه؛ السطر الصافي بيخفي الاتنين.
+      // الرصيد الجاري في آخر كل سطر، والختام زي ما هو: افتتاحي + (مدين − دائن).
+      const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
+      const total = round2(Number(inv.total) || 0);
+      if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
+      const paid = round2(Number(inv.paid_amount) || 0);
+      if (paid !== 0) {
+        const parts = inv.paid_parts?.length
+          ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
+          : {};
+        rows.push({
+          date: inv.created_at,
+          label: `${t("مدفوع مع الفاتورة")} ${invoiceNo(inv.number)}`.trim(),
+          debit: paid < 0 ? -paid : 0,
+          credit: paid > 0 ? paid : 0,
+          invoiceId: inv.id,
+          ...parts,
+        });
+      }
     }
   }
   // One voucher, one statement line. A collection split across methods is several payment rows

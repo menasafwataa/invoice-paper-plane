@@ -705,20 +705,28 @@ describe("a balance that is allowed to be shown", () => {
 });
 
 describe("a statement and the party's balance agree", () => {
-  it("keeps the credit an overpaid invoice left, instead of dropping the invoice", () => {
+  // مينا (١٢ ديسمبر): الكشف سطر لكل حركة — الفاتورة بقيمتها الكاملة، والدفع سطر لوحده —
+  // عشان يرجع يشوف اتحاسب على إيه واتحصّل منه إيه. السطر الصافي كان بيخفي الاتنين.
+  it("shows the invoice at its full value and the payment on its own line", () => {
     const over = inv({ id: "o1", invoice_type: "credit_sale", total: 500, paid_amount: 700 });
     const rows = statementRows("c1", 0, [over], [], "customer");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.debit).toBe(0);
-    expect(rows[0]!.credit).toBe(200);
-    expect(rows[rows.length - 1]!.balance).toBe(-200);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.debit).toBe(500);
+    expect(rows[0]!.credit).toBe(0);
+    expect(rows[0]!.balance).toBe(500);
+    expect(rows[1]!.debit).toBe(0);
+    expect(rows[1]!.credit).toBe(700);
+    expect(rows[1]!.balance).toBe(-200);
     // The same figure every other screen shows for this customer.
     expect(rows[rows.length - 1]!.balance).toBe(partyBalance("c1", 0, [over], [], "customer"));
   });
 
-  it("still gives an invoice paid in full no line", () => {
+  it("gives an invoice paid in full both lines, closing on zero", () => {
     const paid = inv({ id: "p1", invoice_type: "cash_sale", total: 800, paid_amount: 800 });
-    expect(statementRows("c1", 0, [paid], [], "customer")).toHaveLength(0);
+    const rows = statementRows("c1", 0, [paid], [], "customer");
+    expect(rows).toHaveLength(2);
+    expect([rows[0]!.debit, rows[0]!.credit, rows[0]!.balance]).toEqual([800, 0, 800]);
+    expect([rows[1]!.debit, rows[1]!.credit, rows[1]!.balance]).toEqual([0, 800, 0]);
   });
 
   it("ends on the same figure as the balance when invoices, a return and receipts are mixed", () => {

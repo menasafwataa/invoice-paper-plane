@@ -1367,7 +1367,7 @@ function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
 }
 
 /** An invoice saved on the phone that has not reached the server yet: no number, but its lines are here. */
-function invoiceFromQueued(q: QueuedInvoice): Invoice {
+export function invoiceFromQueued(q: QueuedInvoice): Invoice {
   return {
     id: q.localId,
     number: null,
@@ -1386,6 +1386,10 @@ function invoiceFromQueued(q: QueuedInvoice): Invoice {
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
+    // المرتجع الكاش لازم يوصل للشاشة والورق من الطابور كمان: من غيرهم المرتجع اللي لسه ما اتبعتش
+    // بيتطبع كإشعار دائن (الإجمالي أقل بقيمة الكاش اللي رجع).
+    refund_kind: q.invoice.refund_kind ?? null,
+    refund_cash: q.invoice.refund_cash ?? null,
     warehouse_id: q.invoice.warehouse_id ?? null,
     created_at: new Date(q.createdAt).toISOString(),
     invoice_items: itemsWithTotals(q.items),
@@ -1425,6 +1429,8 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
     paid_amount: edit.invoice.paid_amount,
     notes: edit.invoice.notes,
     ref_invoice_id: edit.invoice.ref_invoice_id ?? null,
+    refund_kind: edit.invoice.refund_kind ?? null,
+    refund_cash: edit.invoice.refund_cash ?? null,
     warehouse_id: edit.invoice.warehouse_id ?? null,
     invoice_items: itemsWithTotals(edit.items),
   } as Invoice;
