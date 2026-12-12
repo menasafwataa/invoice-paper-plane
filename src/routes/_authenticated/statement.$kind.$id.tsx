@@ -132,7 +132,11 @@ function Statement() {
     [ownPayments.data, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
-  const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
+  // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
+  // بيتغيّر مع أول ما «الفواتير» تبقى ناقصة، وكشف الحساب يقع.
+  const invoicesNotLoaded = useNotLoaded("invoices");
+  const paymentsNotLoaded = useNotLoaded("payments");
+  const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   /**

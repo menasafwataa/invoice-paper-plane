@@ -95,7 +95,10 @@ function Reports() {
   // (آجل الفترة من غير رصيد افتتاحي ومن غير مرتجعات) كان بيطلع ٧٠٠ والشاشة بتقول ٩٠٠.
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: aging } = useSuspenseQuery(partyAgingQuery());
-  const agingUnavailable = aging.unavailable || useNotLoaded("party_aging");
+  // الهوك بيتنداه كل رندر، والشرط بعده. نداءه جوه `||` بيخلي عدد الهوكس يتغيّر بين رندر ورندر،
+  // وReact بيرمي «Rendered fewer hooks than expected» والشاشة تقع.
+  const agingNotLoaded = useNotLoaded("party_aging");
+  const agingUnavailable = aging.unavailable || agingNotLoaded;
   // طرف مالوش صف في إجابة السيرفر (اتضاف بعد آخر حساب): التحصيلات بتحسب كل حاجة على الجهاز في
   // الحالة دي، والكارت بيعمل زيها بالحرف — وإلا يقول رقم والشاشة اللي بيفتحها تقول غيره.
   const agingCoversAll = customers.every((p) => aging.rows.some((r) => r.party_type === "customer" && r.party_id === p.id));
