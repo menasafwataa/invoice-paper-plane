@@ -4,11 +4,11 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { expensesQuery, invoicesByIdsQuery, invoicesWithLinesSinceQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, partyAgingQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { supabase } from "@/integrations/supabase/client";
-import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
+import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
-import { buildReport, inRange, reportFromIso, type ReportRange,
+import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
   dayKey,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
@@ -90,6 +90,31 @@ function Reports() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: allPayments } = useSuspenseQuery(paymentsQuery());
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
+  // «آجل مستحق» على الكارت لازم يقول نفس رقم شاشة التحصيلات، والكارت بيفتح الشاشة دي. الرقم القديم
+  // (آجل الفترة من غير رصيد افتتاحي ومن غير مرتجعات) كان بيطلع ٧٠٠ والشاشة بتقول ٩٠٠.
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: aging } = useSuspenseQuery(partyAgingQuery());
+  const agingUnavailable = aging.unavailable || useNotLoaded("party_aging");
+  // طرف مالوش صف في إجابة السيرفر (اتضاف بعد آخر حساب): التحصيلات بتحسب كل حاجة على الجهاز في
+  // الحالة دي، والكارت بيعمل زيها بالحرف — وإلا يقول رقم والشاشة اللي بيفتحها تقول غيره.
+  const agingCoversAll = customers.every((p) => aging.rows.some((r) => r.party_type === "customer" && r.party_id === p.id));
+  const owedOnDevicePath = agingUnavailable || !agingCoversAll;
+  // القوائم الكاملة بتتقرا بس في الحالة دي — نفس اللي شاشة التحصيلات بتعمله.
+  const owedInvoices = useQuery({ ...invoicesQuery(), enabled: owedOnDevicePath });
+  const owedPayments = useQuery({ ...paymentsQuery(), enabled: owedOnDevicePath });
+  const pendingPayments = usePendingPayments();
+  const owedNow = useMemo(
+    () =>
+      owedTotal({
+        parties: customers,
+        rows: aging.rows,
+        invoices: [...pending, ...(owedInvoices.data ?? [])],
+        payments: [...pendingPayments, ...(owedPayments.data ?? [])],
+        partyType: "customer",
+        serverAvailable: !agingUnavailable,
+      }),
+    [agingUnavailable, customers, pending, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
+  );
   const { data: team } = useSuspenseQuery(teamQuery());
   const { data: targets } = useSuspenseQuery(targetsQuery());
   // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
@@ -231,7 +256,7 @@ function Reports() {
     // what is still owed, and what actually came in. Each card says which of those it is.
     { label: t("البيع النقدي"), value: r.cashSales, icon: Banknote, cls: "text-success", link: inv("cash_sale"), hint: t("فواتير البيع النقدي") },
     { label: t("إجمالي الآجل"), value: r.creditSales, icon: FileText, cls: "text-info", link: inv("credit_sale"), hint: t("اللي اتباع آجل — مش اللي اتحصّل") },
-    { label: t("آجل مستحق"), value: r.creditOut, icon: Hourglass, cls: "text-warning", link: { to: "/collections" }, hint: t("اللي لسه على العميل") },
+    { label: t("آجل مستحق"), value: owedNow, icon: Hourglass, cls: "text-warning", link: { to: "/collections" }, hint: t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات") },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
     { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },

@@ -1004,3 +1004,62 @@ export function agingBuckets(
   out.owed = round2(out.owed);
   return out;
 }
+
+/**
+ * اللي لسه على طرف، مجموع من نفس صفوف أعمار الديون اللي شاشة التحصيلات بتعرضها.
+ *
+ * كارت «آجل مستحق» في التقارير كان بياخد `creditOut` من buildReport: الجزء اللي ماتدفعش من فواتير
+ * الآجل اللي اتباعت في الفترة المختارة، من غير رصيد افتتاحي ومن غير مرتجعات. والكارت مكتوب تحته
+ * «اللي لسه على العميل» وبيفتح شاشة التحصيلات اللي بتقول رقم تاني — رقمين لنفس السؤال في نفس اليوم.
+ * جمع واحد، في مكان واحد، الشاشتين بتستخدموه.
+ */
+export function owedFromAgingRows(
+  rows: ReadonlyArray<{ party_type: string; owed: number | string | null }>,
+  partyType: PartyType,
+): number {
+  let total = 0;
+  for (const row of rows) {
+    if (row.party_type !== partyType) continue;
+    total += Math.max(Number(row.owed) || 0, 0);
+  }
+  return round2(total);
+}
+
+/**
+ * نفس الرقم على الجهاز، لحساب داتابيزه لسه ماشغّلتش party_aging: دورة أعمار لكل طرف ونجمعهم،
+ * والرصيد الافتتاحي بيتحسب أقدم دين — نفس القاعدة اللي شاشة التحصيلات بترجع لها.
+ */
+export function owedOnDevice(
+  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+): number {
+  let total = 0;
+  for (const p of parties) {
+    total += Math.max(agingBuckets(p.id, p.opening_balance ?? 0, invoices, payments, partyType).owed, 0);
+  }
+  return round2(total);
+}
+
+/**
+ * الرقم اللي بيتعرض كـ«آجل مستحق»، من نفس المصدر اللي شاشة التحصيلات بتستخدمه — بكل فروعه:
+ *  - الدالة موجودة وبترجّع صف لكل طرف: مجموع صفوفها.
+ *  - الدالة مش موجودة، أو فيه طرف مالوش صف فيها (اتضاف بعد آخر حساب): الحساب على الجهاز لكل
+ *    الأطراف، زي ما شاشة التحصيلات بتعمل بالحرف. من غير الفرع ده كان كارت التقارير يقول صفر
+ *    والشاشة اللي بيفتحها تقول الرقم الحقيقي.
+ */
+export function owedTotal(input: {
+  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>;
+  rows: ReadonlyArray<{ party_type: string; party_id: string; owed: number | string | null }>;
+  invoices: Invoice[];
+  payments: Payment[];
+  partyType: PartyType;
+  serverAvailable: boolean;
+}): number {
+  const { parties, rows, invoices, payments, partyType, serverAvailable } = input;
+  const covered = new Set(rows.filter((r) => r.party_type === partyType).map((r) => r.party_id));
+  const complete = serverAvailable && parties.every((p) => covered.has(p.id));
+  if (complete) return owedFromAgingRows(rows, partyType);
+  return owedOnDevice(parties, invoices, payments, partyType);
+}
