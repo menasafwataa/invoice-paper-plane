@@ -854,6 +854,17 @@ export interface InvoiceBalance {
  * customer with two sales that day then saw a «الحساب السابق» that left the first one out, and the
  * paper disagreed with the statement for the same account.
  */
+/**
+ * أثر المرتجع على حساب الطرف: البضاعة رجعت (بينقص اللي عليه بقيمة المرتجع)، والفلوس اللي رجعت معاها
+ * كاش بتلغي الجزء ده من الأثر — لأن اللي أخد فلوسه مابقاش عليه حاجة منها. نفس القاعدة اللي الشاشة
+ * بتحسبها، في مكان واحد، عشان الورقة والشاشة مايقدروش يختلفوا.
+ */
+export function returnAccountEffect(inv: { total?: number | null; refund_cash?: number | null }): number {
+  const total = Number(inv.total) || 0;
+  const cash = Math.max(Number(inv.refund_cash) || 0, 0);
+  return round2(-total + cash);
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -869,8 +880,7 @@ export function invoiceBalance(
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
   // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
   // party's real balance by exactly the cash that went back.
-  const refundedCash = isReturn ? Math.max(Number((invoice as unknown as { refund_cash?: number | null }).refund_cash) || 0, 0) : 0;
-  const effect = isReturn ? -total + refundedCash : remaining;
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : remaining;
   if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";

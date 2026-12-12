@@ -2,7 +2,7 @@ import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } fro
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
-import type { InvoiceBalance, StatementRow } from "./accounting";
+import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
 
 /** A document can ask for a specific paper (the invoice PDF is always A4); otherwise the device setting applies. */
@@ -446,7 +446,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
   const previous = bal?.previous ?? 0;
-  const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
+  // المرتجع الكاش: الورقة بتحسب نفس اللي الشاشة بتحسبه. قبل كده كانت بتطرح إجمالي المرتجع كله،
+  // فسطر «الاجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
+  const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
   const day = new Date(invoice.created_at);
   const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
   // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
