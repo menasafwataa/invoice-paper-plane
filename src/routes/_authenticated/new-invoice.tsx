@@ -73,7 +73,6 @@ import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
-  balancesTrusted,
   dayKey,
   displayedBalance,
   type InvoiceBalance,
@@ -705,9 +704,8 @@ function NewInvoice() {
   // The item list answered from the copy on the device instead of the server: the prices on this
   // invoice may be yesterday's. He is told before he types, not after the customer sees it.
   const priceCopyAt = useServedSavedAt("products");
-  const balancesMissing =
-    useNotLoaded("party_balances") ||
-    !balancesTrusted(balMap, partyType === "customer" ? "customers" : "suppliers");
+  // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
+  const balancesMissing = useNotLoaded("party_balances");
   const balance = selected
     ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;

@@ -44,7 +44,7 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { balancesTrusted, displayedBalance } from "@/lib/accounting";
+import { displayedBalance } from "@/lib/accounting";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
@@ -253,12 +253,9 @@ function Home() {
   const balMap = usePartyBalanceMap();
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
   const summaryMissing = useNotLoaded("home_summary");
-  // «—» when the balance figure and the party list behind the tiles are not both the server's:
-  // a tile that adds one to the other is the mixing this whole change removes.
-  const balancesMissing =
-    useNotLoaded("party_balances") ||
-    !balancesTrusted(balMap, "customers") ||
-    !balancesTrusted(balMap, "suppliers");
+  // الأرقام دي محسوبة من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + الطابور)، فبتظهر أوفلاين
+  // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
+  const balancesMissing = useNotLoaded("party_balances");
   const recentMissing = useNotLoaded("invoices_recent");
 
   const me = team?.me ?? null;
