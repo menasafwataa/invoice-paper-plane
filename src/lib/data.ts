@@ -1626,6 +1626,9 @@ export interface NewInvoice {
   paid_parts?: PaidPart[] | null;
   notes: string | null;
   ref_invoice_id?: string | null;
+  /** For a return: how the money went back, and how much cash actually left. */
+  refund_kind?: string | null;
+  refund_cash?: number | null;
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
   warehouse_id?: string | null;
   /**

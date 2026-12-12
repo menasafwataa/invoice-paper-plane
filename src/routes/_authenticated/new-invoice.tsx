@@ -1951,7 +1951,12 @@ function NewInvoice() {
         // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
         // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
         ...(isReturnType && source
-          ? { refund_kind: refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash }).kind }
+          ? (() => {
+              const plan = refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash });
+              // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
+              // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
+              return { refund_kind: plan.kind, refund_cash: plan.cashAmount };
+            })()
           : {}),
         warehouse_id: warehouseId || null,
         // The day on the screen is the day on the invoice. An edit sends it only when it changed,
