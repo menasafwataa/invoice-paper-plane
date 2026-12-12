@@ -77,3 +77,31 @@ describe("mergeAddedLine", () => {
     expect(items[0]!.qty).toBe(1);
   });
 });
+
+// مرتجع: «اضف» على صنف موجود بيضيف على سطره، بس ما يعدّيش الكمية اللي اتباعت أصلًا.
+describe("mergeAddedLine على مرتجع", () => {
+  it("لا يعدّي الكمية المرتجعة عن أصل الفاتورة", () => {
+    const out = mergeAddedLine<Row>([row({ qty: 5, price: 200, total: 1000 })], row({ qty: 1 }), 5);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.qty).toBe(5);
+    expect(out[0]!.total).toBe(1000);
+  });
+
+  it("يسمح بالزيادة لحد السقف بالظبط", () => {
+    const out = mergeAddedLine<Row>([row({ qty: 2, price: 200, total: 400 })], row({ qty: 3 }), 5);
+    expect(out[0]!.qty).toBe(5);
+    expect(out[0]!.total).toBe(1000);
+  });
+
+  it("بيسقّف السطر الجديد كمان لو الصنف مش موجود", () => {
+    const out = mergeAddedLine<Row>([], row({ qty: 9, price: 200, total: 1800 }), 4);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.qty).toBe(4);
+    expect(out[0]!.total).toBe(800);
+  });
+
+  it("من غير سقف بيفضل زي الأول (فاتورة عادية)", () => {
+    const out = mergeAddedLine<Row>([row({ qty: 5 })], row({ qty: 1 }));
+    expect(out[0]!.qty).toBe(6);
+  });
+});

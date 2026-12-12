@@ -27,11 +27,27 @@ function sameLine<T extends Row>(items: T[], line: Row): T | undefined {
 /**
  * The draft with this line in it. A product already on the invoice takes the extra quantity at the
  * price that line already carries; a new one arrives as its own row.
+ *
+ * `cap` is the most this line may carry, in the line's own unit. On a return it is what is still
+ * returnable of the original sale, so tapping «اضف» twice for the same item cannot hand back more
+ * than the customer bought — the line stops at the cap instead of doubling the return.
  */
-export function mergeAddedLine<T extends Row>(items: T[], line: T): T[] {
+export function mergeAddedLine<T extends Row>(items: T[], line: T, cap?: number): T[] {
   const same = sameLine(items, line);
-  if (!same) return [...items, line];
-  const qty = round2(Number(same.qty) + Number(line.qty));
+  if (!same) {
+    if (cap === undefined) return [...items, line];
+    const capped = round2(Math.min(Number(line.qty), cap));
+    if (capped === Number(line.qty)) return [...items, line];
+    return [
+      {
+        ...line,
+        qty: capped,
+        total: lineTotal(capped, Number(line.price), Number(line.discount) || 0),
+      },
+    ];
+  }
+  const wanted = round2(Number(same.qty) + Number(line.qty));
+  const qty = cap === undefined ? wanted : round2(Math.min(wanted, cap));
   return items.map((it) =>
     it === same ? { ...it, qty, total: lineTotal(qty, Number(it.price), Number(it.discount) || 0) } : it,
   );

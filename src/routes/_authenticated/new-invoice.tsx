@@ -1235,8 +1235,8 @@ function NewInvoice() {
    * item he typed is now the whole line — quantity 1 at the price the item opens on — and the
    * quantity and price are corrected in the row itself if they need to be.
    */
-  const pushLine = (line: InvoiceItem) => {
-    setItems((cur) => mergeAddedLine(cur, line));
+  const pushLine = (line: InvoiceItem, cap?: number) => {
+    setItems((cur) => mergeAddedLine(cur, line, cap));
     setProductSearch("");
     setPick(null);
     setPickQty("");
@@ -1256,6 +1256,18 @@ function NewInvoice() {
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     if (pickPrice.trim() !== "")
       chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
+    // On a return, «اضف» lands on the line that is already there and stops at what is still
+    // returnable of the original sale — otherwise tapping it again hands back more than was sold.
+    let cap: number | undefined;
+    if (source && known) {
+      const left = returnable.get(known.id);
+      if (left !== undefined) {
+        const same = items.find((it) => it.product_id === known.id);
+        cap = round2(left / (Number(same?.unit_factor) || 1));
+        if ((Number(same?.qty) || 0) + qty > cap + 0.004)
+          toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(cap) }));
+      }
+    }
     pushLine(
       known
         ? {
@@ -1275,6 +1287,7 @@ function NewInvoice() {
             price,
             total: lineTotal(qty, price),
           },
+      cap,
     );
   };
 
