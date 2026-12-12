@@ -696,9 +696,20 @@ export function mergeDuplicateNames(
         return typeof v === "string" && remap.has(v) ? { ...(row as object), [col]: remap.get(v) } : row;
       });
     };
+    // كل جدول بيشاور على طرف أو صنف لازم يتبدّل معاه. اللي كان ناقص هنا (شيكات، عروض سعر،
+    // طلبات، نواقص، مخزون، عروض) كان بيسيب الصف مشاور على id اتشال — والشيك عنده مفتاح أجنبي،
+    // فالصف بيرفض والحفظ بيرمي **كل** الشيكات مرة واحدة، مش الصف الغلط بس.
     point("invoices", "party_id");
     point("payments", "party_id");
     point("customer_visits", "customer_id");
+    point("cheques", "customer_id");
+    point("quotations", "party_id");
+    point("orders", "customer_id");
+    point("wanted_items", "customer_id");
+    point("wanted_items", "product_id");
+    point("promotions", "product_id");
+    point("stock_transfers", "product_id");
+    point("product_stock", "product_id");
     point("invoice_items", "product_id");
     point("price_list_prices", "product_id");
     point("product_stock", "product_id");
