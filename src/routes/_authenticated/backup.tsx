@@ -231,7 +231,26 @@ function BackupPage() {
       const needDrive =
         DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
       if (!needLocal && !needDrive) return;
-      const { file, complete } = await backupFile();
+      // The daily copy comes off the phone: he is on the street with no signal most of the day, and
+      // an automatic copy that only exists when the net happens to be there is no copy at all.
+      let file: File;
+      let complete: boolean;
+      const device = await deviceBackupFile();
+      if (device.complete) {
+        file = device.file;
+        complete = true;
+      } else {
+        // The phone has not downloaded everything yet. With a signal, the server copy is the whole
+        // paper and it is the one worth keeping; with none, the short device copy is skipped below.
+        try {
+          const full = await backupFile();
+          file = full.file;
+          complete = full.complete;
+        } catch {
+          file = device.file;
+          complete = false;
+        }
+      }
       // A short copy never goes into the list the customer restores from, and never pushes a complete
       // one out; the quiet daily job has no way to explain itself, so it simply does nothing.
       if (!complete) return;
@@ -601,7 +620,7 @@ function BackupPage() {
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
-              <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — محتاجة نت")}</p>
+              <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
             </div>
             <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
           </div>
@@ -618,7 +637,7 @@ function BackupPage() {
               <Lock className="size-4 shrink-0 text-muted-foreground" />
               {t("نسخة تلقائية على الجهاز")}
             </p>
-            <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — محتاجة نت")}</p>
+            <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
               {t("بتفتح بالتفعيل — اضغط هنا")}
               <ChevronLeft className="size-3.5" />
