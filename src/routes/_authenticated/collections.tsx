@@ -66,7 +66,7 @@ function CollectionsLoaded() {
   // لسه مفيش إجابة من السيرفر ولا نسخة محفوظة: ما نعرضش قايمة فاضية كأنها الحقيقة.
   const agingMissing = useNotLoaded("party_aging");
   // الدالة لسه ما اتعملتش على القاعدة (الملف ما اتشغّلش): نرجع للحساب على الجهاز زي الأول.
-  const localAging = agingRead.data.unavailable || agingMissing;
+  const serverAging = agingRead.data.unavailable || agingMissing;
   const agingMap = useMemo(() => {
     const map = new Map<string, Aging>();
     for (const r of agingRead.data.rows) {
@@ -84,7 +84,14 @@ function CollectionsLoaded() {
   }, [agingRead.data]);
   // الأرصدة من السيرفر كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
   const balMap = usePartyBalanceMap();
-  // القوائم دي بتتقرا بس لو الدالة مش موجودة (أو مش متحمّلة) — غير كده مفيش داعي لتنزيلها.
+  // طرف مش موجود في إجابة السيرفر (اتضاف بعد آخر حساب، أو الدالة ما وصلتوش): حسابه على الجهاز
+  // محتاج فواتيره وسنداته. من غير ده كان بيتحسب بالرصيد الافتتاحي لوحده ويعرض رقم ناقص من غير
+  // ما يقول إنه ناقص — رقم فلوس بيغيب عن الشاشة.
+  const agingMissingForParty = (kind === "customers" ? customers : suppliers).some(
+    (p) => !agingMap.has(`${kind === "customers" ? "customer" : "supplier"}:${p.id}`),
+  );
+  // القوائم دي بتتقرا بس لو الدالة مش موجودة (أو مش متحمّلة) أو فيه طرف ناقص — غير كده مفيش داعي لتنزيلها.
+  const localAging = serverAging || agingMissingForParty;
   const invoicesRead = useQuery({ ...invoicesQuery(), enabled: localAging });
   const paymentsRead = useQuery({ ...paymentsQuery(), enabled: localAging });
   const pendingInvoices = usePendingInvoices();

@@ -95,6 +95,8 @@ import {
   type PayKind,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
+import { saveActionFor } from "@/lib/invoice-save-button";
+import { refundPlan } from "@/lib/return-refund";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
   formatDate,
@@ -1235,8 +1237,8 @@ function NewInvoice() {
    * item he typed is now the whole line — quantity 1 at the price the item opens on — and the
    * quantity and price are corrected in the row itself if they need to be.
    */
-  const pushLine = (line: InvoiceItem) => {
-    setItems((cur) => mergeAddedLine(cur, line));
+  const pushLine = (line: InvoiceItem, cap?: number) => {
+    setItems((cur) => mergeAddedLine(cur, line, cap));
     setProductSearch("");
     setPick(null);
     setPickQty("");
@@ -1256,6 +1258,18 @@ function NewInvoice() {
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
     if (pickPrice.trim() !== "")
       chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
+    // On a return, «اضف» lands on the line that is already there and stops at what is still
+    // returnable of the original sale — otherwise tapping it again hands back more than was sold.
+    let cap: number | undefined;
+    if (source && known) {
+      const left = returnable.get(known.id);
+      if (left !== undefined) {
+        const same = items.find((it) => it.product_id === known.id);
+        cap = round2(left / (Number(same?.unit_factor) || 1));
+        if ((Number(same?.qty) || 0) + qty > cap + 0.004)
+          toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(cap) }));
+      }
+    }
     pushLine(
       known
         ? {
@@ -1275,6 +1289,7 @@ function NewInvoice() {
             price,
             total: lineTotal(qty, price),
           },
+      cap,
     );
   };
 
@@ -1933,6 +1948,11 @@ function NewInvoice() {
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
+        // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
+        // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
+        ...(isReturnType && source
+          ? { refund_kind: refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash }).kind }
+          : {}),
         warehouse_id: warehouseId || null,
         // The day on the screen is the day on the invoice. An edit sends it only when it changed,
         // so a save that does not touch the date leaves the original timestamp alone.
@@ -2246,6 +2266,11 @@ function NewInvoice() {
       : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
+  // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
+  const [refundCash, setRefundCash] = useState(false);
+  // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
+  // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
+  const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
   const collectible = collectibleOnEdit(editing ?? null);
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
@@ -2914,6 +2939,34 @@ function NewInvoice() {
                     <Wallet className="size-5" /> {t("دفع")}
                   </Button>
                 )}
+              </div>
+            ) : saveAction === "return" ? (
+              // سؤال واحد: الكاش رجع للعميل ولا إشعار دائن على حسابه؟ الخزنة بتتحرك في الأول بس.
+              <div className="flex flex-1 flex-col gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[hsl(var(--primary))]"
+                    checked={refundCash}
+                    onChange={(e) => setRefundCash(e.target.checked)}
+                  />
+                  {t("رجّعت الكاش للعميل — الخزنة تنقص")}
+                </label>
+                <div className="flex gap-2">
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                    {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
+                  </Button>
+                  {canPay && (
+                    <Button
+                      variant="outline"
+                      className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                      onClick={() => setPayOpen(true)}
+                      disabled={saving}
+                    >
+                      <Wallet className="size-5" /> {t("دفع")}
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : canPay ? (
               <Button
