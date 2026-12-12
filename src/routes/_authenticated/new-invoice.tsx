@@ -96,6 +96,7 @@ import {
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { saveActionFor } from "@/lib/invoice-save-button";
+import { refundPlan } from "@/lib/return-refund";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
   formatDate,
@@ -1947,6 +1948,11 @@ function NewInvoice() {
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
+        // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
+        // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
+        ...(isReturnType && source
+          ? { refund_kind: refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash }).kind }
+          : {}),
         warehouse_id: warehouseId || null,
         // The day on the screen is the day on the invoice. An edit sends it only when it changed,
         // so a save that does not touch the date leaves the original timestamp alone.
@@ -2260,6 +2266,8 @@ function NewInvoice() {
       : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
+  // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
+  const [refundCash, setRefundCash] = useState(false);
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
@@ -2933,21 +2941,32 @@ function NewInvoice() {
                 )}
               </div>
             ) : saveAction === "return" ? (
-              // المرتجع مالوش فلوس بتتحرك، فمش منطقي إنه يعدّي على حوار الدفع عشان يتسجل.
-              <div className="flex flex-1 gap-2">
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
-                  {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
-                </Button>
-                {canPay && (
-                  <Button
-                    variant="outline"
-                    className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
-                    onClick={() => setPayOpen(true)}
-                    disabled={saving}
-                  >
-                    <Wallet className="size-5" /> {t("دفع")}
+              // سؤال واحد: الكاش رجع للعميل ولا إشعار دائن على حسابه؟ الخزنة بتتحرك في الأول بس.
+              <div className="flex flex-1 flex-col gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[hsl(var(--primary))]"
+                    checked={refundCash}
+                    onChange={(e) => setRefundCash(e.target.checked)}
+                  />
+                  {t("رجّعت الكاش للعميل — الخزنة تنقص")}
+                </label>
+                <div className="flex gap-2">
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                    {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
                   </Button>
-                )}
+                  {canPay && (
+                    <Button
+                      variant="outline"
+                      className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                      onClick={() => setPayOpen(true)}
+                      disabled={saving}
+                    >
+                      <Wallet className="size-5" /> {t("دفع")}
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : canPay ? (
               <Button
