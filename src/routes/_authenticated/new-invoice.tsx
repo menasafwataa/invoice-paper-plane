@@ -95,6 +95,7 @@ import {
   type PayKind,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
+import { saveActionFor } from "@/lib/invoice-save-button";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
   formatDate,
@@ -2259,6 +2260,9 @@ function NewInvoice() {
       : 0;
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
+  // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
+  // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
+  const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
   const collectible = collectibleOnEdit(editing ?? null);
   const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
@@ -2916,6 +2920,23 @@ function NewInvoice() {
               <div className="flex flex-1 gap-2">
                 <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
+                </Button>
+                {canPay && (
+                  <Button
+                    variant="outline"
+                    className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                    onClick={() => setPayOpen(true)}
+                    disabled={saving}
+                  >
+                    <Wallet className="size-5" /> {t("دفع")}
+                  </Button>
+                )}
+              </div>
+            ) : saveAction === "return" ? (
+              // المرتجع مالوش فلوس بتتحرك، فمش منطقي إنه يعدّي على حوار الدفع عشان يتسجل.
+              <div className="flex flex-1 gap-2">
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                  {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
                 </Button>
                 {canPay && (
                   <Button
