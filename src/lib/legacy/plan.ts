@@ -181,6 +181,8 @@ export interface ImportPlan {
     vouchers: number;
     overpayPayments: number;
     salesTotal: number;
+    purchasesTotal: number;
+    paidWithInvoices: number;
     collectedTotal: number;
     paidOutTotal: number;
     dateFrom: string | null;
@@ -328,7 +330,13 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const payments: PlannedPaymentRow[] = [];
   let overpayPayments = 0;
   let cashCount = 0;
+  // البيع حاجة والشراء حاجة: فاتورة المورد كانت بتتجمّع مع المبيعات، فشاشة المراجعة كانت بتقول
+  // للمندوب إن مبيعاته أكبر باللي اشتراه.
   let salesTotal = 0;
+  let purchasesTotal = 0;
+  // الفلوس اللي دخلت مع الفواتير نفسها (المدفوع عليها)، مش السندات. الرقمين بيتعرضوا جنب بعض
+  // باسمين مختلفين، عشان محدش يقرا واحد على إنه التاني.
+  let paidWithInvoices = 0;
 
   const sorted = [...data.invoices].sort((a, b) => a.dateMs - b.dateMs || a.ref.localeCompare(b.ref));
   let seq = 0;
@@ -374,7 +382,12 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       created_at: createdAt,
     });
     if (inv.kind === "cash") cashCount++;
-    salesTotal = round2(salesTotal + net);
+    if (party?.kind === "supplier") {
+      purchasesTotal = round2(purchasesTotal + net);
+    } else {
+      salesTotal = round2(salesTotal + net);
+      paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
+    }
 
     for (const l of linesByInvoice.get(inv.ref) ?? []) {
       items.push({
@@ -502,6 +515,8 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       vouchers: payments.length - overpayPayments,
       overpayPayments,
       salesTotal,
+      purchasesTotal,
+      paidWithInvoices,
       collectedTotal,
       paidOutTotal,
       dateFrom: dates.length ? new Date(Math.min(...dates)).toISOString() : null,

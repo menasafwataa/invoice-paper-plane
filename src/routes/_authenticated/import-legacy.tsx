@@ -177,8 +177,10 @@ function ImportLegacyPage() {
               <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesMatched ? `${t("ومتطابق مع الموجود:")} ${plan.stats.partiesMatched}` : undefined} />
               <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
               <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />
-              <Stat label={t("إجمالي المبيعات (بعد الخصم)")} value={formatMoney(plan.stats.salesTotal)} />
-              <Stat label={t("تحصيلات")} value={formatMoney(plan.stats.collectedTotal)} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${formatMoney(plan.stats.paidOutTotal)}` : undefined} />
+              <Stat label={t("إجمالي المبيعات (بعد الخصم)")} value={formatMoney(plan.stats.salesTotal)} extra={t("فواتير البيع بس — من غير المشتريات")} />
+              <Stat label={t("المشتريات (بعد الخصم)")} value={formatMoney(plan.stats.purchasesTotal)} extra={t("فواتير الموردين — بضاعة اتشرت مش بيع")} />
+              <Stat label={t("مدفوع مع الفواتير")} value={formatMoney(plan.stats.paidWithInvoices)} extra={t("اللي اندفع على الفواتير نفسها")} />
+              <Stat label={t("سندات قبض")} value={formatMoney(plan.stats.collectedTotal)} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${formatMoney(plan.stats.paidOutTotal)}` : t("السندات لوحدها — مش المدفوع مع الفواتير")} />
             </div>
             {plan.stats.dateFrom && plan.stats.dateTo && (
               <p className="text-xs text-muted-foreground">
