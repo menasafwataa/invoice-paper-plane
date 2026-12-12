@@ -15,6 +15,8 @@
 
 -- ١) العمود
 alter table public.invoices add column if not exists refund_kind text;
+-- الكاش اللي اترد فعلاً على المرتجع ده (بيتحسب مرة واحدة، واللي بعده بياخد الباقي)
+alter table public.invoices add column if not exists refund_cash numeric;
 
 do $$
 begin
@@ -119,6 +121,7 @@ DECLARE
   v_inv public.invoices;
   v_paid_left numeric;
   v_refund numeric;
+  v_kind text;
 BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
   IF cid IS NULL THEN RAISE EXCEPTION 'no company'; END IF;
@@ -169,24 +172,34 @@ BEGIN
   END IF;
 
 
-  -- المرتجع: الكاش اللي رجع للعميل بيتسجل دفعة سالبة، والخزنة تنقص من السطر ده وحده.
-  -- الحد: اللي العميل دفعه فعلاً في الفاتورة الأصلية، ناقص أي كاش اترد قبل كده عليها.
-  IF v_inv.invoice_type = 'sale_return' THEN
-    IF p_invoice->>'refund_kind' = 'cash' AND v_inv.ref_invoice_id IS NOT NULL THEN
-      -- الكاش المتاح = اللي اتدفع في الفاتورة الأصلية ناقص أي كاش اترد قبل كده عليها.
+  -- المرتجع: الكاش اللي رجع للعميل (أو من المورد) بيتسجل حركة في payments،
+  -- والخزنة/الحساب بيتحركوا من السطر ده وحده. الحد: اللي اتدفع فعلاً في الفاتورة الأصلية
+  -- ناقص أي كاش اترد قبل كده عليها (متسجل في refund_cash على المرتجعات السابقة).
+  IF v_inv.invoice_type IN ('sale_return', 'purchase_return') THEN
+    v_kind := nullif(btrim(coalesce(p_invoice->>'refund_kind', '')), '');
+    IF v_kind = 'cash' AND v_inv.ref_invoice_id IS NOT NULL THEN
       SELECT round(coalesce(s.paid_amount, 0) - coalesce((
-               SELECT sum(-p.amount) FROM public.payments p
-               WHERE p.company_id = cid AND p.ref_invoice_id = s.id AND coalesce(p.amount, 0) < 0
+               SELECT sum(coalesce(r.refund_cash, 0)) FROM public.invoices r
+               WHERE r.company_id = cid AND r.ref_invoice_id = s.id
+                 AND r.invoice_type = v_inv.invoice_type
              ), 0), 2)
         INTO v_paid_left
         FROM public.invoices s WHERE s.id = v_inv.ref_invoice_id;
       v_refund := round(least(coalesce(v_inv.total, 0), greatest(coalesce(v_paid_left, 0), 0)), 2);
       IF v_refund > 0 THEN
-        INSERT INTO public.payments (user_id, company_id, created_by, party_type, party_id, party_name, amount, notes, method, ref_invoice_id)
-        VALUES (uid, cid, uid, 'customer', v_inv.party_id, v_inv.party_name, -v_refund,
-                'إرجاع كاش مرتجع ' || coalesce(v_inv.number, ''), 'cash', v_inv.ref_invoice_id);
+        IF v_inv.invoice_type = 'sale_return' THEN
+          -- فلوس خرجت من الخزنة للعميل: دفعة سالبة على حسابه.
+          INSERT INTO public.payments (user_id, company_id, created_by, party_type, party_id, party_name, amount, notes, method)
+          VALUES (uid, cid, uid, 'customer', v_inv.party_id, v_inv.party_name, -v_refund,
+                  'إرجاع كاش مرتجع ' || coalesce(v_inv.number, ''), 'cash');
+        ELSE
+          -- فلوس دخلت الخزنة من المورد: دفعة بالموجب في الاتجاه المعاكس.
+          INSERT INTO public.payments (user_id, company_id, created_by, party_type, party_id, party_name, amount, notes, method, direction)
+          VALUES (uid, cid, uid, 'supplier', v_inv.party_id, v_inv.party_name, v_refund,
+                  'إرجاع كاش مرتجع شراء ' || coalesce(v_inv.number, ''), 'cash', 'in');
+        END IF;
       END IF;
-      UPDATE public.invoices SET refund_kind = 'cash' WHERE id = v_inv.id;
+      UPDATE public.invoices SET refund_kind = 'cash', refund_cash = v_refund WHERE id = v_inv.id;
     ELSE
       UPDATE public.invoices SET refund_kind = 'account' WHERE id = v_inv.id;
     END IF;
@@ -203,8 +216,9 @@ grant execute on function public.save_invoice_once(text, jsonb, jsonb, jsonb) to
 --   ٢) رجّع save_invoice_once من 20261209120000_sync_live_functions.sql
 --   ٣) drop index if exists public.invoices_sale_return_idx;
 --      alter table public.invoices drop constraint if exists invoices_refund_kind_check;
+--      alter table public.invoices drop column if exists refund_cash;
 --      alter table public.invoices drop column if exists refund_kind;
 --   البيانات اللي اتكتبت في العمود بتضيع، لكن الأرقام ترجع لطريقة حسابها القديمة.
 --   الدفعات السالبة اللي اتسجلت للمرتجعات الكاش تفضل في payments — امسحها لو رجعت:
---      delete from public.payments where ref_invoice_id is not null and amount < 0;
+--      delete from public.payments where notes like 'إرجاع كاش مرتجع%';
 -- =====================================================================
