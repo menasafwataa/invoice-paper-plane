@@ -9,7 +9,7 @@ import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { formatMoney, invoiceNo } from "@/lib/format";
+import { formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -526,9 +526,9 @@ function OrderEditor({
   const [rowPrice, setRowPrice] = useState("");
 
   const setQty = (idx: number, qty: number) =>
-    setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: qty * Number(it.price) } : it)));
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: round2(qty * Number(it.price)) } : it)));
   const setPrice = (idx: number, price: number) =>
-    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: Number(it.qty) * price } : it)));
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: round2(Number(it.qty) * price) } : it)));
 
   /**
    * Something the shop does not have yet. It goes on the order like any other line, flagged «مش متوفر»,

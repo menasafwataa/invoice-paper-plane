@@ -27,7 +27,7 @@ import {
 import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
 import { orderHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -145,7 +145,7 @@ function NewOrder() {
     const price = entryPrice.trim() === "" ? priceFor(p) : parseNumber(entryPrice) || 0;
     setItems((list) => [
       ...list,
-      { product_id: p.id, product_name: p.name, unit: p.unit, qty, price, discount: 0, unit_factor: 1, total: qty * price },
+      { product_id: p.id, product_name: p.name, unit: p.unit, qty, price, discount: 0, unit_factor: 1, total: round2(qty * price) },
     ]);
     setPick("");
     setEntryQty("1");
@@ -163,7 +163,7 @@ function NewOrder() {
     const price = parseNumber(entryPrice) || 0;
     setItems((list) => [
       ...list,
-      { product_id: null, product_name: name, unit: "", qty, price, discount: 0, unit_factor: 1, total: qty * price },
+      { product_id: null, product_name: name, unit: "", qty, price, discount: 0, unit_factor: 1, total: round2(qty * price) },
     ]);
     setPick("");
     setEntryQty("1");
@@ -172,9 +172,9 @@ function NewOrder() {
   };
 
   const setQty = (idx: number, qty: number) =>
-    setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: qty * Number(it.price) } : it)));
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: round2(qty * Number(it.price)) } : it)));
   const setPrice = (idx: number, price: number) =>
-    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: Number(it.qty) * price } : it)));
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: round2(Number(it.qty) * price) } : it)));
   const remove = (idx: number) => setItems((list) => list.filter((_, i) => i !== idx));
 
   const valid = (): boolean => {
@@ -292,7 +292,7 @@ function NewOrder() {
         price,
         discount: 0,
         unit_factor: 1,
-        total: line.qty * price,
+        total: round2(line.qty * price),
       });
     }
     if (lines.length) setItems((cur) => [...cur, ...lines]);
