@@ -1,50 +1,26 @@
--- ============================================================
--- استرجاع النسخة: restore_extra بقى يقول كل حاجة حصلت، ومابيبلعش خطأ في صمت.
+-- استرجاع الجداول الزيادة: النسخة اللي على القاعدة + الفروع وإعدادات المحل.
 --
--- المشكلة اللي الملف ده بيصلحها:
---   الدالة القديمة كانت بتحط الصف كامل من الملف (select r.*) وبتستبدل user_id و company_id
---   و created_by بس. يعني branch_id كان بيتكتب بقيمة فرع الشركة القديمة، وهو فرع مش موجود في
---   الحساب الجديد. وكان حوالين كل جدول `exception when others then null` — أي جدول يفشل
---   (عمود إلزامي، مخزن مش موجود، مرجع مقطوع) كان بيترجع صفر صف والدالة ترجع رقم نجاح للباقي.
---   يعني المستخدم يشوف «تم الاسترجاع» والبيانات ناقصة.
+-- ليه الملف ده بالشكل ده: الدالة اللي على قاعدة مينا **أحدث** من اللي كانت في الريبو. نسخة الريبو
+-- كانت بترجع ٥ خانات وبتضيّع errors و error_reasons و details، واللي على القاعدة بترجع ٨ خانات
+-- وفيها سطر details في كل حالة فشل. لو الملف القديم اتشغّل على القاعدة كان هيشيل التلاتة دول.
 --
--- اللي بقى بيحصل:
---   1) branch_id بيتستبدل مع user_id و company_id، وبس في الجداول اللي فيها العمود ده، وبفرع
---      الشركة اللي بنسترجع فيها (الرئيسي) مش الفرع النشط على الجهاز.
---   2) product_stock و stock_transfers: المخازن بتتطابق بالاسم في الشركة الجديدة. الصف اللي
---      مخزنه مش موجود بيتخطى ومكتوب سببه، مش بيرمي الجدول كله.
---   3) الخطأ بقى بيتسجل باسم الجدول ورسالته ويرجع للشاشة، مش بيتبلع.
---   4) الدالة الجديدة restore_extra_v2 بترجع jsonb فيه أربع خانات:
---        applied       اتسجل، عدد لكل جدول
---        already_there كان موجود عندك بالفعل فاتخطى (مش ضياع)
---        lost          مارجعش، عدد لكل جدول
---        reasons       ليه مارجعش، لكل جدول في lost
---      و restore_extra القديمة فضلت زي ما هي (بترجع عدد) وبتنادي الجديدة، عشان النسخ القديمة من
---      التطبيق اللي لسه على تليفونات الناس ماتبوظش.
+-- فالملف ده مبني من تعريف الدالة اللي على القاعدة حرفيًا (pg_get_functiondef)، وزوّد عليه حاجتين
+-- مكانوش في أي دالة استرجاع أصلًا:
+--   • الفروع (branches): بتتطابق بالاسم، ومفيش صف بيتكرر، وفرع رئيسي واحد على الأقل.
+--   • إعدادات المحل (company_settings): بتتحط لو الحساب مالوش إعدادات؛ لو عنده، اللي عنده بيفضل.
 --
--- الفروع وإعدادات المحل (branches, company_settings): كانوا في النسخة ومفيش أي دالة استرجاع
--- بتلمسهم، فالفواتير كانت بترجع من غير فرع والمحل من غير اسمه ولوجوّه. اتضافوا هنا.
+-- اللي اتزوّد بيمشي بنفس عقد الدالة: applied / errors / error_reasons / details / already_there /
+-- lost / reasons / applied_total. مفيش أي سلوك تاني اتغيّر.
 --
--- مفيش داتا بتتغير لما تشغل الملف: كله تعريف دوال وصلاحيات.
--- شغّله مرة واحدة، وآمن لو اتشغّل تاني.
+-- كله تعريف دوال وصلاحيات: مفيش داتا بتتغير، وآمن لو اتشغّل أكتر من مرة.
+--
 -- ============================================================
 
-begin;
-
--- هل العمود ده موجود؟ (الدالة دي موجودة أصلاً في 20261206150000، بنعرّفها هنا كمان عشان الملف
--- يشتغل لوحده لو حد شغله على قاعدة ناقصة)
-create or replace function public.has_column(p_table text, p_col text)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = p_table and column_name = p_col
-  )
-$$;
-revoke all on function public.has_column(text, text) from public, anon;
-grant execute on function public.has_column(text, text) to authenticated;
-
-create or replace function public.restore_extra_v2(p_data jsonb)
-returns jsonb language plpgsql security invoker set search_path = public as $$
+CREATE OR REPLACE FUNCTION public.restore_extra_v2(p_data jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
 declare
   uid uuid := auth.uid();
   cid uuid := public.my_company_id();
@@ -65,6 +41,11 @@ declare
   lost jsonb := '{}'::jsonb;
   reasons jsonb := '{}'::jsonb;
   v_err text;
+  -- errors = فشل حقيقي بغلطة (exception). lost = كل اللي مارجعش، سواء غلطة أو تخطي مقصود.
+  -- details = صف لكل حالة: الجدول، عدد الصفوف، السبب، والنوع.
+  errors jsonb := '{}'::jsonb;
+  error_reasons jsonb := '{}'::jsonb;
+  details jsonb := '[]'::jsonb;
 begin
   if uid is null then raise exception 'not authenticated'; end if;
   if cid is null or not public.is_company_admin(cid) then
@@ -100,6 +81,7 @@ begin
       if v_branch is null then
         lost := lost || jsonb_build_object(t, v_len);
         reasons := reasons || jsonb_build_object(t, 'مفيش فرع في الحساب ده، والفرع لازم عشان الصفوف تتحسب صح');
+        details := details || jsonb_build_array(jsonb_build_object('table', t, 'rows', v_len, 'reason', 'مفيش فرع في الحساب ده، والفرع لازم عشان الصفوف تتحسب صح', 'kind', 'lost'));
         continue;
       end if;
       v_over := v_over || jsonb_build_object('branch_id', v_branch);
@@ -121,6 +103,9 @@ begin
       v_err := sqlerrm;
       lost := lost || jsonb_build_object(t, v_len);
       reasons := reasons || jsonb_build_object(t, v_err);
+      details := details || jsonb_build_array(jsonb_build_object('table', t, 'rows', v_len, 'reason', v_err, 'kind', 'error'));
+      errors := errors || jsonb_build_object(t, v_len);
+      error_reasons := error_reasons || jsonb_build_object(t, v_err);
     end;
   end loop;
 
@@ -157,6 +142,7 @@ begin
         if v_bad > 0 then
           lost := lost || jsonb_build_object('product_stock', v_bad);
           reasons := reasons || jsonb_build_object('product_stock', 'المخزن بتاع ' || v_bad::text || ' صنف مش موجود في الحساب ده');
+          details := details || jsonb_build_array(jsonb_build_object('table', 'product_stock', 'rows', v_bad, 'reason', 'المخزن بتاع ' || v_bad::text || ' صنف مش موجود في الحساب ده', 'kind', 'lost'));
         end if;
         if jsonb_array_length(v_rows) > 0 then
           execute 'insert into public.product_stock select r.* from jsonb_populate_recordset(null::public.product_stock, $1) r on conflict do nothing'
@@ -172,6 +158,9 @@ begin
         v_err := sqlerrm;
         lost := lost || jsonb_build_object('product_stock', v_len);
         reasons := reasons || jsonb_build_object('product_stock', v_err);
+        details := details || jsonb_build_array(jsonb_build_object('table', 'product_stock', 'rows', v_len, 'reason', v_err, 'kind', 'error'));
+        errors := errors || jsonb_build_object('product_stock', v_len);
+        error_reasons := error_reasons || jsonb_build_object('product_stock', v_err);
       end;
     end if;
   end if;
@@ -207,6 +196,7 @@ begin
         if v_bad > 0 then
           lost := lost || jsonb_build_object('stock_transfers', v_bad);
           reasons := reasons || jsonb_build_object('stock_transfers', 'المخزن الجاي أو الرايح مش موجود في الحساب ده في ' || v_bad::text || ' تحويل');
+          details := details || jsonb_build_array(jsonb_build_object('table', 'stock_transfers', 'rows', v_bad, 'reason', 'المخزن الجاي أو الرايح مش موجود في الحساب ده في ' || v_bad::text || ' تحويل', 'kind', 'lost'));
         end if;
         if jsonb_array_length(v_rows) > 0 then
           execute 'insert into public.stock_transfers select r.* from jsonb_populate_recordset(null::public.stock_transfers, $1) r on conflict do nothing'
@@ -222,6 +212,9 @@ begin
         v_err := sqlerrm;
         lost := lost || jsonb_build_object('stock_transfers', v_len);
         reasons := reasons || jsonb_build_object('stock_transfers', v_err);
+        details := details || jsonb_build_array(jsonb_build_object('table', 'stock_transfers', 'rows', v_len, 'reason', v_err, 'kind', 'error'));
+        errors := errors || jsonb_build_object('stock_transfers', v_len);
+        error_reasons := error_reasons || jsonb_build_object('stock_transfers', v_err);
       end;
     end if;
   end if;
@@ -244,6 +237,9 @@ begin
       v_err := sqlerrm;
       lost := lost || jsonb_build_object('app_settings', 1);
       reasons := reasons || jsonb_build_object('app_settings', v_err);
+      details := details || jsonb_build_array(jsonb_build_object('table', 'app_settings', 'rows', 1, 'reason', v_err, 'kind', 'error'));
+      errors := errors || jsonb_build_object('app_settings', 1);
+      error_reasons := error_reasons || jsonb_build_object('app_settings', v_err);
     end;
   end if;
 
@@ -271,10 +267,13 @@ begin
       v_err := sqlerrm;
       lost := lost || jsonb_build_object('companies', 1);
       reasons := reasons || jsonb_build_object('companies', v_err);
+      details := details || jsonb_build_array(jsonb_build_object('table', 'companies', 'rows', 1, 'reason', v_err, 'kind', 'error'));
+      errors := errors || jsonb_build_object('companies', 1);
+      error_reasons := error_reasons || jsonb_build_object('companies', v_err);
     end;
   end if;
 
-  -- 6) الفروع وإعدادات المحل: النسخة الاحتياطية بتشيلهم، والاسترجاع كان بيتخطاهم خالص.
+  -- 6) الفروع وإعدادات المحل: النسخة الاحتياطية بتشيلهم، ومفيش أي دالة استرجاع كانت بتلمسهم.
   --    الفاتورة اللي بترجع من غير فرع مابتظهرش في تقارير الفرع، وإعدادات المحل هي اسم المتجر
   --    والعملة واللوجو والورقة اللي بتتطبع. الفرع بيتطابق بالاسم، وإعدادات المحل بتتحط لو الحساب
   --    مالوش إعدادات — لو عنده، اللي عنده هو اللي بيفضل ومابيتقالش إنه ضاع.
@@ -304,6 +303,9 @@ begin
         v_err := sqlerrm;
         lost := lost || jsonb_build_object('branches', v_len);
         reasons := reasons || jsonb_build_object('branches', v_err);
+        details := details || jsonb_build_array(jsonb_build_object('table', 'branches', 'rows', v_len, 'reason', v_err, 'kind', 'error'));
+        errors := errors || jsonb_build_object('branches', v_len);
+        error_reasons := error_reasons || jsonb_build_object('branches', v_err);
       end;
     end if;
   end if;
@@ -332,36 +334,25 @@ begin
         v_err := sqlerrm;
         lost := lost || jsonb_build_object('company_settings', 1);
         reasons := reasons || jsonb_build_object('company_settings', v_err);
+        details := details || jsonb_build_array(jsonb_build_object('table', 'company_settings', 'rows', 1, 'reason', v_err, 'kind', 'error'));
+        errors := errors || jsonb_build_object('company_settings', 1);
+        error_reasons := error_reasons || jsonb_build_object('company_settings', v_err);
       end;
     end if;
   end if;
 
   return jsonb_build_object(
     'applied', applied,          -- اتسجل: اسم الجدول والعدد
+    'errors', errors,            -- فشل حقيقي بغلطة: اسم الجدول والعدد
+    'error_reasons', error_reasons, -- نص الغلطة لكل جدول في errors
+    'details', details,          -- صف لكل حالة: الجدول + العدد + السبب + النوع
     'already_there', already,    -- كان موجود عندك بالفعل فاتخطى (مش ضياع)
     'lost', lost,                -- مارجعش: اسم الجدول والعدد
     'reasons', reasons,          -- ليه مارجعش، لكل جدول في lost
     'applied_total', n           -- نفس الرقم اللي الدالة القديمة كانت بترجعه
   );
 end;
-$$;
+$function$
 
 revoke all on function public.restore_extra_v2(jsonb) from public, anon;
 grant execute on function public.restore_extra_v2(jsonb) to authenticated;
-
--- الدالة القديمة زي ما هي من بره: نفس الاسم، نفس المدخل، نفس نوع الرجوع (عدد).
--- بقت تنادي الجديدة، فأي نسخة قديمة من التطبيق على تليفون حد مابتتبوظش.
-create or replace function public.restore_extra(p_data jsonb)
-returns integer language plpgsql security invoker set search_path = public as $$
-declare
-  v jsonb;
-begin
-  v := public.restore_extra_v2(p_data);
-  return coalesce((v ->> 'applied_total')::int, 0);
-end;
-$$;
-
-revoke all on function public.restore_extra(jsonb) from public, anon;
-grant execute on function public.restore_extra(jsonb) to authenticated;
-
-commit;
