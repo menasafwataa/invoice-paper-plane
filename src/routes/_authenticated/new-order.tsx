@@ -28,6 +28,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
 import { formatMoney, parseNumber } from "@/lib/format";
+import { dayKey } from "@/lib/accounting";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
 import { orderHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -78,7 +79,9 @@ function NewOrder() {
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState<string | null>(null);
-  const [due, setDue] = useState("");
+  // The order opens dated today: an empty field read as "no date" and the rep had to pick the day
+  // himself on every single order.
+  const [due, setDue] = useState(() => dayKey(new Date()));
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const [pick, setPick] = useState("");
   const [entryQty, setEntryQty] = useState("1");
@@ -321,16 +324,17 @@ function NewOrder() {
   };
 
   return (
-    <div className="-mx-4 min-h-screen bg-orders pb-44">
+    <div className="no relative min-h-screen pb-44">
+      {/* الخلفية الخضرا بتملا الشاشة من ورا المحتوى، بدل ما الكارت يخرج بالـ-mx-4 بره الحاوية
+          اللي بتقص الأطراف (main فيه overflow-x-hidden)، وده اللي كان بيقطع أول حرفين من كل عنوان
+          على اليمين على أي موبايل. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-orders" />
       <style>{`
         .no input:not([type=checkbox]),.no select,.no textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
         .no .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}
         .no .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
-        .no table.items{width:100%;border-collapse:collapse;table-layout:fixed}
         .no table.items th{padding:6px 2px;font-size:12px;font-weight:700;color:var(--muted-foreground);background:var(--secondary);border:2px solid var(--primary)}
-        .no table.items td{padding:6px 2px;font-size:15px;text-align:center;vertical-align:middle;background:var(--card);border:2px solid var(--primary)}
         .no table.items td.nm{text-align:start;padding:6px 8px}
-        .no table.items td input{height:30px;width:100%;min-width:0;padding:0;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;font-size:15px;font-weight:600;text-align:center;color:inherit}
         .no table.items td input:focus{outline:none;box-shadow:inset 0 -2px 0 var(--primary) !important}
         .no .tot{background:var(--secondary);border:2px solid var(--primary);font-weight:700;text-align:center;font-size:16px}
         .no .tot span{display:block;padding:8px 6px}
@@ -363,18 +367,14 @@ function NewOrder() {
         )}
       </div>
 
-      <div className="px-3 pt-2">
-        <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-end gap-2">
-          <div>
-            <p className="lbl">{t("تاريخ الفاتورة")}</p>
-            <DateField id="order-date" className="h-11 w-full justify-center text-center" value={due} onChange={setDue} aria-label={t("تاريخ الفاتورة")} />
-          </div>
+      <div className="pt-2">
+        <div>
+          <p className="lbl">{t("اسم العميل")}</p>
           <div className="relative">
-            <p className="lbl">{t("اسم العميل")}</p>
             <input
-              className="h-11 w-full px-3 text-sm font-bold"
+              className="h-12 w-full px-3 text-base font-bold"
               value={customerName}
-              placeholder={t("اسم العميل")}
+              aria-label={t("اسم العميل")}
               onChange={(e) => {
                 setCustomerName(e.target.value);
                 setCustomerId(null);
@@ -404,34 +404,41 @@ function NewOrder() {
           </div>
         </div>
 
-        <p className="lbl mt-2">{t("الصنف")}</p>
-        <input className="h-12 w-full px-3 text-sm" value={pick} onChange={(e) => setPick(e.target.value)} placeholder={t("الصنف")} />
-        {found.length > 0 && (
-          <div className="mt-1 max-h-48 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-            {found.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="block w-full border-b border-border px-3 py-2 text-start text-sm last:border-0"
-                onClick={() => addLine(p)}
-              >
-                <span className="font-semibold">{p.name}</span>
-                <span className="ms-2 text-xs text-muted-foreground">
-                  {formatMoney(priceFor(p))} {p.unit ? `— ${p.unit}` : ""}
-                </span>
-              </button>
-            ))}
-            <button type="button" className="block w-full px-3 py-2 text-start text-xs text-primary" onClick={addMissing}>
-              {t("مش موجود في المخزن — ضيفه كطلب")}
-            </button>
-          </div>
-        )}
+        <div className="mt-3">
+          <p className="lbl">{t("تاريخ الفاتورة")}</p>
+          <DateField id="order-date" className="h-12 w-full justify-center text-center" value={due} onChange={setDue} aria-label={t("تاريخ الفاتورة")} />
+        </div>
 
-        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+        <div className="mt-3">
+          <p className="lbl">{t("الصنف")}</p>
+          <input className="h-12 w-full px-3 text-base" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t("الصنف")} />
+          {found.length > 0 && (
+            <div className="mt-1 max-h-48 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+              {found.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="block w-full border-b border-border px-3 py-2 text-start text-sm last:border-0"
+                  onClick={() => addLine(p)}
+                >
+                  <span className="font-semibold">{p.name}</span>
+                  <span className="ms-2 text-xs text-muted-foreground">
+                    {formatMoney(priceFor(p))} {p.unit ? `— ${p.unit}` : ""}
+                  </span>
+                </button>
+              ))}
+              <button type="button" className="block w-full px-3 py-2 text-start text-xs text-primary" onClick={addMissing}>
+                {t("مش موجود في المخزن — ضيفه كطلب")}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
           <div>
             <p className="lbl">{t("الكمية")}</p>
             <input
-              className="h-11 w-full text-center text-sm"
+              className="h-12 w-full text-center text-base"
               inputMode="decimal"
               dir="ltr"
               value={entryQty}
@@ -442,81 +449,82 @@ function NewOrder() {
           <div>
             <p className="lbl">{t("السعر")}</p>
             <input
-              className="h-11 w-full text-center text-sm"
+              className="h-12 w-full text-center text-base"
               inputMode="decimal"
               dir="ltr"
               value={entryPrice}
               onChange={(e) => setEntryPrice(e.target.value)}
-              placeholder={t("السعر")}
               aria-label={t("السعر")}
             />
           </div>
-          <button
-            type="button"
-            className="gbtn h-11 px-4 text-sm"
-            onClick={() => {
-              const first = found[0];
-              if (first) addLine(first);
-              else addMissing();
-            }}
-          >
-            + {t("اضف")}
-          </button>
         </div>
+        <button
+          type="button"
+          className="gbtn mt-2 h-12 w-full text-base"
+          onClick={() => {
+            const first = found[0];
+            if (first) addLine(first);
+            else addMissing();
+          }}
+        >
+          + {t("اضف")}
+        </button>
 
         {items.length > 0 && (
-          <table className="items mt-2">
-            <thead>
-              <tr>
-                <th style={{ width: 34 }}>#</th>
-                <th>{t("الصنف")}</th>
-                <th style={{ width: 56 }}>{t("الكمية")}</th>
-                <th style={{ width: 62 }}>{t("السعر")}</th>
-                <th style={{ width: 70 }}>{t("الاجمالي")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it, i) => (
-                <tr key={`${it.product_id ?? it.product_name}-${i}`}>
-                  <td>
-                    <button type="button" aria-label={t("حذف")} onClick={() => remove(i)} className="text-destructive">
-                      <Trash2 className="mx-auto size-4" />
-                    </button>
-                    <div className="text-[11px] font-bold">{i + 1}</div>
-                  </td>
-                  <td className="nm">{it.product_name}</td>
-                  <td>
+          <ul className="mt-3 space-y-2">
+            {items.map((it, i) => (
+              <li key={`${it.product_id ?? it.product_name}-${i}`} className="rounded-xl border-2 border-primary bg-card p-2">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 flex-1 text-sm font-bold leading-6">
+                    <span className="me-1 text-xs text-muted-foreground">{i + 1}.</span>
+                    {it.product_name}
+                  </p>
+                  <button type="button" aria-label={t("حذف")} onClick={() => remove(i)} className="shrink-0 p-1 text-destructive">
+                    <Trash2 className="size-5" />
+                  </button>
+                </div>
+                <div className="mt-1 grid grid-cols-3 gap-1.5">
+                  <div>
+                    <p className="lbl">{t("الكمية")}</p>
                     <NumberField
                       dir="ltr"
-                      className="h-9 w-20 text-center"
+                      className="h-10 w-full text-center"
                       emptyWhenZero={false}
                       value={Number(it.qty) || 0}
                       aria-label={t("الكمية")}
                       onValue={(v) => setQty(i, v)}
                     />
-                  </td>
-                  <td>
+                  </div>
+                  <div>
+                    <p className="lbl">{t("السعر")}</p>
                     <NumberField
                       dir="ltr"
-                      className="h-9 w-24 text-center"
+                      className="h-10 w-full text-center"
                       emptyWhenZero={false}
                       value={Number(it.price) || 0}
                       aria-label={t("السعر")}
                       onValue={(v) => setPrice(i, v)}
                     />
-                  </td>
-                  <td className="font-bold tabular-nums">{formatMoney(Number(it.total) || 0)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                  <div>
+                    <p className="lbl">{t("الاجمالي")}</p>
+                    <p className="flex h-10 items-center justify-end pe-1 text-sm font-bold tabular-nums">
+                      {formatMoney(Number(it.total) || 0)}
+                    </p>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
 
-        <div className="tot mt-2 grid grid-cols-[1fr_auto_auto]">
+        <div className="tot mt-2 grid grid-cols-[1fr_auto]">
           <span>{t("الاجمالي")}</span>
-          <span className="tabular-nums">{formatMoney(pieces)}</span>
           <span className="tabular-nums">{formatMoney(total)}</span>
         </div>
+        <p className="mt-1 text-center text-xs text-muted-foreground">
+          {t("القطع")}: <span className="tabular-nums">{formatMoney(pieces)}</span>
+        </p>
 
         <div>
           <p className="lbl mt-2">{t("ملاحظات")}</p>

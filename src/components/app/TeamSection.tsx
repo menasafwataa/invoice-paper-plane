@@ -9,6 +9,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { applyTeamPending, usePendingWrites } from "@/lib/pending";
 import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -57,7 +58,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       if (afterAll) await qc.invalidateQueries();
       else await refresh();
     } catch (e) {
-      toast.error((e as Error)?.message || t("تعذر تنفيذ العملية"));
+      toast.error(userMessage(e, t("تعذر تنفيذ العملية")));
     } finally {
       setBusy(false);
     }
@@ -71,7 +72,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       toast.success(how === "queued" ? t("{msg} — على الموبايل، هيتبعت لوحده", { msg: ok }) : ok);
       await refresh();
     } catch (e) {
-      toast.error((e as Error)?.message || t("تعذر تنفيذ العملية"));
+      toast.error(userMessage(e, t("تعذر تنفيذ العملية")));
     } finally {
       setBusy(false);
     }

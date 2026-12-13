@@ -18,7 +18,7 @@ import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
-import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
+import { formatDate, formatMoney, invoiceNo } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -480,7 +480,7 @@ function InvoiceDetail() {
           return <BranchBadge id={invoice.branch_id} branches={known} multi={known.length > 1 || (known.length === 0 && !!invoice.branch_id)} />;
         })()}
         <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number) || t("مسودة")}</p>
-        <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDateTime(invoice.created_at)}</p>
+        <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDate(invoice.created_at)}</p>
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
       </div>
       <div className="mt-3 space-y-2">

@@ -1251,6 +1251,27 @@ function NewInvoice() {
   const addLine = () => {
     const name = productSearch.trim();
     if (!name) return;
+    // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
+    // العروسة» used to become a second item with no stock and no cost, and the sale then touched
+    // nothing real. One match is offered and filled; several are left to him to pick from the list.
+    const typedKey = nameKey(name);
+    const near =
+      !pick && typedKey.length >= 2
+        ? products.filter((p) => !isStopped(p) && nameKey(p.name).startsWith(typedKey))
+        : [];
+    if (!pick && near.length === 1) {
+      const only = near[0]!;
+      setPick(only);
+      setProductSearch(only.name);
+      setPickQty("1");
+      setPickPrice(String(priceFor(only)));
+      toast.info(t("الصنف «{n}» موجود — هيتضاف هو بدل صنف جديد", { n: only.name }));
+      return;
+    }
+    if (!pick && near.length > 1) {
+      toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
+      return;
+    }
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
     const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
@@ -2371,7 +2392,6 @@ function NewInvoice() {
             <Input
               className="h-11"
               value={partyName}
-              placeholder={isPurchase ? t("اسم المورد") : t("اسم العميل")}
               onFocus={() => setShowParties(true)}
               onBlur={() => setTimeout(() => setShowParties(false), 150)}
               onChange={(e) => {
@@ -2579,7 +2599,6 @@ function NewInvoice() {
               setProductSearch(e.target.value);
               setPick(null);
             }}
-            placeholder={t("الصنف: اسم أو كود")}
             onKeyDown={onEnterAdd}
           />
           {ps && !pick && productMatches.length > 0 && (
@@ -2618,7 +2637,6 @@ function NewInvoice() {
               value={pickQty}
               onChange={(e) => setPickQty(e.target.value)}
               onKeyDown={onEnterAdd}
-              placeholder={t("الكمية")}
             />
           </div>
           <div>
@@ -2630,7 +2648,6 @@ function NewInvoice() {
               value={pickPrice}
               onChange={(e) => setPickPrice(e.target.value)}
               onKeyDown={onEnterAdd}
-              placeholder={t("السعر")}
             />
           </div>
           <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
@@ -2943,14 +2960,19 @@ function NewInvoice() {
             ) : saveAction === "return" ? (
               // سؤال واحد: الكاش رجع للعميل ولا إشعار دائن على حسابه؟ الخزنة بتتحرك في الأول بس.
               <div className="flex flex-1 flex-col gap-2">
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-start gap-2 text-sm">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[hsl(var(--primary))]"
+                    className="mt-0.5 size-4 accent-[hsl(var(--primary))]"
                     checked={refundCash}
                     onChange={(e) => setRefundCash(e.target.checked)}
                   />
-                  {t("رجّعت الكاش للعميل — الخزنة تنقص")}
+                  <span>
+                    {t("ردّ الكاش للعميل من الخزنة")}
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {t("لو سايبه من غير علامة، المبلغ بيتسجل إشعار دائن على حساب العميل.")}
+                    </span>
+                  </span>
                 </label>
                 <div className="flex gap-2">
                   <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
@@ -3550,7 +3572,7 @@ function NewInvoice() {
                   placeholder="0"
                   aria-label={t("خصم مبلغ")}
                 />
-                <span className="text-sm">$</span>
+                <span className="text-sm">{settings.currency}</span>
                 <NumberField
                   className="h-10 w-16 text-center"
                   value={discountPctShown}
