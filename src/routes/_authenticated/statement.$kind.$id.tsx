@@ -18,7 +18,7 @@ import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
-import type { PartyKind } from "@/lib/types";
+import { partyKindOf, type PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,8 +89,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
   validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
   loader: ({ context: { queryClient: qc }, params }) => {
-    const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
-    return Promise.all([qc.ensureQueryData(partiesQuery(kind)), qc.ensureQueryData(settingsQuery())]);
+    return Promise.all([qc.ensureQueryData(partiesQuery(partyKindOf(params["kind"]))), qc.ensureQueryData(settingsQuery())]);
   },
   component: Statement,
   // Whatever a screen does with a half-written row, the man never reads an English exception on
@@ -111,7 +110,7 @@ function StatementError({ error, reset }: ErrorComponentProps) {
 
 function Statement() {
   const params = Route.useParams();
-  const kind: PartyKind = params["kind"] === "suppliers" ? "suppliers" : "customers";
+  const kind: PartyKind = partyKindOf(params["kind"]);
   const isSupplier = kind === "suppliers";
   const partyType = isSupplier ? "supplier" : "customer";
   // الأطراف اللي لسه على الجهاز مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم كشفه يفتح

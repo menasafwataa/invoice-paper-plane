@@ -462,6 +462,10 @@ export function invoiceTypeLabel(inv: Invoice): string {
   if (inv.invoice_type !== "purchase") return base;
   const total = Number(inv.total) || 0;
   const paid = Number(inv.paid_amount) || 0;
+  // A purchase paid above its total is not a cash purchase: the excess is money on the supplier's
+  // account, and calling it «نقدي» told Mena a 4,000 payment against a 308.98 invoice was a cash
+  // purchase. Only an exactly-paid purchase is نقدي; anything above it is simply مدفوعة.
+  if (total > 0 && paid > total + 0.004) return `${base} ${t("مدفوعة")}`;
   if (total > 0 && paid >= total - 0.004) return `${base} ${t("نقدي")}`;
   if (paid > 0) return `${base} ${t("مدفوع منه")}`;
   return `${base} ${t("آجل")}`;
@@ -481,3 +485,14 @@ export function isLowStock(p: Pick<Product, "qty" | "min_qty" | "cost_price">): 
 
 export const isPurchaseSide = (t: InvoiceType) => t === "purchase" || t === "purchase_return";
 export const isSaleType = (t: InvoiceType) => t === "cash_sale" || t === "credit_sale";
+
+/**
+ * Which list a party belongs to, from a URL segment. A link from an older build (or one typed by
+ * hand) may say «supplier» or «customer» in the singular; it used to fall through to customers and
+ * answer «لم يتم العثور على الحساب» over a supplier that exists, so both spellings are read.
+ */
+export function partyKindOf(raw: unknown): "customers" | "suppliers" {
+  const v = String(raw ?? "");
+  return v === "suppliers" || v === "supplier" ? "suppliers" : "customers";
+}
+
