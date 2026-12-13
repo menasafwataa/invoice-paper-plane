@@ -231,18 +231,18 @@ export const invoicesQuery = () =>
   });
 
 /**
- * Home screen totals. The database adds up sales, receivable and payable (home_summary() RPC),
- * so the home screen no longer downloads every invoice and payment to do the sums on the phone.
+ * The home screen's own RPC, kept for one thing only: whether the database function is there at all.
+ *
+ * Every figure on the home screen is now counted from the documents on the device (sales net of
+ * returns, receivable and payable party by party), so the RPC's `today_sales`/`month_sales` are no
+ * longer read: they are the gross, and one screen showing the gross while another shows the net is
+ * the defect this whole change was about. Reading them again would bring it back.
  */
 export interface HomeSummary {
-  today_sales: number;
-  month_sales: number;
-  receivable: number;
-  payable: number;
   /** The database function is not installed yet (SQL not run) - the numbers are not real. */
   unavailable?: boolean;
 }
-const EMPTY_SUMMARY: HomeSummary = { today_sales: 0, month_sales: 0, receivable: 0, payable: 0 };
+const EMPTY_SUMMARY: HomeSummary = {};
 
 export const homeSummaryQuery = () =>
   queryOptions({
@@ -264,13 +264,9 @@ export const homeSummaryQuery = () =>
             }
             throw error;
           }
-          const r = (data ?? {}) as Partial<HomeSummary>;
-          return {
-            today_sales: Number(r.today_sales ?? 0),
-            month_sales: Number(r.month_sales ?? 0),
-            receivable: Number(r.receivable ?? 0),
-            payable: Number(r.payable ?? 0),
-          };
+          // The answer itself is not read: see the note on HomeSummary.
+          void data;
+          return {};
         },
         EMPTY_SUMMARY,
         FIGURE_WAIT_MS,
