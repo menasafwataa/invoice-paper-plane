@@ -210,7 +210,10 @@ export function invoiceSendProblem(e: unknown): string {
   const known: [RegExp, string][] = [
     [/invoice number is not in your reserved range|invalid invoice number/i, "رقم الفاتورة مش مقبول — هيتغير ويتحول لوحده"],
     [/duplicate key/i, "الفاتورة متسجلة قبل كده"],
-    [/invalid paid amount/i, "المدفوع أكبر من إجمالي الفاتورة"],
+    // The screen lets a payment above the total through, and the database refuses it only while it
+    // is still on the old definition of update_invoice/save_invoice. Saying «المدفوع أكبر من
+    // إجمالي الفاتورة» told Mena his own number was wrong when the app had already accepted it.
+    [/invalid paid amount/i, "السيرفر رفض المدفوع الأكبر من الإجمالي — قاعدة البيانات لسه على النسخة القديمة، والمبلغ ده مسموح في البرنامج"],
     [/invalid discount/i, "الخصم أكبر من إجمالي الفاتورة"],
     [/quantity must be greater than zero/i, "بند بكمية صفر"],
     [/invalid original invoice/i, "الفاتورة الأصلية للمرتجع مش صح"],
