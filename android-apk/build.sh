@@ -6,11 +6,17 @@ set -euo pipefail
 # Everything below is written from the repository root; the build itself moves into android/.
 REPO_ROOT="$PWD"
 
+# Where the signing key is unpacked for this run. It never leaves the runner, and the trap that
+# writes the failure log wipes it on the way out, success or failure.
+KEY_MATERIAL_DIR="${RUNNER_TEMP:-/tmp}/almandoub-key"
+wipe_key_material() { rm -rf "$KEY_MATERIAL_DIR" 2>/dev/null || true; }
+
 # A failed build has to explain itself somewhere it can be read back: Actions logs are not readable
 # from outside the run, so the tail of this one is pushed to the build-log branch when it fails.
 exec > >(tee -a /tmp/build.log) 2>&1
 save_log() {
   status=$?
+  wipe_key_material
   [ "$status" -eq 0 ] && return 0
   mkdir -p "$REPO_ROOT/build-log"
   {
@@ -188,33 +194,92 @@ echo "== one signing key for every build =="
 # The certificate every APK must carry. Android refuses an install over an app signed with a
 # different key ("حزمة التثبيت تتعارض مع حزمة حالية"), so this value is the contract: if a build
 # does not carry it, the build fails here instead of handing out an APK that cannot be installed.
-EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
-KEYSTORE="android-apk/debug.keystore.b64"
-test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
-# The key is decoded inside the project and named to Gradle outright. Run #17 showed why it cannot
-# be left to Gradle's implicit debug keystore: the Capacitor template ships no signingConfigs block,
-# so Gradle signed with a key it generated on the runner and the APK carried 20:37:BE… instead of
-# the pin. The guard caught it; this makes the key explicit instead of assumed.
-PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
-base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
-chmod 600 "$PINNED_KEYSTORE"
-export PINNED_KEYSTORE
-mkdir -p "$HOME/.android"
-cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
-chmod 600 "$HOME/.android/debug.keystore"
+#
+# THE KEY IS THE REAL ONE, AND ITS HOME HERE IS TEMPORARY.
+# Every copy installed on a phone is signed with CN=Almandoub (SHA-256 below). That key sits in the
+# release `keystore-release-v1` of this repository only because Mena works from a phone and cannot
+# paste a secret into Actions. Its right place is the vault — and on Play, Play App Signing — so this
+# is a stop-gap: move it when the key can be handled without the phone. Nothing secret is ever
+# printed: the password is read into a variable, used by keytool and Gradle, and the zip and the
+# credentials file are deleted as soon as it has been read.
+REPO_SLUG="${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}"
+RELEASE_KEYSTORE_TAG="keystore-release-v1"
+RELEASE_KEYSTORE_ASSET="almandoub-keystore.zip"
+EXPECTED_CERT_SHA256="CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE:19:DE:76:27:80:AB:BD:55:F6:12:8C:43:72:23:97:92"
+
+if [ "${ALLOW_DEBUG_SIGNING:-0}" = "1" ]; then
+  echo "##########################################################################"
+  echo "## ALLOW_DEBUG_SIGNING=1: THIS APK IS SIGNED WITH THE DEBUG KEY."
+  echo "## It will NOT install over the app already on a phone. Test builds only."
+  echo "##########################################################################"
+  KEYSTORE="android-apk/debug.keystore.b64"
+  test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
+  PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
+  base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
+  chmod 600 "$PINNED_KEYSTORE"
+  PINNED_KEY_ALIAS="androiddebugkey"
+  PINNED_STORE_PASSWORD="android"
+  PINNED_KEY_PASSWORD="android"
+  export PINNED_KEYSTORE PINNED_KEY_ALIAS PINNED_STORE_PASSWORD PINNED_KEY_PASSWORD
+  mkdir -p "$HOME/.android"
+  cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
+  chmod 600 "$HOME/.android/debug.keystore"
+else
+  test -n "${PUBLIC_RELEASE_TOKEN:-}" || {
+    echo "::error::PUBLIC_RELEASE_TOKEN is empty, so the release signing key cannot be fetched — no APK is published"
+    exit 1
+  }
+  wipe_key_material
+  mkdir -p "$KEY_MATERIAL_DIR"
+  chmod 700 "$KEY_MATERIAL_DIR"
+  echo "== fetching the release signing key from $RELEASE_KEYSTORE_TAG =="
+  ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $PUBLIC_RELEASE_TOKEN" -H "Accept: application/vnd.github+json" \
+      "https://api.github.com/repos/$REPO_SLUG/releases/tags/$RELEASE_KEYSTORE_TAG" \
+    | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+want=sys.argv[1]
+for a in d.get("assets",[]):
+    if a.get("name")==want:
+        print(a["id"]); break' "$RELEASE_KEYSTORE_ASSET" || true)
+  if [ -z "${ASSET_ID:-}" ]; then
+    echo "::error::could not find $RELEASE_KEYSTORE_ASSET in the $RELEASE_KEYSTORE_TAG release — no APK is published (set ALLOW_DEBUG_SIGNING=1 only for a test build)"
+    exit 1
+  fi
+  curl -fsSL -H "Authorization: Bearer $PUBLIC_RELEASE_TOKEN" -H "Accept: application/octet-stream" \
+    "https://api.github.com/repos/$REPO_SLUG/releases/assets/$ASSET_ID" -o "$KEY_MATERIAL_DIR/key.zip" || {
+      echo "::error::the release signing key could not be downloaded — no APK is published"
+      exit 1
+    }
+  ( cd "$KEY_MATERIAL_DIR" && unzip -o -q key.zip && rm -f key.zip )
+  CREDENTIALS="$KEY_MATERIAL_DIR/credentials.txt"
+  PINNED_KEYSTORE=$(find "$KEY_MATERIAL_DIR" \( -name '*.jks' -o -name '*.keystore' \) | head -1)
+  # The notes file is written by hand in Arabic, one field per line: «Alias: …», «Store password: …».
+  PINNED_KEY_ALIAS=$(sed -n 's/^[[:space:]]*Alias[[:space:]]*:[[:space:]]*//p' "$CREDENTIALS" 2>/dev/null | head -1 | tr -d '\r')
+  PINNED_STORE_PASSWORD=$(sed -n 's/^[[:space:]]*Store password[[:space:]]*:[[:space:]]*//p' "$CREDENTIALS" 2>/dev/null | head -1 | tr -d '\r')
+  PINNED_KEY_PASSWORD=$(sed -n 's/^[[:space:]]*Key password[[:space:]]*:[[:space:]]*//p' "$CREDENTIALS" 2>/dev/null | head -1 | tr -d '\r')
+  rm -f "$CREDENTIALS"
+  for pair in "KEYSTORE=$PINNED_KEYSTORE" "ALIAS=$PINNED_KEY_ALIAS" "STORE_PASSWORD=$PINNED_STORE_PASSWORD" "KEY_PASSWORD=$PINNED_KEY_PASSWORD"; do
+    case "$pair" in
+      *=) echo "::error::the signing key in $RELEASE_KEYSTORE_TAG is incomplete (${pair%%=*} is empty) — no APK is published"; exit 1 ;;
+    esac
+  done
+  chmod 600 "$PINNED_KEYSTORE"
+  export PINNED_KEYSTORE PINNED_KEY_ALIAS PINNED_STORE_PASSWORD PINNED_KEY_PASSWORD
+fi
+
 echo "user.home as Gradle sees it: $("$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/.*user.home = //p' | head -1)"
-# Fail here, with a plain message, if the committed key cannot be read: the alternative is a
-# Gradle error far away from its cause.
-if ! "$JAVA_HOME/bin/keytool" -list -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-  echo "the committed signing key cannot be read (alias androiddebugkey, storepass android)"
+# Fail here, with a plain message, if the key cannot be read: the alternative is a Gradle error far
+# away from its cause.
+if ! "$JAVA_HOME/bin/keytool" -list -keystore "$PINNED_KEYSTORE" -storepass "$PINNED_STORE_PASSWORD" -alias "$PINNED_KEY_ALIAS" >/dev/null 2>&1; then
+  echo "::error::the signing key cannot be read (alias $PINNED_KEY_ALIAS) — no APK is published"
   exit 1
 fi
-"$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>/dev/null | grep -E "Alias name|SHA256:" || true
+"$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass "$PINNED_STORE_PASSWORD" -alias "$PINNED_KEY_ALIAS" 2>/dev/null | grep -E "Alias name|Owner:|SHA256:" || true
 # A pipeline that finds nothing must not end the run silently: the output is read first, then judged.
-KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass android -alias androiddebugkey 2>&1 || true)
+KEYSTORE_INFO=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$PINNED_KEYSTORE" -storepass "$PINNED_STORE_PASSWORD" -alias "$PINNED_KEY_ALIAS" 2>&1 || true)
 KEYSTORE_SHA=$(printf '%s\n' "$KEYSTORE_INFO" | sed -n 's/.*SHA256: *//p' | head -1 | tr -d ' \r')
 if [ "$KEYSTORE_SHA" != "$EXPECTED_CERT_SHA256" ]; then
-  echo "::error::the committed signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}')"
+  echo "::error::the signing key is not the pinned certificate (found '${KEYSTORE_SHA:-nothing}') — no APK is published"
   printf '%s\n' "$KEYSTORE_INFO" | head -20
   exit 1
 fi
@@ -226,15 +291,15 @@ test -f android/app/build.gradle || { echo "android/app/build.gradle is missing 
 if ! grep -q 'PINNED_KEYSTORE' android/app/build.gradle; then
   cat >> android/app/build.gradle <<'GRADLE'
 
-// Added by android-apk/build.sh: sign with the key committed in this repository, never with a key
-// generated on the build machine.
+// Added by android-apk/build.sh: sign with the key the build hands over in PINNED_KEYSTORE — the real
+// release key, or the committed debug key when ALLOW_DEBUG_SIGNING=1. Never a key made on the runner.
 android {
     signingConfigs {
         debug {
             storeFile file(System.getenv("PINNED_KEYSTORE"))
-            storePassword "android"
-            keyAlias "androiddebugkey"
-            keyPassword "android"
+            storePassword(System.getenv("PINNED_STORE_PASSWORD") ?: "android")
+            keyAlias(System.getenv("PINNED_KEY_ALIAS") ?: "androiddebugkey")
+            keyPassword(System.getenv("PINNED_KEY_PASSWORD") ?: "android")
         }
     }
 }
