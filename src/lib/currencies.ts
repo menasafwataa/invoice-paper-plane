@@ -22,7 +22,9 @@ export function currencyName(code: string): string {
 }
 
 export function defaultCurrencySymbol(code: string): string {
-  const rtl = getLang() === "ar" || getLang() === "ur" || getLang() === "fa";
+  // Arabic is the only right-to-left language the app offers now (Persian and Urdu were dropped
+  // with the unreviewed translations), so the Arabic symbol table is Arabic-only.
+  const rtl = getLang() === "ar";
   if (rtl && ARABIC_SYMBOLS[code]) return ARABIC_SYMBOLS[code];
   try {
     const part = new Intl.NumberFormat(getLocale(), { style: "currency", currency: code, currencyDisplay: "narrowSymbol" })
