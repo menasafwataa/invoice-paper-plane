@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { remapIds } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
@@ -887,7 +888,25 @@ function functionNotThere(error: { message?: string; code?: string } | null | un
   return message.includes("does not exist") && !message.includes("column");
 }
 
+/**
+ * Puts a backup file into this account, in full.
+ *
+ * A file that came from another account still carries that account's row ids. On a new account those
+ * ids clash with the old rows, which are still in the database, and every insert is skipped without an
+ * error. The first attempt then writes nothing at all: the file is renumbered and tried once more, so
+ * the same backup lands on a new phone instead of reporting «موجود بالفعل» over an empty program.
+ */
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
+  const first = await restoreOnce(file, onProgress);
+  if (!first.wroteNothing) return first.result;
+  const fresh = remapIds(file as Record<string, unknown>);
+  if (fresh.rows === 0) throw new Error("restore wrote nothing");
+  const second = await restoreOnce(fresh.data, onProgress);
+  if (second.wroteNothing) throw new Error("restore wrote nothing");
+  return second.result;
+}
+
+async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => void): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
@@ -977,12 +996,11 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  // Nothing written into an empty account is a failure, not a restore. The rows in the file carried ids
-  // that already belong to another account (the same backup restored onto a new account), and every
-  // insert was skipped as «already there» - so the screen would say «اتخطى ١٥ سجل موجود بالفعل» over an
-  // empty program. Saying nothing changed is the only honest answer.
-  if (core + extra === 0 && fileRows > 0 && accountLooksEmpty) throw new Error("restore wrote nothing");
-  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable };
+  // Nothing written into an empty account means the rows in the file carry ids that already belong to
+  // another account, so every insert was skipped as «already there». The caller renumbers and tries
+  // once more; if that writes nothing either, it says nothing changed.
+  const wroteNothing = core + extra === 0 && fileRows > 0 && accountLooksEmpty;
+  return { result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable }, wroteNothing };
 }
 
 /* ---------- bytes ---------- */
