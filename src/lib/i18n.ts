@@ -8,18 +8,11 @@ export type Lang = (typeof LANGUAGES)[number]["code"];
 export const LANGUAGES = [
   { code: "ar", name: "العربية", locale: "ar-EG-u-nu-latn", dir: "rtl" },
   { code: "en", name: "English", locale: "en-US", dir: "ltr" },
-  { code: "fr", name: "Français", locale: "fr-FR", dir: "ltr" },
-  { code: "es", name: "Español", locale: "es-ES", dir: "ltr" },
-  { code: "de", name: "Deutsch", locale: "de-DE", dir: "ltr" },
-  { code: "it", name: "Italiano", locale: "it-IT", dir: "ltr" },
-  { code: "pt", name: "Português", locale: "pt-BR", dir: "ltr" },
-  { code: "tr", name: "Türkçe", locale: "tr-TR", dir: "ltr" },
-  { code: "ru", name: "Русский", locale: "ru-RU", dir: "ltr" },
-  { code: "fa", name: "فارسی", locale: "fa-IR", dir: "rtl" },
-  { code: "ur", name: "اردو", locale: "ur-PK", dir: "rtl" },
-  { code: "hi", name: "हिन्दी", locale: "hi-IN", dir: "ltr" },
-  { code: "id", name: "Bahasa Indonesia", locale: "id-ID", dir: "ltr" },
-  { code: "zh", name: "中文", locale: "zh-CN", dir: "ltr" },
+  // The twelve locales that used to be listed here (fr, es, de, it, pt, tr, ru, fa, ur, hi, id, zh)
+  // were machine translations nobody reviewed, and a user who picked one read text no one had read.
+  // Mena decided on 13 December 2026: Arabic and English only, until a language is translated and
+  // checked properly. Their JSON files stay in ./locales so a language can come back with one line
+  // here — a device still holding an old choice falls back to Arabic quietly, with no message.
 ] as const;
 
 const STORAGE_KEY = "app-lang";
