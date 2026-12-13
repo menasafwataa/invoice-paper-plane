@@ -2,6 +2,7 @@ import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } fro
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
+import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
 
@@ -431,7 +432,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // Latin digits on the A4 print, whatever the app language.
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const stamp = (d: Date) => cairoStamp(d);
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const rows = items
@@ -450,7 +451,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // فسطر «الاجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
   const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
   const day = new Date(invoice.created_at);
-  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const iso = cairoDay(invoice.created_at);
   // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
   // after this invoice when the party has one, and the unpaid part of the invoice when it does not.
   const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
@@ -542,14 +543,9 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
 const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const p2 = (n: number) => String(n).padStart(2, "0");
-const pdate = (value: string | Date) => {
-  const d = typeof value === "string" ? new Date(value) : value;
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-};
-const pstamp = (value: string | Date = new Date()) => {
-  const d = typeof value === "string" ? new Date(value) : value;
-  return `<span style="direction:ltr;unicode-bidi:isolate">${pdate(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}</span>`;
-};
+const pdate = (value: string | Date) => cairoDay(value);
+const pstamp = (value: string | Date = new Date()) =>
+  `<span style="direction:ltr;unicode-bidi:isolate">${cairoStamp(value)}</span>`;
 
 /** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
 const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
@@ -614,7 +610,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
   const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
   const day = new Date(invoice.created_at);
-  const isoDate = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())}`;
+  const isoDate = cairoDay(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
 
   const itemRows = items
@@ -978,9 +974,9 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   // Latin digits on the printed quotation, like the invoice.
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const stamp = (d: Date) => cairoStamp(d);
   const day = new Date(q.created_at);
-  const iso = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())}`;
+  const iso = cairoDay(q.created_at);
   const rows = (q.items ?? [])
     .map(
       (it, i) =>
@@ -1080,7 +1076,7 @@ export function reportHtml(
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const day = new Date();
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())} ${p2(day.getHours())}:${p2(day.getMinutes())}`;
+  const stamp = cairoStamp(day);
   const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
   const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
   return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
