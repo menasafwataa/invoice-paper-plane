@@ -360,7 +360,7 @@ begin
     'applied_total', n           -- نفس الرقم اللي الدالة القديمة كانت بترجعه
   );
 end;
-$function$
+$function$;
 
 revoke all on function public.restore_extra_v2(jsonb) from public, anon;
 grant execute on function public.restore_extra_v2(jsonb) to authenticated;
