@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   lastSupplierPurchasePrices,
   newestPurchaseLine,
+  allStoredPurchasePrices,
   readStoredPurchasePrice,
   writeStoredPurchasePrice,
 } from "./purchase-price";
@@ -115,5 +116,15 @@ describe("price kept on the device", () => {
 
   it("says nothing for a product never seen", () => {
     expect(readStoredPurchasePrice("nope")).toBeNull();
+  });
+
+  it("بيعرف إن السعر من نفس المورد، وميقولش «مورد تاني» على سعره", () => {
+    writeStoredPurchasePrice("p2", { price: 90, supplier: "محمود عليان", at: "2026-12-07T10:00:00Z", sameSupplier: false });
+    // نفس المورد (بمسافات وحروف مختلفة) → نفس المورد
+    expect(readStoredPurchasePrice("p2", "  محمود   عليان ")?.sameSupplier).toBe(true);
+    expect(allStoredPurchasePrices("محمود عليان")["p2"]?.sameSupplier).toBe(true);
+    // مورد تاني → لأ
+    expect(readStoredPurchasePrice("p2", "مورد آخر")?.sameSupplier).toBe(false);
+    expect(allStoredPurchasePrices("مورد آخر")["p2"]?.sameSupplier).toBe(false);
   });
 });

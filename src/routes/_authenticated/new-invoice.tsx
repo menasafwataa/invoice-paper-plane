@@ -980,7 +980,7 @@ function NewInvoice() {
   >({});
   // Re-read when a lookup lands, so a price written on this screen is on the next render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const storedPrices = useMemo(() => allStoredPurchasePrices(), [otherPrices]);
+  const storedPrices = useMemo(() => allStoredPurchasePrices(selected?.name ?? null), [otherPrices, selected?.name]);
   const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
   const { data: pickedLines } = useQuery({
     queryKey: ["purchase_lines_pick", lastPick?.id],
@@ -1000,7 +1000,7 @@ function NewInvoice() {
     const price = Number(line?.price) || 0;
     if (!line || !(price > 0)) return;
     const info = { price, supplier: line.party_name ?? "", at: line.created_at };
-    const before = readStoredPurchasePrice(lastPick.id);
+    const before = readStoredPurchasePrice(lastPick.id, selected?.name ?? null);
     writeStoredPurchasePrice(lastPick.id, { ...info, sameSupplier: false });
     setOtherPrices((cur) => ({ ...cur, [lastPick.id]: info }));
     // The line takes the price only while it is still the price the screen put there: a number he

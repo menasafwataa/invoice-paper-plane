@@ -86,7 +86,18 @@ function readAll(): Stored {
   }
 }
 
-export function readStoredPurchasePrice(productId: string | null): PurchasePrice | null {
+const sameName = (a: string | null | undefined, b: string | null | undefined): boolean => {
+  const x = String(a ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const y = String(b ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !!x && x === y;
+};
+
+/**
+ * `currentSupplier` is the supplier this purchase is being written for. The stored row keeps the
+ * supplier's name, so the flag can be answered honestly here instead of always saying «another
+ * supplier» - a price from the same supplier read as a foreign one on the screen he prices from.
+ */
+export function readStoredPurchasePrice(productId: string | null, currentSupplier?: string | null): PurchasePrice | null {
   if (!productId) return null;
   const row = readAll()[productId];
   if (!row || typeof row.price !== "number" || !(row.price > 0)) return null;
@@ -94,7 +105,7 @@ export function readStoredPurchasePrice(productId: string | null): PurchasePrice
     price: row.price,
     supplier: String(row.supplier ?? ""),
     at: String(row.at ?? ""),
-    sameSupplier: false,
+    sameSupplier: sameName(row.supplier, currentSupplier),
   };
 }
 
@@ -102,7 +113,7 @@ export function readStoredPurchasePrice(productId: string | null): PurchasePrice
  * Every price kept on the device, read once for a screen. Reading the store per line would parse the
  * whole map for every row on every render.
  */
-export function allStoredPurchasePrices(): Record<string, PurchasePrice> {
+export function allStoredPurchasePrices(currentSupplier?: string | null): Record<string, PurchasePrice> {
   const out: Record<string, PurchasePrice> = {};
   for (const [id, row] of Object.entries(readAll())) {
     if (typeof row?.price !== "number" || !(row.price > 0)) continue;
@@ -110,7 +121,7 @@ export function allStoredPurchasePrices(): Record<string, PurchasePrice> {
       price: row.price,
       supplier: String(row.supplier ?? ""),
       at: String(row.at ?? ""),
-      sameSupplier: false,
+      sameSupplier: sameName(row.supplier, currentSupplier),
     };
   }
   return out;
