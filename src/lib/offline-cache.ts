@@ -1204,6 +1204,25 @@ function clearServed(key: string): void {
   }
 }
 
+/**
+ * A movement this phone wrote itself: the copies it wrote now hold that movement, so they are no
+ * longer "the copy from before it".
+ *
+ * The strip stayed up after a receipt because the mark is only cleared by a live answer, and a
+ * write is not a read: the voucher was in the copy and on the screen, stamped with the time the
+ * copy was saved before it, and the man read «الأرقام من نسخة محفوظة — ١٢:٥٨ ص» a second after
+ * saving. The list still shows the copy's rows; the newest row in it is his own, so what the strip
+ * would be warning about is not what he is looking at.
+ */
+export function clearServedForWritten(keys: string[]): void {
+  let changed = false;
+  for (const key of keys) if (servedCopies.delete(key)) changed = true;
+  if (changed) {
+    servedCopiesList = null;
+    notifyServed();
+  }
+}
+
 /* ---- lists the device has nothing for ---- */
 
 /**

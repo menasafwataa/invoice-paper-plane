@@ -1,5 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useDeclareCopies, useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
@@ -134,6 +134,10 @@ function Statement() {
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  // الكشف بيوري حركات الطرف ده وقايمة عملاء/موردين والإعدادات والشيكات. الشريط «الأرقام من نسخة
+  // محفوظة» كان بيتكلم عن البرنامج كله: قايمة أسعار أو إجماليات الرئيسية اتحمّلت من نسخة قبل كده
+  // كانت بتفضل متهمة أرقام الكشف اللي قدامه — حتى بعد ما يحفظ سند والأرقام دي طازة.
+  useDeclareCopies(["invoices", "payments", isSupplier ? "suppliers" : "customers", "settings", "cheques"]);
   const qc = useQueryClient();
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.
