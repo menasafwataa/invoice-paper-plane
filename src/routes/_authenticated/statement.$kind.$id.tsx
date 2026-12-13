@@ -258,7 +258,7 @@ function Statement() {
 
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
-    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.settled ? formatMoney(r.debit) : r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
@@ -540,6 +540,9 @@ function Statement() {
               </div>
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
+              ) : r.settled ? (
+                // اتسددت في نفس الفاتورة: الرقم بيتعرض بالحياد من غير إشارة، والرصيد ما اتحركش.
+                <span className="text-sm font-bold text-muted-foreground">{formatMoney(r.debit)}</span>
               ) : (
                 <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
               )}

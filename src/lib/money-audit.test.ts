@@ -56,6 +56,15 @@ describe("audit: statement of account", () => {
     check("balances", [500, 1200, 1000, -500, -600, -550], rows.map((r) => round2(r.balance)));
     check("last row = party balance", -550, round2(partyBalance("c1", 500, invoices, payments, "customer")));
   });
+  it("a cash invoice paid at the counter is a line, not «لا توجد حركات»", () => {
+    const cash = inv({ id: "k1", invoice_type: "cash_sale", total: 800, paid_amount: 800 });
+    const rows = statementRows("c1", 0, [cash], [], "customer");
+    check("one line", 1, rows.length);
+    check("debit = credit = 800", [800, 800], [round2(rows[0].debit), round2(rows[0].credit)]);
+    check("balance did not move", 0, round2(rows[0].balance));
+    check("marked settled", true, rows[0].settled === true);
+    check("and equals the party balance", 0, round2(partyBalance("c1", 0, [cash], [], "customer")));
+  });
   it("split voucher is one row", () => {
     const split = [
       pay({ id: "s1", amount: 60, group_id: "g", method: "نقدي" }),
