@@ -13,7 +13,7 @@ const page = readFileSync(resolve(process.cwd(), "src/routes/order.$token.tsx"),
 
 describe("the public order link has a daily cap", () => {
   it("counts the day's public orders and stops at twenty", () => {
-    expect(sql).toMatch(/IF v_today >= 20 THEN/);
+    expect(sql).toContain("IF v_today >= 20 THEN");
     expect(sql).toContain("o.source = 'public'");
   });
 
@@ -22,9 +22,15 @@ describe("the public order link has a daily cap", () => {
   });
 
   it("stamps the order as coming from the link", () => {
-    expect(sql).toMatch(/INSERT INTO public\.orders \([^)]*source\)/);
-    expect(sql).toContain("'public');");
+    expect(sql).toContain("'items, status, notes, source)'");
+    expect(sql).toContain("''public'');");
     expect(sql).toContain("add column if not exists source text not null default 'app'");
+  });
+
+  it("edits the live definition and refuses to write a body it does not recognise", () => {
+    expect(sql).toContain("pg_get_functiondef('public.public_submit_order(uuid,text,text,text,jsonb)'::regprocedure)");
+    expect(sql).not.toMatch(/create\s+or\s+replace\s+function/i);
+    expect(sql).toContain("raise exception");
   });
 
   it("tells the customer the limit is what stopped them, not a generic failure", () => {
