@@ -2960,14 +2960,19 @@ function NewInvoice() {
             ) : saveAction === "return" ? (
               // سؤال واحد: الكاش رجع للعميل ولا إشعار دائن على حسابه؟ الخزنة بتتحرك في الأول بس.
               <div className="flex flex-1 flex-col gap-2">
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-start gap-2 text-sm">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[hsl(var(--primary))]"
+                    className="mt-0.5 size-4 accent-[hsl(var(--primary))]"
                     checked={refundCash}
                     onChange={(e) => setRefundCash(e.target.checked)}
                   />
-                  {t("رجّعت الكاش للعميل — الخزنة تنقص")}
+                  <span>
+                    {t("ردّ الكاش للعميل من الخزنة")}
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {t("لو سايبه من غير علامة، المبلغ بيتسجل إشعار دائن على حساب العميل.")}
+                    </span>
+                  </span>
                 </label>
                 <div className="flex gap-2">
                   <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
