@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { hashPin, pinNeedsUpgrade, verifyPin } from "./pin";
 
@@ -53,5 +55,45 @@ describe("the app PIN", () => {
   it("treats a damaged stored value as a refusal, not a crash", async () => {
     expect((await verifyPin("1234", USER, "pbkdf2-sha256$abc$zz")).ok).toBe(false);
     expect((await verifyPin("1234", USER, "pbkdf2-sha256$210000$$")).ok).toBe(false);
+  });
+});
+
+/**
+ * Every place that checks a PIN must go through `verifyPin`, because that is the only thing that
+ * upgrades an old unsalted hash. A screen that compares `hashPin(pin) === stored` itself would keep
+ * the old hash alive for ever, on that path, with no sign of it.
+ */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (!/\.(ts|tsx)$/.test(name) || /\.test\.(ts|tsx)$/.test(name) || name === "pin.ts" || name === "data.ts") return [];
+    return [full];
+  });
+}
+
+describe("nobody checks the PIN by hand", () => {
+  it("no screen compares a hash itself", () => {
+    const offenders = sourceFiles(resolve(process.cwd(), "src"))
+      .filter((f) => /hashPin\([^)]*\)\s*[!=]==/.test(readFileSync(f, "utf8")))
+      .map((f) => f.split("/src/")[1]);
+    expect(offenders).toEqual([]);
+  });
+
+  it("every place that has a PIN to check uses verifyPin", () => {
+    const users = sourceFiles(resolve(process.cwd(), "src"))
+      .filter((f) => /app_pin_hash|pinHash/.test(readFileSync(f, "utf8")))
+      .map((f) => f.split("/src/")[1] ?? "");
+    const verifying = users.filter((f) => {
+      const src = readFileSync(resolve(process.cwd(), "src", f), "utf8");
+      return src.includes("verifyPin(");
+    });
+    // The four doors: settings, the confirm dialog, the delete dialog, the lock screen.
+    expect(verifying.sort()).toEqual([
+      "components/app/ConfirmDialog.tsx",
+      "components/app/DeleteDataDialog.tsx",
+      "components/app/PinLock.tsx",
+      "routes/_authenticated/settings.tsx",
+    ]);
   });
 });
