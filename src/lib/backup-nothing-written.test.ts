@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 let accountHasData = false;
 let writes: number[] = [0];
 let calls = 0;
+/** What the last successful write put into the account, as the count query would see it now. */
+let applied = 0;
 const sentIds: string[][] = [];
 
 vi.mock("@/lib/offline-cache", () => ({
@@ -25,11 +27,13 @@ vi.mock("@/lib/backup.functions", () => ({
 
 vi.mock("@/integrations/supabase/client", () => {
   const client = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } }, error: null }) },
     rpc: async (fn: string, args?: Record<string, unknown>) => {
       if (fn === "ensure_my_company") return { data: "c1", error: null };
       if (fn === "restore_backup_v2") {
         const wrote = writes[Math.min(calls, writes.length - 1)] ?? 0;
         calls += 1;
+        applied = wrote;
         const data = (args as { p_data?: Record<string, unknown> } | undefined)?.p_data ?? {};
         sentIds.push(((data["customers"] as Array<{ id?: string }> | undefined) ?? []).map((r) => String(r.id ?? "")));
         return { data: { total: wrote, skipped: { customers: wrote === 0 ? 2 : 0 } }, error: null };
@@ -38,14 +42,23 @@ vi.mock("@/integrations/supabase/client", () => {
       return { data: null, error: null };
     },
     from: (t: string) => ({
-      select: () => ({
-        order: () => ({
-          range: async () => ({
-            data: accountHasData && t === "customers" ? [{ id: "c-existing", name: "عميل موجود" }] : [],
-            error: null,
-          }),
-        }),
-      }),
+      // A count of what the account holds now: what the last write put there, or the row it had.
+      select: (_cols: string, opts?: { count?: string; head?: boolean }) =>
+        opts?.head
+          ? Promise.resolve({ count: accountHasData ? 1 : applied, error: null })
+          : {
+              // The rows the file carried, looked up by id: found only when a write actually landed.
+              in: async () => ({
+                data: applied > 0 ? [{ id: "11111111-1111-1111-1111-111111111111" }] : [],
+                error: null,
+              }),
+              order: () => ({
+                range: async () => ({
+                  data: accountHasData && t === "customers" ? [{ id: "c-existing", name: "عميل موجود" }] : [],
+                  error: null,
+                }),
+              }),
+            },
     }),
   };
   return { supabase: client };
@@ -61,10 +74,13 @@ const FILE = {
   ],
 };
 
-function reset(hasData: boolean, seq: number[]) {
+function reset(hasData: boolean, seq: number[], keepMark = false) {
+  // The device remembers which file it already renumbered; each test starts without that memory.
+  if (!keepMark) localStorage.clear();
   accountHasData = hasData;
   writes = seq;
   calls = 0;
+  applied = 0;
   sentIds.length = 0;
 }
 
@@ -93,11 +109,21 @@ describe("a restore that writes nothing", () => {
     expect(said).not.toContain("سبب غير معروف");
   });
 
-  it("stays quiet when the account already has work and the file is simply a second run", async () => {
-    reset(true, [0]);
+  it("renumbers for an account that already has its own work, so the file's rows are not skipped", async () => {
+    reset(true, [0, 2]);
+    const r = await restoreBackup(FILE);
+    expect(r.restored).toBe(2);
+    expect(calls).toBe(2);
+  });
+
+  it("does not renumber the same file a second time, so nothing is duplicated", async () => {
+    reset(false, [0, 2]);
+    await restoreBackup(FILE);
+    // Second run of the same file: the rows still clash with the old account, so it writes nothing -
+    // and that must stay a quiet no-op rather than another copy of everything.
+    reset(false, [0], true);
     const r = await restoreBackup(FILE);
     expect(r.restored).toBe(0);
-    // No second attempt: nothing was renumbered, so a re-run cannot duplicate what is already there.
     expect(calls).toBe(1);
   });
 
