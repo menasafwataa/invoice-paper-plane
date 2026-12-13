@@ -73,7 +73,6 @@ import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
-  dayKey,
   displayedBalance,
   type InvoiceBalance,
   lastPartyNetPrices,
@@ -665,7 +664,7 @@ function NewInvoice() {
   // The local day, not the UTC one: between midnight and 2 AM in Cairo `toISOString` still says
   // yesterday, so a new invoice defaulted to yesterday and the quantity promotions were checked
   // against yesterday's dates.
-  const today = dayKey(new Date());
+  const today = cairoDay(new Date());
   /**
    * The day written on the invoice. An existing invoice keeps its own day. A new one is dated today,
    * including a copy and a return started from an old invoice: copying a sale from last month is a

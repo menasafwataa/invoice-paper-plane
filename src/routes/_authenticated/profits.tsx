@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cairoDay } from "@/lib/cairo-time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
@@ -6,7 +7,6 @@ import { toast } from "sonner";
 import { invoicesByIdsQuery, invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
-  dayKey,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
@@ -162,7 +162,7 @@ function ProfitsLoaded() {
     (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));

@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { openExternal } from "@/lib/native-bridge";
@@ -30,7 +31,6 @@ import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { writeOrQueue } from "@/lib/write-queue";
-import { dayKey } from "@/lib/accounting";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
@@ -97,7 +97,7 @@ function ExpensesPage() {
     );
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(doc(), `${t("المصروفات")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(doc(), `${t("المصروفات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -105,7 +105,7 @@ function ExpensesPage() {
   };
   const csv = () =>
     downloadCsv(
-      `${t("المصروفات")}-${dayKey(new Date())}`,
+      `${t("المصروفات")}-${cairoDay(new Date())}`,
       ([[t("التاريخ"), t("الوصف"), t("التصنيف"), t("المبلغ")]] as Array<Array<string | number>>).concat(
         shown.map((e) => [formatDateTime(e.created_at), e.description, e.category, Number(e.amount)]),
       ),

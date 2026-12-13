@@ -1,4 +1,5 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -339,7 +340,7 @@ function PartiesPage() {
 
   const exportCsv = () =>
     downloadCsv(
-      `${isSupplier ? t("الموردين") : t("العملاء")}-${dayKey(new Date())}.csv`,
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${cairoDay(new Date())}.csv`,
       [
         [
           t("الاسم"),

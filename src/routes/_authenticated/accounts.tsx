@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cairoDay } from "@/lib/cairo-time";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance,
-  dayKey,
 } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
@@ -59,7 +59,7 @@ function Accounts() {
   const pdfAll = async () => {
     try {
       const { store, sections } = summary();
-      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));

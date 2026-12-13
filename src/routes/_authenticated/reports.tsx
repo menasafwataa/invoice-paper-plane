@@ -9,7 +9,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
-  dayKey,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
@@ -211,7 +210,7 @@ function Reports() {
 
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(reportDoc(), `${t("تقرير")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
