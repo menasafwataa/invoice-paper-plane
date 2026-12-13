@@ -1101,10 +1101,15 @@ export async function updateCheque(id: string, patch: Partial<Cheque>) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-/** The cheque's own day, at local noon: the date it was written for, never the moment the button was pressed. */
+/**
+ * The cheque's own day, at noon UTC: the date it was written for, never the moment the button was
+ * pressed. Noon UTC is 13:00–15:00 in Cairo, so the day it lands on in the app is the same day on
+ * any phone — building local noon instead put the cheque a day out on a device far from Cairo.
+ */
 export function chequeDay(dueDate: string): string {
-  const [y = 1970, m = 1, d = 1] = dueDate.split("-").map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+  const day = String(dueDate ?? "").trim().slice(0, 10);
+  const at = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(at) ? new Date(at).toISOString() : new Date().toISOString();
 }
 
 /**
@@ -1367,7 +1372,7 @@ function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
 }
 
 /** An invoice saved on the phone that has not reached the server yet: no number, but its lines are here. */
-function invoiceFromQueued(q: QueuedInvoice): Invoice {
+export function invoiceFromQueued(q: QueuedInvoice): Invoice {
   return {
     id: q.localId,
     number: null,
@@ -1386,6 +1391,10 @@ function invoiceFromQueued(q: QueuedInvoice): Invoice {
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
+    // المرتجع الكاش لازم يوصل للشاشة والورق من الطابور كمان: من غيرهم المرتجع اللي لسه ما اتبعتش
+    // بيتطبع كإشعار دائن (الإجمالي أقل بقيمة الكاش اللي رجع).
+    refund_kind: q.invoice.refund_kind ?? null,
+    refund_cash: q.invoice.refund_cash ?? null,
     warehouse_id: q.invoice.warehouse_id ?? null,
     created_at: new Date(q.createdAt).toISOString(),
     invoice_items: itemsWithTotals(q.items),
@@ -1425,6 +1434,8 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
     paid_amount: edit.invoice.paid_amount,
     notes: edit.invoice.notes,
     ref_invoice_id: edit.invoice.ref_invoice_id ?? null,
+    refund_kind: edit.invoice.refund_kind ?? null,
+    refund_cash: edit.invoice.refund_cash ?? null,
     warehouse_id: edit.invoice.warehouse_id ?? null,
     invoice_items: itemsWithTotals(edit.items),
   } as Invoice;
@@ -1626,6 +1637,9 @@ export interface NewInvoice {
   paid_parts?: PaidPart[] | null;
   notes: string | null;
   ref_invoice_id?: string | null;
+  /** For a return: how the money went back, and how much cash actually left. */
+  refund_kind?: string | null;
+  refund_cash?: number | null;
   /** Warehouse the stock comes out of / goes into (defaults to the main warehouse). */
   warehouse_id?: string | null;
   /**

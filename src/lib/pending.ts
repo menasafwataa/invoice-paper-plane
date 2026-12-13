@@ -72,6 +72,9 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
+    // المرتجع الكاش: المبلغ اللي رجع للطرف، بيتضاف للرصيد من الطابور لحد ما السند يوصله.
+    refund_kind: q.invoice.refund_kind ?? null,
+    refund_cash: q.invoice.refund_cash ?? null,
     warehouse_id: q.invoice.warehouse_id ?? null,
     // The invoice's own day, which is the day it was written unless he dated it back. The queue's
     // timestamp is only when it was made, and using it put an offline invoice on today's list and
@@ -636,6 +639,14 @@ export function usePartyBalanceMap(): PartyBalances & {
     };
     // Invoices written on the device move the balance at once, not when the signal returns.
     for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
+    // مرتجع كاش على الجهاز: السيرفر بيكتب سند الصرف جوه نفس الحفظ، فالرصيد بيرجع زي ما كان.
+    // السند ده مش موجود على الجهاز قبل المزامنة، فبيتضاف هنا — والطابور بس، عشان لما الفاتورة
+    // توصل تخرج من الطابور والسند ياخد دوره من السيرفر: مفيش عدّ مزدوج ومفيش سند تاني على القاعدة.
+    for (const inv of pendingAsInvoices(queue)) {
+      if (inv.refund_kind !== "cash") continue;
+      const cash = Number(inv.refund_cash) || 0;
+      if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
+    }
     // An edit to an invoice already on the server moves it by the difference between the two states.
     const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
     for (const q of queue) {

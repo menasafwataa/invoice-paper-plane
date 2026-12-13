@@ -146,6 +146,10 @@ export interface Invoice {
   stock_applied: boolean;
   /** For returns: the invoice being returned. */
   ref_invoice_id?: string | null;
+  /** For returns: «cash» means money went back to the party, «account» means a credit note. */
+  refund_kind?: string | null;
+  /** For a cash return: how much actually went back. The server computes it; the device mirrors it. */
+  refund_cash?: number | null;
   /** Warehouse whose stock this invoice adjusted. */
   warehouse_id?: string | null;
   /** The branch the invoice was made in. Null/absent on rows saved before branches existed. */

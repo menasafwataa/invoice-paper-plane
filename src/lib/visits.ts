@@ -1,3 +1,4 @@
+import { cairoDay } from "./cairo-time";
 import type { NewInvoice } from "./data";
 
 /**
@@ -17,9 +18,13 @@ export function startOfLocalDay(at: Date = new Date()): Date {
   return new Date(at.getFullYear(), at.getMonth(), at.getDate());
 }
 
-export function isSameLocalDay(when: number | string | Date, now: Date = new Date()): boolean {
-  const d = when instanceof Date ? when : new Date(when);
-  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+/**
+ * The same calendar day in Cairo, not on the phone: «شوفت مين النهاردة» has to answer with the day
+ * the reports and the database are counting in. A phone on another timezone used to say a customer
+ * seen at 23:30 was seen yesterday.
+ */
+export function isSameCairoDay(when: number | string | Date, now: Date = new Date()): boolean {
+  return cairoDay(when) === cairoDay(now);
 }
 
 export type VisitInvoice = Pick<NewInvoice, "invoice_type" | "party_id" | "party_name">;

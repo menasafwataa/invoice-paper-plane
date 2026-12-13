@@ -231,13 +231,26 @@ export function statementRows(
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
-      // An invoice paid in full moves nothing, so it gets no line. An invoice paid MORE than its
-      // total does move something: it leaves the party in credit. Dropping that line made the
-      // statement end on a different figure than the same party's balance everywhere else, because
-      // the balance reads total - paid and the statement read only the positive half of it.
-      const net = round2(Number(inv.total) - Number(inv.paid_amount));
-      if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
-      else if (net < 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: -net, invoiceId: inv.id });
+      // الفاتورة سطر بقيمتها الكاملة، والمدفوع معاها سطر لوحده — مش سطر واحد بالصافي.
+      // مينا بيرجع للكشف يشوف اتحاسب على إيه واتحصّل منه إيه؛ السطر الصافي بيخفي الاتنين.
+      // الرصيد الجاري في آخر كل سطر، والختام زي ما هو: افتتاحي + (مدين − دائن).
+      const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
+      const total = round2(Number(inv.total) || 0);
+      if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
+      const paid = round2(Number(inv.paid_amount) || 0);
+      if (paid !== 0) {
+        const parts = inv.paid_parts?.length
+          ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
+          : {};
+        rows.push({
+          date: inv.created_at,
+          label: `${t("مدفوع مع الفاتورة")} ${invoiceNo(inv.number)}`.trim(),
+          debit: paid < 0 ? -paid : 0,
+          credit: paid > 0 ? paid : 0,
+          invoiceId: inv.id,
+          ...parts,
+        });
+      }
     }
   }
   // One voucher, one statement line. A collection split across methods is several payment rows
@@ -837,8 +850,14 @@ export interface InvoiceBalance {
   previous: number;
   /** Change this invoice makes to the party's balance (returns are negative). */
   effect: number;
-  /** Unpaid part of this invoice alone (0 for returns). */
+  /** Unpaid part of this invoice alone (0 for returns). Never negative. */
   remaining: number;
+  /**
+   * Money paid past this invoice. It is not a debt and it is not a negative «remaining»: it settles
+   * the party's old balance, which is already inside `current`. مثال مينا: عليه ١٠٠٠٠، فاتورة ٥٠٠٠،
+   * دفع ٧٠٠٠ → الباقي من الفاتورة ٠، والزيادة ٢٠٠٠ بتتخصم من القديم، والحساب الحالي ٨٠٠٠.
+   */
+  overpaid?: number;
   current: number;
   /** Set when the figures come from the copy on the device: when that copy was saved («HH:MM»). */
   asOf?: string;
@@ -854,6 +873,17 @@ export interface InvoiceBalance {
  * customer with two sales that day then saw a «الحساب السابق» that left the first one out, and the
  * paper disagreed with the statement for the same account.
  */
+/**
+ * أثر المرتجع على حساب الطرف: البضاعة رجعت (بينقص اللي عليه بقيمة المرتجع)، والفلوس اللي رجعت معاها
+ * كاش بتلغي الجزء ده من الأثر — لأن اللي أخد فلوسه مابقاش عليه حاجة منها. نفس القاعدة اللي الشاشة
+ * بتحسبها، في مكان واحد، عشان الورقة والشاشة مايقدروش يختلفوا.
+ */
+export function returnAccountEffect(inv: { total?: number | null; refund_cash?: number | null }): number {
+  const total = Number(inv.total) || 0;
+  const cash = Math.max(Number(inv.refund_cash) || 0, 0);
+  return round2(-total + cash);
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -864,14 +894,18 @@ export function invoiceBalance(
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const total = Number(invoice.total) || 0;
   const paid = Number(invoice.paid_amount) || 0;
-  const remaining = isReturn ? 0 : total - paid;
+  // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
+  // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
+  const net = isReturn ? 0 : total - paid;
+  const remaining = Math.max(net, 0);
+  const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
   // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
   // party's real balance by exactly the cash that went back.
-  const refundedCash = isReturn ? Math.max(Number((invoice as unknown as { refund_cash?: number | null }).refund_cash) || 0, 0) : 0;
-  const effect = isReturn ? -total + refundedCash : remaining;
-  if (!invoice.party_id) return { previous: 0, effect, remaining, current: effect };
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : net;
+  const extra = overpaid > 0 ? { overpaid } : {};
+  if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
@@ -900,7 +934,7 @@ export function invoiceBalance(
     for (const m of moves) if (m.at < at) previous += m.delta;
   }
   previous = round2(previous);
-  return { previous, effect, remaining, current: round2(previous + effect) };
+  return { previous, effect, remaining, ...extra, current: round2(previous + effect) };
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
@@ -1062,4 +1096,35 @@ export function owedTotal(input: {
   const complete = serverAvailable && parties.every((p) => covered.has(p.id));
   if (complete) return owedFromAgingRows(rows, partyType);
   return owedOnDevice(parties, invoices, payments, partyType);
+}
+
+/**
+ * مبيعات يوم واحد من مستندات الجهاز — نفس اللي `home_summary` بتعمله على السيرفر بالحرف:
+ * مجموع `total` لفواتير البيع (نقدي + آجل)، واليوم بتوقيت القاهرة (نفس `cairoDay` اللي كل الشاشات
+ * والتقارير بتستخدمه)، مش توقيت الموبايل ولا UTC.
+ *
+ * السبب: الرقم ده كان بييجي من السيرفر بس، فبيعة اتعملت أوفلاين مكانت تتحسبش غير لما تتزامن.
+ * المستندات موجودة على الجهاز كاملة، فالرقم بيتحسب هنا والشاشة بتعرضه أوفلاين زي أونلاين.
+ */
+export function salesOnDay(invoices: Invoice[], day: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+    if (cairoDay(i.created_at) !== day) continue;
+    sum += Number(i.total) || 0;
+  }
+  return round2(sum);
+}
+
+/** مبيعات الشهر (YYYY-MM) بنفس القاعدة: نفس أنواع الفواتير، والشهر بتوقيت القاهرة. */
+export function salesInMonth(invoices: Invoice[], month: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale") continue;
+    if (cairoMonth(i.created_at) !== month) continue;
+    sum += Number(i.total) || 0;
+  }
+  return round2(sum);
 }

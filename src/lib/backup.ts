@@ -615,7 +615,8 @@ export function restoreFailureReason(e: unknown): string {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
   const m = raw.toLowerCase();
   let why: string;
-  if (/invalid backup file|invalid backup|unexpected token|json/.test(m)) why = t("الملف مش نسخة احتياطية صالحة");
+  if (/restore wrote nothing/.test(m)) why = t("مفيش حاجة اتكتبت في الحساب — البيانات اللي في الملف مسجلة بالفعل على حساب تاني بنفس المعرّفات، أو الحساب مش بيقبل الكتابة. مفيش حاجة اتغيرت.");
+  else if (/invalid backup file|invalid backup|unexpected token|json/.test(m)) why = t("الملف مش نسخة احتياطية صالحة");
   else if (/not authenticated|not signed in|jwt/.test(m)) why = t("لازم تسجل دخول الأول");
   else if (/only the owner or a manager/.test(m)) why = t("الاسترجاع للمالك أو المدير بس، والحساب ده مش كده");
   else if (/duplicate key|unique/.test(m)) why = t("في اسم مكرر في النسخة أو على الحساب");
@@ -696,9 +697,20 @@ export function mergeDuplicateNames(
         return typeof v === "string" && remap.has(v) ? { ...(row as object), [col]: remap.get(v) } : row;
       });
     };
+    // كل جدول بيشاور على طرف أو صنف لازم يتبدّل معاه. اللي كان ناقص هنا (شيكات، عروض سعر،
+    // طلبات، نواقص، مخزون، عروض) كان بيسيب الصف مشاور على id اتشال — والشيك عنده مفتاح أجنبي،
+    // فالصف بيرفض والحفظ بيرمي **كل** الشيكات مرة واحدة، مش الصف الغلط بس.
     point("invoices", "party_id");
     point("payments", "party_id");
     point("customer_visits", "customer_id");
+    point("cheques", "customer_id");
+    point("quotations", "party_id");
+    point("orders", "customer_id");
+    point("wanted_items", "customer_id");
+    point("wanted_items", "product_id");
+    point("promotions", "product_id");
+    point("stock_transfers", "product_id");
+    point("product_stock", "product_id");
     point("invoice_items", "product_id");
     point("price_list_prices", "product_id");
     point("product_stock", "product_id");
@@ -712,6 +724,24 @@ export async function previewRestore(parsed: object): Promise<RestorePreview> {
   const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
   if (error) throw new Error(error.message ?? "preview failed");
   return preview as RestorePreview;
+}
+
+/**
+ * The preview, or null when the server cannot answer it.
+ *
+ * The comparison table («عندك كذا / في النسخة كذا») is a help, not the restore. A database that
+ * cannot run the preview query used to leave the screen with no way forward at all, because the
+ * confirm step came after it. A refusal about who may restore, or a file that is not a backup,
+ * still stops: only a server-side answer we cannot use turns into null.
+ */
+export async function previewCountsOrNull(parsed: object): Promise<RestorePreview | null> {
+  try {
+    return await previewRestore(parsed);
+  } catch (e) {
+    const m = String((e as { message?: string } | null)?.message ?? e ?? "").toLowerCase();
+    if (/only the owner or a manager|not authenticated|not signed in|invalid backup|invalid input syntax|jwt/.test(m)) throw e;
+    return null;
+  }
 }
 
 /**
@@ -861,11 +891,14 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
+  // An account with no products, customers or suppliers is an account with no work in it yet.
+  const accountLooksEmpty = products.size === 0 && customers.size === 0 && suppliers.size === 0;
   const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
   let core = 0;
   let reportUnavailable = false;
   const skipped: Record<string, number> = {};
   const steps = restoreSteps(parsed);
+  const fileRows = Object.entries(parsed).reduce<number>((n, [k, v]) => (k === "_meta" ? n : n + (Array.isArray(v) ? v.length : 0)), 0);
   const extraPayload: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(parsed)) if (!CORE_TABLES.includes(k) && k !== "app_settings" && k !== "_meta") extraPayload[k] = v;
   const total = steps.length + 1;
@@ -944,6 +977,11 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     }
   }
   onProgress?.({ done: total, total, label: "" });
+  // Nothing written into an empty account is a failure, not a restore. The rows in the file carried ids
+  // that already belong to another account (the same backup restored onto a new account), and every
+  // insert was skipped as «already there» - so the screen would say «اتخطى ١٥ سجل موجود بالفعل» over an
+  // empty program. Saying nothing changed is the only honest answer.
+  if (core + extra === 0 && fileRows > 0 && accountLooksEmpty) throw new Error("restore wrote nothing");
   return { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable };
 }
 

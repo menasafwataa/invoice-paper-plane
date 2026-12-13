@@ -1,4 +1,5 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { balancesTrusted, displayedBalance, dayKey } from "@/lib/accounting";
+import { displayedBalance, dayKey } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2 } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -133,9 +134,11 @@ function PartiesPage() {
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
   // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
   // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
-  const balancesMissing =
-    useNotLoaded("party_balances") ||
-    !balancesTrusted(balMap, isSupplier ? "suppliers" : "customers");
+  // الرقم بيتحسب من مستندات الجهاز نفسها (رصيد افتتاحي + فواتير + سندات + اللي في الطابور)، فمش
+  // محتاج شبكة: أوفلاين بيعرض نفس الرقم اللي هيبقى بعد المزامنة. «—» تفضل بس لما مفيش نسخة محفوظة
+  // أصلاً، لأن ساعتها مفيش رقم يتقال. النسخة اللي قبل الاستيراد بيقفلها الـepoch عند التشغيل
+  // (copyIsFromAnotherEpoch في route.tsx)، والباقي بيتقال صريح في شريط «نسخة محفوظة».
+  const balancesMissing = useNotLoaded("party_balances");
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
@@ -337,7 +340,7 @@ function PartiesPage() {
 
   const exportCsv = () =>
     downloadCsv(
-      `${isSupplier ? t("الموردين") : t("العملاء")}-${dayKey(new Date())}.csv`,
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${cairoDay(new Date())}.csv`,
       [
         [
           t("الاسم"),

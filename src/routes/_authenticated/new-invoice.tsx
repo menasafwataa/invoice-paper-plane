@@ -73,8 +73,6 @@ import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
-  balancesTrusted,
-  dayKey,
   displayedBalance,
   type InvoiceBalance,
   lastPartyNetPrices,
@@ -666,7 +664,7 @@ function NewInvoice() {
   // The local day, not the UTC one: between midnight and 2 AM in Cairo `toISOString` still says
   // yesterday, so a new invoice defaulted to yesterday and the quantity promotions were checked
   // against yesterday's dates.
-  const today = dayKey(new Date());
+  const today = cairoDay(new Date());
   /**
    * The day written on the invoice. An existing invoice keeps its own day. A new one is dated today,
    * including a copy and a return started from an old invoice: copying a sale from last month is a
@@ -675,8 +673,7 @@ function NewInvoice() {
   const [invDate, setInvDate] = useState<string>(() => {
     const src = editing?.created_at;
     if (!src) return today;
-    const d = new Date(src);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return cairoDay(src);
   });
   /** The day the invoice already carries, so a save can tell a changed date from an untouched one. */
   const originalDay = useRef(invDate);
@@ -705,9 +702,8 @@ function NewInvoice() {
   // The item list answered from the copy on the device instead of the server: the prices on this
   // invoice may be yesterday's. He is told before he types, not after the customer sees it.
   const priceCopyAt = useServedSavedAt("products");
-  const balancesMissing =
-    useNotLoaded("party_balances") ||
-    !balancesTrusted(balMap, partyType === "customer" ? "customers" : "suppliers");
+  // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
+  const balancesMissing = useNotLoaded("party_balances");
   const balance = selected
     ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
@@ -982,7 +978,7 @@ function NewInvoice() {
   >({});
   // Re-read when a lookup lands, so a price written on this screen is on the next render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const storedPrices = useMemo(() => allStoredPurchasePrices(), [otherPrices]);
+  const storedPrices = useMemo(() => allStoredPurchasePrices(selected?.name ?? null), [otherPrices, selected?.name]);
   const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
   const { data: pickedLines } = useQuery({
     queryKey: ["purchase_lines_pick", lastPick?.id],
@@ -1002,7 +998,7 @@ function NewInvoice() {
     const price = Number(line?.price) || 0;
     if (!line || !(price > 0)) return;
     const info = { price, supplier: line.party_name ?? "", at: line.created_at };
-    const before = readStoredPurchasePrice(lastPick.id);
+    const before = readStoredPurchasePrice(lastPick.id, selected?.name ?? null);
     writeStoredPurchasePrice(lastPick.id, { ...info, sameSupplier: false });
     setOtherPrices((cur) => ({ ...cur, [lastPick.id]: info }));
     // The line takes the price only while it is still the price the screen put there: a number he
@@ -1972,7 +1968,12 @@ function NewInvoice() {
         // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
         // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
         ...(isReturnType && source
-          ? { refund_kind: refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash }).kind }
+          ? (() => {
+              const plan = refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash });
+              // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
+              // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
+              return { refund_kind: plan.kind, refund_cash: plan.cashAmount };
+            })()
           : {}),
         warehouse_id: warehouseId || null,
         // The day on the screen is the day on the invoice. An edit sends it only when it changed,
@@ -2495,7 +2496,9 @@ function NewInvoice() {
             onValue={setPaid}
             placeholder="0"
           />
-          {editedPaid != null && Number(paid) > total + 0.004 && (
+          {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
+              ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
+          {Number(paid) > total + 0.004 && (
             <p className="mt-1 text-[11px] text-warning">
               {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
                 v: formatMoney(round2(Number(paid) - total)),

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cairoDay } from "@/lib/cairo-time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
@@ -6,11 +7,11 @@ import { toast } from "sonner";
 import { invoicesByIdsQuery, invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { rowsWithQueue, usePendingInvoices } from "@/lib/pending";
 import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
-  dayKey,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatMoney } from "@/lib/format";
+import { profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -139,7 +140,10 @@ function ProfitsLoaded() {
       settings.store_name || t("مبيعاتي"),
       `${t("تقرير الأرباح")} — ${rangeLabel}`,
       ([
-        [tab === "items" ? t("ربح الأصناف") : t("ربح العميل"), `${formatMoney(totalProfit)} ${settings.currency}`],
+        [
+          tab === "items" ? t("ربح الأصناف") : t("ربح العميل"),
+          profitIsUnknown(totalProfit, uncosted) ? `${t("مش معروف")} — ${t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)")}` : `${formatMoney(totalProfit)} ${settings.currency}`,
+        ],
         [t("عدد البنود"), String(shown.length)],
       ] as Array<[string, string]>)
         .concat(discountRows.map(([label, value]) => [label, `${formatMoney(value)} ${settings.currency}`] as [string, string]))
@@ -158,7 +162,7 @@ function ProfitsLoaded() {
     (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -191,7 +195,10 @@ function ProfitsLoaded() {
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
-        <p className="mt-1 font-display text-2xl font-extrabold">{formatMoney(totalProfit)} <span className="text-base">{settings.currency}</span></p>
+        <p className="mt-1 font-display text-2xl font-extrabold">
+          {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : formatMoney(totalProfit)}{" "}
+          {!profitIsUnknown(totalProfit, uncosted) && <span className="text-base">{settings.currency}</span>}
+        </p>
       </div>
       {discountRows.length > 0 && (
         <div className="mt-2 rounded-xl border border-border bg-card p-3 shadow-card">

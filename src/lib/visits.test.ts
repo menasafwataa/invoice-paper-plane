@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerOfInvoice, isSameLocalDay } from "./visits";
+import { customerOfInvoice, isSameCairoDay } from "./visits";
 import { isLowStock } from "./types";
 
 describe("customerOfInvoice", () => {
@@ -11,11 +11,19 @@ describe("customerOfInvoice", () => {
   });
 });
 
-describe("isSameLocalDay", () => {
-  it("compares calendar days, not 24 hours", () => {
-    const now = new Date(2026, 11, 3, 0, 5);
-    expect(isSameLocalDay(new Date(2026, 11, 3, 23, 59), now)).toBe(true);
-    expect(isSameLocalDay(new Date(2026, 11, 2, 23, 59), now)).toBe(false);
+describe("isSameCairoDay", () => {
+  it("compares Cairo calendar days, not 24 hours", () => {
+    const now = new Date("2026-12-03T00:05:00+02:00");
+    expect(isSameCairoDay(new Date("2026-12-03T23:59:00+02:00"), now)).toBe(true);
+    expect(isSameCairoDay(new Date("2026-12-02T23:59:00+02:00"), now)).toBe(false);
+  });
+
+  it("reads the day in Cairo, not on the phone", () => {
+    // 22:30 UTC on 2 December is already 00:30 on 3 December in Cairo.
+    const late = new Date("2026-12-02T22:30:00Z");
+    const early = new Date("2026-12-02T21:00:00Z"); // 23:00 Cairo on the 2nd
+    expect(isSameCairoDay(late, new Date("2026-12-03T10:00:00+02:00"))).toBe(true);
+    expect(isSameCairoDay(early, new Date("2026-12-03T10:00:00+02:00"))).toBe(false);
   });
 });
 

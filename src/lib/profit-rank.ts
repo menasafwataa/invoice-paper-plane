@@ -126,3 +126,14 @@ export function unknownProfitLines(rank: ProfitRanking, which: "item" | "invoice
   if (!winner) return rank.skippedLines;
   return winner.profit === 0 ? rank.skippedLines : 0;
 }
+
+/**
+ * هل رقم الربح ده صفر حقيقي ولا «مش معروف»؟
+ *
+ * صفر و«مفيش تكلفة مسجلة» بيبانوا نفس الرقم على الشاشة، والفرق كبير: صفر معناه «بعت ومكسبتش»،
+ * ومش معروف معناه «مش عارف». مينا شاف «صفر» في تقرير الأرباح وهو مش عارف الربح، فبيقول الرقم
+ * بالاسم بدل ما يخترع صفر.
+ */
+export function profitIsUnknown(profit: number, uncostedLines: number): boolean {
+  return Number(uncostedLines) > 0 && Math.abs(Number(profit) || 0) < 0.005;
+}

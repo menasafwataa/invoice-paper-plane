@@ -36,8 +36,10 @@ const newestDefining = (fn: string): { file: string; sql: string } => {
 describe("save_invoice accepts a payment above the total", () => {
   const { file, sql } = newestDefining("save_invoice");
 
-  it("is the migration that ships this rule", () => {
-    expect(file).toBe("20261211010000_paid_above_total.sql");
+  it("ships in the newest definition, not older than the migration that introduced the rule", () => {
+    // أي ميجريشن أحدث بيعيد تعريف الدالة لازم يحمل القاعدة معاه — والاختبارات اللي تحت بتتأكد
+    // من ده على نص أحدث ملف، مش على اسمه.
+    expect(file >= "20261211010000_paid_above_total.sql").toBe(true);
   });
 
   it("no longer refuses a paid amount above the invoice total", () => {
@@ -57,8 +59,10 @@ describe("save_invoice accepts a payment above the total", () => {
 describe("update_invoice accepts a payment above the total", () => {
   const { file, sql } = newestDefining("update_invoice");
 
-  it("is the migration that ships this rule", () => {
-    expect(file).toBe("20261211010000_paid_above_total.sql");
+  it("ships in the newest definition, not older than the migration that introduced the rule", () => {
+    // أي ميجريشن أحدث بيعيد تعريف الدالة لازم يحمل القاعدة معاه — والاختبارات اللي تحت بتتأكد
+    // من ده على نص أحدث ملف، مش على اسمه.
+    expect(file >= "20261211010000_paid_above_total.sql").toBe(true);
   });
 
   it("no longer refuses a paid amount above the invoice total", () => {

@@ -54,3 +54,29 @@ export function lastOfMonth(month: string): string {
   const nextMonth = addDays(firstOfMonth(month), 32).slice(0, 7);
   return addDays(firstOfMonth(nextMonth), -1);
 }
+
+/**
+ * «YYYY-MM-DD HH:MM» بنفس يوم القاهرة وساعتها.
+ *
+ * الورق (الفاتورة، الكشف، إيصال التقرير) كان بيبني التاريخ من توقيت الموبايل نفسه. موبايل بتوقيت
+ * تاني (أو ساعته غلط) بيطبع يوم غير اليوم اللي الفاتورة بتتحسب عليه في التقارير وقاعدة البيانات —
+ * وده بالظبط السبب اللي خلى كل الأرقام في البرنامج تتأرّخ بالقاهرة.
+ */
+const STAMP = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Cairo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export function cairoStamp(value: string | number | Date): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = STAMP.formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")} ${hour}:${get("minute")}`;
+}

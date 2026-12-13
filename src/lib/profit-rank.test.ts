@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { profitRanking } from "./profit-rank";
+import { profitRanking, profitIsUnknown } from "./profit-rank";
 import type { Invoice, InvoiceItem, Product } from "./types";
 
 const line = (o: Partial<InvoiceItem>): InvoiceItem =>
@@ -131,5 +131,17 @@ describe("the lines it leaves out", () => {
     expect(rank.skippedSales).toBe(200);
     // The costed item is still ranked; the two without a cost are not counted as pure profit.
     expect(rank.items.map((r) => r.name)).toEqual(["أ"]);
+  });
+});
+
+describe("الربح مش معروف مش صفر", () => {
+  it("صفر مع بنود من غير تكلفة = مش معروف", () => {
+    expect(profitIsUnknown(0, 3)).toBe(true);
+  });
+  it("صفر من غير بنود ناقصة = صفر حقيقي", () => {
+    expect(profitIsUnknown(0, 0)).toBe(false);
+  });
+  it("ربح موجب = معروف حتى لو فيه بنود ناقصة", () => {
+    expect(profitIsUnknown(120.5, 2)).toBe(false);
   });
 });

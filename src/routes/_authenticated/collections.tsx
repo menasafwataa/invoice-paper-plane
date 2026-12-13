@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { cairoDay } from "@/lib/cairo-time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
-  dayKey,
 } from "@/lib/accounting";
 import { round2 } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
@@ -163,7 +163,7 @@ function CollectionsLoaded() {
     );
   const pdfList = async () => {
     try {
-      const { result } = await sharePdf(listDoc(), `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(listDoc(), `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
@@ -171,7 +171,7 @@ function CollectionsLoaded() {
   };
   const csvList = () => {
     downloadCsv(
-      `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${dayKey(new Date())}`,
+      `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}`,
       ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
         list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
       ),

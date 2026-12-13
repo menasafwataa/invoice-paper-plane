@@ -33,6 +33,7 @@ import {applyQueuedInvoiceWrites,
   usePartiesWithPending,
 } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 
@@ -132,7 +133,11 @@ function Statement() {
     [ownPayments.data, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
-  const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
+  // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
+  // بيتغيّر مع أول ما «الفواتير» تبقى ناقصة، وكشف الحساب يقع.
+  const invoicesNotLoaded = useNotLoaded("invoices");
+  const paymentsNotLoaded = useNotLoaded("payments");
+  const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   /**
@@ -307,8 +312,7 @@ function Statement() {
       }));
     setParts(filledParts.length > 0 ? filledParts : [{ amount: Number(p.amount) || 0, method: p.method || "نقدي", reference: p.reference ?? "", id: p.id }]);
     setNote(p.notes ?? "");
-    const d = new Date(p.created_at);
-    setEditDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    setEditDate(cairoDay(p.created_at));
     setPayOpen(true);
   };
   const closeDialog = () => {
@@ -351,13 +355,13 @@ function Statement() {
     setSaving(true);
     try {
       const old = new Date(editing.created_at);
-      const oldDay = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, "0")}-${String(old.getDate()).padStart(2, "0")}`;
-      // Only a changed day moves the voucher; it keeps its time of day.
+      // اليوم بيوم القاهرة، زي كل رقم في البرنامج. بناء اللحظة الجديدة بإزاحة أيام كاملة على اللحظة
+      // الأصلية بيسيب ساعة اليوم زي ما هي، ومش بيتأثر بتوقيت الموبايل.
+      const oldDay = cairoDay(editing.created_at);
       let moved: string | undefined;
       if (editDate && editDate !== oldDay) {
-        const d = new Date(`${editDate}T00:00:00`);
-        d.setHours(old.getHours(), old.getMinutes(), old.getSeconds());
-        moved = d.toISOString();
+        const days = Math.round((Date.parse(`${editDate}T00:00:00Z`) - Date.parse(`${oldDay}T00:00:00Z`)) / 86_400_000);
+        if (days !== 0) moved = new Date(old.getTime() + days * 86_400_000).toISOString();
       }
       const groupId = editing.group_id ?? (filled.length > 1 ? newId() : null);
       const existing = voucherParts(editing);

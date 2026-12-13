@@ -3,6 +3,7 @@ import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingSt
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
+import { cairoDay } from "./cairo-time";
 import type { Invoice, Order, Party, Payment, Product } from "./types";
 
 const q = (type: string, total: number, paid: number, qty: number): QueuedInvoice =>
@@ -300,7 +301,8 @@ describe("a cheque collected with no connection", () => {
     ] as unknown as QueuedWrite[];
     const [p] = pendingAsPayments(writes);
     expect(p).toMatchObject({ id: "pay-1", party_id: "c1", party_type: "customer", amount: 700, method: "شيك", reference: "123" });
-    expect(p!.created_at).toBe(new Date("2026-12-20T12:00:00").toISOString());
+    // اليوم هو هو على أي جهاز: منتصف نهار UTC، واللي في القاهرة بعد الظهر بنفس اليوم.
+    expect(cairoDay(p!.created_at)).toBe("2026-12-20");
   });
 
   it("does not count a voucher twice while it is on the device and on the server", () => {

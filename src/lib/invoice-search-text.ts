@@ -1,6 +1,7 @@
 import type { Invoice } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 import { formatMoney, invoiceNo } from "./format";
+import { cairoDay } from "./cairo-time";
 
 /**
  * The text one invoice is searched by, kept until a field it is built from changes.
@@ -13,10 +14,12 @@ import { formatMoney, invoiceNo } from "./format";
  */
 const kept = new Map<string, { sig: string; text: string }>();
 
-/** Local calendar day (yyyy-mm-dd). */
+/**
+ * The day the invoice is searched by: Cairo's day, the same one the reports and the DB count it on.
+ * The device's own day put a 23:30 sale in tomorrow's search on a phone with another timezone.
+ */
 export function dayOf(iso: string | Date): string {
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return cairoDay(iso);
 }
 
 export function searchTextFor(inv: Invoice, day: string = dayOf(inv.created_at)): string {

@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
@@ -22,7 +23,6 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
-import { dayKey } from "@/lib/accounting";
 
 type StockSort = "name" | "qtyAsc" | "qtyDesc";
 const SORTS: Array<[StockSort, string]> = [
@@ -129,7 +129,7 @@ function Inventory() {
   };
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${dayKey(new Date())}.pdf`);
+      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف"));
