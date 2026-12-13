@@ -11,7 +11,7 @@ import {
   listCloudBackups,
   listLocalBackups,
   partialBackupWarning,
-  previewRestore,
+  previewCountsOrNull,
   readBackupFile,
   readCloudBackup,
   readLocalBackup,
@@ -396,7 +396,10 @@ function BackupPage() {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
       }
-      setCounts(await previewRestore(parsed));
+      // A server that cannot answer the comparison must not take the restore away with it.
+      const comparison = await previewCountsOrNull(parsed);
+      setCounts(comparison);
+      if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
       setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
     } catch (e) {
       toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
@@ -419,7 +422,9 @@ function BackupPage() {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
       }
-      setCounts(await previewRestore(parsed));
+      const comparison = await previewCountsOrNull(parsed);
+      setCounts(comparison);
+      if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
       // A file taken without a connection restores what it has and nothing else; that is said before
       // he taps «استرجاع», not discovered later.
       setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed) });

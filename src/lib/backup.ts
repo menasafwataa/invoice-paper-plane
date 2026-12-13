@@ -726,6 +726,24 @@ export async function previewRestore(parsed: object): Promise<RestorePreview> {
 }
 
 /**
+ * The preview, or null when the server cannot answer it.
+ *
+ * The comparison table («عندك كذا / في النسخة كذا») is a help, not the restore. A database that
+ * cannot run the preview query used to leave the screen with no way forward at all, because the
+ * confirm step came after it. A refusal about who may restore, or a file that is not a backup,
+ * still stops: only a server-side answer we cannot use turns into null.
+ */
+export async function previewCountsOrNull(parsed: object): Promise<RestorePreview | null> {
+  try {
+    return await previewRestore(parsed);
+  } catch (e) {
+    const m = String((e as { message?: string } | null)?.message ?? e ?? "").toLowerCase();
+    if (/only the owner or a manager|not authenticated|not signed in|invalid backup|invalid input syntax|jwt/.test(m)) throw e;
+    return null;
+  }
+}
+
+/**
  * Step two: the actual restore, run only after the preview was shown and confirmed.
  * The core tables go through restore_backup, the rest through restore_extra; if the database has not
  * had the restore_extra migration yet, the core restore still counts and `extra` stays 0.
