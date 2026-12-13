@@ -2,94 +2,44 @@
 --
 -- السبب: التطبيق بقى يحسب بيع اليوم/الشهر من مستندات الجهاز صافي (قرار مينا ١٣ ديسمبر)، لكن أي
 -- نسخة قديمة على موبايل مستخدم لسه بتقرا الرقمين من الدالة دي، وكانت هتشوف الإجمالي — رقمين مختلفين
--- لنفس اليوم على جهازين. الدالة معاد تعريفها هنا كاملة من آخر تعريف في الريبو (20261210040000).
--- التغيير في الاستعلامين بس: sale_return داخل الحساب بإشارة سالبة.
+-- لنفس اليوم على جهازين.
 --
--- ملاحظة: لو التعريف اللي على القاعدة أحدث من الريبو، لازم يتاخد من pg_get_functiondef قبل التنفيذ.
+-- **الملف ده مابيكتبش جسم الدالة من جديد.** بيقرا التعريف الحي بـ`pg_get_functiondef` ويغيّر
+-- الاستعلامين بس (مرتجع البيع بإشارة سالبة)، ولو التعريف مش بالشكل المتوقع بيوقف بخطأ بدل ما يكتب
+-- نسخة أقدم فوق اللي على القاعدة.
+--
+-- شغّل الملف مرة واحدة، وآمن لو اتشغّل تاني.
 
-CREATE OR REPLACE FUNCTION public.home_summary()
- RETURNS json
- LANGUAGE plpgsql
- SET search_path TO 'public'
-AS $function$
-DECLARE
-  uid uuid := auth.uid();
-  cid uuid := public.my_company_id();
-  tz text := public.company_tz();
-  v_today numeric := 0;
-  v_month numeric := 0;
-  v_receivable numeric := 0;
-  v_payable numeric := 0;
-BEGIN
-  IF uid IS NULL OR cid IS NULL THEN
-    RETURN json_build_object('today_sales', 0, 'month_sales', 0, 'receivable', 0, 'payable', 0);
-  END IF;
-  -- المبيعات صافي بعد المرتجعات (قرار مينا ١٣ ديسمبر): مرتجع البيع بيخصم من نفس اليوم.
-  SELECT coalesce(sum(CASE WHEN i.invoice_type = 'sale_return' THEN -i.total ELSE i.total END), 0) INTO v_today
-  FROM public.invoices i
-  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale', 'sale_return')
-    AND (i.created_at AT TIME ZONE tz) >= date_trunc('day', now() AT TIME ZONE tz);
-  SELECT coalesce(sum(CASE WHEN i.invoice_type = 'sale_return' THEN -i.total ELSE i.total END), 0) INTO v_month
-  FROM public.invoices i
-  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale', 'sale_return')
-    AND (i.created_at AT TIME ZONE tz) >= date_trunc('month', now() AT TIME ZONE tz);
-  -- المستحق على العملاء، طرف طرف: فاتورة + سند بالاتجاه اللي بيتحرك بيه + رصيد افتتاحي.
-  SELECT coalesce(sum(public.balance_after_vouchers(x.bal)), 0) INTO v_receivable
-  FROM (
-    SELECT d.pid, sum(d.delta) AS bal
-    FROM (
-      SELECT i.party_id AS pid,
-             CASE
-               WHEN i.invoice_type IN ('credit_sale', 'cash_sale') THEN i.total - i.paid_amount
-               WHEN i.invoice_type = 'sale_return' THEN -i.total
-               ELSE 0
-             END AS delta
-      FROM public.invoices i
-      WHERE i.company_id = cid
-        AND i.invoice_type IN ('credit_sale', 'cash_sale', 'sale_return')
-      UNION ALL
-      SELECT p.party_id, p.balance_effect
-      FROM public.payments p
-      WHERE p.company_id = cid AND p.party_type = 'customer'
-      UNION ALL
-      SELECT c.id, coalesce(c.opening_balance, 0)
-      FROM public.customers c
-      WHERE c.company_id = cid
-    ) d
-    GROUP BY d.pid
-  ) x;
-  -- المستحق للموردين، نفس الطريقة.
-  SELECT coalesce(sum(public.balance_after_vouchers(x.bal)), 0) INTO v_payable
-  FROM (
-    SELECT d.pid, sum(d.delta) AS bal
-    FROM (
-      SELECT i.party_id AS pid,
-             CASE
-               WHEN i.invoice_type = 'purchase' THEN i.total - i.paid_amount
-               WHEN i.invoice_type = 'purchase_return' THEN -i.total
-               ELSE 0
-             END AS delta
-      FROM public.invoices i
-      WHERE i.company_id = cid
-        AND i.invoice_type IN ('purchase', 'purchase_return')
-      UNION ALL
-      SELECT p.party_id, p.balance_effect
-      FROM public.payments p
-      WHERE p.company_id = cid AND p.party_type = 'supplier'
-      UNION ALL
-      SELECT s.id, coalesce(s.opening_balance, 0)
-      FROM public.suppliers s
-      WHERE s.company_id = cid
-    ) d
-    GROUP BY d.pid
-  ) x;
-  RETURN json_build_object(
-    'today_sales', round(v_today, 2),
-    'month_sales', round(v_month, 2),
-    'receivable', round(v_receivable, 2),
-    'payable', round(v_payable, 2)
-  );
-END;
-$function$;
-revoke execute on function public.home_summary() from public, anon;
-grant execute on function public.home_summary() to authenticated;
+do $$
+declare
+  def text;
+  before text;
+  v_sum_old text := 'SELECT coalesce(sum(i.total), 0) INTO v_today';
+  v_sum_new text := 'SELECT coalesce(sum(CASE WHEN i.invoice_type = ''sale_return'' THEN -i.total ELSE i.total END), 0) INTO v_today';
+  v_msum_old text := 'SELECT coalesce(sum(i.total), 0) INTO v_month';
+  v_msum_new text := 'SELECT coalesce(sum(CASE WHEN i.invoice_type = ''sale_return'' THEN -i.total ELSE i.total END), 0) INTO v_month';
+  v_types_old text := 'AND i.invoice_type IN (''cash_sale'', ''credit_sale'')';
+  v_types_new text := 'AND i.invoice_type IN (''cash_sale'', ''credit_sale'', ''sale_return'')';
+begin
+  def := pg_get_functiondef('public.home_summary()'::regprocedure);
+
+  if position('sale_return'' THEN -i.total' in def) > 0 then
+    raise notice 'home_summary : المبيعات صافي خلاص، مفيش تغيير';
+    return;
+  end if;
+
+  before := def;
+  def := replace(def, v_sum_old, v_sum_new);
+  if def = before then raise exception 'home_summary: مش لاقي استعلام بيع اليوم. اتوقف بدون أي تغيير.'; end if;
+
+  before := def;
+  def := replace(def, v_msum_old, v_msum_new);
+  if def = before then raise exception 'home_summary: مش لاقي استعلام بيع الشهر. اتوقف بدون أي تغيير.'; end if;
+
+  before := def;
+  def := replace(def, v_types_old, v_types_new);
+  if def = before then raise exception 'home_summary: مش لاقي قايمة أنواع الفواتير. اتوقف بدون أي تغيير.'; end if;
+
+  execute def;
+  raise notice 'home_summary : بيع اليوم والشهر بقوا صافي بعد المرتجعات';
+end $$;
