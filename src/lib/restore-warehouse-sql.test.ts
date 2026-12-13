@@ -33,6 +33,9 @@ describe("restoring a backup and its warehouses", () => {
   });
 
   it("does not hang a warehouse on a member of another company", () => {
-    expect(SQL).toContain("m.company_id = cid and (m.id = r.member_id or m.user_id = r.member_id)");
+    // company_members is keyed by (company_id, user_id) and has no id column; the line used to ask for
+    // m.id, which threw `column m.id does not exist` on the real database and stopped every restore.
+    expect(SQL).toContain("m.company_id = cid and m.user_id = r.member_id");
+    expect(SQL).not.toContain("m.id = r.member_id");
   });
 });
