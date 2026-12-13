@@ -25,6 +25,16 @@ export interface QueuedInvoice {
   kind?: "create" | "update";
   /** The server invoice an edit changes. */
   invoiceId?: string;
+  /**
+   * The invoice as the server had it when the edit was queued: type, party, total and paid amount.
+   *
+   * The balances on the device move a queued edit by the difference between the two states, and they
+   * read the first state from the invoice list. Offline that list may not hold the invoice at all
+   * (it is old, or the list was never downloaded), and the edit then moved nothing: Mena saved a
+   * purchase with 4,000 paid against 308.98 and the supplier's balance did not change. Keeping the
+   * few numbers the difference needs makes the balance right whether or not the list has the row.
+   */
+  before?: { invoice_type?: string | null; party_id?: string | null; total?: number | string | null; paid_amount?: number | string | null };
   invoice: NewInvoice;
   items: InvoiceItem[];
   attempts: number;
@@ -244,12 +254,14 @@ export function enqueueInvoiceUpdate(
   items: InvoiceItem[],
   now = Date.now(),
   paidParts?: PaidPart[] | null,
+  before?: QueuedInvoice["before"],
 ): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
     kind: "update",
     invoiceId,
+    ...(before ? { before } : {}),
     invoice,
     items,
     attempts: 0,

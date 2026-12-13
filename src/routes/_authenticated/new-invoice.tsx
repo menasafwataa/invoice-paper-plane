@@ -2013,7 +2013,12 @@ function NewInvoice() {
         if (uid) {
           const attempt = { payload, items: savedItems };
           editAttempt.current = attempt;
-          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts);
+          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts, {
+            invoice_type: editing.invoice_type,
+            party_id: editing.party_id,
+            total: editing.total,
+            paid_amount: editing.paid_amount,
+          });
           const merged = {
             ...editing,
             ...payload,

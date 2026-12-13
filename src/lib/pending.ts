@@ -98,6 +98,21 @@ export function invoiceEffect(inv: Pick<Invoice, "invoice_type" | "total" | "pai
   return null;
 }
 
+/**
+ * The invoice as the server had it, before a queued edit.
+ *
+ * The invoice list answers when the device holds the row. When it does not — offline, or an old
+ * invoice the list never downloaded — the numbers the queue kept at the moment of the edit answer
+ * instead, so the balance still moves by the right amount.
+ */
+export function beforeEditOf(q: QueuedInvoice, invoiceById: Map<string, Invoice>): Invoice | undefined {
+  if (!q.invoiceId) return undefined;
+  const known = invoiceById.get(q.invoiceId);
+  if (known) return known;
+  if (!q.before) return undefined;
+  return { ...(q.before as unknown as Invoice), id: q.invoiceId };
+}
+
 /** The row a server invoice becomes once a queued edit is applied to it. */
 export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice {
   const edited = q.invoice;
@@ -651,7 +666,10 @@ export function usePartyBalanceMap(): PartyBalances & {
     const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
     for (const q of queue) {
       if (q.kind !== "update" || !q.invoiceId) continue;
-      const before = invoiceById.get(q.invoiceId);
+      // The invoice as the server had it: from the list when the device holds it, otherwise the few
+      // numbers the queue kept when the edit was made. Offline the list may not hold an old invoice
+      // at all, and skipping the edit then left the balance untouched after a save that did happen.
+      const before = beforeEditOf(q, invoiceById);
       if (!before) continue;
       const after = asEditedInvoice(before, q);
       bump(before, before.party_id, -1);
