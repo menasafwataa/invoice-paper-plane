@@ -2,6 +2,7 @@ import { useEffect, useReducer } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { servedCopiesSnapshot, subscribeServedCopies } from "@/lib/offline-cache";
+import { copiesOnScreen, declaredCopiesSnapshot, subscribeDeclaredCopies } from "@/lib/offline-status";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
@@ -26,8 +27,10 @@ export function StaleDataBanner() {
   const qc = useQueryClient();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => subscribeServedCopies(bump), []);
+  // A screen can say which lists it is showing; the strip then speaks about those only.
+  useEffect(() => subscribeDeclaredCopies(bump), []);
 
-  const copies = servedCopiesSnapshot();
+  const copies = copiesOnScreen(servedCopiesSnapshot(), declaredCopiesSnapshot());
   const showing = copies.length > 0;
   const { shown, fading, hold, release } = useTransientNotice(showing);
 
@@ -35,7 +38,7 @@ export function StaleDataBanner() {
     if (!showing) return undefined;
     const retry = () => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
-      for (const copy of servedCopiesSnapshot()) {
+      for (const copy of copiesOnScreen(servedCopiesSnapshot(), declaredCopiesSnapshot())) {
         // Only what is on screen as a copy, and only when it is not already being fetched: asking
         // for a list twice at once cancels the download that was making progress.
         const queryKey = [copy.key];

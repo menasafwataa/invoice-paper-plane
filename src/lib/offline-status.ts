@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   isNotLoaded,
   lastLiveAtSnapshot,
@@ -52,4 +52,52 @@ export function useOnlineNow(): boolean {
     () => (typeof navigator === "undefined" ? true : navigator.onLine),
     () => true,
   );
+}
+
+/* ---- which copies the screen in front of him is showing ---- */
+
+const NO_KEYS: string[] = [];
+let declaredKeys: string[] = NO_KEYS;
+const declaredListeners = new Set<() => void>();
+
+/**
+ * The strip used to speak for the whole app: one list served from the device anywhere - a price
+ * list he opened an hour ago, the home totals, a customer list - kept «الأرقام من نسخة محفوظة»
+ * over the statement he was reading, with a time from before the receipt he had just saved. The
+ * statement's own numbers were live. A warning that points at the wrong screen teaches him to
+ * ignore the warning.
+ *
+ * A screen that shows money declares the lists it is actually showing, and the strip reports only
+ * those. A screen that declares nothing keeps the old behaviour, so no screen loses its warning.
+ */
+export function useDeclareCopies(keys: readonly string[]): void {
+  const joined = keys.join(",");
+  useEffect(() => {
+    const next = joined ? joined.split(",") : NO_KEYS;
+    const same = next.length === declaredKeys.length && next.every((k, i) => k === declaredKeys[i]);
+    if (!same) {
+      declaredKeys = next.length ? next : NO_KEYS;
+      for (const listener of declaredListeners) listener();
+    }
+    return () => {
+      if (declaredKeys === NO_KEYS) return;
+      declaredKeys = NO_KEYS;
+      for (const listener of declaredListeners) listener();
+    };
+  }, [joined]);
+}
+
+export function declaredCopiesSnapshot(): string[] {
+  return declaredKeys;
+}
+
+export function subscribeDeclaredCopies(listener: () => void): () => void {
+  declaredListeners.add(listener);
+  return () => declaredListeners.delete(listener);
+}
+
+/** The copies the strip may speak about: only the ones the screen in front of him is showing. */
+export function copiesOnScreen<T extends { key: string }>(copies: T[], declared: readonly string[]): T[] {
+  if (declared.length === 0) return copies;
+  return copies.filter((c) => declared.includes(c.key));
 }

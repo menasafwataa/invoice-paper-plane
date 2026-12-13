@@ -1,5 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useDeclareCopies, useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
@@ -134,6 +134,10 @@ function Statement() {
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   const invoicesMissing = useNotLoaded("invoices") || useNotLoaded("payments");
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  // الكشف بيوري حركات الطرف ده وقايمة عملاء/موردين والإعدادات والشيكات. الشريط «الأرقام من نسخة
+  // محفوظة» كان بيتكلم عن البرنامج كله: قايمة أسعار أو إجماليات الرئيسية اتحمّلت من نسخة قبل كده
+  // كانت بتفضل متهمة أرقام الكشف اللي قدامه — حتى بعد ما يحفظ سند والأرقام دي طازة.
+  useDeclareCopies(["invoices", "payments", isSupplier ? "suppliers" : "customers", "settings", "cheques"]);
   const qc = useQueryClient();
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.
@@ -258,7 +262,7 @@ function Statement() {
 
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
-    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
+    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.settled ? formatMoney(r.debit) : r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
     t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
@@ -540,6 +544,9 @@ function Statement() {
               </div>
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
+              ) : r.settled ? (
+                // اتسددت في نفس الفاتورة: الرقم بيتعرض بالحياد من غير إشارة، والرصيد ما اتحركش.
+                <span className="text-sm font-bold text-muted-foreground">{formatMoney(r.debit)}</span>
               ) : (
                 <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
               )}

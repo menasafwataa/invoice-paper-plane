@@ -716,9 +716,13 @@ describe("a statement and the party's balance agree", () => {
     expect(rows[rows.length - 1]!.balance).toBe(partyBalance("c1", 0, [over], [], "customer"));
   });
 
-  it("still gives an invoice paid in full no line", () => {
+  it("gives an invoice paid in full one settled line, and the balance stays put", () => {
     const paid = inv({ id: "p1", invoice_type: "cash_sale", total: 800, paid_amount: 800 });
-    expect(statementRows("c1", 0, [paid], [], "customer")).toHaveLength(0);
+    const rows = statementRows("c1", 0, [paid], [], "customer");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ debit: 800, credit: 800, balance: 0, settled: true });
+    // A customer whose whole history is cash invoices must not read «لا توجد حركات».
+    expect(rows[rows.length - 1]!.balance).toBe(partyBalance("c1", 0, [paid], [], "customer"));
   });
 
   it("ends on the same figure as the balance when invoices, a return and receipts are mixed", () => {

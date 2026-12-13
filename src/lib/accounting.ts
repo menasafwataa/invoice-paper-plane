@@ -210,6 +210,12 @@ export interface StatementRow {
    * customer sees it, and it never changes the balance.
    */
   info?: boolean;
+  /**
+   * An invoice settled at the counter: debit and credit are both its total, so the balance does not
+   * move. It is still a movement of the account and gets a line — a customer whose whole history is
+   * cash invoices used to read «لا توجد حركات» on his statement, as if the app had lost his sales.
+   */
+  settled?: boolean;
 }
 
 export function statementRows(
@@ -231,13 +237,18 @@ export function statementRows(
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
-      // An invoice paid in full moves nothing, so it gets no line. An invoice paid MORE than its
-      // total does move something: it leaves the party in credit. Dropping that line made the
-      // statement end on a different figure than the same party's balance everywhere else, because
-      // the balance reads total - paid and the statement read only the positive half of it.
-      const net = round2(Number(inv.total) - Number(inv.paid_amount));
-      if (net > 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: net, credit: 0, invoiceId: inv.id });
-      else if (net < 0) rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: -net, invoiceId: inv.id });
+      // The line is the invoice's effect on the balance: what is still owed (debit), or the credit it
+      // leaves when it was paid past its total. An invoice settled at the counter has no effect but
+      // is still a movement, so it gets a line carrying both sides — debit and credit equal — and the
+      // running balance stays where it was. Before this it was dropped, and a customer who only ever
+      // bought cash read «لا توجد حركات» on the statement a man prints for him.
+      const total = Number(inv.total) || 0;
+      const paid = Number(inv.paid_amount) || 0;
+      const net = round2(total - paid);
+      const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
+      if (net > 0) rows.push({ date: inv.created_at, label, debit: net, credit: 0, invoiceId: inv.id });
+      else if (net < 0) rows.push({ date: inv.created_at, label, debit: 0, credit: -net, invoiceId: inv.id });
+      else if (total > 0) rows.push({ date: inv.created_at, label, debit: total, credit: total, invoiceId: inv.id, settled: true });
     }
   }
   // One voucher, one statement line. A collection split across methods is several payment rows

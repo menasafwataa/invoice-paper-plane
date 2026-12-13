@@ -11,7 +11,7 @@ import {
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
-import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { clearServedForWritten, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
@@ -386,6 +386,8 @@ async function rememberLandedPayment(userId: string, row: (Payment & { id?: stri
     savedAt: Date.now(),
     queryKey: ["payments"],
   });
+  // The copy now holds this voucher, so it is not "the copy from before the voucher" any more.
+  clearServedForWritten(["payments", partyPaymentsCopy(row.party_id ?? "")]);
 }
 
 /** Applies an edit to one voucher in the copies on the device; `null` removes it. */
@@ -396,6 +398,7 @@ async function editLandedPayment(userId: string, id: string, edit: (row: Payment
   const found = rows?.find((x) => x?.id === id);
   if (rows) {
     await writeOfflineEntry(userId, "payments", { data: changeRow(rows, id, edit), savedAt: Date.now(), queryKey: ["payments"] });
+    clearServedForWritten(["payments", partyPaymentsCopy(found?.party_id ?? "")]);
   }
   await editPartyCopy(userId, found?.party_id, (list) => changeRow(list, id, edit));
 }
@@ -412,6 +415,7 @@ async function editPartyCopy(userId: string, partyId: string | null | undefined,
   const saved = await readOfflineEntry<Payment[]>(key, userId);
   if (!Array.isArray(saved)) return;
   await writeOfflineEntry(userId, key, { data: edit(saved), savedAt: Date.now(), queryKey: ["party_payments", partyId] });
+  clearServedForWritten([key]);
 }
 
 /** One row of a device copy replaced, or taken out when the edit answers null. */
