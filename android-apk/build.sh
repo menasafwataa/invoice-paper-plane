@@ -39,7 +39,7 @@ key_release_token() {
       echo "$token"
       return 0
     fi
-    echo "== $name cannot read the $RELEASE_KEYSTORE_TAG release of $REPO_SLUG, trying the next one =="
+    echo "== $name cannot read the $RELEASE_KEYSTORE_TAG release of $REPO_SLUG, trying the next one ==" >&2
   done
   return 1
 }
