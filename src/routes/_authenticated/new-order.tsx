@@ -324,7 +324,7 @@ function NewOrder() {
   };
 
   return (
-    <div className="relative min-h-screen pb-44">
+    <div className="no relative min-h-screen pb-44">
       {/* الخلفية الخضرا بتملا الشاشة من ورا المحتوى، بدل ما الكارت يخرج بالـ-mx-4 بره الحاوية
           اللي بتقص الأطراف (main فيه overflow-x-hidden)، وده اللي كان بيقطع أول حرفين من كل عنوان
           على اليمين على أي موبايل. */}
