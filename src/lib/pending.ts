@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, warehousesQuery } from "./data";
+import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
@@ -22,7 +22,7 @@ import {
   missingDocumentCount,
   type BalanceDisagreement,
 } from "./party-balances";
-import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Visit, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -452,12 +452,46 @@ export function usePendingPayments(): Payment[] {
   return useMemo(() => pendingAsPayments(writes), [writes]);
 }
 
+export function useVisitsWithPending(): Visit[] {
+  const { data } = useSuspenseQuery(visitsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedVisitWrites(data, writes), [data, writes]);
+}
+
 export function usePendingExpenses(): Expense[] {
   const writes = usePendingWrites();
   return useMemo(() => pendingAsExpenses(writes), [writes]);
 }
 
 /** Warehouses made on the device: they belong in the list and in every picker at once. */
+/**
+ * A visit recorded with no connection.
+ *
+ * The screen used to put the row in its own cache and nothing else, so the visit was on the list
+ * until the page was reloaded - and a rep reloads in the street, where the queue is still waiting.
+ * It is read from the queue now, the same way an expense or a voucher is, so it survives a reload
+ * and leaves the list exactly once, when the server has it.
+ */
+export function pendingAsVisits(writes: QueuedWrite[]): Visit[] {
+  return writes
+    .filter((w) => w.op === "visit")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "visit" }>).args;
+      return {
+        id: w.clientId,
+        customer_id: args.customer_id,
+        customer_name: args.customer_name,
+        note: args.note ?? null,
+        visited_at: new Date(w.createdAt).toISOString(),
+      } as Visit;
+    });
+}
+
+/** What the visits screen draws: the rows the server has, plus the ones still on the device. */
+export function applyQueuedVisitWrites(server: Visit[], writes: QueuedWrite[]): Visit[] {
+  return [...pendingAsVisits(writes), ...server];
+}
+
 export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
   return writes
     .filter((w) => w.op === "warehouse")

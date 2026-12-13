@@ -159,6 +159,7 @@ import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
 import { activeBranchId } from "@/lib/scope";
 import { cairoDay } from "@/lib/cairo-time";
+import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
@@ -254,12 +255,7 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
   component: NewInvoiceGate,
 });
 
-const METHODS = [
-  { key: "cash", label: "نقدي" },
-  { key: "credit", label: "آجل" },
-  { key: "instapay", label: "إنستا باي" },
-  { key: "wallet", label: "محفظة إلكترونية" },
-] as const;
+const METHODS = INVOICE_METHODS;
 type Method = (typeof METHODS)[number]["key"];
 
 /**

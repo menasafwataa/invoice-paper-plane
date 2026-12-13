@@ -7,7 +7,7 @@ import { invoicesFirstPageQuery, invoicesWithLinesSinceQuery, partiesQuery, visi
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import type { Visit } from "@/lib/types";
-import { usePendingInvoices } from "@/lib/pending";
+import { usePendingInvoices, useVisitsWithPending } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
 import { formatDateTime } from "@/lib/format";
@@ -44,7 +44,9 @@ export const Route = createFileRoute("/_authenticated/visits")({
 
 function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: visits } = useSuspenseQuery(visitsQuery());
+  // The rows the server has plus the ones still on the device: a visit recorded with no signal
+  // stays on the list through a reload, not only until the page is drawn again.
+  const visits = useVisitsWithPending();
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
   const qc = useQueryClient();
@@ -121,8 +123,8 @@ function Visits() {
       // kept on the device and sent the moment the network is back.
       const outcome = await writeOrQueue({ op: "visit", args: { customer_id: id, customer_name: name, note: null } });
       if (outcome === "queued") {
-        const row: Visit = { id: `local-${Date.now().toString(36)}`, customer_id: id, customer_name: name, note: null, visited_at: new Date().toISOString() };
-        qc.setQueryData<Visit[]>(["visits"], (old) => [row, ...(old ?? [])]);
+        // The queued write is the row on the screen (useVisitsWithPending draws it), so a second
+        // copy here would show the same visit twice.
         toast.success(t("اتسجلت الزيارة على الجهاز وبتتبعت لوحدها"));
       } else {
         await qc.invalidateQueries({ queryKey: ["visits"] });
