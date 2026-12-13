@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { remapIds } from "./backup-remap";
+import { remapIds, rowsWithoutId } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
@@ -625,6 +625,9 @@ export function restoreFailureReason(e: unknown): string {
   else if (/failed to fetch|network|load failed|offline|abort/.test(m)) why = t("مفيش اتصال بالنت");
   else if (/could not find the function|schema cache|does not exist|42883|pgrst202/.test(m)) why = t("الاسترجاع مش متجهز على قاعدة البيانات لسه");
   else why = t("سبب غير معروف");
+  // A message this app wrote itself is already the sentence he needs; it must not be wrapped in
+  // «سبب غير معروف».
+  if (raw.startsWith("الملف ناقص معرّفات")) return raw;
   return raw && why === t("سبب غير معروف") ? `${why}: ${raw.slice(0, 160)}` : why;
 }
 
@@ -926,7 +929,32 @@ async function noneOfTheFileLanded(parsed: Record<string, unknown>): Promise<boo
  * error. The first attempt then writes nothing at all: the file is renumbered and tried once more, so
  * the same backup lands on a new phone instead of reporting «موجود بالفعل» over an empty program.
  */
+/**
+ * A file whose rows have no ids cannot be restored twice without duplicating them, so it is refused
+ * once the account already holds rows in those tables. On an empty account the first restore is the
+ * only one, and nothing can be duplicated, so it goes through: the rule must not shut a restore on a
+ * new phone just because the file is old.
+ */
+async function refuseMissingIds(file: Record<string, unknown>): Promise<void> {
+  const missing = rowsWithoutId(file);
+  const tables = Object.keys(missing);
+  if (!tables.length) return;
+  const counts = await Promise.all(
+    tables.map(async (table) => {
+      const { count } = await supabase.from(table as never).select("id", { count: "exact", head: true });
+      return { table, rows: count ?? 0 };
+    }),
+  );
+  const used = counts.filter((c) => c.rows > 0).map((c) => c.table);
+  if (!used.length) return;
+  const named = used.map((t) => `${t} (${missing[t]})`).join("، ");
+  throw new Error(
+    `الملف ناقص معرّفات في: ${named}. الحساب فيه بيانات بالفعل، فالصفوف دي هتتكرر في كل استعادة. اطلب نسخة جديدة من البرنامج اللي عمل الملف.`,
+  );
+}
+
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
+  await refuseMissingIds(file as Record<string, unknown>);
   const first = await restoreOnce(file, onProgress);
   if (!first.wroteNothing) return first.result;
   // A file that was renumbered into this account once must not be renumbered again: the second run

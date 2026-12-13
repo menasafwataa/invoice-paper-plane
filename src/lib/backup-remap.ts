@@ -129,3 +129,29 @@ export function remapIds(file: Record<string, unknown>): RemapResult {
 
   return { data: out, rows, refs };
 }
+
+/**
+ * Rows in a file that carry no id, per table.
+ *
+ * A restore inserts with `on conflict (id) do nothing`, so a row without an id is inserted every time
+ * and the same file restored twice duplicates it. The app's own export reads every table with
+ * `select("*")`, so its files always carry ids; a file that does not is one that was edited by hand,
+ * came from a version that did not write ids, or was cut short. The tables named here are the ones
+ * whose restore is keyed by something else: the user's settings row is keyed by user_id, and the
+ * company's settings row by company_id, so a missing id there changes nothing.
+ */
+const NO_ID_TABLES = new Set(["app_settings", "company_settings", "companies", "company_members", "_meta"]);
+
+export function rowsWithoutId(file: Record<string, unknown>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [table, value] of Object.entries(file)) {
+    if (NO_ID_TABLES.has(table) || !Array.isArray(value)) continue;
+    let missing = 0;
+    for (const row of value) {
+      const id = (row as { id?: unknown } | null)?.id;
+      if (typeof id !== "string" || id === "") missing += 1;
+    }
+    if (missing > 0) out[table] = missing;
+  }
+  return out;
+}
