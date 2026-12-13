@@ -18,13 +18,11 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
 import { PAY_METHODS } from "@/lib/pay-methods";
+import { cairoDay } from "@/lib/cairo-time";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
-const dayOf = (iso: string) => {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const dayOf = (iso: string) => cairoDay(iso);
 
 /** Corrects a recorded voucher (amount, method, reference, note, day). Same rules as on the statement. */
 export function VoucherEditDialog({ payment, onClose }: { payment: Payment | null; onClose: () => void }) {

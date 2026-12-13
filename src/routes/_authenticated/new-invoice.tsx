@@ -674,8 +674,7 @@ function NewInvoice() {
   const [invDate, setInvDate] = useState<string>(() => {
     const src = editing?.created_at;
     if (!src) return today;
-    const d = new Date(src);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return cairoDay(src);
   });
   /** The day the invoice already carries, so a save can tell a changed date from an untouched one. */
   const originalDay = useRef(invDate);

@@ -22,6 +22,7 @@ import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/p
 import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
+import { cairoDay } from "@/lib/cairo-time";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { BranchBadge, BranchChoiceChips, BranchNote } from "@/components/app/BranchScope";
@@ -77,10 +78,12 @@ export function invoiceRemaining(inv: Invoice): number {
   return round2(Math.max(Number(inv.total) - Number(inv.paid_amount), 0));
 }
 
-/** Local calendar day (yyyy-mm-dd) for date-range filtering. */
+/**
+ * يوم القاهرة (yyyy-mm-dd) لفلترة المدى. كان بياخد يوم الموبايل، فبيعة ٢٣:٣٠ على موبايل بتوقيت
+ * تاني كانت بتتفتكر في يوم تاني غير اللي التقارير بتحسبها بيه.
+ */
 export function localDay(iso: string | Date): string {
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return cairoDay(iso);
 }
 
 /** Rows in the live first page (invoicesFirstPageQuery's default limit). */

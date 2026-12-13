@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { getPaper, getPrintRoute, mmToPx, printableWidthMm } from "@/lib/print-settings";
 import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { printHtml, renderDocCanvas } from "@/lib/share";
+import { cairoStamp } from "@/lib/cairo-time";
 import { printerMessage, printerNativeSupported, savedPrinterConfig, sendToPrinter, type SavedPrinter } from "@/lib/receipt-printer";
 import { ThermalPrintError, bleSupported, escPosRaster, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 
@@ -199,8 +200,7 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
  */
 export async function printTestReceipt(printer: SavedPrinter): Promise<void> {
   const paper = printer.widthMm === 58 ? "thermal58" : "thermal80";
-  const now = new Date();
-  const stamp = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const stamp = cairoStamp(new Date());
   const where = printer.kind === "bt" ? "بلوتوث" : printer.kind === "lan" ? "شبكة" : "USB";
   const html = `<div class="doc" style="font-family:inherit">
     <div class="head"><h2>المندوب</h2></div>
