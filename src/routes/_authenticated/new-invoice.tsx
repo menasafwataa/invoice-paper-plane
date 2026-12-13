@@ -1255,7 +1255,7 @@ function NewInvoice() {
     const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
-      pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
+      pickPrice.trim() !== "" ? round2(Math.max(parseNumber(pickPrice), 0)) : known ? round2(priceFor(known)) : 0;
     if (pickPrice.trim() !== "")
       chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
     // On a return, «اضف» lands on the line that is already there and stops at what is still
@@ -1463,13 +1463,15 @@ function NewInvoice() {
       );
     }
   };
+  // السعر بيتقري لقرشين زي ما الداتابيز بتخزنه: سعر بتلات عشريات (3.335) كان بيتحسب على الشاشة
+  // بالسعر زي ما هو ومخزَّن 3.34، فإجمالي السطر اللي بيقراه مش اللي بيتحفظ.
   const setPrice = (idx: number, price: number) =>
     setItems((cur) =>
       cur.map((it, i) =>
         i === idx
           ? {
               ...it,
-              price: Math.max(price, 0),
+              price: round2(Math.max(price, 0)),
               total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0),
             }
           : it,

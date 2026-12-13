@@ -1657,10 +1657,19 @@ function invoiceLines(items: InvoiceItem[]) {
   })) as never;
 }
 
-/** Net line total after the line discount percent. */
+/**
+ * Net line total after the line discount percent.
+ *
+ * The quantity and the price are rounded exactly as public._write_invoice_items rounds them (3 and 2
+ * decimals), so the number on the screen is the number the database stores. Before this a price typed
+ * with three decimals (3.335) was multiplied as typed on the phone (3 x 3.335 = 10.00) and as 3.34 in
+ * the database (10.02): the line he read and the line saved were two different amounts.
+ */
 export function lineTotal(qty: number, price: number, discountPct = 0): number {
   const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
-  return Math.round(qty * price * (1 - d / 100) * 100) / 100;
+  const q = Math.round((Number(qty) || 0) * 1000) / 1000;
+  const p = Math.round((Number(price) || 0) * 100) / 100;
+  return Math.round(q * p * (1 - d / 100) * 100) / 100;
 }
 
 /**
