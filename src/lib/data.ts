@@ -1101,10 +1101,15 @@ export async function updateCheque(id: string, patch: Partial<Cheque>) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-/** The cheque's own day, at local noon: the date it was written for, never the moment the button was pressed. */
+/**
+ * The cheque's own day, at noon UTC: the date it was written for, never the moment the button was
+ * pressed. Noon UTC is 13:00–15:00 in Cairo, so the day it lands on in the app is the same day on
+ * any phone — building local noon instead put the cheque a day out on a device far from Cairo.
+ */
 export function chequeDay(dueDate: string): string {
-  const [y = 1970, m = 1, d = 1] = dueDate.split("-").map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+  const day = String(dueDate ?? "").trim().slice(0, 10);
+  const at = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(at) ? new Date(at).toISOString() : new Date().toISOString();
 }
 
 /**
