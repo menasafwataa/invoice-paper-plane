@@ -46,6 +46,13 @@ describe("days come from Cairo, never from the device clock", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("dates a new invoice on the Cairo day", () => {
+    // The invoice screen filled its date from the phone's clock, so an invoice written after
+    // midnight in Cairo could be dated yesterday.
+    const src = readFileSync(resolve(ROOT, "routes/_authenticated/new-invoice.tsx"), "utf8");
+    expect(src).toMatch(/const today = cairoDay\(new Date\(\)\);/);
+  });
+
   it("asks «who did I see today» in Cairo", () => {
     const src = readFileSync(resolve(ROOT, "lib/visits.ts"), "utf8");
     expect(src).toContain("export function isSameCairoDay");

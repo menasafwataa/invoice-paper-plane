@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { remapIds } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
@@ -887,7 +888,107 @@ function functionNotThere(error: { message?: string; code?: string } | null | un
   return message.includes("does not exist") && !message.includes("column");
 }
 
+/**
+ * True when not one row of the file can be found in this account afterwards.
+ *
+ * The rows keep the ids they had on the account that made the file. Restoring onto another account
+ * whose rows still exist in the database skips every insert on the primary key, without an error, so
+ * the account ends up holding nothing while the answer says the rows were already there. Looking for
+ * the file's own ids is what tells the two apart: «already there» means findable, and RLS only ever
+ * shows this account's rows. `null` means the check itself could not be made, and then nothing is
+ * claimed either way.
+ */
+async function noneOfTheFileLanded(parsed: Record<string, unknown>): Promise<boolean | null> {
+  for (const t of ["invoices", "customers", "products"] as const) {
+    const rows = parsed[t];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    const ids = rows
+      .map((r) => (r as { id?: unknown }).id)
+      .filter((x): x is string => typeof x === "string" && x !== "")
+      .slice(0, 100);
+    if (ids.length === 0) continue;
+    try {
+      const { data, error } = await supabase.from(t as never).select("id").in("id", ids);
+      if (error) return null;
+      return (data ?? []).length === 0;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Puts a backup file into this account, in full.
+ *
+ * A file that came from another account still carries that account's row ids. On a new account those
+ * ids clash with the old rows, which are still in the database, and every insert is skipped without an
+ * error. The first attempt then writes nothing at all: the file is renumbered and tried once more, so
+ * the same backup lands on a new phone instead of reporting «موجود بالفعل» over an empty program.
+ */
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
+  const first = await restoreOnce(file, onProgress);
+  if (!first.wroteNothing) return first.result;
+  // A file that was renumbered into this account once must not be renumbered again: the second run
+  // would insert a second copy of everything, because the original ids still clash with the account
+  // the file came from.
+  const print = await filePrint(file as Record<string, unknown>);
+  if (print && readRemappedMark() === print) return first.result;
+  const fresh = remapIds(file as Record<string, unknown>);
+  if (fresh.rows === 0) throw new Error("restore wrote nothing");
+  const second = await restoreOnce(fresh.data, onProgress);
+  if (second.wroteNothing) throw new Error("restore wrote nothing");
+  if (print) writeRemappedMark(print);
+  return second.result;
+}
+
+/**
+ * What makes this file this file, for this account: the ids it carries and how many rows there are.
+ * Two different backups never share it, and the same file always does.
+ */
+async function filePrint(file: Record<string, unknown>): Promise<string> {
+  let uid = "";
+  try {
+    const { data } = await supabase.auth.getSession();
+    uid = data.session?.user.id ?? "";
+  } catch {
+    /* a session we cannot read still gets a print, it just cannot be matched to one */
+  }
+  const parts: string[] = [uid, String((file["_meta"] as { exported_at?: string } | undefined)?.exported_at ?? "")];
+  for (const t of ["customers", "products", "invoices", "invoice_items", "payments"]) {
+    const rows = file[t];
+    if (!Array.isArray(rows)) continue;
+    parts.push(`${t}:${rows.length}`);
+    for (const r of rows.slice(0, 20)) {
+      const id = (r as { id?: unknown }).id;
+      if (typeof id === "string") parts.push(id);
+    }
+  }
+  let h = 5381;
+  const text = parts.join("|");
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length}:${h}`;
+}
+
+const REMAPPED_KEY = "restore-remapped-v1";
+
+function readRemappedMark(): string {
+  try {
+    return localStorage.getItem(REMAPPED_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeRemappedMark(print: string): void {
+  try {
+    localStorage.setItem(REMAPPED_KEY, print);
+  } catch {
+    /* a device that cannot remember still restores; it only loses the guard against a second run */
+  }
+}
+
+async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => void): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
@@ -977,12 +1078,15 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
     }
   }
   onProgress?.({ done: total, total, label: "" });
-  // Nothing written into an empty account is a failure, not a restore. The rows in the file carried ids
-  // that already belong to another account (the same backup restored onto a new account), and every
-  // insert was skipped as «already there» - so the screen would say «اتخطى ١٥ سجل موجود بالفعل» over an
-  // empty program. Saying nothing changed is the only honest answer.
-  if (core + extra === 0 && fileRows > 0 && accountLooksEmpty) throw new Error("restore wrote nothing");
-  return { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable };
+  // Nothing written into an empty account means the rows in the file carry ids that already belong to
+  // another account, so every insert was skipped as «already there». The caller renumbers and tries
+  // once more; if that writes nothing either, it says nothing changed.
+  //
+  // Counted from the account itself, not from the returned total: `app_settings` is a row that is
+  // updated rather than skipped, so a restore that skipped every product, customer and invoice still
+  // answers with a number above zero.
+  const wroteNothing = fileRows > 0 ? (await noneOfTheFileLanded(parsed)) === true : false;
+  return { result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable }, wroteNothing };
 }
 
 /* ---------- bytes ---------- */
