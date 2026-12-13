@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryClient } from "@tanstack/react-query";
-import { OFFLINE_KEYS } from "./offline-cache";
-import { WARM_STEPS, leftUndone, markWarmed, needsWarmUp, startWarmUp, warmStateSnapshot } from "./warmup";
+import { OFFLINE_KEYS, markServedFromDevice, resetServedCopies } from "./offline-cache";
+import { WARM_STEPS, leftUndone, markWarmed, needsWarmUp, scheduleWarmUp, startWarmUp, stopWarmUpSchedule, warmStateSnapshot } from "./warmup";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -105,5 +105,136 @@ describe("filling the device", () => {
       done: WARM_STEPS.length,
       failed: 1,
     });
+  });
+});
+
+/**
+ * A rep opens the app in the street, where the link is the exception. The lists used to be asked for
+ * once, at startup, and only if the phone was online at that second: opened with no signal, the app
+ * stayed empty and said it needed the network once, until it was closed and opened again online.
+ */
+describe("filling the phone without being asked", () => {
+  const setLink = (up: boolean) => Object.defineProperty(navigator, "onLine", { value: up, configurable: true });
+  const client = (seen: string[], failOn?: () => string | null) =>
+    ({
+      ensureQueryData: async (opts: { queryKey: unknown[] }) => {
+        const key = String(opts.queryKey[0]);
+        if (failOn?.() === key) throw new Error("down");
+        seen.push(key);
+        return [];
+      },
+    }) as unknown as QueryClient;
+
+  beforeEach(() => {
+    localStorage.clear();
+    stopWarmUpSchedule();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    stopWarmUpSchedule();
+    vi.useRealTimers();
+    setLink(true);
+  });
+
+  it("downloads as soon as the link comes back, when the app was opened with no signal", async () => {
+    const seen: string[] = [];
+    const qc = client(seen);
+    setLink(false);
+    scheduleWarmUp(qc, "u-7");
+    await vi.advanceTimersByTimeAsync(5_000);
+    // Nothing is downloaded with no link, and nothing is forgotten either.
+    expect(seen).toHaveLength(0);
+    expect(needsWarmUp("u-7")).toBe(true);
+
+    setLink(true);
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(needsWarmUp("u-7")).toBe(false);
+  });
+
+  it("tries again after a run that lost a list, and stops once the phone is full", async () => {
+    const seen: string[] = [];
+    let broken: string | null = "products";
+    const qc = client(seen, () => broken);
+    setLink(true);
+    scheduleWarmUp(qc, "u-8");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(leftUndone("u-8")).toBe(true);
+    expect(needsWarmUp("u-8")).toBe(true);
+
+    broken = null;
+    // The first retry is 15 seconds later, on its own.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(leftUndone("u-8")).toBe(false);
+    expect(needsWarmUp("u-8")).toBe(false);
+
+    // Filled: asking again does nothing, and no timer is left waiting.
+    const before = seen.length;
+    scheduleWarmUp(qc, "u-8");
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(seen).toHaveLength(before);
+  });
+
+  it("waits longer after each failed run instead of asking every second", async () => {
+    const seen: string[] = [];
+    const qc = client(seen, () => "products");
+    setLink(true);
+    scheduleWarmUp(qc, "u-10");
+    await vi.advanceTimersByTimeAsync(0);
+    const afterFirst = seen.length;
+
+    // Nothing at 5 seconds: the first retry is 15.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(seen).toHaveLength(afterFirst);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen.length).toBeGreaterThan(afterFirst);
+  });
+});
+
+/**
+ * ensureQueryData answers from the cache without asking the server (query-core 5.x only prefetches
+ * when revalidateIfStale is set, and no screen sets it). A list that was read with no link sits
+ * there as an empty answer, so the walk called it downloaded and the phone stayed empty while every
+ * screen said it needed the network once.
+ */
+describe("a list the device answered with nothing", () => {
+  afterEach(() => {
+    stopWarmUpSchedule();
+    resetServedCopies();
+  });
+
+  it("is dropped before the walk, so the step really asks the server", async () => {
+    resetServedCopies();
+    markServedFromDevice("customers", Date.now());
+    const dropped: string[] = [];
+    const qc = {
+      removeQueries: (filters: { queryKey: unknown[] }) => {
+        dropped.push(String(filters.queryKey[0]));
+        return undefined;
+      },
+      ensureQueryData: async () => [],
+    } as unknown as QueryClient;
+
+    await startWarmUp(qc, "u-11", { force: true });
+
+    expect(dropped).toContain("customers");
+  });
+
+  it("is left alone when the server answered it", async () => {
+    resetServedCopies();
+    const dropped: string[] = [];
+    const qc = {
+      removeQueries: (filters: { queryKey: unknown[] }) => {
+        dropped.push(String(filters.queryKey[0]));
+        return undefined;
+      },
+      ensureQueryData: async () => [],
+    } as unknown as QueryClient;
+
+    await startWarmUp(qc, "u-12", { force: true });
+
+    expect(dropped).toHaveLength(0);
   });
 });

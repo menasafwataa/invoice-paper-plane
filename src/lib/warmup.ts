@@ -3,8 +3,11 @@ import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   expensesQuery,
+  chequesQuery,
   invoicesFirstPageQuery,
   invoicesQuery,
+  ordersQuery,
+  priceListsQuery,
   partiesQuery,
   partyBalancesQuery,
   paymentsQuery,
@@ -82,6 +85,11 @@ export const WARM_STEPS: WarmStep[] = [
     ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
   },
   { key: "payments", label: "السندات", ensure: (qc) => qc.ensureQueryData(paymentsQuery()) },
+  // A cheque and an order are lists he opens in the street too, and a list that was never fetched
+  // here is a screen that asks for the network once - the same defect as the customers list.
+  { key: "cheques", label: "الشيكات", ensure: (qc) => qc.ensureQueryData(chequesQuery()) },
+  { key: "orders", label: "الطلبات", ensure: (qc) => qc.ensureQueryData(ordersQuery()) },
+  { key: "price_lists", label: "قوايم الأسعار", ensure: (qc) => qc.ensureQueryData(priceListsQuery()) },
   { key: "expenses", label: "المصروفات", ensure: (qc) => qc.ensureQueryData(expensesQuery()) },
   {
     key: "quotations",
@@ -218,6 +226,80 @@ function setLeftUndone(userId: string, left: boolean): void {
   }
 }
 
+/**
+ * How long to wait before trying again after a run that did not fill the phone. The first try is
+ * immediate, then it backs off: a link that dropped for a moment is back before the next try, and
+ * one that is gone for an hour is not asked every few seconds.
+ */
+const RETRY_MS = [0, 15_000, 60_000, 300_000] as const;
+
+interface WarmSchedule {
+  qc: QueryClient;
+  userId: string;
+  timer: ReturnType<typeof setTimeout> | null;
+  attempt: number;
+}
+
+let schedule: WarmSchedule | null = null;
+
+function linkIsUp(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine;
+}
+
+/**
+ * Fills the phone on its own, wherever the app learns that the link is up: opening it, the network
+ * coming back, a login, or a sync that just landed.
+ *
+ * The one-shot run this replaces asked once at startup and gave up silently when the app was opened
+ * with no signal - which is how a rep opens it, in the street. He then found every list empty and a
+ * line saying it needed the network once, with no way back except reopening the app. A run that
+ * leaves something behind now comes back on its own until the lists are on the phone.
+ */
+export function scheduleWarmUp(qc: QueryClient, userId: string): void {
+  if (!userId) return;
+  schedule = { qc, userId, timer: schedule?.timer ?? null, attempt: schedule?.attempt ?? 0 };
+  if (state.running) return;
+  if (!needsWarmUp(userId) && !leftUndone(userId)) return;
+  // Nothing to do while the link is down: the online listener calls back the moment it is up.
+  if (!linkIsUp()) return;
+  if (schedule.timer !== null) return;
+  const delay = RETRY_MS[Math.min(schedule.attempt, RETRY_MS.length - 1)]!;
+  schedule.timer = setTimeout(() => {
+    void warmNow();
+  }, delay);
+}
+
+async function warmNow(): Promise<void> {
+  const current = schedule;
+  if (!current) return;
+  if (current.timer !== null) {
+    clearTimeout(current.timer);
+    current.timer = null;
+  }
+  if (state.running || !linkIsUp()) return;
+  await startWarmUp(current.qc, current.userId);
+  if (needsWarmUp(current.userId) || leftUndone(current.userId)) {
+    current.attempt += 1;
+    scheduleWarmUp(current.qc, current.userId);
+  } else {
+    current.attempt = 0;
+  }
+}
+
+/** Forgets a pending retry: the screen that asked is gone, or a test is done with it. */
+export function stopWarmUpSchedule(): void {
+  if (schedule?.timer != null) clearTimeout(schedule.timer);
+  schedule = null;
+}
+
+if (typeof window !== "undefined") {
+  // The fast path: the network came back. A WebView that misses this event is covered by the
+  // retries above, so nothing depends on it arriving.
+  window.addEventListener("online", () => {
+    if (schedule) scheduleWarmUp(schedule.qc, schedule.userId);
+  });
+}
+
 export function markWarmed(userId: string): void {
   try {
     localStorage.setItem(`${WARMED_KEY}:${userId}`, new Date().toISOString());
@@ -252,6 +334,17 @@ export async function startWarmUp(
       continue;
     }
     setState({ ...state, label: step.label });
+    // ensureQueryData hands back whatever is in the cache without asking the server (query-core
+    // 5.x: it only prefetches when revalidateIfStale is set, and no screen sets it). A list read
+    // with no link is in that cache as an empty answer, so the walk counted it as downloaded and
+    // the phone stayed empty while every screen said it needed the network once. Dropping that
+    // entry is what makes this step a real download; the copy on the device is untouched, so a
+    // failed read still falls back to it.
+    for (const key of step.covers?.length ? step.covers : [step.key]) {
+      if (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key)) {
+        qc.removeQueries({ queryKey: [key] });
+      }
+    }
     try {
       await step.ensure(qc, userId);
       // A step that answered from the device copy, or with a substituted empty list, did not put

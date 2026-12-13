@@ -31,7 +31,7 @@ import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
 import { cacheScope, ensureScope } from "@/lib/scope";
-import { needsWarmUp, startWarmUp } from "@/lib/warmup";
+import { scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
@@ -341,14 +341,24 @@ function AppLayout() {
   // opened still works with no signal. It runs after the warm-up so two downloads never compete for
   // the same weak link.
   useEffect(() => {
-    if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
       void (async () => {
-        if (needsWarmUp(user.id)) await startWarmUp(qc, user.id);
-        await preloadRouteChunks(router);
+        // Asked on every open, not only on the first: a run that was cut off by a bad link comes
+        // back by itself instead of leaving the lists off the phone until he presses something.
+        scheduleWarmUp(qc, user.id);
+        if (navigator.onLine) await preloadRouteChunks(router);
       })();
     }, 2500);
-    return () => clearTimeout(timer);
+    // An app kept open in the background is opened again without remounting this screen, and that
+    // is the moment he is about to walk out of coverage.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleWarmUp(qc, user.id);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [qc, router, user.id]);
 
   useEffect(() => {
@@ -519,6 +529,9 @@ function AppLayout() {
           toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
           await qc.invalidateQueries();
         }
+        // A sync that reached the server proves the link is real: the lists still missing from the
+        // phone are downloaded now, not on the next start.
+        if (r.sent > 0 || r.updated > 0 || w.sent > 0) scheduleWarmUp(qc, user.id);
         // A refusal or a lost connection both stay on the device and are tried again; nothing is
         // dropped. Same rule as the invoices: a send still trying is not news, so only a movement
         // that has failed over and over speaks, and it says why.
@@ -543,6 +556,8 @@ function AppLayout() {
     };
     const update = () => {
       setOnline(navigator.onLine);
+      // Opening the app, the network coming back and a sync just landing all arrive here.
+      scheduleWarmUp(qc, user.id);
       // Numbers for the next invoices are fetched in the background, never while saving one. An
       // invoice already waiting on the device takes the number it will keep the moment one arrives.
       const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
