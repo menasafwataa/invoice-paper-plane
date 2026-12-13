@@ -68,12 +68,9 @@ function goodFile() {
 
 /** The same file with the ids knocked out of the two tables the live proof duplicated. */
 function fileWithoutIds() {
-  const file = goodFile() as Record<string, Array<Record<string, unknown>>>;
-  return {
-    ...file,
-    invoice_items: file.invoice_items.map(({ id: _id, ...rest }) => rest),
-    payments: file.payments.map(({ id: _id, ...rest }) => rest),
-  };
+  const file = goodFile() as { invoice_items: Array<Record<string, unknown>>; payments: Array<Record<string, unknown>> };
+  const strip = (rows: Array<Record<string, unknown>>) => rows.map(({ id: _id, ...rest }) => rest);
+  return { ...file, invoice_items: strip(file.invoice_items), payments: strip(file.payments) };
 }
 
 describe("a file whose rows carry no ids", () => {
