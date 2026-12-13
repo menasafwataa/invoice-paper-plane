@@ -96,7 +96,13 @@ function PublicOrderPage() {
         setSent(res.number);
         setError(null);
       } else {
-        setError(res.reason === "name" ? "اكتب اسمك" : "مقدرناش نستلم الطلب — جرّب تاني");
+        setError(
+          res.reason === "name"
+            ? "اكتب اسمك"
+            : res.reason === "limit"
+              ? "الطلبات النهاردة وصلت الحد — جرّب بكرة أو كلمنا"
+              : "مقدرناش نستلم الطلب — جرّب تاني",
+        );
       }
     },
     onError: () => setError("مفيش نت أو حصلت مشكلة — جرّب تاني"),
