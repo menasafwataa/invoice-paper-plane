@@ -3550,7 +3550,7 @@ function NewInvoice() {
                   placeholder="0"
                   aria-label={t("خصم مبلغ")}
                 />
-                <span className="text-sm">$</span>
+                <span className="text-sm">{settings.currency}</span>
                 <NumberField
                   className="h-10 w-16 text-center"
                   value={discountPctShown}

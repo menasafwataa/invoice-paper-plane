@@ -363,7 +363,15 @@ function ProductsPage() {
           : t("تم حذف القسم — أصنافه بقت «بدون قسم»"),
       );
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحذف"));
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : e instanceof NotAllowedError
+            ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
+            : isNetworkFailure(e)
+              ? t(NEEDS_CONNECTION)
+              : t("تعذر الحذف"),
+      );
     }
   };
 
@@ -375,7 +383,15 @@ function ProductsPage() {
       setSelected([]);
       toast.success(how === "queued" ? t("القسم اتحفظ على الموبايل — هيتبعت لوحده") : t("اتحفظ القسم"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : e instanceof NotAllowedError
+            ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
+            : isNetworkFailure(e)
+              ? t(NEEDS_CONNECTION)
+              : t("تعذر الحفظ"),
+      );
     }
   };
 

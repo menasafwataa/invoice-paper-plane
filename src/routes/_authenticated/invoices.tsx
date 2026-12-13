@@ -341,7 +341,7 @@ function InvoicesPage() {
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
               <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
-              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
+              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
               <p className="text-[11px] text-muted-foreground">
                 {inv.number
                   ? `${t("الرقم:")} ${invoiceNo(inv.number)} — ${t("هتتبعت لوحدها")}`
@@ -385,7 +385,7 @@ function InvoicesPage() {
               </span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
-              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDateTime(inv.created_at)}</p>
+              <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
             </div>
             <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>
           </Link>

@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
+import { formatDate, formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import type { InvoiceBalance, StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -315,7 +315,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
     `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
-    `${t("التاريخ:")} ${formatDateTime(invoice.created_at)}\n` +
+    `${t("التاريخ:")} ${formatDate(invoice.created_at)}\n` +
     `------------------------\n` +
     lines.join("\n") +
     `\n------------------------\n` +
