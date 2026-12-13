@@ -1251,6 +1251,27 @@ function NewInvoice() {
   const addLine = () => {
     const name = productSearch.trim();
     if (!name) return;
+    // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
+    // العروسة» used to become a second item with no stock and no cost, and the sale then touched
+    // nothing real. One match is offered and filled; several are left to him to pick from the list.
+    const typedKey = nameKey(name);
+    const near =
+      !pick && typedKey.length >= 2
+        ? products.filter((p) => !isStopped(p) && nameKey(p.name).startsWith(typedKey))
+        : [];
+    if (!pick && near.length === 1) {
+      const only = near[0]!;
+      setPick(only);
+      setProductSearch(only.name);
+      setPickQty("1");
+      setPickPrice(String(priceFor(only)));
+      toast.info(t("الصنف «{n}» موجود — هيتضاف هو بدل صنف جديد", { n: only.name }));
+      return;
+    }
+    if (!pick && near.length > 1) {
+      toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
+      return;
+    }
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
     const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });

@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 import { openExternal } from "@/lib/native-bridge";
 import { openWhatsapp } from "@/lib/share";
 import { formatDateLong } from "@/lib/format";
@@ -120,7 +121,7 @@ export function SubscriptionCard() {
       setRequest(sent);
       toast.success(t("الطلب اتبعت — كود الطلب {c}", { c: sent.request_code }));
     } catch (e) {
-      toast.error((e as Error)?.message || t("ماحصلش إرسال الطلب. اتأكد من النت وجرب تاني."));
+      toast.error(userMessage(e, t("ماحصلش إرسال الطلب. اتأكد من النت وجرب تاني.")));
     } finally {
       setSending(false);
     }

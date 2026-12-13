@@ -181,6 +181,9 @@ function ProductsPage() {
         if (uid && replaceQueuedProduct(uid, editing.id, payload)) {
           setOpen(false);
           toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+          // The list is read again at once: a screen opened before the queue is sent must not keep
+          // showing the item's old price or its old name.
+          void qc.invalidateQueries({ queryKey: ["products"] });
           interstitialAtBreak();
           return;
         }
@@ -189,6 +192,10 @@ function ProductsPage() {
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+        // A new item lives in the queue until it is sent. The lists are refreshed now, so the moment
+        // the queue empties the item is already in them: an invoice opened in that window used to
+        // find nothing and make a second item with the same name.
+        void qc.invalidateQueries({ queryKey: ["products"] });
         interstitialAtBreak();
         return;
       }

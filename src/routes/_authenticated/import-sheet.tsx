@@ -22,6 +22,7 @@ import { buildSheetPlan, rowsToWrite, type ExistingRow, type PlannedRow } from "
 import type { ImportOutcome } from "@/lib/sheet/run";
 import { writeOrQueue } from "@/lib/write-queue";
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 
 export const Route = createFileRoute("/_authenticated/import-sheet")({
   head: () => ({
@@ -135,7 +136,7 @@ function ImportSheetPage() {
       setMapping(autoMapping(detected.headers, guessed));
       setPhase("map");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("تعذر قراءة الملف"));
+      toast.error(userMessage(e, t("تعذر قراءة الملف")));
       setPhase("pick");
     }
   };

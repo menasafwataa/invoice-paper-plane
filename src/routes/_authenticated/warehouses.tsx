@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 
 export const Route = createFileRoute("/_authenticated/warehouses")({
   head: () => ({
@@ -122,7 +123,7 @@ function WarehousesPage() {
       setWhName("");
       toast.success(outcome === "queued" ? t("اتحفظ المخزن على الجهاز وبيتضاف لوحده") : t("تم إنشاء المخزن"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : (e as Error)?.message || t("تعذر الحفظ"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : userMessage(e, t("تعذر الحفظ")));
     } finally {
       setBusy(false);
     }

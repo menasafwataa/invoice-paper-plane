@@ -11,6 +11,7 @@ import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
 import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 import { formatDate, formatMoney } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/import-legacy")({
@@ -100,7 +101,7 @@ function ImportLegacyPage() {
       setPlan(built);
       setPhase("review");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("تعذر قراءة الملف"));
+      toast.error(userMessage(e, t("تعذر قراءة الملف")));
       setPhase("pick");
     }
   };

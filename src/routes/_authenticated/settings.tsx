@@ -87,6 +87,7 @@ const SUPPORT_WHATSAPP = "+201227525066";
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
@@ -371,7 +372,7 @@ function SettingsPage() {
       );
       await qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
-      toast.error((e as Error)?.message || t("تعذر حفظ الشعار على الموبايل"));
+      toast.error(userMessage(e, t("تعذر حفظ الشعار على الموبايل")));
     } finally {
       setLogoBusy(false);
     }
@@ -389,7 +390,7 @@ function SettingsPage() {
       toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
       await qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
-      toast.error((e as Error)?.message || t("تعذر شيل الشعار"));
+      toast.error(userMessage(e, t("تعذر شيل الشعار")));
     } finally {
       setLogoBusy(false);
     }
@@ -1276,7 +1277,7 @@ function SettingsPage() {
             toast.success(t("تم حذف حسابك"));
             await signOut();
           } catch (e) {
-            toast.error((e as Error)?.message || t("تعذر حذف الحساب"));
+            toast.error(userMessage(e, t("تعذر حذف الحساب")));
           }
         }}
       />

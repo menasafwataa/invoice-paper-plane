@@ -6,6 +6,7 @@ import { BadgeCheck, Copy, Loader2, RefreshCw } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
 import { formatDateLong } from "@/lib/format";
 import { amIPlatformAdmin, listActivationRequests, setRequestStatus, type ActivationRequest, type RequestStatus } from "@/lib/activation-requests";
 
@@ -65,7 +66,7 @@ function ActivationRequestsScreen() {
       toast.success(status === "activated" ? t("الطلب اتفعّل") : t("الطلب اترفض"));
       await qc.invalidateQueries({ queryKey: ["activation-requests"] });
     } catch (e) {
-      toast.error((e as Error)?.message || t("ماحصلش تنفيذ الطلب"));
+      toast.error(userMessage(e, t("ماحصلش تنفيذ الطلب")));
     } finally {
       setBusyId(null);
     }
