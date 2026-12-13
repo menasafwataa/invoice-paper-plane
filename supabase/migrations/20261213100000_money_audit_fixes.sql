@@ -51,6 +51,7 @@ AS $function$
 DECLARE
   cid uuid := public.my_company_id();
   v_inv public.invoices;
+  v_gone integer;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
   IF cid IS NULL THEN RAISE EXCEPTION 'no company'; END IF;
@@ -64,6 +65,11 @@ BEGIN
     PERFORM public._reverse_invoice_stock(p_id);
   END IF;
   DELETE FROM public.invoices WHERE id = p_id AND company_id = cid;
+  -- الحماية اللي كانت في 20261203240000_delete_invoice_fix.sql واتشالت في النسخة الحية:
+  -- لو الـRLS منعت المسح (صف واحد اتمسح = صفر) الكميات كانت هترجع للمخزن والفاتورة تفضل مكانها.
+  -- الرفع هنا بيرجّع الحركة كلها (الاستثناء بيلغي المعاملة).
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  IF v_gone = 0 THEN RAISE EXCEPTION 'delete refused'; END IF;
 END;
 $function$;
 
