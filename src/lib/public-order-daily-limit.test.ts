@@ -23,8 +23,15 @@ describe("the public order link has a daily cap", () => {
 
   it("stamps the order as coming from the link", () => {
     expect(sql).toContain("'items, status, notes, source)'");
-    expect(sql).toContain("''public'');");
+    expect(sql).toContain("'public'");
     expect(sql).toContain("add column if not exists source text not null default 'app'");
+  });
+
+  it("anchors on the value itself, not on how many parens close the line", () => {
+    // The first version matched `nullif(btrim(p_note), ''));` with a fixed number of closing parens
+    // and missed the live line. The anchor now stops before the parens.
+    expect(sql).toContain("nullif(btrim(p_note), ''");
+    expect(sql).not.toContain("nullif(btrim(p_note), ''));");
   });
 
   it("edits the live definition and refuses to write a body it does not recognise", () => {

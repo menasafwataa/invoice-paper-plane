@@ -57,7 +57,10 @@ begin
   if def = before then raise exception 'public_submit_order: مش لاقي قايمة أعمدة الإدراج. اتوقف بدون أي تغيير.'; end if;
 
   before := def;
-  def := replace(def, 'nullif(btrim(p_note), '''')));', 'nullif(btrim(p_note), ''''), ''public'');');
+  -- The value that says the order came from the link. The anchor stops before the closing
+  -- parens on purpose: how many of them sit on this line depends on how the live body is
+  -- written, and matching them exactly is what broke the first version of this file.
+  def := replace(def, 'nullif(btrim(p_note), ''''', 'nullif(btrim(p_note), ''''), ''public''');
   if def = before then raise exception 'public_submit_order: مش لاقي قيم الإدراج. اتوقف بدون أي تغيير.'; end if;
 
   execute def;
