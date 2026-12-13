@@ -11,7 +11,7 @@ import { usePendingInvoices } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
 import { formatDateTime } from "@/lib/format";
-import { isSameLocalDay } from "@/lib/visits";
+import { isSameCairoDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -74,7 +74,7 @@ function Visits() {
   // A sale invoice saved with no connection is a visit already: it counts before it is sent.
   const pending = usePendingInvoices();
   const pendingIds = pending
-    .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && includesToday && isSameLocalDay(p.created_at))
+    .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && includesToday && isSameCairoDay(p.created_at))
     .map((p) => p.party_id as string);
   // The count is what the database holds. An invoice still waiting to be sent is a visit in waiting:
   // it is named under the list instead of being added to a number that would then fall back again.
