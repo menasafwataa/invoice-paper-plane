@@ -26,6 +26,9 @@ create table if not exists public.stock_movements (
   qty_before numeric not null,
   qty_after numeric not null,
   delta numeric not null,
+  -- The row has to agree with itself: a before, an after and a difference that do not add up make
+  -- the whole log worthless, and a log nobody can trust is worse than no log.
+  constraint stock_movements_delta_matches check (delta = qty_after - qty_before),
   kind text not null check (kind in ('count', 'manual', 'opening', 'import')),
   note text,
   reference text,
@@ -48,6 +51,26 @@ alter table public.stock_movements add column if not exists note text;
 alter table public.stock_movements add column if not exists reference text;
 alter table public.stock_movements add column if not exists created_by uuid default auth.uid();
 alter table public.stock_movements add column if not exists created_at timestamptz default now();
+
+-- The same two rules for a table that already existed before this file: the constraint has to be
+-- there whichever way the table was made, or the log is only guarded on a fresh database.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'stock_movements_delta_matches'
+      and conrelid = 'public.stock_movements'::regclass
+  ) then
+    alter table public.stock_movements
+      add constraint stock_movements_delta_matches check (delta = qty_after - qty_before);
+  end if;
+  if not exists (
+    select 1 from pg_constraint where conname = 'stock_movements_kind_check'
+      and conrelid = 'public.stock_movements'::regclass
+  ) then
+    alter table public.stock_movements
+      add constraint stock_movements_kind_check check (kind in ('count', 'manual', 'opening', 'import'));
+  end if;
+end $$;
 
 -- The screen reads one item's history, newest first.
 create index if not exists stock_movements_product_idx
