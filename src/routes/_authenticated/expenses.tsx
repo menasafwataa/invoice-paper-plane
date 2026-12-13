@@ -164,11 +164,9 @@ function ExpensesPage() {
         ? await writeOrQueue({ op: "expense_update", args: { id: editing.id, patch }, ...(receiptKey ? { receiptKey } : {}) })
         : await writeOrQueue({ op: "expense", args: { description: desc.trim(), category: category.trim() || "عام", amount: v, receipt_path: receiptPath }, ...(receiptKey ? { receiptKey } : {}) });
       if (outcome === "queued") {
-        // On the screen now: a queued expense used to vanish until the connection returned.
-        if (!editing) {
-          const row: Expense = { id: `local-${Date.now().toString(36)}`, ...patch, receipt_path: receiptPath, created_at: new Date().toISOString() };
-          qc.setQueryData<Expense[]>(["expenses"], (old) => [row, ...(old ?? [])]);
-        }
+        // The queued write is the row on the screen: useExpensesWithPending draws it. Putting a
+        // second copy in the cache here is what made one 250 expense read twice and the total 500
+        // until the connection came back.
         const wasEditing = !!editing;
         cancelEdit();
         toast.success(wasEditing ? t("التعديل اتحفظ على الجهاز وبيتبعت لوحده") : t("اتحفظ على الجهاز وبيتبعت لوحده"));
