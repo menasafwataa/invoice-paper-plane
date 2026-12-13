@@ -979,7 +979,35 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     timer = null;
-    void (async () => {
+    void writeSnapshotNow(qc, userId);
+  };
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(flush, 600);
+  };
+  const unsub = qc.getQueryCache().subscribe(() => schedule());
+  schedule();
+  return () => {
+    unsub();
+    if (timer) clearTimeout(timer);
+  };
+}
+
+/**
+ * Writes the device copy now, without waiting for the debounce.
+ *
+ * The copy is written 600ms after the last query settles, so a phone that is killed - or taken out
+ * of coverage - in that window has a filled cache and an empty device: the warm-up said «نزّلنا»
+ * while nothing was on disk yet, and the next open offline found every list missing.
+ */
+export async function flushOfflineCache(qc: QueryClient, userId: string): Promise<void> {
+  if (!userId) return;
+  await writeSnapshotNow(qc, userId);
+}
+
+async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> {
+  {
+    await (async () => {
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
@@ -1057,17 +1085,7 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
       await writeEntries(userId, snap, names, dropped);
       await setLastUser(userId);
     })();
-  };
-  const schedule = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, 600);
-  };
-  const unsub = qc.getQueryCache().subscribe(() => schedule());
-  schedule();
-  return () => {
-    unsub();
-    if (timer) clearTimeout(timer);
-  };
+  }
 }
 
 /**

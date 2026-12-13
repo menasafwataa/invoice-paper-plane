@@ -238,3 +238,37 @@ describe("a list the device answered with nothing", () => {
     expect(dropped).toHaveLength(0);
   });
 });
+
+/**
+ * The copy is written 600ms after the last query settles. A phone killed - or taken out of coverage -
+ * in that window had a filled cache and an empty device: the run said «نزّلنا» while nothing was on
+ * disk, and the next open offline found every list missing.
+ */
+describe("the device copy before the phone is called filled", () => {
+  it("is written before the run is remembered as done", async () => {
+    const order: string[] = [];
+    vi.doMock("./offline-cache", async (importOriginal) => {
+      const real = await importOriginal<typeof import("./offline-cache")>();
+      return {
+        ...real,
+        flushOfflineCache: async () => {
+          order.push("flush");
+        },
+      };
+    });
+    vi.resetModules();
+    localStorage.clear();
+    const mod = await import("./warmup");
+    const qc = {
+      ensureQueryData: async () => [],
+      getQueryCache: () => ({ getAll: () => [] }),
+    } as unknown as QueryClient;
+    const realMark = mod.needsWarmUp;
+    await mod.startWarmUp(qc, "u-13", { force: true });
+    order.push(mod.needsWarmUp("u-13") ? "not-marked" : "marked");
+    expect(order).toEqual(["flush", "marked"]);
+    expect(typeof realMark).toBe("function");
+    vi.doUnmock("./offline-cache");
+    vi.resetModules();
+  });
+});
