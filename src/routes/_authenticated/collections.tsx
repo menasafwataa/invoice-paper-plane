@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
-import { round2 } from "@/lib/format";
+import { round2, formatDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadCsv } from "@/lib/csv";
@@ -15,11 +15,12 @@ import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { usePartyBalanceMap, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -112,6 +113,15 @@ function CollectionsLoaded() {
   // an old saved party list must not read as a current one.
   const notLoaded =
     useNotLoaded("party_balances") || !balancesTrusted(balMap, kind);
+  // A dash belongs only where the list the rows are built from is not on the phone at all. A server
+  // list that has not answered is not that: the rows below are computed here from the documents.
+  const customersListMissing = useNotLoaded("customers");
+  const suppliersListMissing = useNotLoaded("suppliers");
+  const partiesListMissing = isCustomer ? customersListMissing : suppliersListMissing;
+  // When the figures were computed on the device, the screen says so and says when the numbers it
+  // was built from were last answered for: the copy's own stamp, or the last live answer.
+  const invoicesCopyAt = useServedSavedAt("invoices");
+  const lastSyncedAt = useLastSyncedAt();
   const parties = isCustomer ? customers : suppliers;
 
   // Two views of the same party, kept apart on purpose:
@@ -135,8 +145,11 @@ function CollectionsLoaded() {
   const bucketLabel = bucket ? t(BUCKETS.find(([k]) => k === bucket)?.[1] ?? "") : "";
 
   // The headline is the sum of the buckets by construction, so the four tiles always add up to it.
-  const bucketTotals = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: round2(owing.reduce((sum, r) => sum + r.aging[key], 0)) }));
-  const totalOwed = round2(bucketTotals.reduce((sum, b) => sum + b.value, 0));
+  // The headline and the tiles come from the rows on screen, by construction: the rep can add the
+  // list up himself and reach the same number.
+  const totalsByBucket = bucketTotals(owing.map((r) => r.aging));
+  const tiles = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: totalsByBucket.find((b) => b.key === key)?.value ?? 0 }));
+  const totalOwed = headlineTotal(owing.map((r) => r.aging));
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
   const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
 
@@ -202,9 +215,16 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {notLoaded || agingMissing ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
+          {partiesListMissing ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
+        {!partiesListMissing && (localAging || invoicesCopyAt) && (invoicesCopyAt || lastSyncedAt) ? (
+          <p className="mt-1 text-[11px] opacity-75">
+            {t("أرقام من نسخة محفوظة — {at}", {
+              at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()),
+            })}
+          </p>
+        ) : null}
         <p className="mt-1 break-words text-[11px] opacity-75">
           {isCustomer
             ? t("منها أرصدة دائنة للعملاء {credit} — صافي حساب العملاء {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })
@@ -213,7 +233,7 @@ function CollectionsLoaded() {
       </div>
 
       <div className="mt-3 grid min-w-0 grid-cols-4 gap-2">
-        {bucketTotals.map((b) => (
+        {tiles.map((b) => (
           <button
             key={b.key}
             type="button"
