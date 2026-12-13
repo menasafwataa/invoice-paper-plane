@@ -28,6 +28,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
 import { formatMoney, parseNumber } from "@/lib/format";
+import { dayKey } from "@/lib/accounting";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
 import { orderHtml, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -78,7 +79,9 @@ function NewOrder() {
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState<string | null>(null);
-  const [due, setDue] = useState("");
+  // The order opens dated today: an empty field read as "no date" and the rep had to pick the day
+  // himself on every single order.
+  const [due, setDue] = useState(() => dayKey(new Date()));
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const [pick, setPick] = useState("");
   const [entryQty, setEntryQty] = useState("1");
@@ -321,7 +324,11 @@ function NewOrder() {
   };
 
   return (
-    <div className="-mx-4 min-h-screen bg-orders pb-44">
+    <div className="relative min-h-screen pb-44">
+      {/* الخلفية الخضرا بتملا الشاشة من ورا المحتوى، بدل ما الكارت يخرج بالـ-mx-4 بره الحاوية
+          اللي بتقص الأطراف (main فيه overflow-x-hidden)، وده اللي كان بيقطع أول حرفين من كل عنوان
+          على اليمين على أي موبايل. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-orders" />
       <style>{`
         .no input:not([type=checkbox]),.no select,.no textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
         .no .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}
@@ -363,7 +370,7 @@ function NewOrder() {
         )}
       </div>
 
-      <div className="px-3 pt-2">
+      <div className="pt-2">
         <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-end gap-2">
           <div>
             <p className="lbl">{t("تاريخ الفاتورة")}</p>
