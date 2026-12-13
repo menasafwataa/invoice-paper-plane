@@ -9,6 +9,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
+  salesInMonth,
+  salesOnDay,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
@@ -132,10 +134,8 @@ function Reports() {
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(new Date());
   const monthFrom = firstOfMonth(monthKey);
-  const salesOf = (uid: string) =>
-    invoices
-      .filter((i) => i.created_by === uid && cairoDay(i.created_at) >= monthFrom)
-      .reduce((s, i) => s + (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale" ? Number(i.total) : i.invoice_type === "sale_return" ? -Number(i.total) : 0), 0);
+  // The same rule as the home screen and the sales card: net of returns, Cairo month, one helper.
+  const salesOf = (uid: string) => salesInMonth(invoices, monthKey, uid);
   const [note, setNote] = useState("");
   // Expenses are the shop's costs, not part of what he bought from suppliers: the purchases report
   // counts only the invoices themselves.
@@ -514,9 +514,8 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
   const myTarget = targets.find((tg) => tg.user_id === team.me!.user_id && tg.month === monthKey);
   const mySales = salesOf(team.me.user_id);
   const today = cairoDay(new Date());
-  const todaySales = invoices
-    .filter((i) => (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale") && cairoDay(i.created_at) === today)
-    .reduce((s, i) => s + Number(i.total), 0);
+  // Today is net of returns too, like the month beside it.
+  const todaySales = salesOnDay(invoices, today);
   let topRep: { name: string; sales: number } | null = null;
   for (const m of team.members) {
     const v = salesOf(m.user_id);

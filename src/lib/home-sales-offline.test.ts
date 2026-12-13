@@ -15,14 +15,14 @@ const inv = (patch: Partial<Invoice>): Invoice =>
 describe("مبيعات اليوم من الجهاز", () => {
   const day = "2026-12-12";
 
-  it("بيجمع البيع النقدي والآجل بس", () => {
+  it("بيجمع البيع النقدي والآجل، ويخصم مرتجع البيع (قرار مينا: صافي بعد المرتجعات)", () => {
     const list = [
       inv({ id: "1", invoice_type: "cash_sale", total: 100 }),
       inv({ id: "2", invoice_type: "credit_sale", total: 250.5 }),
       inv({ id: "3", invoice_type: "sale_return", total: 40 }),
       inv({ id: "4", invoice_type: "purchase", total: 900 }),
     ];
-    expect(salesOnDay(list, day)).toBe(350.5);
+    expect(salesOnDay(list, day)).toBe(310.5);
   });
 
   it("حدود يوم القاهرة: ٢٣:٣٠昨天的 مش النهاردة، و٠٠:١٠ النهاردة", () => {
