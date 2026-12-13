@@ -1,8 +1,8 @@
 -- سجل الحركة (activity_log) كان بيرجع lost في كل استرجاع، والسبب:
 --   cannot insert a non-DEFAULT value into column "id"
--- العمود id في activity_log هو identity، وإدخال قيمة صريحة فيه مرفوض إلا مع overriding system value.
--- الدالة معاد تعريفها هنا كاملة من آخر تعريف على القاعدة (20261212140000)، والتغيير كلمة واحدة في
--- الـinsert العام اللي بيخدم الجداول اللي ليها نفس الشكل.
+-- العمود id في activity_log رقم identity: إدخال قيمة صريحة فيه مرفوض، والأرقام عالمية فبتتصادم.
+-- الدالة معاد تعريفها هنا كاملة من آخر تعريف على القاعدة (20261212140000). التغيير في الـinsert
+-- العام بس: قايمة الأعمدة بتتبني من الجدول، والـid بيتشال منها لو مش uuid (رقم = السيرفر يديه).
 
 -- استرجاع الجداول الزيادة: النسخة اللي على القاعدة + الفروع وإعدادات المحل.
 --
@@ -52,6 +52,7 @@ declare
   errors jsonb := '{}'::jsonb;
   error_reasons jsonb := '{}'::jsonb;
   details jsonb := '[]'::jsonb;
+  v_cols text;
 begin
   if uid is null then raise exception 'not authenticated'; end if;
   if cid is null or not public.is_company_admin(cid) then
@@ -95,11 +96,17 @@ begin
 
     begin
       select coalesce(jsonb_agg(x || v_over), '[]'::jsonb) into v_rows from jsonb_array_elements(rows) as x;
-      -- overriding system value: activity_log.id عمود identity، وinsert بقيمة صريحة فيه كان بيرمي
-      -- «cannot insert a non-DEFAULT value into column "id"» فسجل الحركة ما كانش بيرجع خالص.
+      -- id: بناخده من الملف بس لو العمود uuid. لو رقم (activity_log.id عمود identity) بنسيبه للسيرفر،
+      -- لأن الأرقام عالمية وبتتصادم مع صفوف حساب تاني، وكمان insert بقيمة صريحة فيه بيرمي
+      -- «cannot insert a non-DEFAULT value into column "id"» — وده اللي كان بيمنع سجل الحركة من الرجوع.
+      select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into v_cols
+        from pg_attribute a
+       where a.attrelid = ('public.' || t)::regclass
+         and a.attnum > 0 and not a.attisdropped
+         and not (a.attname = 'id' and a.atttypid <> 'uuid'::regtype);
       execute format(
-        'insert into public.%1$I overriding system value select r.* from jsonb_populate_recordset(null::public.%1$I, $1) r on conflict do nothing',
-        t
+        'insert into public.%1$I (%2$s) select %2$s from jsonb_populate_recordset(null::public.%1$I, $1) r on conflict do nothing',
+        t, v_cols
       ) using v_rows;
       get diagnostics c2 = row_count;
       n := n + c2;

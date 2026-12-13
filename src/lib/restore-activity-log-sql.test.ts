@@ -21,9 +21,13 @@ function newestDefinition(fn: string): string {
 }
 
 describe("restoring the movement log", () => {
-  it("inserts rows with their own ids into an identity column", () => {
+  it("leaves a numeric id to the database and keeps a uuid id from the file", () => {
     const sql = newestDefinition("restore_extra_v2");
-    expect(sql).toMatch(/insert into public\.%1\$I overriding system value select r\.\*/i);
+    // The column list is built from the table, minus `id` when that id is not a uuid: activity_log's
+    // id is an identity number, and an explicit value there is refused (and would clash anyway).
+    expect(sql).toMatch(/not \(a\.attname = 'id' and a\.atttypid <> 'uuid'::regtype\)/);
+    expect(sql).toMatch(/insert into public\.%1\$I \(%2\$s\) select %2\$s from jsonb_populate_recordset/i);
+    expect(sql).not.toMatch(/overriding system value/i);
   });
 
   it("keeps every table it already carried", () => {
