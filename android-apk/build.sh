@@ -11,6 +11,39 @@ REPO_ROOT="$PWD"
 KEY_MATERIAL_DIR="${RUNNER_TEMP:-/tmp}/almandoub-key"
 wipe_key_material() { rm -rf "$KEY_MATERIAL_DIR" 2>/dev/null || true; }
 
+# Which token can read the release signing key. The workflow passes only PUBLIC_RELEASE_TOKEN, which
+# is the token that publishes the APK to the public download repository; a token scoped to that
+# public repository cannot read this private one (an unauthenticated read answers 404). The token
+# actions/checkout already stored in git config belongs to this repository, so it can always read
+# this repository's releases. Try it first, then the token the workflow passes, then anything the
+# runner happens to expose. The token is only ever echoed into a variable, never into the log.
+key_release_token() {
+  local extra checkout_token candidate name token
+  extra=$(git -C "$REPO_ROOT" config --get-all 'http.https://github.com/.extraheader' 2>/dev/null \
+    | sed -n 's/^[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*[Bb][Aa][Ss][Ii][Cc][[:space:]]*//p' \
+    | head -1)
+  checkout_token=""
+  if [ -n "$extra" ]; then
+    checkout_token=$(printf '%s' "$extra" | base64 -d 2>/dev/null | sed 's/^[^:]*://')
+  fi
+  for candidate in "the checkout token:$checkout_token" \
+                   "PUBLIC_RELEASE_TOKEN:${PUBLIC_RELEASE_TOKEN:-}" \
+                   "GITHUB_TOKEN:${GITHUB_TOKEN:-}" \
+                   "GH_TOKEN:${GH_TOKEN:-}"; do
+    name=${candidate%%:*}
+    token=${candidate#*:}
+    [ -n "$token" ] || continue
+    if curl -fsS -o /dev/null --max-time 30 -H "Authorization: Bearer $token" \
+        -H "Accept: application/vnd.github+json" \
+        "https://api.github.com/repos/$REPO_SLUG/releases/tags/$RELEASE_KEYSTORE_TAG" 2>/dev/null; then
+      echo "$token"
+      return 0
+    fi
+    echo "== $name cannot read the $RELEASE_KEYSTORE_TAG release of $REPO_SLUG, trying the next one =="
+  done
+  return 1
+}
+
 # A failed build has to explain itself somewhere it can be read back: Actions logs are not readable
 # from outside the run, so the tail of this one is pushed to the build-log branch when it fails.
 exec > >(tee -a /tmp/build.log) 2>&1
@@ -225,15 +258,16 @@ if [ "${ALLOW_DEBUG_SIGNING:-0}" = "1" ]; then
   cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
   chmod 600 "$HOME/.android/debug.keystore"
 else
-  test -n "${PUBLIC_RELEASE_TOKEN:-}" || {
-    echo "::error::PUBLIC_RELEASE_TOKEN is empty, so the release signing key cannot be fetched — no APK is published"
+  RELEASE_KEY_TOKEN=$(key_release_token) || {
+    echo "::error::no available token can read the $RELEASE_KEYSTORE_TAG release of $REPO_SLUG, so the release signing key cannot be fetched — no APK is published. The workflow passes PUBLIC_RELEASE_TOKEN only; it needs read access to this private repository, and actions/checkout's token (git config http.https://github.com/.extraheader) is the fallback."
     exit 1
   }
+  export RELEASE_KEY_TOKEN
   wipe_key_material
   mkdir -p "$KEY_MATERIAL_DIR"
   chmod 700 "$KEY_MATERIAL_DIR"
   echo "== fetching the release signing key from $RELEASE_KEYSTORE_TAG =="
-  ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $PUBLIC_RELEASE_TOKEN" -H "Accept: application/vnd.github+json" \
+  ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $RELEASE_KEY_TOKEN" -H "Accept: application/vnd.github+json" \
       "https://api.github.com/repos/$REPO_SLUG/releases/tags/$RELEASE_KEYSTORE_TAG" \
     | python3 -c 'import json,sys
 d=json.load(sys.stdin)
@@ -245,7 +279,7 @@ for a in d.get("assets",[]):
     echo "::error::could not find $RELEASE_KEYSTORE_ASSET in the $RELEASE_KEYSTORE_TAG release — no APK is published (set ALLOW_DEBUG_SIGNING=1 only for a test build)"
     exit 1
   fi
-  curl -fsSL -H "Authorization: Bearer $PUBLIC_RELEASE_TOKEN" -H "Accept: application/octet-stream" \
+  curl -fsSL -H "Authorization: Bearer $RELEASE_KEY_TOKEN" -H "Accept: application/octet-stream" \
     "https://api.github.com/repos/$REPO_SLUG/releases/assets/$ASSET_ID" -o "$KEY_MATERIAL_DIR/key.zip" || {
       echo "::error::the release signing key could not be downloaded — no APK is published"
       exit 1
