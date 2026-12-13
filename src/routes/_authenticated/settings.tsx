@@ -35,6 +35,7 @@ import {
 import {
   deleteMyAccount,
   logoUrl,
+  savePinHash,
   saveSettings,
   setNotifyThresholds,
   installStatsQuery,
@@ -72,7 +73,7 @@ import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
-import { hashPin } from "@/lib/pin";
+import { hashPin, verifyPin } from "@/lib/pin";
 import { clearOfflineMirror } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
@@ -448,8 +449,10 @@ function SettingsPage() {
       return void toast.error(t("تأكيد الرقم السري غير مطابق"));
     // Changing or removing an existing PIN needs the current one.
     if (hasPin && (changingPin || !lockOn)) {
-      if ((await hashPin(currentPin.trim(), user.id)) !== s.app_pin_hash)
-        return void toast.error(t("الرقم السري الحالي غير صحيح"));
+      const check = await verifyPin(currentPin.trim(), user.id, s.app_pin_hash);
+      if (!check.ok) return void toast.error(t("الرقم السري الحالي غير صحيح"));
+      // An old unsalted hash that just proved itself is replaced on the spot, silently.
+      if (check.upgraded) void savePinHash(check.upgraded);
     }
     setSaving(true);
     try {

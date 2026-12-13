@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { hashPin } from "@/lib/pin";
+import { savePinHash } from "@/lib/data";
+import { verifyPin } from "@/lib/pin";
 import { t } from "@/lib/i18n";
 
 const MAX_TRIES = 5;
@@ -21,7 +22,12 @@ export function PinLock({ pinHash, userId, onUnlock, onSignOut }: { pinHash: str
 
   const tryUnlock = async () => {
     if (waitLeft > 0) return;
-    if ((await hashPin(pin, userId)) === pinHash) return onUnlock();
+    const check = await verifyPin(pin, userId, pinHash);
+    if (check.ok) {
+      // The PIN he already knows keeps working: an old hash is upgraded here, not asked for again.
+      if (check.upgraded) void savePinHash(check.upgraded);
+      return onUnlock();
+    }
     setError(true);
     setPin("");
     const n = tries + 1;

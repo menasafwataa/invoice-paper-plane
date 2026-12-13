@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { deleteMyData, settingsQuery } from "@/lib/data";
-import { hashPin } from "@/lib/pin";
+import { savePinHash } from "@/lib/data";
+import { verifyPin } from "@/lib/pin";
 import {
   backupBeforeDelete,
   judgeCheck,
@@ -85,11 +86,13 @@ export function DeleteDataDialog({
   const confirm = async () => {
     if (!canDelete || !verdict) return;
     if (needPin && settings) {
-      if ((await hashPin(pin, settings.user_id)) !== settings.app_pin_hash) {
+      const check = await verifyPin(pin, settings.user_id, settings.app_pin_hash);
+      if (!check.ok) {
         setWrongPin(true);
         setPin("");
         return;
       }
+      if (check.upgraded) void savePinHash(check.upgraded);
     }
     setWrongPin(false);
     setStage("backing-up");

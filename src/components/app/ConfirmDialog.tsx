@@ -12,7 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { settingsQuery } from "@/lib/data";
-import { hashPin } from "@/lib/pin";
+import { savePinHash } from "@/lib/data";
+import { verifyPin } from "@/lib/pin";
 import { t } from "@/lib/i18n";
 
 /**
@@ -50,11 +51,14 @@ export function ConfirmDialog({
 
   const confirm = async () => {
     if (needPin && settings) {
-      if ((await hashPin(pin, settings.user_id)) !== settings.app_pin_hash) {
+      const check = await verifyPin(pin, settings.user_id, settings.app_pin_hash);
+      if (!check.ok) {
         setWrong(true);
         setPin("");
         return;
       }
+      // An old unsalted hash is replaced with a salted one the first time it is used.
+      if (check.upgraded) void savePinHash(check.upgraded);
     }
     onOpenChange(false);
     onConfirm();

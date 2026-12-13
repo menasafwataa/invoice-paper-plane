@@ -1581,6 +1581,14 @@ export const settingsQuery = () =>
       }),
   });
 
+/**
+ * Writes a PIN hash that was upgraded on this device: an old unsalted hash is replaced by a salted
+ * one the moment it proves itself, so the PIN he already knows is never asked for again.
+ */
+export async function savePinHash(hash: string): Promise<void> {
+  await saveSettings({ app_pin_hash: hash });
+}
+
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
