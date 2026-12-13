@@ -159,6 +159,7 @@ import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
 import { activeBranchId } from "@/lib/scope";
 import { cairoDay } from "@/lib/cairo-time";
+import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -348,8 +349,12 @@ function NewInvoice() {
   // الأطراف اللي لسه على الجهاز بتتضم للاختيار: عميل اتكتب من غير شبكة لازم يتعمل له فاتورة
   // في نفس اللحظة، وإلا الكتابة على الجهاز ملهاش لازمة.
   const pendingWrites = usePendingWrites();
-  const serverCustomers = useQuery(partiesQuery("customers")).data ?? [];
-  const serverSuppliers = useQuery(partiesQuery("suppliers")).data ?? [];
+  // The list itself, not only its rows: a name typed while the list is still coming is not a new
+  // customer, and the screen has to know the difference before it says so.
+  const customersQuery = useQuery(partiesQuery("customers"));
+  const suppliersQuery = useQuery(partiesQuery("suppliers"));
+  const serverCustomers = customersQuery.data ?? [];
+  const serverSuppliers = suppliersQuery.data ?? [];
   const customers = useMemo(() => applyQueuedPartyWrites(serverCustomers, pendingWrites, "customers"), [serverCustomers, pendingWrites]);
   const suppliers = useMemo(() => applyQueuedPartyWrites(serverSuppliers, pendingWrites, "suppliers"), [serverSuppliers, pendingWrites]);
   // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
@@ -441,6 +446,13 @@ function NewInvoice() {
   const storedKind = storedKindOf(editing, Number(editing?.total) || 0);
   const kindChanged = !!editing && !!storedKind && screenKind !== storedKind;
   const parties = isPurchase ? suppliers : customers;
+  // «سيتم إضافة كعميل جديد» is a decision about the customer list, so it waits for the list: an
+  // empty list while it downloads read as "this customer does not exist" on the very first letters
+  // he typed, and the invoice offered to create a twin of a customer the phone simply had not read.
+  const partiesState = isPurchase ? suppliersQuery : customersQuery;
+  const partyListKey = isPurchase ? "suppliers" : "customers";
+  const partyListMissing = useNotLoaded(partyListKey);
+  const partiesReady = !partiesState.isPending && !partyListMissing;
   const partyType: "supplier" | "customer" = isPurchase ? "supplier" : "customer";
   const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
 
@@ -1017,6 +1029,8 @@ function NewInvoice() {
   const q = partyName.trim().toLowerCase();
   const matched = q ? parties.filter((p) => p.name.toLowerCase().includes(q)) : parties;
   const exact = parties.find((p) => p.name.toLowerCase() === q);
+  // The note under the name box waits for the list, and says it is searching until it has it.
+  const partyNoteHere = partyNote({ typed: partyName.trim(), exact: !!exact, matches: matched.length, ready: partiesReady, missing: partyListMissing });
 
   const ps = productSearch.trim().toLowerCase();
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
@@ -1035,6 +1049,9 @@ function NewInvoice() {
     : [];
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
+  const productsMissing = useNotLoaded("products");
+  const productsReady = !productsMissing;
+  const itemNoteHere = itemNote({ typed: ps, ready: productsReady, missing: productsMissing });
   const exactProduct = ps
     ? (products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps))
     : undefined;
@@ -2553,11 +2570,22 @@ function NewInvoice() {
           )}
         </p>
       )}
-      {!noParty && partyName.trim() && !exact && (
+      {!noParty && partyNoteHere === "new" && (
         <p className="mb-2 text-xs text-muted-foreground">
           {isPurchase
             ? t('سيتم إضافة "{name}" كمورد جديد تلقائياً', { name: partyName.trim() })
             : t('سيتم إضافة "{name}" كعميل جديد تلقائياً', { name: partyName.trim() })}
+        </p>
+      )}
+      {!noParty && (partyNoteHere === "searching" || partyNoteHere === "missing") && (
+        <p className="mb-2 text-xs text-muted-foreground">
+          {partyNoteHere === "missing"
+            ? isPurchase
+              ? t("قايمة الموردين لسه مش على الموبايل — محتاجة نت مرة واحدة")
+              : t("قايمة العملاء لسه مش على الموبايل — محتاجة نت مرة واحدة")
+            : isPurchase
+              ? t("بيدوّر على الموردين…")
+              : t("بيدوّر على العملاء…")}
         </p>
       )}
 
@@ -2609,6 +2637,11 @@ function NewInvoice() {
             }}
             onKeyDown={onEnterAdd}
           />
+          {ps && !pick && productMatches.length === 0 && itemNoteHere !== "none" && (
+            <p className="mb-1 text-xs text-muted-foreground">
+              {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
+            </p>
+          )}
           {ps && !pick && productMatches.length > 0 && (
             <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
               {productMatches.map((p) => (

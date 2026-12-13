@@ -48,8 +48,13 @@ describe("the draft opens without the lists the phone never downloaded", () => {
     expect(SOURCE).toContain("const { data: promos = [] } = useQuery(promotionsQuery());");
     // The two party lists carry what the queue still holds, so the picker has a customer made with
     // no connection. Still a plain read: the draft never waits on them.
-    expect(SOURCE).toContain('const serverCustomers = useQuery(partiesQuery("customers")).data ?? [];');
-    expect(SOURCE).toContain('const serverSuppliers = useQuery(partiesQuery("suppliers")).data ?? [];');
+    // Read with their state, not only their rows: the note under the name box has to know whether
+    // the list was read before it says a customer is new. Still a plain read - the draft never
+    // waits on them.
+    expect(SOURCE).toContain('const customersQuery = useQuery(partiesQuery("customers"));');
+    expect(SOURCE).toContain('const suppliersQuery = useQuery(partiesQuery("suppliers"));');
+    expect(SOURCE).toContain("const serverCustomers = customersQuery.data ?? [];");
+    expect(SOURCE).toContain("const serverSuppliers = suppliersQuery.data ?? [];");
     expect(SOURCE).toContain("const { data: quotations = [] } = useQuery(quotationsQuery());");
     // Settings have no empty list to fall back to: a paper still needs a currency and a price mode.
     expect(SOURCE).toContain("const settings = storedSettings ?? EMPTY_SETTINGS;");

@@ -45,15 +45,16 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
+import { balanceTile, homeMissing, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { formatDate, formatMoney, invoiceNo, round2 } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 import type { Order } from "@/lib/types";
 
 import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
@@ -252,6 +253,16 @@ function Home() {
   const balMap = usePartyBalanceMap();
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
   const summaryMissing = useNotLoaded("home_summary");
+  // The two sales figures are built from the invoices on the device, and the two balances from the
+  // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
+  // call the screen does not even read failed to answer.
+  const invoicesMissing = useNotLoaded("invoices");
+  // Both called, always: a hook on the right of || is skipped when the left one answers, and the
+  // order of the hooks is the state of the screen.
+  const customersMissing = useNotLoaded("customers");
+  const suppliersMissing = useNotLoaded("suppliers");
+  const partiesMissing = customersMissing || suppliersMissing;
+  const invoicesCopyAt = useServedSavedAt("invoices");
   // الأرقام دي محسوبة من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + الطابور)، فبتظهر أوفلاين
   // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
   const balancesMissing = useNotLoaded("party_balances");
@@ -368,14 +379,14 @@ function Home() {
           search={{ types: saleTypes, from: todayKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("بيع اليوم")} value={summaryMissing ? "—" : today} />
+          <Tile label={t("بيع اليوم")} value={salesTile(today, invoicesMissing).value} />
         </Link>
         <Link
           to="/invoices"
           search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("بيع الشهر")} value={summaryMissing ? "—" : month} />
+          <Tile label={t("بيع الشهر")} value={salesTile(month, invoicesMissing).value} />
         </Link>
         <Link
           to="/parties"
@@ -384,7 +395,7 @@ function Home() {
         >
           <Tile
             label={t("مستحقات العملاء")}
-            value={balancesMissing ? "—" : customerSide.net}
+            value={balanceTile(customerSide.net, partiesMissing).value}
             note={
               balancesMissing
                 ? ""
@@ -401,7 +412,7 @@ function Home() {
         >
           <Tile
             label={t("مستحقات الموردين")}
-            value={balancesMissing ? "—" : supplierSide.net}
+            value={balanceTile(supplierSide.net, partiesMissing).value}
             note={
               balancesMissing
                 ? ""
@@ -413,11 +424,16 @@ function Home() {
         </Link>
       </div>
 
-      {(summaryMissing || balancesMissing) && (
+      {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
         </p>
       )}
+      {!homeMissing({ invoicesMissing, partiesMissing }) && invoicesCopyAt ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })}
+        </p>
+      ) : null}
 
       {branchView.multi && (
         <p className="mt-2 rounded-xl border border-border bg-muted p-2.5 text-xs text-muted-foreground">
