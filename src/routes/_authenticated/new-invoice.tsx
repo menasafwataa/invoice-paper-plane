@@ -2392,7 +2392,6 @@ function NewInvoice() {
             <Input
               className="h-11"
               value={partyName}
-              placeholder={isPurchase ? t("اسم المورد") : t("اسم العميل")}
               onFocus={() => setShowParties(true)}
               onBlur={() => setTimeout(() => setShowParties(false), 150)}
               onChange={(e) => {
@@ -2600,7 +2599,6 @@ function NewInvoice() {
               setProductSearch(e.target.value);
               setPick(null);
             }}
-            placeholder={t("الصنف: اسم أو كود")}
             onKeyDown={onEnterAdd}
           />
           {ps && !pick && productMatches.length > 0 && (
@@ -2639,7 +2637,6 @@ function NewInvoice() {
               value={pickQty}
               onChange={(e) => setPickQty(e.target.value)}
               onKeyDown={onEnterAdd}
-              placeholder={t("الكمية")}
             />
           </div>
           <div>
@@ -2651,7 +2648,6 @@ function NewInvoice() {
               value={pickPrice}
               onChange={(e) => setPickPrice(e.target.value)}
               onKeyDown={onEnterAdd}
-              placeholder={t("السعر")}
             />
           </div>
           <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
