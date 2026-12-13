@@ -286,7 +286,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const products: PlannedProduct[] = [];
   let productsReused = 0;
   const seenNames = new Set<string>();
-  const addProduct = (ref: string, name: string) => {
+  const addProduct = (ref: string, name: string, source?: { qty?: number; cost?: number; price?: number }) => {
     const norm = normalizeName(name);
     if (seenNames.has(norm)) return;
     seenNames.add(norm);
@@ -303,9 +303,13 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       name,
       code: null,
       unit: "قطعة",
-      cost_price: 0,
-      sale_price: round2(latestPrice.get(name)?.price ?? 0),
-      qty: 0,
+      // التكلفة وسعر البيع من الملف القديم لما يكونوا موجودين؛ سعر البيع بيرجع لآخر سعر بيع في
+      // الفواتير لو الملف مش حاططه.
+      cost_price: round2(Math.max(source?.cost ?? 0, 0)),
+      sale_price: round2(Math.max(source?.price ?? latestPrice.get(name)?.price ?? 0, 0)),
+      // الكمية اللي على الصنف في البرنامج القديم هي رصيده الافتتاحي هنا. كانت بتتدخل صفر، فكل
+      // الأصناف تبدأ من غير مخزون بعد الاستيراد.
+      qty: round2(source?.qty ?? 0),
       min_qty: 0,
       unit2_name: null,
       unit2_factor: null,
@@ -314,7 +318,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     products.push(row);
     productIdByName.set(norm, row.id);
   };
-  for (const it of data.items) addProduct(it.ref, it.name);
+  for (const it of data.items) addProduct(it.ref, it.name, { qty: it.qty, cost: it.cost, price: it.price });
   for (const l of data.lines) addProduct(`sold:${l.itemName}`, l.itemName);
 
   // --- Invoices + lines + voucher payments, oldest first.

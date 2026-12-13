@@ -4,6 +4,14 @@ export interface ImportedItem {
   /** Stable id in the source system (guid, code, or row number as text). */
   ref: string;
   name: string;
+  /**
+   * What the old program still holds of this item: the quantity on hand, and its cost and sale
+   * price. Absent when the file does not carry the column, so an older export imports exactly as
+   * before instead of failing on a column that is not there.
+   */
+  qty?: number;
+  cost?: number;
+  price?: number;
 }
 
 export interface ImportedParty {

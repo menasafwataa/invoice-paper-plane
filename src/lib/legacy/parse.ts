@@ -127,13 +127,32 @@ export async function parseLegacyRoom(bytes: Uint8Array): Promise<NormalizedImpo
     const warnings: string[] = [];
 
     const items: NormalizedImport["items"] = [];
-    for (const row of db.exec("SELECT guid, item_name FROM Item")[0]?.values ?? []) {
+    // The quantity on hand and the prices live in columns whose names differ between versions of
+    // the old program, so the file is asked which of them it has. An export without them imports
+    // exactly as before: nothing here may make a readable backup unreadable.
+    const itemColumns = new Set(
+      (db.exec("PRAGMA table_info(Item)")[0]?.values ?? []).map((r) => String(r[1] ?? "").toLowerCase()),
+    );
+    const pick = (...names: string[]) => names.find((n) => itemColumns.has(n)) ?? null;
+    const qtyCol = pick("item_quantity", "quantity", "item_qty", "qty", "item_balance", "balance");
+    const costCol = pick("item_cost", "cost_price", "item_purchase_price", "purchase_price", "item_cost_price");
+    const priceCol = pick("item_price", "sale_price", "price");
+    const extra = [qtyCol, costCol, priceCol].filter((c): c is string => !!c);
+    const select = ["guid", "item_name", ...extra].join(", ");
+    const qtyAt = qtyCol ? 2 + extra.indexOf(qtyCol) : -1;
+    const costAt = costCol ? 2 + extra.indexOf(costCol) : -1;
+    const priceAt = priceCol ? 2 + extra.indexOf(priceCol) : -1;
+    const num = (row: unknown[], at: number) => (at >= 0 ? round(Number(row[at]) || 0) : undefined);
+    for (const row of db.exec(`SELECT ${select} FROM Item`)[0]?.values ?? []) {
       const name = String(row[1] ?? "").trim();
       if (!name) {
         skipped.push({ ref: String(row[0]), reason: "صنف بدون اسم" });
         continue;
       }
-      items.push({ ref: String(row[0]), name });
+      const qty = num(row, qtyAt);
+      const cost = num(row, costAt);
+      const price = num(row, priceAt);
+      items.push({ ref: String(row[0]), name, ...(qty !== undefined ? { qty } : {}), ...(cost !== undefined ? { cost } : {}), ...(price !== undefined ? { price } : {}) });
     }
 
     const parties: NormalizedImport["parties"] = [];

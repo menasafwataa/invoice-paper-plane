@@ -56,6 +56,33 @@ function fixture(): NormalizedImport {
   };
 }
 
+describe("products carry the old program's quantity and prices", () => {
+  it("starts an imported item on its own quantity and cost, not zero", () => {
+    const data = fixture();
+    data.items = [
+      { ref: "i1", name: "فراخ", qty: 24, cost: 42.5, price: 50 },
+      { ref: "i2", name: "بانيه", qty: 0 },
+    ];
+    const plan = buildPlan(data, ctx());
+    const chicken = plan.products.find((p) => p.name === "فراخ")!;
+    expect(chicken.qty).toBe(24);
+    expect(chicken.cost_price).toBe(42.5);
+    expect(chicken.sale_price).toBe(50);
+    // No quantity in the file: the item starts at zero, exactly as before.
+    expect(plan.products.find((p) => p.name === "بانيه")!.qty).toBe(0);
+  });
+
+  it("falls back to the last sale price when the file has no price", () => {
+    const data = fixture();
+    data.items = [{ ref: "i1", name: "فراخ", qty: 5 }];
+    const plan = buildPlan(data, ctx());
+    const chicken = plan.products.find((p) => p.name === "فراخ")!;
+    expect(chicken.qty).toBe(5);
+    expect(chicken.sale_price).toBe(400); // the last price sold on the fixture's invoices
+    expect(chicken.cost_price).toBe(0);
+  });
+});
+
 describe("buildPlan", () => {
   it("maps cash and credit invoices with net totals and discount", () => {
     const plan = buildPlan(fixture(), ctx());
