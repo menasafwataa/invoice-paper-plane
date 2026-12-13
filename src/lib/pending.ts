@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
@@ -22,7 +22,7 @@ import {
   missingDocumentCount,
   type BalanceDisagreement,
 } from "./party-balances";
-import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockTransfer, Visit, Warehouse } from "./types";
+import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -458,6 +458,12 @@ export function useVisitsWithPending(): Visit[] {
   return useMemo(() => applyQueuedVisitWrites(data, writes), [data, writes]);
 }
 
+export function useStockMovementsWithPending(productId: string): StockLog[] {
+  const { data } = useQuery({ ...stockMovementsQuery(productId), enabled: !!productId });
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedStockMovements(data ?? [], writes), [data, writes]);
+}
+
 export function usePendingExpenses(): Expense[] {
   const writes = usePendingWrites();
   return useMemo(() => pendingAsExpenses(writes), [writes]);
@@ -490,6 +496,39 @@ export function pendingAsVisits(writes: QueuedWrite[]): Visit[] {
 /** What the visits screen draws: the rows the server has, plus the ones still on the device. */
 export function applyQueuedVisitWrites(server: Visit[], writes: QueuedWrite[]): Visit[] {
   return [...pendingAsVisits(writes), ...server];
+}
+
+/**
+ * Stock log lines still on the device.
+ *
+ * A count approved with no signal writes its line to the queue with the count itself, so the item's
+ * movement screen shows the change the moment it is made - and keeps showing it after a reload,
+ * because it is read from the queue and not from the screen's own cache.
+ */
+export function pendingAsStockMovements(writes: QueuedWrite[]): StockLog[] {
+  return writes
+    .filter((w) => w.op === "stock_movement")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "stock_movement" }>).args;
+      return {
+        id: w.clientId,
+        client_id: w.clientId,
+        product_id: args.product_id,
+        warehouse_id: args.warehouse_id ?? null,
+        qty_before: Number(args.qty_before) || 0,
+        qty_after: Number(args.qty_after) || 0,
+        delta: Number(args.delta) || 0,
+        kind: args.kind,
+        note: args.note ?? null,
+        reference: args.reference ?? null,
+        created_at: new Date(w.createdAt).toISOString(),
+      } as unknown as StockLog;
+    });
+}
+
+/** One item's log: the lines the server has, plus the ones still on the device, newest first. */
+export function applyQueuedStockMovements(server: StockLog[], writes: QueuedWrite[]): StockLog[] {
+  return [...pendingAsStockMovements(writes), ...server].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 }
 
 export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {

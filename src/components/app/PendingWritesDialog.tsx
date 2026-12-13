@@ -159,6 +159,8 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
       return { label: t("تعديل سند"), amount: w.args.patch.amount };
     case "payment_delete":
       return { label: t("حذف سند") };
+    case "stock_movement":
+      return { label: `${t("حركة مخزون")} — ${w.args.kind === "count" ? t("جرد") : t("تعديل كمية")}` };
     case "expense":
       return { label: `${t("مصروف")} — ${w.args.description ?? ""}`, amount: Number(w.args.amount) };
     case "expense_update":

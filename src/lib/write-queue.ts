@@ -6,12 +6,14 @@ import {
   collectCheque, deleteCheque, returnCheque,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
-  uploadReceipt, upsertParty, upsertProduct,
+  saveStockMovement, uploadReceipt, upsertParty, upsertProduct,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { movementRow } from "./stock-movements";
+import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
@@ -42,7 +44,8 @@ export type WriteOp =
   | { op: "expense_delete"; args: { id: string } }
   | { op: "advance"; args: Parameters<typeof addAdvance>[0] }
   | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
-  | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1] } }
+  | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1]; /** The quantity the item had before this edit, for the stock log. */ qtyBefore?: number | null } }
+  | { op: "stock_movement"; args: Parameters<typeof saveStockMovement>[0] }
   | { op: "product_delete"; args: { id: string } }
   /** إيقاف صنف أو رجوعه للبيع: الصف بيفضل زي ما هو، اللي بيتغيّر عمود واحد. */
   | { op: "product_stop"; args: { id: string; stoppedAt: string | null; name?: string } }
@@ -223,7 +226,23 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     }
     case "visit": return addVisit(w.args, clientId);
-    case "stock_count": return setProductQty(w.args.id, w.args.qty, w.args.base);
+    // The log line is written with the change, so a count made in a shop with no signal leaves its
+    // trace too - and the clientId makes a replay land on the same row.
+    case "stock_movement": return saveStockMovement({ ...w.args, id: clientId });
+    case "stock_count": {
+      const saved = await setProductQty(w.args.id, w.args.qty, w.args.base);
+      // The count leaves its line in the log, in the same entry: a stocktake approved in a shop with
+      // no signal still says what it changed and from what.
+      const row = movementRow({
+        productId: w.args.id,
+        before: Number(w.args.base),
+        after: Number(w.args.qty),
+        kind: "count",
+        reference: cairoDay(new Date()),
+      });
+      if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+      return saved;
+    }
     case "cheque": return saveCheque(w.args);
     // Setting the same values again is harmless, so a replayed edit changes nothing.
     case "cheque_update": return updateCheque(w.args.id, w.args.patch);
@@ -354,7 +373,18 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
-    case "product": return upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+    case "product": {
+      const before = w.args.qtyBefore;
+      const saved = await upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+      // A hand-typed quantity leaves a line, like a count does: without it the item's movement
+      // screen shows a difference between the opening balance and reality with nothing to explain it.
+      const after = Number((w.args.payload as { qty?: number }).qty);
+      if (typeof before === "number" && Number.isFinite(after)) {
+        const row = movementRow({ productId: (saved as { id?: string } | undefined)?.id ?? w.args.id ?? "", before, after, kind: "manual", reference: null });
+        if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+      }
+      return saved;
+    }
     // A replay sets the same value again, so running it twice changes nothing.
     case "product_stop": return setProductStopped(w.args.id, w.args.stoppedAt);
     case "party": return upsertParty(w.args.kind, w.args.id, w.args.payload, w.args.id ? undefined : clientId);

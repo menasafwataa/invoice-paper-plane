@@ -5,6 +5,8 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { useStockMovementsWithPending } from "@/lib/pending";
+import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,8 @@ function ProductMovement() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
   const { data: warehouses } = useQuery(warehousesQuery());
+  // The log: a count or a hand-typed quantity, one line each, so the difference has a reason.
+  const log = useStockMovementsWithPending(id ?? "");
   const { data: team } = useQuery(teamQuery());
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
@@ -61,8 +65,12 @@ function ProductMovement() {
     const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
     const moves = [...invMoves, ...transferRows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
-    const adjustment = isAdmin && !loadingMoves ? unexplainedStock(Number(selected.qty), all) : 0;
+    const logRows = log.filter((r) => inWin(r.created_at));
+    // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
+    // unexplained five.
+    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatMoney(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`);
     const moveText = () =>
@@ -101,11 +109,30 @@ function ProductMovement() {
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
         </div>
         <div className="mt-3 space-y-2">
+          {logRows.map((r) => (
+            <div key={r.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{logKind(r.kind)}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {formatDateTime(r.created_at)} • {formatMoney(r.qty_before)} ← {formatMoney(r.qty_after)}
+                  {r.note ? ` • ${r.note}` : ""}
+                </p>
+              </div>
+              <p className={`font-bold ${Number(r.delta) > 0 ? "text-success" : "text-destructive"}`}>
+                {Number(r.delta) > 0 ? "+" : ""}
+                {formatMoney(Number(r.delta))}
+              </p>
+            </div>
+          ))}
           {adjustment !== 0 && (
             <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">{t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}</p>
-                <p className="text-xs text-muted-foreground">{t("كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {log.length === 0
+                    ? t("قبل ما يتسجل السجل: كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")
+                    : t("كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")}
+                </p>
               </div>
               <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatMoney(adjustment)}</p>
             </div>

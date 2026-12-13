@@ -188,7 +188,7 @@ function ProductsPage() {
           return;
         }
       }
-      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload } });
+      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload, qtyBefore: editing ? Number(editing.qty) : null } });
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));

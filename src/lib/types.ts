@@ -496,3 +496,20 @@ export function partyKindOf(raw: unknown): "customers" | "suppliers" {
   return v === "suppliers" || v === "supplier" ? "suppliers" : "customers";
 }
 
+
+/** A line in the stock log: a count, a hand-typed change, or the opening quantity of an item.
+ *  (Named StockLog: local-ledger.ts already has a StockMovement, a different thing.) */
+export interface StockLog {
+  id: string;
+  client_id?: string | null;
+  product_id: string;
+  warehouse_id?: string | null;
+  qty_before: number;
+  qty_after: number;
+  delta: number;
+  kind: "count" | "manual" | "opening" | "import";
+  note: string | null;
+  reference: string | null;
+  created_by?: string | null;
+  created_at: string;
+}

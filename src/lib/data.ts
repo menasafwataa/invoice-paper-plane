@@ -56,6 +56,7 @@ import type {
   Payment,
   Product,
   Warehouse,
+  StockLog,
 } from "./types";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
@@ -2112,6 +2113,38 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?:
 }
 
 /** Corrects a recorded expense in place, so a wrong amount does not mean delete and retype. */
+/**
+ * One line in the stock log. Written where the change is written - the count and the hand-typed
+ * quantity - and queued like everything else when there is no signal. The id comes from the device
+ * so a replayed write lands once (the table has a unique client_id).
+ */
+export async function saveStockMovement(m: Omit<StockLog, "id" | "created_at"> & { id?: string }) {
+  const { error } = await fromAny("stock_movements").insert({ ...m, client_id: m.client_id ?? m.id ?? null });
+  if (error) throw error;
+}
+
+/** One item's log, newest first. Saved on the device under its own name, like a party's statement. */
+export const stockMovementsQuery = (productId: string) =>
+  queryOptions({
+    queryKey: ["stock_movements", productId],
+    queryFn: () =>
+      withOfflineFallback(
+        "stock_movements",
+        async () => {
+          const { data, error } = await fromAny("stock_movements")
+            .select("*")
+            .eq("product_id", productId)
+            .order("created_at", { ascending: false })
+            .limit(500);
+          if (error) throw error;
+          return (data ?? []) as StockLog[];
+        },
+        [] as StockLog[],
+        undefined,
+        `stock_movements:${productId}`,
+      ),
+  });
+
 export async function updateExpense(
   id: string,
   patch: Partial<Omit<Expense, "id" | "created_at">>,

@@ -89,6 +89,7 @@ export const OFFLINE_KEYS = [
   "warehouses",
   "product_stock",
   "stock_transfers",
+  "stock_movements",
   "quotations",
   "visits",
   "promotions",
