@@ -47,7 +47,8 @@ import {
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
 import { balanceTile, homeMissing, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/lib/format";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
 import type { Order } from "@/lib/types";
 
@@ -400,7 +401,7 @@ function Home() {
               balancesMissing
                 ? ""
                 : customerSide.credit > 0.004
-                  ? t("بعد خصم أرصدة دائنة {v}", { v: formatMoney(customerSide.credit) })
+                  ? t("بعد خصم أرصدة دائنة {v}", { v: moneyWithCurrency(customerSide.credit, settings) })
                   : ""
             }
           />
@@ -417,7 +418,7 @@ function Home() {
               balancesMissing
                 ? ""
                 : supplierSide.credit > 0.004
-                  ? t("بعد خصم مدفوع مقدماً {v}", { v: formatMoney(supplierSide.credit) })
+                  ? t("بعد خصم مدفوع مقدماً {v}", { v: moneyWithCurrency(supplierSide.credit, settings) })
                   : ""
             }
           />
@@ -554,7 +555,7 @@ function Home() {
                 {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
               </p>
             </div>
-            <span className="font-bold text-primary">{formatMoney(inv.total)}</span>
+            <span className="font-bold text-primary"><Money value={inv.total} settings={settings} /></span>
           </Link>
         ))}
         {invoices.length === 0 && !invoicesBusy &&
@@ -571,12 +572,12 @@ function Home() {
 }
 
 /** One home figure. The tile around it carries the link. */
-function Tile({ label, value, note }: { label: string; value: number | string; note?: string }) {
+function Tile({ label, value, note, settings }: { label: string; value: number | string; note?: string; settings?: { currency?: string | null } | null }) {
   return (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-bold">
-        {typeof value === "string" ? value : formatMoney(value)}
+        {typeof value === "string" ? value : <Money value={value} settings={settings} />}
       </p>
       {note ? (
         <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>

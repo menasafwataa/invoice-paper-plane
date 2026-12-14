@@ -4,7 +4,7 @@ import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, settingsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/product-form";
@@ -12,7 +12,8 @@ import { isPrimaryField } from "@/lib/product-fields";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
-import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { parseNumber, round2, formatQty, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
 import { formatStockQty, hasUnit2, isLowStock, isStopped } from "@/lib/types";
@@ -100,6 +101,7 @@ function ProductsPage() {
   const costFill = useCostBackfill();
   const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
   const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const branchView = useBranchView();
   const branchStock = useBranchStock(branchView);
   // Including the categories made on the device and not sent yet.
@@ -520,11 +522,11 @@ function ProductsPage() {
                     )}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">{t("سعر البيع:")} {formatMoney(p.sale_price)}  {t("• الشراء:")} {formatMoney(p.cost_price)}</p>
+                <p className="text-xs text-muted-foreground">{t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></p>
                 <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
                   {stockText(p, branchView, branchStock)}{low ? t(" — أقل من الحد") : ""}
-                  {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatMoney(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${formatMoney(Number(p.unit2_price))}` : ""}` : ""}
+                  {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatQty(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${moneyWithCurrency(Number(p.unit2_price), settings)}` : ""}` : ""}
                 </p>
               </div>
               {!isPendingProduct(p) && (
