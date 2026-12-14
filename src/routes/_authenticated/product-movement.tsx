@@ -20,6 +20,15 @@ import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, ty
 
 import { t } from "@/lib/i18n";
 
+/**
+ * الحركة اللي اتكتبت على الجهاز واتطبقت على القاعدة بعدين بأكتر من دقيقة: الفرق بيتعرض،
+ * عشان العمود الزمني يبقى تصاعدي والفرق بين الوقتين يبان بدل ما يتخبّى.
+ */
+function wroteOffline(row: { created_at: string; applied_at?: string | null }): boolean {
+  if (!row.applied_at) return false;
+  return Math.abs(new Date(row.applied_at).getTime() - new Date(row.created_at).getTime()) > 60_000;
+}
+
 /** «−5» بعلامة واحدة في كل الشاشة، شمال الرقم في السطر العربي. */
 function SignedQty({ value }: { value: number }) {
   const n = Number(value) || 0;
@@ -145,7 +154,12 @@ function ProductMovement() {
                   {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)}
                   {row.log.note ? ` • ${row.log.note}` : ""}
                 </p>
-                <p className="text-xs text-muted-foreground">{formatDateTime(row.log.created_at)}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(row.date)}</p>
+                {wroteOffline(row.log) && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("اتكتب أوفلاين {t}", { t: formatDateTime(row.log.created_at) })}
+                  </p>
+                )}
               </div>
               <div className="text-end">
                 <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>

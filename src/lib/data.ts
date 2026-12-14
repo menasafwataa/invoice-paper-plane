@@ -2133,7 +2133,13 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?:
  * so a replayed write lands once (the table has a unique client_id).
  */
 export async function saveStockMovement(m: Omit<StockLog, "id" | "created_at"> & { id?: string }) {
-  const { error } = await fromAny("stock_movements").insert({ ...m, client_id: m.client_id ?? m.id ?? null });
+  // وقت التطبيق صراحةً: للحظة اللي الحركة بتوصل فيها القاعدة. الحركة الأوفلاين بتتكتب على الجهاز
+  // قبل كده بوقت، والفرق بين الاتنين هو اللي الشاشة بتعرضه.
+  const { error } = await fromAny("stock_movements").insert({
+    ...m,
+    applied_at: (m as { applied_at?: string | null }).applied_at ?? new Date().toISOString(),
+    client_id: m.client_id ?? m.id ?? null,
+  });
   if (error) throw error;
 }
 

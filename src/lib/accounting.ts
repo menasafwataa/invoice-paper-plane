@@ -849,7 +849,7 @@ export type ChainRow<L, M> =
   | { kind: "move"; date: string; move: M; after: number };
 
 export function movementChain<
-  L extends { created_at: string; qty_before: number; qty_after: number },
+  L extends { created_at: string; applied_at?: string | null; qty_before: number; qty_after: number },
   M extends { date: string; inQty: number; outQty: number },
 >(currentQty: number, log: L[], moves: M[]): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
   const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -860,7 +860,8 @@ export function movementChain<
     moves.reduce((sum, m) => sum + effect(m), 0);
   const opening = round((Number(currentQty) || 0) - total);
 
-  const leftLog = [...log].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  const appliedOf = (l: { created_at: string; applied_at?: string | null }) => l.applied_at || l.created_at;
+  const leftLog = [...log].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
   const leftMoves = [...moves].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const rows: Array<ChainRow<L, M>> = [];
   let running = opening;
@@ -870,7 +871,7 @@ export function movementChain<
     if (at >= 0) {
       const l = leftLog.splice(at, 1)[0]!;
       running = round(Number(l.qty_after));
-      rows.push({ kind: "log", date: l.created_at, log: l, after: running });
+      rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
       continue;
     }
     if (leftMoves.length) {
@@ -885,7 +886,7 @@ export function movementChain<
     broken = true;
     for (const l of leftLog.splice(0)) {
       running = round(Number(l.qty_after));
-      rows.push({ kind: "log", date: l.created_at, log: l, after: running });
+      rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
     }
   }
   return { rows, opening, closing: running, broken };
