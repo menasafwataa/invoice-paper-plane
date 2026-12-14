@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
-import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
@@ -13,6 +13,7 @@ import { FULL_HISTORY_DAYS, LINES_MIRROR_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_MIRROR_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
+import { paperAccountFor } from "@/lib/paper-account";
 import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -155,6 +156,12 @@ function InvoiceDetail() {
     : [];
   const partyInvoices = [...(isLocal && localInvoice ? [localInvoice] : []), ...(partyInvoicesRead.data ?? []), ...queuedParty];
   const paymentsRead = useQuery(paymentsQuery());
+  // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
+  // company, and this query keeps its rows on the device for the party it belongs to.
+  const partyPaymentsRead = useQuery({
+    ...partyPaymentsQuery(invoice?.party_id ?? ""),
+    enabled: !!invoice?.party_id,
+  });
   const customersRead = useQuery(partiesQuery("customers"));
   const suppliersRead = useQuery(partiesQuery("suppliers"));
   // A voucher written on the device is part of the balance now, not after it syncs.
@@ -340,13 +347,16 @@ function InvoiceDetail() {
     const side = purchaseSide ? "supplier" : "customer";
     // Nothing is read from the server here: the paper is made from what is on the device, and says
     // when that copy was saved. Only a party with nothing saved at all prints «الرصيد غير متاح».
-    const ready =
-      paymentsRead.data !== undefined &&
-      customersRead.data !== undefined &&
-      suppliersRead.data !== undefined &&
-      !partyInvoicesMissing &&
-      !["payments", "customers", "suppliers"].some((k) => isNotLoaded(k)) &&
-      (!invoice.party_id || partyInvoicesRead.data !== undefined);
+    // The party's own rows are what «حساب سابق» needs: his invoices and his receipts. The company-wide
+    // lists (every customer, every voucher) were required too, and a missing one of those put
+    // «الرصيد غير متاح» on the paper while the rows the number is built from were right there.
+    const nothingAboutHim =
+      !invoice.party_id ||
+      partyInvoicesRead.data === undefined ||
+      partyPaymentsRead.data === undefined ||
+      (partyInvoicesRead.data.length === 0 && isNotLoaded("invoices")) ||
+      (partyPaymentsRead.data.length === 0 && isNotLoaded("payments"));
+    const ready = !nothingAboutHim && customersRead.data !== undefined && suppliersRead.data !== undefined;
     if (ready && (invoice.party_id || invoice.party_name?.trim())) {
       let inv = invoice;
       let invs = partyInvoices;
@@ -361,10 +371,24 @@ function InvoiceDetail() {
       }
       if (inv.party_id) {
         const p = (purchaseSide ? suppliers : customers).find((x) => x.id === inv.party_id);
-        const b = invoiceBalance(inv, Number(p?.opening_balance) || 0, invs, payments, side);
-        const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
-        return { bal: asOf ? { ...b, asOf } : b, inv };
+        const b = paperAccountFor({
+          invoice: inv,
+          partyType: side,
+          openingBalance: Number(p?.opening_balance) || 0,
+          invoices: invs,
+          payments: partyPaymentsRead.data ?? [],
+        });
+        if (b) {
+          const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
+          return { bal: asOf ? { ...b, asOf } : b, inv };
+        }
       }
+    }
+    if (!invoice.party_id && invoice.party_name?.trim()) {
+      // Saved with a typed name and no customer row: nothing has happened to him, so his account
+      // starts at zero rather than printing a hole.
+      const b = paperAccountFor({ invoice, partyType: side, openingBalance: 0, invoices: [], payments: [] });
+      if (b) return { bal: b, inv: invoice };
     }
     if (invoice.party_id || invoice.party_name?.trim()) {
       // A paper that says «الرصيد غير متاح» where the customer's account belongs is one he may not

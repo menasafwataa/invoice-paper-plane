@@ -1,0 +1,44 @@
+import { invoiceBalance, type InvoiceBalance } from "@/lib/accounting";
+import type { Invoice, PartyType, Payment } from "@/lib/types";
+
+/** Everything the paper's account block needs, as the device has it. */
+export interface PaperAccountSources {
+  invoice: Invoice;
+  partyType: PartyType;
+  /**
+   * The party's opening balance from his own row on the device. `null` when the list that holds that
+   * row is not on the device at all: the opening balance is money, so it is never assumed to be zero.
+   */
+  openingBalance: number | null;
+  /** This party's own invoices on the device. `null` when the device has nothing about this party. */
+  invoices: Invoice[] | null;
+  /** This party's own receipts and vouchers. `null` when the device has nothing about this party. */
+  payments: Payment[] | null;
+}
+
+/**
+ * The account block the paper carries: «الحساب السابق»، «الحساب الحالي»، «الباقي».
+ *
+ * `null` means the device cannot know it — the paper then says «الرصيد غير متاح» and the screen asks
+ * before printing. That answer is kept for one case only: a party the device has nothing about.
+ *
+ * Two cases used to land there wrongly:
+ *
+ * 1. A customer typed on this invoice (no id yet, because a new customer is created when the invoice
+ *    is saved). He has no history, so his account starts at zero and this invoice is its only
+ *    movement — the sheet printed «الرصيد غير متاح» where «٠» was the whole truth.
+ * 2. A customer the device knows, whose invoices and receipts are both on it, while the company-wide
+ *    balance list was not. The balance is computable from the rows the device already holds; asking
+ *    for a list the paper does not need is what left a hole in the sheet (Mena, 14 December 2026).
+ */
+export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | null {
+  const { invoice } = sources;
+  if (!invoice.party_id) {
+    // A quick sale with no name at all has no account: the paper prints what is left of the invoice.
+    if (!String(invoice.party_name ?? "").trim()) return null;
+    // A customer typed on this invoice: nothing has happened to him yet.
+    return invoiceBalance(invoice, 0, [], [], sources.partyType);
+  }
+  if (sources.openingBalance === null || sources.invoices === null || sources.payments === null) return null;
+  return invoiceBalance(invoice, sources.openingBalance, sources.invoices, sources.payments, sources.partyType);
+}

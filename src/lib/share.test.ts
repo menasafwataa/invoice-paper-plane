@@ -228,15 +228,21 @@ describe("thermal invoice layout", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
   it("without a party account, الباقي is the unpaid part of the invoice (562), and returns have no paid line", () => {
-    const noParty = { ...credit, party_id: null } as unknown as Invoice;
+    // بيع سريع: لا id ولا اسم — مفيش حساب خالص، فالورق بيقول «الباقي».
+    const noParty = { ...credit, party_id: null, party_name: null } as unknown as Invoice;
     const html = invoiceHtml(noParty, noParty.invoice_items ?? [], settings, undefined, "thermal58");
     expect(html).toContain("الباقي");
     // والمبلغ بوحدة زي باقي الورق.
     expect(html).toMatch(/562<\/span> <span class="u">ج\.م<\/span>/);
     // The balance could not be loaded: the line says so instead of vanishing.
     expect(html).not.toContain("الرصيد غير متاح");
-    const none = { ...credit, party_id: null } as unknown as Invoice;
-    expect(invoiceHtml(none, none.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("حساب سابق");
+    const none = { ...credit, party_id: null, party_name: null } as unknown as Invoice;
+    expect(invoiceHtml(none, none.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("الحساب السابق");
+    // عميل مكتوب بالاسم ولسه ما اتعملش: ليه حساب، وبيبدأ من صفر — مش «غير متاح».
+    const typed = { ...credit, party_id: null, party_name: "عميل جديد" } as unknown as Invoice;
+    const typedHtml = invoiceHtml(typed, typed.invoice_items ?? [], settings, { previous: 0, effect: 562, remaining: 562, current: 562 }, "thermal58");
+    expect(typedHtml).toContain("الحساب السابق");
+    expect(typedHtml).not.toContain("الرصيد غير متاح");
     expect(invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "a4")).toContain("الرصيد غير متاح");
     const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
     expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المدفوع");
