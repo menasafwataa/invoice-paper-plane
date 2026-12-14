@@ -1,5 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { Money } from "@/components/app/Money";
+import { Money, moneyTone } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
@@ -311,7 +311,7 @@ function ExpensesPage() {
               <p className="truncate font-bold">{e.description}</p>
               <p className="text-xs text-muted-foreground">{e.category} • {formatDateTime(e.created_at)}</p>
             </div>
-            <span className="font-bold text-destructive"><Money value={e.amount} settings={settings} /></span>
+            <span className={`font-bold ${moneyTone(e.amount, "text-destructive")}`}><Money value={e.amount} settings={settings} /></span>
             {e.receipt_path && (
               <Button variant="ghost" size="icon" aria-label={t("عرض الإيصال")} onClick={() => void openReceipt(e.receipt_path as string)}><Paperclip className="text-info" /></Button>
             )}

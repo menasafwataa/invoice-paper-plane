@@ -1,5 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { Money } from "@/components/app/Money";
+import { Money, moneyTone } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -385,7 +385,7 @@ function PaymentsPage() {
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("قبض من العملاء")}</p>
-          <p className="mt-1 text-base font-bold text-success">{paymentsMissing ? "—" : <Money value={inTotal} settings={settings} />}</p>
+          <p className={`mt-1 text-base font-bold ${moneyTone(inTotal, "text-success")}`}>{paymentsMissing ? "—" : <Money value={inTotal} settings={settings} />}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("صرف للموردين")}</p>
