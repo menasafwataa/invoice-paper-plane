@@ -60,3 +60,28 @@ export function partyRowsKnown(
   if (ownRows !== undefined && !ownMissing) return true;
   return rowsOnDevice > 0;
 }
+
+/** Which piece the phone is missing, so the screen can say it instead of a shrug. */
+export type BalanceGap = "parties" | "payments" | "invoices";
+
+/**
+ * Why the account block cannot be worked out on this phone, or null when it can.
+ *
+ * «الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز» was printed for three different causes, and one
+ * of them was not even about the customer: a sale invoice asked for BOTH lists (customers and
+ * suppliers), so a missing suppliers list killed the account block of a customer's invoice, and the
+ * customer list is exactly what was still downloading on Mena's phone (14 December 2026, invoice
+ * 10688). A sale needs the customer list; a purchase needs the supplier list; nothing else.
+ */
+export function balanceGapFor(args: {
+  partyId: string | null | undefined;
+  sideListReady: boolean;
+  paymentsReady: boolean;
+  invoicesKnown: boolean;
+}): BalanceGap | null {
+  if (!args.partyId) return null;
+  if (!args.sideListReady) return "parties";
+  if (!args.paymentsReady) return "payments";
+  if (!args.invoicesKnown) return "invoices";
+  return null;
+}

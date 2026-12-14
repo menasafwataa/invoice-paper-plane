@@ -11,18 +11,24 @@ const PAGE = readFileSync("src/routes/_authenticated/invoice.$id.tsx", "utf8");
 
 describe("the customer account block on an invoice", () => {
   it("is not gated on the server answering for the customer's invoices", () => {
-    const ready = PAGE.slice(PAGE.indexOf("const balanceReady"), PAGE.indexOf("const balAsOf"));
+    const ready = PAGE.slice(PAGE.indexOf("const sideList ="), PAGE.indexOf("const balAsOf"));
     expect(ready).not.toContain("partyInvoicesFromCopy");
     // It used to require the party's OWN saved copy (`!partyInvoicesMissing`). Offline that copy
     // exists only for a party whose statement was opened before, so the block said «غير متاح» about
     // a customer whose invoices were in the company list the download fills (Mena, 14 December 2026).
     expect(ready).not.toContain("!partyInvoicesMissing");
-    expect(ready).toContain("(!invoice.party_id || invoicesKnown)");
+    // The rule moved into one named function so the screen, the paper and the tests cannot drift:
+    // which piece is missing decides the sentence, and a sale only needs the customers list.
+    expect(ready).toContain("const balanceGap = balanceGapFor({");
+    expect(ready).toContain("const balanceReady = !balanceGap;");
     expect(PAGE).toContain("partyRowsKnown(");
   });
 
   it("refuses to read a list with no copy on the device as zero", () => {
-    expect(PAGE).toContain('!["payments", "customers", "suppliers"].some((k) => isNotLoaded(k))');
+    // A list that answers empty because nothing was downloaded must never read as zero: the side
+    // this invoice needs and the receipts list are both checked by name.
+    expect(PAGE).toContain('!isNotLoaded(sideList)');
+    expect(PAGE).toContain('const paymentsReady = paymentsRead.data !== undefined && !isNotLoaded("payments");');
   });
 
   it("says the balance is unavailable instead of promising a download", () => {

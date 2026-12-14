@@ -211,15 +211,31 @@ export const categoriesQuery = () =>
  */
 let roleCache: { at: number; role: string | null } | null = null;
 const ROLE_TTL_MS = 60_000;
+/** How long the role read may hold the customer list: past this it answers «not known» instead. */
+const ROLE_WAIT_MS = 5_000;
 
 async function myRole(): Promise<string | null> {
   if (roleCache && Date.now() - roleCache.at < ROLE_TTL_MS) return roleCache.role;
-  const { data: u } = await supabase.auth.getUser();
-  const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members")
-    .select("role")
-    .eq("user_id", u.user?.id ?? "")
-    .maybeSingle();
-  const role = (me?.role as string | undefined) ?? null;
+  // The signed-in id is on the device already. It used to come from `auth.getUser()`, a network
+  // call with no deadline, and the customer list was read in a Promise.all with it: on a weak link
+  // that one call could hang the whole list for ever, so the products landed and the customers never
+  // did (Mena, 14 December 2026: prices from the device copy, «قائمة العملاء لسه مش على الموبايل»).
+  const userId = storedUserId();
+  if (!userId) return null;
+  // Still a request, but it can no longer hold the list hostage: the role decides whether the opening
+  // balance is shown, and «we do not know the role yet» is a safe answer. The list itself is read in
+  // the same Promise.all, so anything unbounded here is a list that never lands.
+  const read = (async () => {
+    const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members")
+      .select("role")
+      .eq("user_id", userId)
+      .maybeSingle();
+    return (me?.role as string | undefined) ?? null;
+  })();
+  const role = await Promise.race([
+    read.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ROLE_WAIT_MS)),
+  ]);
   roleCache = { at: Date.now(), role };
   return role;
 }
@@ -228,6 +244,13 @@ async function myRole(): Promise<string | null> {
 export function resetRoleCache(): void {
   roleCache = null;
 }
+
+/**
+ * The columns a party row is read for: the name on the invoice, the phone on the paper, the opening
+ * balance of the account. `select *` also carried the plumbing nobody reads.
+ */
+export const PARTY_DOWNLOAD_COLS =
+  "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,created_at";
 
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
@@ -242,7 +265,7 @@ export const partiesQuery = (kind: PartyKind) =>
         async (signal) => {
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, "*", "name", true, signal),
+            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal),
             myRole().catch(() => null),
           ]);
           // A rep's balances come from his own invoices and vouchers only, so the company-wide

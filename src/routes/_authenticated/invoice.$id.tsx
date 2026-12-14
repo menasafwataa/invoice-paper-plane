@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
 import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/data";
@@ -13,7 +14,7 @@ import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
-import { paperAccountFor, partyRowsKnown } from "@/lib/paper-account";
+import { balanceGapFor, paperAccountFor, partyRowsKnown } from "@/lib/paper-account";
 import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -307,14 +308,22 @@ function InvoiceDetail() {
     partyInvoicesMissing,
     devicePartyInvoices.length,
   );
-  const balanceReady =
-    paymentsRead.data !== undefined &&
-    customersRead.data !== undefined &&
-    suppliersRead.data !== undefined &&
-    // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
-    // would print a balance that ignores money already paid.
-    !["payments", "customers", "suppliers"].some((k) => isNotLoaded(k)) &&
-    (!invoice.party_id || invoicesKnown);
+  // Only the side this invoice belongs to. A sale needs the customer list, a purchase needs the
+  // supplier list — asking for both is what killed a customer's account block while the supplier
+  // list was still downloading (Mena, 14 December 2026, invoice 10688).
+  const sideList = purchaseSide ? "suppliers" : "customers";
+  const sideListReady =
+    (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined && !isNotLoaded(sideList);
+  // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
+  // would print a balance that ignores money already paid.
+  const paymentsReady = paymentsRead.data !== undefined && !isNotLoaded("payments");
+  const balanceGap = balanceGapFor({
+    partyId: invoice.party_id,
+    sideListReady,
+    paymentsReady,
+    invoicesKnown,
+  });
+  const balanceReady = !balanceGap;
   // The opening balance comes from the customers/suppliers list, and any of these lists can be the
   // copy saved on the phone rather than a live read. The balance is still worked out — it is the
   // number he has — but it carries the day the oldest of them was saved, on the screen and on the
@@ -398,12 +407,7 @@ function InvoiceDetail() {
     // The party's own rows are what «حساب سابق» needs: his invoices and his receipts. The company-wide
     // lists (every customer, every voucher) were required too, and a missing one of those put
     // «الرصيد غير متاح» on the paper while the rows the number is built from were right there.
-    const nothingAboutHim =
-      !invoice.party_id ||
-      partyPaymentsRead.data === undefined ||
-      !invoicesKnown ||
-      (partyPaymentsRead.data.length === 0 && isNotLoaded("payments"));
-    const ready = !nothingAboutHim && customersRead.data !== undefined && suppliersRead.data !== undefined;
+    const ready = !balanceGap;
     if (ready && (invoice.party_id || invoice.party_name?.trim())) {
       let inv = invoice;
       let invs = partyInvoices;
@@ -652,9 +656,22 @@ function InvoiceDetail() {
         {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
       </div>
       ) : (
-        <p className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
-          {t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
-        </p>
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
+          <p>
+            {balanceGap === "parties"
+              ? t("الرصيد مش ظاهر لأن قايمة {list} لسه مش على الموبايل.", {
+                  list: purchaseSide ? t("الموردين") : t("العملاء"),
+                })
+              : balanceGap === "payments"
+                ? t("الرصيد مش ظاهر لأن سجل السندات لسه مش على الموبايل.")
+                : balanceGap === "invoices"
+                  ? t("الرصيد مش ظاهر لأن فواتير {party} لسه مش على الموبايل.", {
+                      party: purchaseSide ? t("المورد ده") : t("العميل ده"),
+                    })
+                  : t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
+          </p>
+          {balanceGap && <DownloadNowButton />}
+        </div>
       )}
 
       {queuedEdit && (
