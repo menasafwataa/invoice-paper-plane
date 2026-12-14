@@ -14,7 +14,7 @@ import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
   salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
-import { formatMoney, moneyWithCurrency, currencyOf, formatDate } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -222,8 +222,8 @@ function Reports() {
     if (isPurchaseReport) {
       return (
         t("تقرير مشتريات {period} — {store_name}\n------------------------\n", { period, store_name: settings.store_name }) +
-        t("المشتريات: {v0}\nمرتجع الشراء: {v1}\nصافي المشتريات: {v2}\n", { v0: formatMoney(r.purchases + purchaseReturns), v1: formatMoney(purchaseReturns), v2: formatMoney(r.purchases) }) +
-        t("عدد فواتير الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: formatMoney(r.supplierPaid) }) +
+        t("المشتريات: {v0}\nمرتجع الشراء: {v1}\nصافي المشتريات: {v2}\n", { v0: moneyWithCurrency(r.purchases + purchaseReturns, settings), v1: moneyWithCurrency(purchaseReturns, settings), v2: moneyWithCurrency(r.purchases, settings) }) +
+        t("عدد فواتير الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: moneyWithCurrency(r.supplierPaid, settings) }) +
         (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
         (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
@@ -231,20 +231,19 @@ function Reports() {
     }
     return (
       t("تقرير {period} — {store_name}\n------------------------\n", { period: period, store_name: settings.store_name }) +
-      t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: formatMoney(r.grossSales), v1: formatMoney(r.lineDiscounts), v2: formatMoney(r.promoDiscounts), v3: formatMoney(r.discounts), v4: formatMoney(r.extras) }) +
-      (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: formatMoney(r.bonusValue) }) : "") +
-      t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: formatMoney(r.sales), v1: formatMoney(r.returns), v2: formatMoney(netSales) }) +
-      t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: formatMoney(r.purchases), v1: formatMoney(r.expenses) }) +
-      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: formatMoney(r.collections), v1: formatMoney(r.supplierPaid) }) +
-      t("الربح الإجمالي: {v0}\nصافي الربح: {v1} {currency}\nعدد فواتير البيع: {count}", {
+      t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: moneyWithCurrency(r.grossSales, settings), v1: moneyWithCurrency(r.lineDiscounts, settings), v2: moneyWithCurrency(r.promoDiscounts, settings), v3: moneyWithCurrency(r.discounts, settings), v4: moneyWithCurrency(r.extras, settings) }) +
+      (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: moneyWithCurrency(r.bonusValue, settings) }) : "") +
+      t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: moneyWithCurrency(r.sales, settings), v1: moneyWithCurrency(r.returns, settings), v2: moneyWithCurrency(netSales, settings) }) +
+      t("المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(r.expenses, settings) }) +
+      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
+      t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
           ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
-          : formatMoney(r.grossProfit),
-        v1: formatMoney(r.netProfit),
-        currency: currencyOf(settings),
+          : moneyWithCurrency(r.grossProfit, settings),
+        v1: moneyWithCurrency(r.netProfit, settings),
         count: r.count,
       }) +
-      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: currencyOf(settings) }) : "") +
+      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0})", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) }) : "") +
       (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
@@ -368,19 +367,19 @@ function Reports() {
       )}
       {isPurchaseReport ? (
         <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} />
-          <MetricCard label={t("عدد فواتير الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} />
-          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={inv("purchase")} />
+          <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
+          <MetricCard label={t("عدد فواتير الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} />
+          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={inv("purchase")} currency={currencyOf(settings)} />
         </div>
       ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         {metrics.map((m) => (
-          <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} />
+          <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} currency={currencyOf(settings)} />
         ))}
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
           <p className="text-lg font-bold text-primary">
-            {profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : formatMoney(r.grossProfit)}
+            {profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : <Money value={r.grossProfit} settings={settings} />}
           </p>
           {profitIsUnknown(r.grossProfit, r.uncostedLines) && (
             <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
@@ -398,7 +397,7 @@ function Reports() {
           search={win ? { from: win.from, to: win.to } : { range: "all" }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
-          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: currencyOf(settings) })}</span>
+          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) })}</span>
           <ChevronLeft className="size-4 shrink-0" />
         </Link>
       )}
@@ -486,7 +485,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex items-center justify-between py-1.5">
               <span className="truncate">{p.name}</span>
               <span className="text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : t("لم تُبع أبداً")} — {formatMoney(p.qty)} {p.unit} ({formatMoney(Number(p.qty) * Number(p.cost_price))} {currency})
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : t("لم تُبع أبداً")} — {formatQty(p.qty)} {p.unit} (<Money value={Number(p.qty) * Number(p.cost_price)} settings={{ currency }} />)
               </span>
             </li>
           ))}
@@ -534,31 +533,31 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center justify-between text-sm">
             <span className="font-bold">{t("هدف الشهر — صافي البيع")}</span>
-            <span>{formatMoney(mySales)} / {formatMoney(Number(myTarget.target))} {currency}</span>
+            <span><Money value={mySales} settings={{ currency }} /> / <Money value={Number(myTarget.target)} settings={{ currency }} /></span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary">
             <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (mySales / Number(myTarget.target)) * 100)}%` }} />
           </div>
           {Number(myTarget.commission_pct) > 0 && (
-            <p className="mt-2 text-xs text-muted-foreground">{t("عمولتك هذا الشهر ({pct}٪):")} <b className="text-success">{formatMoney((mySales * Number(myTarget.commission_pct)) / 100)} {currency}</b></p>
+            <p className="mt-2 text-xs text-muted-foreground">{t("عمولتك هذا الشهر ({pct}٪):")} <b className="text-success"><Money value={(mySales * Number(myTarget.commission_pct)) / 100} settings={{ currency }} /></b></p>
           )}
         </div>
       )}
       {isAdmin && team.members.length > 1 && (
         <div className="rounded-xl border border-border bg-card p-4 shadow-card">
           <p className="mb-2 text-sm font-bold">{t("لوحة المدير")}</p>
-          <p className="text-xs text-muted-foreground">{t("مبيعات اليوم (الشركة):")} <b className="text-foreground">{formatMoney(todaySales)} {currency}</b></p>
-          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر (صافي البيع):")} <b className="text-foreground">{topRep.name} ({formatMoney(topRep.sales)})</b></p>}
-          {topItem && <p className="text-xs text-muted-foreground">{t("أفضل صنف هذا الشهر:")} <b className="text-foreground">{topItem[0]} ({formatMoney(topItem[1])})</b></p>}
+          <p className="text-xs text-muted-foreground">{t("مبيعات اليوم (الشركة):")} <b className="text-foreground"><Money value={todaySales} settings={{ currency }} /></b></p>
+          {topRep && <p className="text-xs text-muted-foreground">{t("أفضل مندوب هذا الشهر (صافي البيع):")} <b className="text-foreground">{topRep.name} (<Money value={topRep.sales} settings={{ currency }} />)</b></p>}
+          {topItem && <p className="text-xs text-muted-foreground">{t("أفضل صنف هذا الشهر:")} <b className="text-foreground">{topItem[0]} (<Money value={topItem[1]} settings={{ currency }} />)</b></p>}
           <div className="mt-2 space-y-1 border-t border-border pt-2">
             {team.members.filter((m) => m.role === "rep").map((m) => {
               const tg = targets.find((x) => x.user_id === m.user_id && x.month === monthKey);
               return (
                 <p key={m.user_id} className="text-xs">
-                  <b>{nameOf(m.user_id)}</b>: {formatMoney(salesOf(m.user_id))} {currency}
-                  {tg && Number(tg.target) > 0 ? ` ${t("من هدف")} ${formatMoney(Number(tg.target))}` : ""}
-                  {tg && Number(tg.commission_pct) > 0 ? ` — ${t("عمولة")} ${formatMoney((salesOf(m.user_id) * Number(tg.commission_pct)) / 100)}` : ""}
-                  {tg && Number(tg.salary) > 0 ? ` — ${t("مرتب")} ${formatMoney(Number(tg.salary))} = ${t("مستحقات")} ${formatMoney(Number(tg.salary) + (salesOf(m.user_id) * Number(tg.commission_pct || 0)) / 100)}` : ""}
+                  <b>{nameOf(m.user_id)}</b>: <Money value={salesOf(m.user_id)} settings={{ currency }} />
+                  {tg && Number(tg.target) > 0 ? ` ${t("من هدف")} ${moneyWithCurrency(Number(tg.target), { currency })}` : ""}
+                  {tg && Number(tg.commission_pct) > 0 ? ` — ${t("عمولة")} ${moneyWithCurrency((salesOf(m.user_id) * Number(tg.commission_pct)) / 100, { currency })}` : ""}
+                  {tg && Number(tg.salary) > 0 ? ` — ${t("مرتب")} ${moneyWithCurrency(Number(tg.salary), { currency })} = ${t("مستحقات")} ${moneyWithCurrency(Number(tg.salary) + (salesOf(m.user_id) * Number(tg.commission_pct || 0)) / 100, { currency })}` : ""}
                 </p>
               );
             })}
@@ -577,13 +576,13 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link, hint }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }) {
+function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
       <Icon className={`size-5 ${cls}`} />
       <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
-      <p className={`text-lg font-bold ${cls}`}>{formatMoney(value)}</p>
+      <p className={`text-lg font-bold ${cls}`}><Money value={value} settings={{ currency }} /></p>
       {hint ? <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
     </>
   );
