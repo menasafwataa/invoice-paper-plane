@@ -834,6 +834,21 @@ export function productMovements(productId: string, invoices: Invoice[]): Moveme
 }
 
 /**
+ * One list for the item's whole history: a count, a hand-typed quantity, an invoice and a transfer
+ * in the same order on the page, oldest first. Before this the log sat above the invoices newest
+ * first, so a count from 06:34 read above an invoice from 08:00 that came after it.
+ */
+export function movementTimeline<L extends { created_at: string }, M extends { date: string }>(
+  log: L[],
+  moves: M[],
+): Array<{ kind: "log"; date: string; log: L } | { kind: "move"; date: string; move: M }> {
+  return [
+    ...log.map((l) => ({ kind: "log" as const, date: l.created_at, log: l })),
+    ...moves.map((m) => ({ kind: "move" as const, date: m.date, move: m })),
+  ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
+
+/**
  * What the item's quantity holds that no dated line explains: opening stock, hand edits of the
  * quantity, a restored backup, reversals. Shown as its own line instead of hiding inside the
  * period's opening balance. Zero when the lines add up to the quantity.

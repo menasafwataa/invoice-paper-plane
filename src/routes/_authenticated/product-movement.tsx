@@ -11,7 +11,7 @@ import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
-import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
+import { movementTimeline, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -69,6 +69,8 @@ function ProductMovement() {
     const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
     const logRows = log.filter((r) => inWin(r.created_at));
+    // قائمة واحدة بترتيب زمني واحد: الجرد والتعديل اليدوي والفاتورة والتحويل مع بعض، الأقدم الأول.
+    const timeline = movementTimeline(logRows, moves);
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
     // unexplained five.
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
@@ -110,21 +112,6 @@ function ProductMovement() {
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
         </div>
         <div className="mt-3 space-y-2">
-          {logRows.map((r) => (
-            <div key={r.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{logKind(r.kind)}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {formatDateTime(r.created_at)} • {formatQty(r.qty_before)} ← {formatQty(r.qty_after)}
-                  {r.note ? ` • ${r.note}` : ""}
-                </p>
-              </div>
-              <p className={`font-bold ${Number(r.delta) > 0 ? "text-success" : "text-destructive"}`}>
-                {Number(r.delta) > 0 ? "+" : ""}
-                {formatQty(Number(r.delta))}
-              </p>
-            </div>
-          ))}
           {adjustment !== 0 && (
             <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
               <div className="min-w-0 flex-1">
@@ -136,29 +123,43 @@ function ProductMovement() {
               <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
             </div>
           )}
-          {moves.map((m, i) => m.kind === "transfer" ? (
+          {timeline.map((row, i) => row.kind === "log" ? (
+            <div key={`l${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{logKind(row.log.kind)}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {formatDateTime(row.log.created_at)} • {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)}
+                  {row.log.note ? ` • ${row.log.note}` : ""}
+                </p>
+              </div>
+              <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
+                {Number(row.log.delta) > 0 ? "+" : ""}
+                {formatQty(Number(row.log.delta))}
+              </p>
+            </div>
+          ) : row.move.kind === "transfer" ? (
             <div key={`t${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{t("تحويل بين المخازن")}</p>
-                <p className="truncate text-xs text-muted-foreground">{m.transferNote} • {formatDateTime(m.date)}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.move.transferNote} • {formatDateTime(row.move.date)}</p>
               </div>
-              <p className="font-bold text-muted-foreground">{formatQty(m.transferQty ?? 0)}</p>
+              <p className="font-bold text-muted-foreground">{formatQty(row.move.transferQty ?? 0)}</p>
             </div>
           ) : (
-            <Link key={i} to="/invoice/$id" params={{ id: m.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <Link key={i} to="/invoice/$id" params={{ id: row.move.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[m.type]} {m.number ? `— ${invoiceNo(m.number)}` : ""}</p>
-                <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
+                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[row.move.type]} {row.move.number ? `— ${invoiceNo(row.move.number)}` : ""}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.move.party || "—"} • {formatDateTime(row.move.date)}</p>
               </div>
               <div className="text-end">
-                {m.inQty > 0 && <p className="font-bold text-success">+{formatQty(m.inQty)}</p>}
-                {m.outQty > 0 && <p className="font-bold text-destructive">-{formatQty(m.outQty)}</p>}
-                <p className="text-xs text-muted-foreground"><Money value={m.total} settings={settings} /></p>
+                {row.move.inQty > 0 && <p className="font-bold text-success">+{formatQty(row.move.inQty)}</p>}
+                {row.move.outQty > 0 && <p className="font-bold text-destructive">-{formatQty(row.move.outQty)}</p>}
+                <p className="text-xs text-muted-foreground"><Money value={row.move.total} settings={settings} /></p>
               </div>
             </Link>
           ))}
           {loadingMoves && <EmptyState>{t("جارٍ تحميل الحركات...")}</EmptyState>}
-          {!loadingMoves && moves.length === 0 && (movesFailed || transfersMissing ? (
+          {!loadingMoves && timeline.length === 0 && (movesFailed || transfersMissing ? (
             <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
           ) : (
             <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>
