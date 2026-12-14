@@ -175,6 +175,7 @@ function AppLayout() {
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  // التنبيهات عائمة، فالمحتوى بياخد مسافة سفلية وقت ظهورها بدل ما تتغطى سطر منه.
   const lastActive = useRef(Date.now());
   const hasPin = !!settings?.app_pin_hash;
   const timeout = settings?.lock_timeout_minutes ?? -1;
@@ -656,10 +657,7 @@ function AppLayout() {
           عناصر التحكم اللي تحتهم. فالنقل لتحت بيخلّي التغطية على محتوى مش على أزرار، والتنبيه
           نفسه عائم زي ما هو فمفيش قفزة في المحتوى.
         */}
-        <div
-          className={`pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-lg flex-col gap-2 px-4 ${showTabs ? "bottom-24" : "bottom-6"}`}
-          style={{ top: "auto" }}
-        >
+        <div className="mx-auto mb-2 flex max-w-lg flex-col gap-2">
           {/*
             شريط واحد بس في المرة: الستاك عائم، فلو ظهر تنبيهين في نفس اللحظة بيركبوا على بعض
             في نفس المكان. الأولوية: مفيش اتصال، بعده فواتير مستنية، بعده الأرقام من نسخة
