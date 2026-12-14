@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { shownSendProblem } from "@/lib/offline-errors";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { useQuery } from "@tanstack/react-query";
+import { settingsQuery } from "@/lib/data";
 import { t } from "@/lib/i18n";
 import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
@@ -26,6 +29,7 @@ export function PendingWritesDialog({
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
 }) {
+  const { data: settings } = useQuery(settingsQuery());
   const [rows, setRows] = useState<QueuedWrite[]>([]);
   const [invoices, setInvoices] = useState<QueuedInvoice[]>([]);
   const [busy, setBusy] = useState(false);
@@ -68,7 +72,7 @@ export function PendingWritesDialog({
                     {q.invoice.party_name?.trim() || t("بدون عميل")}
                     {q.invoice.number ? ` · ${q.invoice.number}` : ""}
                   </p>
-                  <p className="text-xs font-bold">{formatMoney(Number(q.invoice.total) || 0)}</p>
+                  <p className="text-xs font-bold"><Money value={Number(q.invoice.total) || 0} settings={settings} /></p>
                 </div>
                 <p className="text-[10px] text-muted-foreground">
                   {formatDateTime(new Date(q.createdAt).toISOString())}
@@ -108,7 +112,7 @@ export function PendingWritesDialog({
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold">{info.label}</p>
                   {info.amount !== undefined && (
-                    <p className="text-xs font-bold">{formatMoney(info.amount)}</p>
+                    <p className="text-xs font-bold"><Money value={info.amount} settings={settings} /></p>
                   )}
                 </div>
                 <p className="text-[10px] text-muted-foreground">

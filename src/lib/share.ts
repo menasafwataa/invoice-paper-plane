@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { currencyOf, formatDate, formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
+import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -309,7 +309,7 @@ export function paperSide(amount: number, purchaseSide: boolean): string {
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
   const items = invoice.invoice_items ?? [];
-  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
     `${settings?.store_name || t("مبيعاتي")}\n` +
@@ -1062,7 +1062,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
 }
 
 export function quotationText(q: Quotation, settings: AppSettings | null): string {
-  const lines = (q.items ?? []).map((it, i) => `${i + 1}. ${it.product_name} × ${formatMoney(it.qty)} = ${formatMoney(it.total)}`);
+  const lines = (q.items ?? []).map((it, i) => `${i + 1}. ${it.product_name} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
   const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
   const extras = q.extra_charges ?? [];
   // The paper shows the lines, the extras and then the net; the text said only «الخصم» and «الصافي»,

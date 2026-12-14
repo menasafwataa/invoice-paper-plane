@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileInput } from "lucide-react";
 import { searchInvoicesByNumber } from "@/lib/data";
-import { formatDate, formatMoney, invoiceNo } from "@/lib/format";
+import { formatDate, invoiceNo } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { settingsQuery } from "@/lib/data";
 import { useNotLoaded } from "@/lib/offline-status";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import type { Invoice, InvoiceType } from "@/lib/types";
@@ -22,6 +24,7 @@ export function ImportInvoiceList({
   onPick: (inv: { id: string }) => void;
 }) {
   const invoicesMissing = useNotLoaded("invoices");
+  const { data: settings } = useQuery(settingsQuery());
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
   const q = search.trim().toLowerCase();
   // Headers only, newest first, a page at a time: his file is ten thousand invoices and the screen
@@ -87,7 +90,7 @@ export function ImportInvoiceList({
             </p>
             <p className="text-xs text-muted-foreground">
               {inv.created_at ? `${formatDate(inv.created_at)} • ` : ""}
-              {formatMoney(inv.total)}
+              <Money value={inv.total} settings={settings} />
             </p>
           </div>
           <FileInput className="size-4 shrink-0 text-primary" />

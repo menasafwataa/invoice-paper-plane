@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { settingsQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +46,7 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
 });
 
 function PriceListsPage() {
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   // Including what was typed on the device and not sent yet: the screen never shows a price or a
   // default list it has already replaced.
@@ -294,7 +297,7 @@ function PriceListsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold">{p.name}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      {t("سعر البيع")}: {formatMoney(Number(p.sale_price) || 0)}
+                      {t("سعر البيع")}: <Money value={Number(p.sale_price) || 0} settings={settings} />
                     </p>
                   </div>
                   <Input

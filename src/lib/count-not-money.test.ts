@@ -37,3 +37,31 @@ describe("العدّاد مش مبلغ", () => {
     expect(bad).toEqual([]);
   });
 });
+
+/**
+ * الكمية كمان مش مبلغ — والقاعدة اسمية.
+ *
+ * «١٠ كرتونة» بتنسيق فلوس تطلع «١٠٫٠٠» أو بفواصل، وده بيوهم إن الرقم مبلغ. القاعدة بتفشل لما
+ * الحجة **اسمها كمية صريح** (`qty`, `pieces`, `weight`, `stock` …)، وبنسيب أي تعبير فيه حساب
+ * (`qty * price`) لأنه مبلغ فعلاً. اتطبقت على ٩ مواضع كانت بتعرض كمية كفلوس في المخازن
+ * والطلبيات ومعامل التحويل وبحث الأصناف.
+ */
+const QUANTITY_NAME = /(^|[^a-zA-Z])(qty|quantity|pieces|meters|weight|stock|remaining)([^a-zA-Z]|$)/;
+
+describe("الكمية مش مبلغ", () => {
+  it("مفيش كمية اسمها صريح بتتنسّق كفلوس", () => {
+    const bad: string[] = [];
+    for (const file of [...walk("src/routes"), ...walk("src/components"), ...walk("src/lib")]) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        for (const m of line.matchAll(/formatMoney\(([^)]*)/g)) {
+          const arg = (m[1] ?? "").trim();
+          // حساب جواه كمية = مبلغ، مش كمية
+          if (/[*/]/.test(arg)) continue;
+          if (QUANTITY_NAME.test(arg)) bad.push(`${file}:${i + 1} — formatMoney(${arg})`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});
