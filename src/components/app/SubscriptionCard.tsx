@@ -214,7 +214,7 @@ export function SubscriptionCard() {
           <div className="rounded-lg border border-primary/40 bg-primary/5 p-2.5">
             <p className="text-sm font-bold">{t(SUB_PRICE)}</p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-              {t("١) ادفع بإنستاباي على العنوان ده.")}
+              {t("1) ادفع بإنستاباي على العنوان ده.")}
             </p>
             <div className="mt-2 flex items-center justify-between gap-1 rounded-md bg-card px-2 py-1.5">
               <b dir="ltr" className="select-all font-mono text-[11px]">
@@ -255,7 +255,7 @@ export function SubscriptionCard() {
 
           {/* الخطوة اللي بعد الدفع: البصمة ورقم الموبايل على واتساب — الرسالة جاهزة بالبصمة، وفاضي بس للرقم. */}
           <div className="rounded-lg border border-border bg-secondary p-2.5">
-            <p className="text-[11px] font-bold">{t("٢) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
+            <p className="text-[11px] font-bold">{t("2) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
             <Button
               variant="outline"
               className="mt-2 w-full"

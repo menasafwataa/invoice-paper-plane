@@ -15,7 +15,7 @@ import { featureUnlocked } from "@/lib/license";
 import { parseVoiceOrder, type VoiceOrder } from "@/lib/voice-order";
 
 /**
- * الأمر الصوتي: «فاتورة لأحمد ٣ شاي» → فاتورة جاهزة.
+ * الأمر الصوتي: «فاتورة لأحمد 3 شاي» → فاتورة جاهزة.
  *
  * الصوت نفسه بيجي من مايك الكيبورد (جوجل كيبورد فيه مايك في كل خانة كتابة)، والبرنامج بيقرا الكلام
  * ويطلع منه العميل والأصناف والكميات. قبل ما يحط أي حاجة في الفاتورة بيعرض اللي فهمه، عشان الغلطة
@@ -60,7 +60,7 @@ export function VoiceOrderDialog({
           </DialogTitle>
           <DialogDescription className="text-start text-xs leading-relaxed">
             {t(
-              "دوس المايك اللي في الكيبورد وقول الطلب: «فاتورة لأحمد ٣ شاي». البرنامج يقراه ويجهزه لك.",
+              "دوس المايك اللي في الكيبورد وقول الطلب: «فاتورة لأحمد 3 شاي». البرنامج يقراه ويجهزه لك.",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -76,7 +76,7 @@ export function VoiceOrderDialog({
                 setText(e.target.value);
                 setParsed(null);
               }}
-              placeholder={t("فاتورة لأحمد ٣ شاي")}
+              placeholder={t("فاتورة لأحمد 3 شاي")}
               className="text-start"
               autoFocus
             />
@@ -115,7 +115,7 @@ export function VoiceOrderDialog({
                 )}
                 {parsed.items.length === 0 && parsed.unmatched.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    {t("مفهمتش صنف ولا عميل. جرّب تقول: فاتورة لأحمد ٣ شاي.")}
+                    {t("مفهمتش صنف ولا عميل. جرّب تقول: فاتورة لأحمد 3 شاي.")}
                   </p>
                 )}
                 <Button className="w-full" onClick={apply} disabled={parsed.items.length === 0}>
