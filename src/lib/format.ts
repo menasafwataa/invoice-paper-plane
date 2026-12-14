@@ -137,3 +137,24 @@ export function invoiceNo(number: string | number | null | undefined): string {
   const tail = text.split("-").pop() ?? text;
   return tail.trim() || text;
 }
+
+/**
+ * The currency a money line ends with.
+ *
+ * A shop whose settings have no currency yet printed «0 undefined» on the custody screen - a word
+ * in the place of the unit of money. The money is the number; the unit is either a real currency or
+ * nothing at all, never the word "undefined".
+ */
+export function currencyOf(settings: { currency?: string | null } | null | undefined): string {
+  return String(settings?.currency ?? "").trim();
+}
+
+/** «1,500 ج.م» with a currency, «1,500» without one - never «1,500 undefined». */
+export function moneyWithCurrency(
+  amount: number | string | null | undefined,
+  settings: { currency?: string | null } | null | undefined,
+): string {
+  const cur = currencyOf(settings);
+  const money = formatMoney(amount);
+  return cur ? `${money} ${cur}` : money;
+}

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, memberCashQuery, settingsQuery, teamQuery } from "@/lib/data";
-import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
+import { defaultCustodyMember } from "@/lib/custody-default";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { cairoDay } from "@/lib/cairo-time";
@@ -74,7 +75,13 @@ function Custody() {
   const me = team?.me ?? null;
   const members = team?.members ?? [];
   const isAdmin = me?.role === "owner" || me?.role === "manager";
-  const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name || members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
+  // A member row with no name yet must not read «undefined» on the screen: the shop needs a person
+  // it can recognise, so an unnamed member shows the first letters of the id, never a blank word.
+  const nameOf = (id: string | null | undefined) => {
+    const m = id ? members.find((x) => x.user_id === id) : undefined;
+    const name = String(m?.display_name ?? "").trim() || String(m?.rep_code ?? "").trim();
+    return name || (id ? String(id).slice(0, 6) : t("مندوب"));
+  };
 
   const balances = new Map<string, number>();
   for (const a of advances) balances.set(a.member_id, (balances.get(a.member_id) ?? 0) + (a.kind === "give" ? Number(a.amount) : -Number(a.amount)));
@@ -131,7 +138,7 @@ function Custody() {
       settings.store_name || t("مبيعاتي"),
       t("العهدة والسلف"),
       [...balances.entries()]
-        .map(([id, bal]) => [nameOf(id), `${formatMoney(bal)} ${settings.currency}`] as [string, string])
+        .map(([id, bal]) => [nameOf(id), moneyWithCurrency(bal, settings)] as [string, string])
         .concat(shown.map((a) => [`${nameOf(a.member_id)} — ${a.kind === "give" ? t("تسليم عهدة") : t("تسوية")} — ${formatDateTime(a.created_at)}${a.note ? ` — ${a.note}` : ""}`, `${a.kind === "give" ? "+" : "−"}${formatMoney(a.amount)}`] as [string, string])),
       settings.currency,
       logoSrc(settings.logo_path),
@@ -179,7 +186,7 @@ function Custody() {
       <PageHeader
         back
         title={t("العهدة والسلف")}
-        actions={isAdmin ? <Button onClick={() => { setMember(members.find((m) => m.user_id !== me?.user_id)?.user_id ?? me?.user_id ?? ""); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
+        actions={isAdmin ? <Button onClick={() => { setMember(defaultCustodyMember(me, members)); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
       />
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>
@@ -193,7 +200,7 @@ function Custody() {
             <div key={m.user_id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
-                <p className={`text-lg font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-primary"}`}>{c ? `${formatMoney(c.inHand)} ${settings.currency}` : "—"}</p>
+                <p className={`text-lg font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-primary"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {c
@@ -230,7 +237,7 @@ function Custody() {
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("إجمالي كاش اليوم: {v} {cur}", { v: cashReady ? formatMoney(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0)) : "—", cur: settings.currency })}
+          {t("إجمالي كاش اليوم: {v} {cur}", { v: cashReady ? formatMoney(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0)) : "—", cur: currencyOf(settings) })}
         </p>
       </div>
 
@@ -239,7 +246,7 @@ function Custody() {
         {[...balances.entries()].map(([id, bal]) => (
           <div key={id} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
             <p className="font-bold">{nameOf(id)}</p>
-            <p className={`text-lg font-bold ${bal >= 0 ? "text-primary" : "text-destructive"}`}>{formatMoney(bal)} {settings.currency}</p>
+            <p className={`text-lg font-bold ${bal >= 0 ? "text-primary" : "text-destructive"}`}>{moneyWithCurrency(bal, settings)}</p>
           </div>
         ))}
         {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
@@ -269,12 +276,13 @@ function Custody() {
             </select>
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("المبلغ")}
-              <NumberField placeholder="0" value={amount} onValue={setAmount} />
+              <NumberField placeholder={t("مثلاً قيمة العهدة")} value={amount} onValue={setAmount} />
             </label>
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            {!(Number(amount) > 0) && <p className="w-full text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
+            <Button onClick={save} disabled={saving || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>

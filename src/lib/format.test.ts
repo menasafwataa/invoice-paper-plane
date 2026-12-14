@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateTime, formatMoney, parseNumber, round2 } from "./format";
+import { formatDate, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -143,5 +143,22 @@ describe("Arabic-Indic digits in an amount", () => {
 
   it("reads ١٢٫٥ with an Arabic decimal separator as 12.5", () => {
     expect(parseNumber("١٢٫٥")).toBe(12.5);
+  });
+});
+
+/**
+ * A shop whose settings have no currency yet printed «0 undefined» on the custody screen: the word
+ * "undefined" where the unit of money belongs. The number is the money; the unit is a currency or
+ * nothing.
+ */
+describe("money with a currency", () => {
+  it("ends with the currency when the shop has one", () => {
+    expect(moneyWithCurrency(1500, { currency: "ج.م" })).toBe("1,500 ج.م");
+  });
+
+  it("says nothing when there is no currency, never «undefined»", () => {
+    expect(moneyWithCurrency(0, { currency: null })).toBe("0");
+    expect(moneyWithCurrency(0, null)).toBe("0");
+    expect(moneyWithCurrency(0, { currency: "   " })).toBe("0");
   });
 });
