@@ -29,3 +29,11 @@ describe("keep-account reminder", () => {
     expect(readDismissed("u1")).toBe(555);
   });
 });
+
+describe("«ما تشوفهاش تاني»", () => {
+  it("قرار نهائي: مفيش سؤال تاني حتى لو عدّت الأيام", () => {
+    const base = { now: 1_000_000, firstOpenAt: 1, dismissedAt: null, hasContact: false };
+    expect(shouldAskForContact(base)).toBe(true);
+    expect(shouldAskForContact({ ...base, neverAsk: true })).toBe(false);
+  });
+});
