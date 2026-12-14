@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchParties, partyIndex } from "./party-search";
+import { matchParties, nearPartyMatches, normalizeArabicName, partyIndex } from "./party-search";
 import type { Party } from "./types";
 
 const party = (id: string, name: string) => ({ id, name, phone: null, opening_balance: 0, credit_limit: 0 }) as unknown as Party;
@@ -21,9 +21,10 @@ describe("البحث عن عميل", () => {
   const index = partyIndex(parties);
 
   it("بيدوّر بالحروف الصغيرة وبأي جزء من الاسم", () => {
-    // البحث حرفي: «أحمد» بالهمزة مش «احمد» بالألف — وده اللي على الشاشة بالحرف.
-    expect(matchParties(index, "أحمد").rows.map((p) => p.id)).toEqual(["1"]);
-    expect(matchParties(index, "احمد").rows.map((p) => p.id)).toEqual(["3"]);
+    // الهمزة والألف والتاء المربوطة ما بتفرقش: «أحمد» و«احمد» نفس الاسم.
+    expect(matchParties(index, "أحمد").rows.map((p) => p.id)).toEqual(["1", "3"]);
+    expect(matchParties(index, "احمد").rows.map((p) => p.id)).toEqual(["1", "3"]);
+    expect(matchParties(index, "فاطمه").count).toBe(matchParties(index, "فاطمة").count);
     expect(matchParties(index, "المكارم").rows.map((p) => p.id)).toEqual(["2"]);
     expect(matchParties(index, "  المزروه ").rows.map((p) => p.id)).toEqual(["2"]);
   });
@@ -72,5 +73,41 @@ describe("القياس: ٥٠٠٠ عميل، ٢٠٠ ضغطة حرف", () => {
     console.log(`5000 عميل × 200 استعلام: قبل ${oldMs.toFixed(1)}ms — بعد ${newMs.toFixed(1)}ms`);
     expect(newMs).toBeLessThan(oldMs);
     expect(newMs).toBeLessThan(500);
+  });
+});
+
+describe("الأسماء العربية بتتقارن زي ما بتتكتب", () => {
+  it("الهمزة والألف المقصورة والتاء المربوطة والتشكيل", () => {
+    expect(normalizeArabicName("أحمَد")).toBe("احمد");
+    expect(normalizeArabicName("مصطفى")).toBe("مصطفي");
+    expect(normalizeArabicName("فاطمة")).toBe("فاطمه");
+    expect(normalizeArabicName("  ابناء   ابو  المكارم ")).toBe("ابناء ابو المكارم");
+  });
+
+  it("عميل مكتوب بشكل مختلف بيلاقي نفسه", () => {
+    const parties = [party("1", "ابناء ابو المكارم المزالوة"), party("2", "الحاج أحمد المزالوة")];
+    const idx = partyIndex(parties);
+    expect(matchParties(idx, "ابناء ابو المكارم المزالوه").rows.map((p) => p.id)).toEqual(["1"]);
+    expect(matchParties(idx, "الحاج احمد المزالوة").rows.map((p) => p.id)).toEqual(["2"]);
+  });
+});
+
+describe("اقتراح قريب لما مفيش تطابق", () => {
+  const parties = [party("1", "ابناء ابو المكارم المزالوة"), party("2", "محمد علي"), party("3", "شركة النور")];
+  const idx = partyIndex(parties);
+
+  it("«المزروه» بتقترح «المزالوة»", () => {
+    expect(matchParties(idx, "المزروه").count).toBe(0);
+    expect(nearPartyMatches(idx, "المزروه").map((p) => p.id)).toContain("1");
+  });
+
+  it("مفيش اقتراح لكلمة قصيرة أو لاسم بعيد", () => {
+    expect(nearPartyMatches(idx, "ابو")).toEqual([]);
+    expect(nearPartyMatches(idx, "زززززززز")).toEqual([]);
+  });
+
+  it("الاقتراح ما بيختارش لوحده: بترجّع صفوف بس", () => {
+    const near = nearPartyMatches(idx, "محمد على");
+    expect(near.map((p) => p.id)).toEqual(["2"]);
   });
 });

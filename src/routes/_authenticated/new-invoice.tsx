@@ -72,7 +72,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { paperAccountFor } from "@/lib/paper-account";
-import { matchParties, partyIndex } from "@/lib/party-search";
+import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
@@ -1041,6 +1041,13 @@ function NewInvoice() {
   const exact = partyMatches.exact;
   // The note under the name box waits for the list, and says it is searching until it has it.
   const partyNoteHere = partyNote({ typed: partyName.trim(), exact: !!exact, matches: partyMatches.count, ready: partiesReady, missing: partyListMissing });
+  // Nothing matched by name: the shop may still be in the list under the spelling he did not use.
+  // Suggestions he picks from — never picked for him, because the wrong customer is money on the
+  // wrong account.
+  const nearParties = useMemo(
+    () => (partyMatches.count === 0 && partyName.trim().length >= 3 ? nearPartyMatches(partyIdx, partyName) : []),
+    [partyIdx, partyName, partyMatches.count],
+  );
 
   const ps = productSearch.trim().toLowerCase();
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
@@ -2608,6 +2615,25 @@ function NewInvoice() {
             </span>
           )}
         </p>
+      )}
+      {!noParty && nearParties.length > 0 && (
+        <div className="mb-2 rounded-xl border border-amber-500/50 bg-amber-50 p-2 text-xs dark:bg-amber-950/30">
+          <p className="font-semibold text-amber-900 dark:text-amber-200">
+            {isPurchase ? t("مفيش مورد بالاسم ده — قريب منه:") : t("مفيش عميل بالاسم ده — قريب منه:")}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {nearParties.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="rounded-md border border-amber-500/60 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                onClick={() => selectParty(p)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       {!noParty && partyNoteHere === "new" && (
         <p className="mb-2 text-xs text-muted-foreground">
