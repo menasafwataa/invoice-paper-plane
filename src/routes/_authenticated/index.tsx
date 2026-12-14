@@ -49,7 +49,8 @@ import { balanceTile, homeMissing, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { INVOICE_TYPE_LABELS, isLowStock } from "@/lib/types";
+import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
 import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } from "@/lib/pending";
@@ -332,7 +333,8 @@ function Home() {
         .slice(0, 5),
     [allInvoices, branchView],
   );
-  const lowStock = products.filter(isLowStock).length;
+  // «خلص من المخزون» و«وصل حد الطلب» حاجتين مختلفتين، وكل واحدة ليها جملتها على الشاشة.
+  const stockCounts = stockAlertCounts(products);
 
   // Every tile opens the list its number was built from, on the same days.
   const todayKey = cairoDay(new Date());
@@ -448,13 +450,13 @@ function Home() {
         </p>
       )}
 
-      {lowStock > 0 && (
+      {stockAlertTotal(stockCounts) > 0 && (
         <Link
           to="/inventory"
           className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
         >
           <AlertTriangle className="size-4 shrink-0" />{" "}
-          {t("تنبيه: {n} صنف وصل حد الطلب — عرض المخزون", { n: lowStock })}
+          {t("تنبيه: {what} — عرض المخزون", { what: stockAlertSentence(stockCounts, t) })}
         </Link>
       )}
 

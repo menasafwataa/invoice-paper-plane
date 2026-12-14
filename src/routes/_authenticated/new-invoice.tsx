@@ -2313,7 +2313,11 @@ function NewInvoice() {
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
   const collectible = collectibleOnEdit(editing ?? null);
-  const remainingNow = isReturnType ? 0 : round2(Math.max(total - paidNow, 0));
+  // What is still owed, from the figure this save will write — not from the form's cash-mode total.
+  // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
+  // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
+  // to save ١٠٥ and print it (Mena, 14 December 2026).
+  const remainingNow = isReturnType ? 0 : round2(Math.max(total - (Number(paidToSave) || 0), 0));
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
   // it is not loaded than to let him hand back more than he took.

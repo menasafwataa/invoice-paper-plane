@@ -22,6 +22,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
 import { isLowStock, type Product } from "@/lib/types";
+import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -118,6 +119,7 @@ function Inventory() {
     products.filter((p) => (!lowOnly || isLowStock(p)) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s))),
   );
   const low = products.filter(isLowStock);
+  const stockCounts = stockAlertCounts(products);
   const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
@@ -179,7 +181,7 @@ function Inventory() {
       </Button>
       {lowOnly && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
-          <span>{t("بتشوف الأصناف اللي وصلت حد الطلب بس — {n} صنف", { n: String(low.length) })}</span>
+          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: String(low.length) })}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
         </div>
       )}
@@ -198,9 +200,9 @@ function Inventory() {
           ))}
         </div>
       </div>
-      {low.length > 0 && (
+      {stockAlertTotal(stockCounts) > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
-          <AlertTriangle className="size-4" />  {t("تنبيه:")} {low.length}  {t("صنف وصل حد الطلب")}
+          <AlertTriangle className="size-4" />  {t("تنبيه:")} {stockAlertSentence(stockCounts, t)}
         </div>
       )}
       <div className="mt-3 space-y-2">
@@ -220,7 +222,7 @@ function Inventory() {
             </Link>
           );
         })}
-        {filtered.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
+        {filtered.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
   );

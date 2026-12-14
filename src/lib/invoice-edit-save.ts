@@ -88,10 +88,21 @@ export function paidAmountOnSave(input: {
       // invoice look paid on the screen until the queue finished.
       return paidForKind(input.kind, all);
     }
-    // The invoice's own paid figure, held only at zero from below. An edit that lowers the total
-    // under it keeps the money as it was recorded: the difference is a credit on the party's account,
-    // which is what the balance, the statement and the printed «الحساب الحالي» line already show.
-    return Math.max(Number(input.editing.paid_amount) || 0, 0);
+    const kindNow = input.kind ?? stored;
+    const recorded = Math.max(Number(input.editing.paid_amount) || 0, 0);
+    if (kindNow === "cash") {
+      // نقدي means paid in full: adding a line to a cash invoice leaves nothing owed, so the paid
+      // figure follows the new total. Keeping the old figure put «١٠٥ آجل» on an invoice that says
+      // نقدي — a debt on paper nobody agreed to (Mena, 14 December 2026).
+      //
+      // Money recorded above the total is kept as it is: it moved, and the part above the invoice
+      // comes off the party's previous balance, which is what the statement already shows.
+      return recorded > all + 0.004 ? recorded : all;
+    }
+    // آجل: the invoice's own paid figure, held only at zero from below. An edit that lowers the
+    // total under it keeps the money as it was recorded: the difference is a credit on the party's
+    // account, which is what the balance, the statement and the printed «الحساب الحالي» line show.
+    return recorded;
   }
   return Math.max(Number(input.paidNow) || 0, 0);
 }

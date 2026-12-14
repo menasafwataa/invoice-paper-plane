@@ -16,7 +16,8 @@ import { parseNumber, round2, formatQty, moneyWithCurrency } from "@/lib/format"
 import { Money } from "@/components/app/Money";
 import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
-import { formatStockQty, hasUnit2, isLowStock, isStopped } from "@/lib/types";
+import { formatStockQty, hasUnit2, isStopped, stockAlert } from "@/lib/types";
+import { stockAlertLabel } from "@/lib/stock-alert";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -492,7 +493,7 @@ function ProductsPage() {
       </div>
       <div className="mt-3 space-y-2">
         {shown.map((p) => {
-          const low = isLowStock(p);
+          const alert = stockAlert(p);
           return (
             <div
               key={p.id}
@@ -523,9 +524,9 @@ function ProductsPage() {
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></p>
-                <p className={`text-xs ${low ? "font-bold text-destructive" : "text-muted-foreground"}`}>
+                <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
-                  {stockText(p, branchView, branchStock)}{low ? t(" — أقل من الحد") : ""}
+                  {stockText(p, branchView, branchStock)}{alert ? t(" — {what}", { what: stockAlertLabel(alert) }) : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatQty(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${moneyWithCurrency(Number(p.unit2_price), settings)}` : ""}` : ""}
                 </p>
               </div>
