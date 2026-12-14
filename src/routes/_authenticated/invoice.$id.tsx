@@ -19,7 +19,7 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
-import { Money } from "@/components/app/Money";
+import { Money, moneyTone } from "@/components/app/Money";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -521,7 +521,7 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
-        {!refund && <Line label={t("المدفوع")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass="text-success" />}
+        {!refund && <Line label={t("المدفوع")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />}
         {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
             القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
         {refund && (
@@ -561,7 +561,7 @@ function InvoiceDetail() {
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
-        <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass="text-success" />
+        <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
         {Number(bal.overpaid) > 0 && (
           // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر

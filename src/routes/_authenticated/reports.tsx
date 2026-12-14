@@ -539,7 +539,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
             <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (mySales / Number(myTarget.target)) * 100)}%` }} />
           </div>
           {Number(myTarget.commission_pct) > 0 && (
-            <p className="mt-2 text-xs text-muted-foreground">{t("عمولتك هذا الشهر ({pct}٪):")} <b className="text-success"><Money value={(mySales * Number(myTarget.commission_pct)) / 100} settings={{ currency }} /></b></p>
+            <p className="mt-2 text-xs text-muted-foreground">{t("عمولتك هذا الشهر ({pct}٪):")} <b className={moneyTone((mySales * Number(myTarget.commission_pct)) / 100, "text-success")}><Money value={(mySales * Number(myTarget.commission_pct)) / 100} settings={{ currency }} /></b></p>
           )}
         </div>
       )}
