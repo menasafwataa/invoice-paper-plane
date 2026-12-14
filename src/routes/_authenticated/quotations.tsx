@@ -59,7 +59,7 @@ function Quotations() {
       const { result } = await sharePdf(quotationHtml(q, settings), `${t("عرض سعر")}-${invoiceNo(q.number) || q.id.slice(0, 8)}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
   const remove = async (q: Quotation) => {
@@ -69,7 +69,7 @@ function Quotations() {
       await qc.invalidateQueries({ queryKey: ["quotations"] });
       toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("تم الحذف"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف — جرّب تاني"));
     }
   };
 

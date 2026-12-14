@@ -58,7 +58,7 @@ function NotificationsPage() {
     if (!uid || n.read_by?.includes(uid)) return;
     markNotificationsRead([n], uid)
       .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
-      .catch(() => { if (navigator.onLine) toast.error(t("تعذر تحديث حالة القراءة")); });
+      .catch(() => { if (navigator.onLine) toast.error(t("تعذر تحديث حالة القراءة — جرّب تاني")); });
   };
 
   if (teamMissing) {

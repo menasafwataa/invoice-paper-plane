@@ -106,7 +106,7 @@ function ExpensesPage() {
       const { result } = await sharePdf(doc(), `${t("المصروفات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
   const csv = () =>
@@ -137,7 +137,7 @@ function ExpensesPage() {
   const openReceipt = async (path: string) => {
     const url = await receiptUrl(path);
     if (url) openExternal(url);
-    else toast.error(t("تعذر فتح صورة الإيصال"));
+    else toast.error(t("تعذر فتح صورة الإيصال — اختار صورة تانية"));
   };
 
   const add = async () => {
@@ -185,7 +185,7 @@ function ExpensesPage() {
       toast.success(wasEditing ? t("تم تعديل المصروف") : t("تم تسجيل المصروف"));
       interstitialAtBreak();
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
     } finally {
       setSaving(false);
     }
@@ -201,7 +201,7 @@ function ExpensesPage() {
       }
       await qc.invalidateQueries({ queryKey: ["expenses"] });
     } catch {
-      toast.error(t("تعذر الحذف"));
+      toast.error(t("تعذر الحذف — جرّب تاني"));
     }
   };
 

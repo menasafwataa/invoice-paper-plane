@@ -218,7 +218,7 @@ function NewOrder() {
       void qc.invalidateQueries({ queryKey: ["orders"] });
       return how;
     } catch {
-      toast.error(t("تعذر الحفظ"));
+      toast.error(t("تعذر الحفظ — جرّب تاني"));
       return null;
     } finally {
       setBusy(false);
@@ -252,7 +252,7 @@ function NewOrder() {
     try {
       await printDoc(docHtml());
     } catch {
-      toast.error(t("تعذر فتح الطباعة"));
+      toast.error(t("تعذر فتح الطباعة — اقفل الشاشة وافتحها تاني"));
     }
   };
 
@@ -262,7 +262,7 @@ function NewOrder() {
       const { file } = await sharePdf(docHtml(), t("طلبية-{v0}.pdf", { v0: customerName.trim() || t("جديدة") }), "a4");
       if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("اتنزلت على الجهاز"));
     } catch {
-      toast.error(t("تعذر إنشاء PDF"));
+      toast.error(t("تعذر إنشاء PDF — جرّب تاني"));
     }
   };
 
@@ -319,7 +319,7 @@ function NewOrder() {
       if (lines.length) setItems((cur) => [...cur, ...lines]);
       toast.success(t("اتضافت {n} بنود", { n: String(lines.length) }));
     } catch {
-      toast.error(t("تعذر قراءة الفاتورة"));
+      toast.error(t("تعذر قراءة الفاتورة — افتحها من القايمة تاني"));
     }
   };
 

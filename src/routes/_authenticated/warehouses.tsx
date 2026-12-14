@@ -123,7 +123,7 @@ function WarehousesPage() {
       setWhName("");
       toast.success(outcome === "queued" ? t("اتحفظ المخزن على الجهاز وبيتضاف لوحده") : t("تم إنشاء المخزن"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : userMessage(e, t("تعذر الحفظ")));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : userMessage(e, t("تعذر الحفظ — جرّب تاني")));
     } finally {
       setBusy(false);
     }
@@ -155,7 +155,7 @@ function WarehousesPage() {
       else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
       else if (msg.includes("another branch")) toast.error(t("التحويل لفرع آخر من المدير فقط"));
       else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
-      else toast.error(t("تعذر التحويل"));
+      else toast.error(t("تعذر التحويل — راجع الرصيد وجرّب تاني"));
     } finally {
       setBusy(false);
     }

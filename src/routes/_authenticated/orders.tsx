@@ -253,7 +253,7 @@ function Orders() {
       }
       await qc.invalidateQueries({ queryKey: ["orders"] });
     } catch {
-      toast.error(t("تعذر الإلغاء"));
+      toast.error(t("تعذر الإلغاء — جرّب تاني"));
     } finally {
       setBusy(null);
     }
@@ -265,7 +265,7 @@ function Orders() {
     if (pendingIds.has(o.id)) {
       const uid = await currentUserId();
       if (uid && dropPendingOrder(uid, o.id)) toast.success(t("اتمسحت الطلبية من الموبايل"));
-      else toast.error(t("تعذر الحذف"));
+      else toast.error(t("تعذر الحذف — جرّب تاني"));
       return;
     }
     try {
@@ -274,7 +274,7 @@ function Orders() {
       await qc.invalidateQueries({ queryKey: ["orders"] });
       toast.success(how === "queued" ? t("اتمسحت من الموبايل — هتتشال من السيرفر لوحدها") : t("اتمسحت الطلبية"));
     } catch {
-      toast.error(t("تعذر الحذف"));
+      toast.error(t("تعذر الحذف — جرّب تاني"));
     }
   };
 
@@ -439,7 +439,7 @@ function Orders() {
                 void shareText(waText).then((r) => {
                   if (r === "shared") toast.success(t("اتفتحت المشاركة"));
                   else if (r === "copied") toast.success(t("اتنسخت الرسالة — الصقها في أي تطبيق"));
-                  else if (r === "failed") toast.error(t("تعذر النسخ"));
+                  else if (r === "failed") toast.error(t("تعذر النسخ — علّم النص وانسخه بإيدك"));
                 });
               }}
             >
@@ -595,7 +595,7 @@ function OrderEditor({
       );
       onSaved();
     } catch {
-      toast.error(t("تعذر الحفظ"));
+      toast.error(t("تعذر الحفظ — جرّب تاني"));
     } finally {
       setBusy(false);
     }

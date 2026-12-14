@@ -223,7 +223,7 @@ function Statement() {
         });
       }
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     } finally {
       setPdfBusy(false);
     }
@@ -239,7 +239,7 @@ function Statement() {
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر تجهيز السند للمشاركة"));
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
     }
   };
 
@@ -254,7 +254,7 @@ function Statement() {
       if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
       else toast.success(t("الملف اتحمّل — اربطه في المحادثة اللي فتحت"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     } finally {
       setWaBusy(false);
     }

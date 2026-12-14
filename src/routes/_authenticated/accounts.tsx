@@ -62,7 +62,7 @@ function Accounts() {
       const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
   const items = [
