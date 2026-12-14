@@ -280,6 +280,18 @@ export function enqueueInvoiceUpdate(
 }
 
 /** The edit waiting for this invoice, if any (the screens show the edited state from it). */
+/**
+ * The invoices whose edits are still on the device.
+ *
+ * The invoices list marks each of them, so a sheet already printed is not read as a line the books
+ * already have: the mark is the only place he sees it without opening the invoice itself.
+ */
+export function queuedEditIds(queue: QueuedInvoice[]): Set<string> {
+  const ids = new Set<string>();
+  for (const q of queue) if (q.kind === "update" && q.invoiceId) ids.add(q.invoiceId);
+  return ids;
+}
+
 export function queuedUpdateFor(queue: QueuedInvoice[], invoiceId: string): QueuedInvoice | undefined {
   return queue.find((q) => q.kind === "update" && q.invoiceId === invoiceId);
 }

@@ -13,6 +13,8 @@ import { searchTextFor } from "@/lib/invoice-search-text";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
+import { queuedEditIds } from "@/lib/offline-queue";
+import { usePendingQueue } from "@/lib/pending";
 import { SearchBox } from "@/components/app/SearchBox";
 import { DateField } from "@/components/app/DateField";
 import { Button } from "@/components/ui/button";
@@ -186,6 +188,11 @@ function InvoicesPage() {
       }),
     [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
   );
+
+  // An edit still on the device is a document the books do not have yet: the row says so. The queue
+  // is on the device (localStorage), so reading it costs nothing and never holds the list.
+  const queue = usePendingQueue();
+  const pendingEdits = useMemo(() => queuedEditIds(queue), [queue]);
 
   // The order he picked. Newest first is how the list arrives, so it needs no sort.
   const sorted = useMemo(() => {
@@ -389,6 +396,14 @@ function InvoicesPage() {
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
               </span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
+              {pendingEdits.has(inv.id) && (
+                <>
+                  {" "}
+                  <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {t("لسه ما اتبعتتش")}
+                  </span>
+                </>
+              )}
               <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
             </div>
