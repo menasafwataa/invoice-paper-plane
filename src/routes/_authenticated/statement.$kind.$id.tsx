@@ -263,8 +263,8 @@ function Statement() {
 
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
-    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: currencyOf(settings), side: balanceSide(balance, isSupplier) });
+    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + moneyWithCurrency(r.debit, settings) : "-" + moneyWithCurrency(r.credit, settings)} → ${moneyWithCurrency(r.balance, settings)}`).join("\n") +
+    t("\n------------------------\nالرصيد النهائي: {v0} {side}", { v0: moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings), side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
     downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
@@ -545,9 +545,9 @@ function Statement() {
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
               ) : (
-                <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? `+${formatMoney(r.debit)}` : `-${formatMoney(r.credit)}`}</span>
+                <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? <>+<Money value={r.debit} settings={settings} /></> : <>-<Money value={r.credit} settings={settings} /></>}</span>
               )}
-              <span className={`w-20 text-end text-sm font-semibold ${r.info ? "text-muted-foreground" : ""}`}>{formatMoney(r.balance)}</span>
+              <span className={`w-20 text-end text-sm font-semibold ${r.info ? "text-muted-foreground" : ""}`}><Money value={r.balance} settings={settings} /></span>
             </>
           );
           const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
@@ -602,7 +602,7 @@ function Statement() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف السند")}
-        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: formatMoney(Number(toDelete.amount)) }) : ""}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: moneyWithCurrency(Number(toDelete.amount), settings) }) : ""}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && removePayment(toDelete)}
       />
@@ -634,7 +634,7 @@ function Statement() {
                   <SelectItem value="none">{t("بدون فاتورة — على رصيد الحساب")}</SelectItem>
                   {invoices.map((inv) => (
                     <SelectItem key={inv.id} value={inv.id}>
-                      {t("فاتورة {n}", { n: String(inv.number ?? "") })} · {formatMoney(Number(inv.total) || 0)}
+                      {t("فاتورة {n}", { n: String(inv.number ?? "") })} · <Money value={Number(inv.total) || 0} settings={settings} />
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -688,7 +688,7 @@ function Statement() {
             </Button>
             {parts.length > 1 && (
               <p className="text-center text-sm font-bold text-primary">
-                {t("إجمالي السند: {v0}", { v0: formatMoney(parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0)) })}
+                {t("إجمالي السند: {v0}", { v0: moneyWithCurrency(parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), settings) })}
               </p>
             )}
             {/* The balance this voucher leaves behind, as he types: a receipt that takes the account
