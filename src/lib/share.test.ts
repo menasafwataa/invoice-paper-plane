@@ -310,6 +310,24 @@ describe("no empty cell in the printed tables", () => {
     expect(html).not.toContain("الاجمالي");
   });
 
+  it("the totals row has no empty box on either paper", () => {
+    const a4 = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "a4");
+    const th = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "thermal80");
+    // مكان السعر في سطر الإجمالي: شرطة صريحة، مش مستطيل فاضي العميل يشوفه.
+    expect(a4).toMatch(/<tr class="tot">.*?>—<.*?<\/tr>/);
+    expect(th).toMatch(/<tr class="tot">.*?>—<.*?<\/tr>/);
+  });
+
+  it("no green on the A4 sheet: the account highlight is a rule and bold, and zero is grey", () => {
+    const bal = { previous: 0, effect: 300, remaining: 300, current: 300 };
+    const a4 = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
+    // الأخضر معناه «اتسدد»، والصف اللي عليه فلوس مش مسدد.
+    expect(a4).not.toContain("#a8e0c5");
+    expect(a4).toContain("tr.hl td{font-weight:800;border-top:2px solid #000}");
+    // الصفر محايد رمادي، مش رقم أسود عريض.
+    expect(a4).toContain('<span class="z">');
+  });
+
   it("an item with no unit still prints its name and numbers", () => {
     const bare = { ...invoice, invoice_items: [{ product_id: "x", product_name: "صنف بلا وحدة", qty: 2, price: 10, total: 20, discount: 0 }] } as unknown as Invoice;
     const html = invoiceHtml(bare, bare.invoice_items ?? [], settings, undefined, "a4");
