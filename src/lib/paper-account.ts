@@ -44,6 +44,27 @@ export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | 
 }
 
 /**
+ * هل الفواتير والسندات اللي الرقم بيتحسب منها موجودة على الجهاز؟
+ *
+ * `data ?? []` على قايمة مش محمّلة بيقرا «مفيش حركات» بدل «مش عارف»، وده اللي طلّع رصيد الورق
+ * 18,934.76 بدل 1,000.02، وكارت «آجل مستحق» وجدول التحصيلات بيقعوا في نفس الحكاية لما يحسبوا
+ * على الجهاز: صفر لكل طرف على شغل عمره شهور (14 ديسمبر 2026).
+ */
+export function moneyListsOnDevice(input: {
+  invoicesLoaded: boolean;
+  paymentsLoaded: boolean;
+  invoicesData: unknown;
+  paymentsData: unknown;
+}): boolean {
+  return (
+    input.invoicesLoaded &&
+    input.paymentsLoaded &&
+    input.invoicesData !== undefined &&
+    input.paymentsData !== undefined
+  );
+}
+
+/**
  * The movement rows a statement may print, or none when the party's receipts were not read.
  *
  * A running balance per row is worked out from invoices **and** vouchers: print the rows with the

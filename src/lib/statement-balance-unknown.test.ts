@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statementRowsForPrint } from "./paper-account";
+import { moneyListsOnDevice, statementRowsForPrint } from "./paper-account";
 import { statementHtml, statementPagesHtml } from "./share";
 import type { StatementRow } from "./accounting";
 
@@ -42,5 +42,16 @@ describe("كشف الحساب: الرصيد النهائي", () => {
     expect(pages).toHaveLength(1);
     expect(pages[0]).toContain(unavailable);
     expect(pages[0]).not.toMatch(/18,934\.76/);
+  });
+});
+
+describe("قوايم الفلوس على الجهاز", () => {
+  it("أي قايمة ناقصة ⇒ الأرقام غير متاحة (مش صفر)", () => {
+    const full = { invoicesLoaded: true, paymentsLoaded: true, invoicesData: [], paymentsData: [] };
+    expect(moneyListsOnDevice(full)).toBe(true);
+    expect(moneyListsOnDevice({ ...full, invoicesLoaded: false })).toBe(false);
+    expect(moneyListsOnDevice({ ...full, paymentsLoaded: false })).toBe(false);
+    expect(moneyListsOnDevice({ ...full, invoicesData: undefined })).toBe(false);
+    expect(moneyListsOnDevice({ ...full, paymentsData: undefined })).toBe(false);
   });
 });

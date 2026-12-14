@@ -9,6 +9,7 @@ import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Mone
 import { supabase } from "@/integrations/supabase/client";
 import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
+import { moneyListsOnDevice } from "@/lib/paper-account";
 import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
   salesInMonth,
   salesOnDay, balanceTone } from "@/lib/accounting";
@@ -129,6 +130,17 @@ function Reports() {
   // right. The two lists that feed those tiles say when they are missing.
   const expensesMissing = useNotLoaded("expenses");
   const paymentsMissing = useNotLoaded("payments");
+  // «آجل مستحق» بيتحسب على الجهاز لما السيرفر ما يغطيش كل الأطراف: لو الفواتير أو السندات نفسها
+  // مش محمّلة، `owedTotal` بيجمع من [] ويطلع رقم أقل من الحقيقي. الرقم بيبقى «غير متاح».
+  const invoicesMissing = useNotLoaded("invoices");
+  const owedListsMissing =
+    owedOnDevicePath &&
+    !moneyListsOnDevice({
+      invoicesLoaded: !invoicesMissing,
+      paymentsLoaded: !paymentsMissing,
+      invoicesData: owedInvoices.data,
+      paymentsData: owedPayments.data,
+    });
   const figuresIncomplete = expensesMissing || paymentsMissing;
   const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
   // The month the target is measured on is the Cairo month, the same one the database counts in.
@@ -194,7 +206,7 @@ function Reports() {
     : [];
   const reportDoc = () =>
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
-      (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${moneyWithCurrency(m.value, settings)}`] as [string, string]).concat([
+      (isPurchaseReport ? docRows : metrics.map((m) => [m.label, m.value === null ? t("غير متاح") : `${moneyWithCurrency(m.value, settings)}`] as [string, string]).concat([
         [t("صافي البيع"), `${moneyWithCurrency(netSales, settings)}`],
         [
           r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"),
@@ -257,7 +269,7 @@ function Reports() {
   });
   const sales = inv("cash_sale,credit_sale");
   const purchases = inv("purchase,purchase_return");
-  const metrics: Array<{ label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
+  const metrics: Array<{ label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
     { label: t("بيع"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
     { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
@@ -272,7 +284,14 @@ function Reports() {
     // what is still owed, and what actually came in. Each card says which of those it is.
     { label: t("البيع النقدي"), value: r.cashSales, icon: Banknote, cls: "text-success", link: inv("cash_sale"), hint: t("فواتير البيع النقدي") },
     { label: t("إجمالي الآجل"), value: r.creditSales, icon: FileText, cls: "text-info", link: inv("credit_sale"), hint: t("اللي اتباع آجل — مش اللي اتحصّل") },
-    { label: t("آجل مستحق"), value: owedNow, icon: Hourglass, cls: "text-warning", link: { to: "/collections" }, hint: t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات") },
+    {
+      label: t("آجل مستحق"),
+      value: owedListsMissing ? null : owedNow,
+      icon: Hourglass,
+      cls: "text-warning",
+      link: { to: "/collections" },
+      hint: owedListsMissing ? t("الفواتير أو السندات مش محمّلة على الجهاز — الرقم غير متاح") : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
+    },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
     { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },
@@ -576,13 +595,17 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { label: string; value: number; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string }) {
+function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
       <Icon className={`size-5 ${cls}`} />
       <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
-      <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
+      {value === null ? (
+        <p className="text-lg font-bold text-muted-foreground">{t("غير متاح")}</p>
+      ) : (
+        <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
+      )}
       {hint ? <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
     </>
   );
