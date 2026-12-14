@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementTimeline, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementChain, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
 import { round2 } from "./format";
@@ -819,19 +819,35 @@ describe("voucher direction", () => {
   });
 });
 
-describe("movementTimeline", () => {
-  it("puts a count, an invoice and a hand edit in one list, oldest first", () => {
+describe("movementChain", () => {
+  it("puts a count typed offline in the place it was applied, not the time it was typed", () => {
+    // الجرد اتكتب ٠٦:٣٤ وهو أوفلاين، بس اتطبق بعد الفاتورة والتعديل: ١٠٠←٩٥.
     const log = [
-      { created_at: "2026-12-14T08:30:00Z", kind: "manual", qty_before: 95, qty_after: 90 },
-      { created_at: "2026-12-14T06:34:00Z", kind: "count", qty_before: 100, qty_after: 95 },
+      { created_at: "2026-12-14T06:34:00Z", qty_before: 100, qty_after: 95 },
+      { created_at: "2026-12-14T08:30:00Z", qty_before: 95, qty_after: 90 },
     ];
     const moves = [{ date: "2026-12-14T08:00:00Z", inQty: 0, outQty: 10 }];
-    const rows = movementTimeline(log, moves);
-    expect(rows.map((r) => r.kind)).toEqual(["log", "move", "log"]);
-    expect(rows.map((r) => r.date)).toEqual([
-      "2026-12-14T06:34:00Z",
-      "2026-12-14T08:00:00Z",
-      "2026-12-14T08:30:00Z",
-    ]);
+    // الرصيد الحالي ٩٠: الحركات ١٠− و٥− و٥− = ٢٠−، فالافتتاحي ١١٠، والسلسلة:
+    // ١١٠ → فاتورة ١٠٠ → جرد ٩٥ → تعديل ٩٠. الجرد اتكتب ٠٦:٣٤ بس مكانه بعد الفاتورة.
+    const { rows, opening, closing, broken } = movementChain(90, log, moves);
+    expect(opening).toBe(110);
+    expect(closing).toBe(90);
+    expect(broken).toBe(false);
+    expect(rows.map((r) => r.kind)).toEqual(["move", "log", "log"]);
+    expect(rows.map((r) => r.after)).toEqual([100, 95, 90]);
+    const befores = rows.map((r) => (r.kind === "log" ? r.log.qty_before : null));
+    expect(befores).toEqual([null, 100, 95]);
+  });
+
+  it("keeps the chain whole when the log explains the item exactly", () => {
+    const log = [{ created_at: "2026-12-14T07:00:00Z", qty_before: 20, qty_after: 25 }];
+    const moves = [
+      { date: "2026-12-14T08:00:00Z", inQty: 5, outQty: 0 },
+      { date: "2026-12-14T09:00:00Z", inQty: 0, outQty: 2 },
+    ];
+    const { rows, opening, closing } = movementChain(28, log, moves);
+    expect(opening).toBe(20);
+    expect(closing).toBe(28);
+    expect(rows.map((r) => r.after)).toEqual([25, 30, 28]);
   });
 });

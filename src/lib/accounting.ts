@@ -835,17 +835,60 @@ export function productMovements(productId: string, invoices: Invoice[]): Moveme
 
 /**
  * One list for the item's whole history: a count, a hand-typed quantity, an invoice and a transfer
- * in the same order on the page, oldest first. Before this the log sat above the invoices newest
- * first, so a count from 06:34 read above an invoice from 08:00 that came after it.
+ * in the same order on the page, and every line starting where the one above it ended.
+ *
+ * Time alone is not enough. A count typed while the phone was offline is written at the time it was
+ * typed and lands on the server later, so sorting by time put a 06:34 count above an 08:00 invoice
+ * that was applied before it: the chain read 115 → 95 → 85 → 95, and the last line disagreed with
+ * the quantity on the item. The log rows carry their own before and after, so the chain is rebuilt
+ * from those numbers: at each step the line whose `before` equals the running balance goes next, and
+ * an invoice that fits nowhere in the log goes in at its own time.
  */
-export function movementTimeline<L extends { created_at: string }, M extends { date: string }>(
-  log: L[],
-  moves: M[],
-): Array<{ kind: "log"; date: string; log: L } | { kind: "move"; date: string; move: M }> {
-  return [
-    ...log.map((l) => ({ kind: "log" as const, date: l.created_at, log: l })),
-    ...moves.map((m) => ({ kind: "move" as const, date: m.date, move: m })),
-  ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+export type ChainRow<L, M> =
+  | { kind: "log"; date: string; log: L; after: number }
+  | { kind: "move"; date: string; move: M; after: number };
+
+export function movementChain<
+  L extends { created_at: string; qty_before: number; qty_after: number },
+  M extends { date: string; inQty: number; outQty: number },
+>(currentQty: number, log: L[], moves: M[]): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
+  const effect = (m: M) => (Number(m.inQty) || 0) - (Number(m.outQty) || 0);
+  const total =
+    log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
+    moves.reduce((sum, m) => sum + effect(m), 0);
+  const opening = round((Number(currentQty) || 0) - total);
+
+  const leftLog = [...log].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  const leftMoves = [...moves].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const rows: Array<ChainRow<L, M>> = [];
+  let running = opening;
+  let broken = false;
+  while (leftLog.length || leftMoves.length) {
+    const at = leftLog.findIndex((l) => same(Number(l.qty_before), running));
+    if (at >= 0) {
+      const l = leftLog.splice(at, 1)[0]!;
+      running = round(Number(l.qty_after));
+      rows.push({ kind: "log", date: l.created_at, log: l, after: running });
+      continue;
+    }
+    if (leftMoves.length) {
+      const m = leftMoves.shift()!;
+      running = round(running + effect(m));
+      rows.push({ kind: "move", date: m.date, move: m, after: running });
+      continue;
+    }
+    // No invoice left and no log row starts where the balance stands: the log does not explain this
+    // item. Keep the rest in time order rather than dropping it, so nothing disappears from the page,
+    // and say so — a chain that reads straight while the numbers do not is worse than a warning.
+    broken = true;
+    for (const l of leftLog.splice(0)) {
+      running = round(Number(l.qty_after));
+      rows.push({ kind: "log", date: l.created_at, log: l, after: running });
+    }
+  }
+  return { rows, opening, closing: running, broken };
 }
 
 /**
