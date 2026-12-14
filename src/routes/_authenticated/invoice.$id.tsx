@@ -7,15 +7,15 @@ import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, p
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
-import { FULL_HISTORY_DAYS, LINES_MIRROR_DAYS, warmLinesMirror } from "@/lib/data";
+import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/data";
 
 /** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
-const MIRROR_MONTHS = Math.max(1, Math.round(LINES_MIRROR_DAYS / 30));
+const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
 import { paperAccountFor } from "@/lib/paper-account";
 import { refundLineOf } from "@/lib/return-refund";
-import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
@@ -65,8 +65,35 @@ function InvoiceError({ error, reset }: ErrorComponentProps) {
 
 function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; onRetry: () => void }) {
   const navigate = useNavigate();
+  const { id } = Route.useParams();
   const older = error.message === "older";
   const [fetching, setFetching] = useState(false);
+  /**
+   * This invoice only: one request for one invoice's lines.
+   *
+   * The way out of «بنودها محتاجة نت» used to be «نزّل بنود كل الفواتير», which on a weak link is
+   * the same dead end as nothing: he wants the invoice in his hand, not the whole history. The lines
+   * are saved on the device, so the next open needs no connection at all.
+   */
+  const downloadThis = async () => {
+    const uid = storedUserId();
+    if (!uid) return;
+    setFetching(true);
+    try {
+      const live = await liveInvoice(id);
+      if (!live) {
+        toast.error(t("الفاتورة دي مش موجودة على السيرفر."));
+        return;
+      }
+      await saveLinesFromQuery([live], live.created_at ?? null, uid);
+      toast.success(t("بنود الفاتورة دي نزلت — هتفتح من غير نت بعد كده."));
+      onRetry();
+    } catch {
+      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+    } finally {
+      setFetching(false);
+    }
+  };
   /**
    * One tap puts the lines of the whole history on the device, so an invoice older than the window
    * stops being a dead end: from then on it opens, prints and reports with no connection at all.
@@ -103,12 +130,15 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button disabled={fetching} onClick={() => void downloadThis()}>
+            {fetching ? t("بيتنزّل…") : t("نزّل بنود الفاتورة دي")}
+          </Button>
           {older && (
-            <Button disabled={fetching} onClick={() => void downloadAll()}>
-              {fetching ? t("بيتنزّل…") : t("نزّل بنود كل الفواتير")}
+            <Button variant="outline" disabled={fetching} onClick={() => void downloadAll()}>
+              {t("نزّل بنود كل الفواتير")}
             </Button>
           )}
-          <Button variant={older ? "outline" : "default"} onClick={onRetry}>{t("إعادة المحاولة")}</Button>
+          <Button variant="outline" onClick={onRetry}>{t("إعادة المحاولة")}</Button>
           <Button variant="outline" onClick={() => void navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
         </div>
       </div>

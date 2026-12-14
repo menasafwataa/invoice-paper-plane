@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
+import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
 import { storedUserId } from "./auth-session";
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
@@ -137,6 +138,9 @@ async function fetchAllRows<T>(
     const { data, error } = await page;
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
+    // What this page weighed, so the download knows when it has reached the cap. The list pages
+    // themselves are never cut: parties, items and invoice rows are what the app cannot work without.
+    noteDownloadBytes(JSON.stringify(rows).length);
     out.push(...rows);
     // A page bigger than the page size means the answer was not paginated at all: everything is in
     // hand, and asking again would only append the same rows for ever.
@@ -685,12 +689,12 @@ export const returnInvoicesQuery = (sourceId: string) =>
 
 /** One party's invoice headers, paged: a party can have thousands, and one screen shows one invoice. */
 async function fetchPartyInvoices(partyId: string): Promise<Invoice[]> {
-  const pageSize = 1000;
+  const pageSize = downloadPageSize();
   const out: Invoice[] = [];
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await supabase
       .from("invoices")
-      .select("*")
+      .select(INVOICE_DOWNLOAD_COLS)
       .eq("party_id", partyId)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
@@ -793,7 +797,11 @@ async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]
     const { data, error } = await q.range(from, from + pageSize - 1);
     if (error) throw error;
     const rows = (data ?? []) as unknown as Invoice[];
+    noteDownloadBytes(JSON.stringify(rows).length);
     out.push(...rows);
+    // Pages come newest first, so stopping here cuts the OLDEST lines, and the date of the last row
+    // in hand is what gets written down as the window the phone really holds.
+    if (overDownloadCap()) break;
     if (rows.length < pageSize) break;
   }
   return out;
@@ -914,7 +922,11 @@ export async function warmLinesMirror(
   if (!force && fresh && wideEnough) return true;
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
-  for (const d of [days, 180, 90, 30, 7]) {
+  // The cap decides the window, not the calendar: a company whose rows already used most of the
+  // twenty megabytes starts at three months instead of trying a year it cannot finish.
+  const spent = downloadBytesUsed();
+  const startDays = spent > DOWNLOAD_CAP_BYTES * 0.6 ? 90 : days;
+  for (const d of [startDays, 180, 90, 30, 7]) {
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
       const rows = await fetchInvoicesWithLines(from);
@@ -922,7 +934,10 @@ export async function warmLinesMirror(
       // the reports print a small total for a year the copy does not actually hold, which is the
       // one thing worse than saying the copy is missing.
       if (rows.length === 0 && (existing?.rows.length ?? 0) > 0) continue;
-      await saveLinesFromQuery(rows, from, userId, token);
+      // What the phone really holds: the oldest row it got, not the window it asked for. A run that
+      // stopped at the cap must not claim a year it never reached.
+      const oldest = rows.length ? (rows[rows.length - 1]?.created_at ?? from) : from;
+      await saveLinesFromQuery(rows, oldest, userId, token);
       return true;
     } catch {
       /* try a shorter window */

@@ -74,3 +74,37 @@ export async function probeDownloadStats(): Promise<DownloadStats | null> {
     return null;
   }
 }
+
+/**
+ * How much the download is allowed to put on the phone, and how much it already has.
+ *
+ * The plan is built on twenty megabytes per company: the parties, the items and every invoice row
+ * fit inside it, and the lines are what can overflow. So the counter is the thing that decides how
+ * far back the lines go, instead of a guess made before the first byte arrives. It is per run: a
+ * second walk starts from zero, and the copy already on the device is what it saves again.
+ */
+export const DOWNLOAD_CAP_BYTES = 20 * 1024 * 1024;
+
+let usedBytes = 0;
+
+export function resetDownloadBudget(): void {
+  usedBytes = 0;
+}
+
+/** Counts what a page actually weighed, as JSON, before the link compressed it. */
+export function noteDownloadBytes(bytes: number): void {
+  const n = Number(bytes);
+  if (Number.isFinite(n) && n > 0) usedBytes += n;
+}
+
+export function downloadBytesUsed(): number {
+  return usedBytes;
+}
+
+export function downloadBudgetLeft(): number {
+  return Math.max(0, DOWNLOAD_CAP_BYTES - usedBytes);
+}
+
+export function overDownloadCap(): boolean {
+  return usedBytes >= DOWNLOAD_CAP_BYTES;
+}
