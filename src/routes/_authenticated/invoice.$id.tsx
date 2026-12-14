@@ -66,8 +66,14 @@ function InvoiceError({ error, reset }: ErrorComponentProps) {
 
 function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; onRetry: () => void }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { id } = Route.useParams();
   const older = error.message === "older";
+  // The invoice's own row is on the phone even when its lines are not: the download keeps every
+  // invoice header, the lines are what has a window. So the screen paints the number, the date, the
+  // customer and the money from that row, and says the lines are what is missing - instead of the
+  // whole screen being replaced by a notice with no invoice on it (Mena, 14 December 2026).
+  const header = (qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? []).find((i) => i.id === id);
   const [fetching, setFetching] = useState(false);
   /**
    * This invoice only: one request for one invoice's lines.
@@ -120,6 +126,29 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
       <div className="max-w-sm">
+        {header && (
+          <div className="mb-4 rounded-xl border border-border bg-card p-4 text-start shadow-card">
+            <p className="text-sm font-bold">
+              {invoiceTypeLabel(header)} {invoiceNo(header.number) || header.id.slice(0, 8)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t("التاريخ:")} {formatDate(header.created_at)}
+              {header.party_name ? ` · ${header.party_name}` : ""}
+            </p>
+            <div className="mt-2 space-y-1 text-sm">
+              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
+              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              <Line
+                label={t("الباقي:")}
+                value={<Money value={Math.max(Number(header.total) - Number(header.paid_amount), 0)} settings={null} />}
+                valueClass={Number(header.total) - Number(header.paid_amount) > 0 ? "text-destructive" : ""}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {t("البنود مش على الموبايل — نزّلها مرة واحدة والنت شغال.")}
+            </p>
+          </div>
+        )}
         <p className="text-lg font-bold text-foreground">
           {older
             ? t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها محتاجة نت", { m: String(MIRROR_MONTHS) })

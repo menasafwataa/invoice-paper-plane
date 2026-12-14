@@ -167,8 +167,13 @@ async function fetchAllRows<T>(
  */
 export const INVOICE_DOWNLOAD_COLS =
   "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id";
+/**
+ * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
+ * ties it to its invoice and product. `promo_id/kind`, `created_at` (the invoice carries the date) and
+ * `unit_factor` are not read on the device, and together they were ١.١ ميجا of a ١٤ ميجا download.
+ */
 export const ITEM_DOWNLOAD_COLS =
-  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_factor,unit_cost,promo_id,promo_name,promo_kind,promo_discount,created_at";
+  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount";
 export const PRODUCT_DOWNLOAD_COLS =
   "id,name,code,category_id,unit,unit2_name,unit2_factor,unit2_price,sale_price,cost_price,qty,min_qty,stopped_at,created_at";
 

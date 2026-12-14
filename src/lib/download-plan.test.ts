@@ -29,7 +29,9 @@ describe("أعمدة التنزيل", () => {
       for (const drop of ["company_id", "created_by", "user_id"]) expect(c).not.toContain(drop);
     }
     // The line keeps what the paper and the profit screens read.
-    for (const keep of ["product_name", "qty", "price", "unit_cost", "promo_name"]) {
+    // `promo_name` left the download with the trimmed columns: the profit maths reads
+    // `promo_discount`, and the promo label is not printed on the paper.
+    for (const keep of ["product_name", "qty", "price", "unit_cost", "promo_discount"]) {
       expect(cols(ITEM_DOWNLOAD_COLS)).toContain(keep);
     }
   });
