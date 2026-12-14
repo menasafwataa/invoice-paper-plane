@@ -550,10 +550,13 @@ function AppLayout() {
     // A save just parked an invoice: send it now, not on the next beat.
     window.addEventListener("oqueue-flush", update);
     // The phone does not always announce that the network is back (a WebView can miss it), so the
-    // queue is also tried on a slow beat while anything is waiting, and whenever the app returns.
+    // queue is also tried on a beat while anything is waiting, and whenever the app returns.
+    // The beat is short because the queue itself decides when an entry is due: a refused entry waits
+    // its own backoff, so a pass over nothing costs a read of the device list and no request. A long
+    // beat was how an edit that had been refused stayed on the phone while the shop kept selling.
     const retry = setInterval(() => {
       if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) void flush();
-    }, 45_000);
+    }, 15_000);
     const onVisible = () => {
       if (document.visibilityState === "visible" && navigator.onLine) void flush();
     };
