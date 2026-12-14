@@ -76,3 +76,30 @@ describe("a profit card with no cost to work from", () => {
     expect(unknownProfitLines(rank, "invoice")).toBe(0);
   });
 });
+
+describe("خصم على فاتورة مفيهاش أي تكلفة", () => {
+  it("مايعملش خسارة وهمية: الربح مش معروف مش «−الخصم»", () => {
+    // الفاتورة دي عندها خصم ١٠٠ ومفيش أي بند بتكلفة مسجلة. قبل الإصلاح كان الكارت بيقول
+    // «الفاتورة الأكثر ربحاً −١٠٠ ج.م»: خسارة محدش حسبها، بإشارة سالب في كارت.
+    const invoices = [
+      inv({
+        id: "i1",
+        total: 300,
+        discount: 100,
+        invoice_items: [line({ unit_cost: 0, total: 300 }), line({ unit_cost: 0, total: 100 })],
+      }),
+    ];
+    const rank = profitRanking(invoices, [], "custom", win);
+    expect(rank.invoices[0]!.profit).toBe(0);
+    expect(unknownProfitLines(rank, "invoice")).toBeGreaterThan(0);
+  });
+
+  it("الفاتورة اللي بنودها بتكلفة لسه بتطلع خسارتها الحقيقية", () => {
+    const invoices = [
+      inv({ id: "i1", total: 100, discount: 0, invoice_items: [line({ unit_cost: 300, qty: 1, total: 100 })] }),
+    ];
+    const rank = profitRanking(invoices, [], "custom", win);
+    expect(rank.invoices[0]!.profit).toBe(-200);
+    expect(unknownProfitLines(rank, "invoice")).toBe(0);
+  });
+});

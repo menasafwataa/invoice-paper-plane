@@ -81,8 +81,14 @@ export function profitRanking(
 
   // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
   const costedProfit = (inv: Invoice) => {
+    const lines = inv.invoice_items ?? [];
+    // A document where not one line carries a purchase price has no profit anyone worked out.
+    // Subtracting its discount from an empty cost side printed «−100» as «الفاتورة الأكثر ربحاً»:
+    // a loss that never happened, with a minus sign in a card. Zero is the honest answer here —
+    // unknownProfitLines() reads it as «مش معروف» and the card asks for the purchase price.
+    if (lines.length > 0 && !lines.some(lineHasCost)) return 0;
     let p = 0;
-    for (const it of inv.invoice_items ?? []) if (lineHasCost(it)) p += lineProfit(it);
+    for (const it of lines) if (lineHasCost(it)) p += lineProfit(it);
     return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
   };
 
