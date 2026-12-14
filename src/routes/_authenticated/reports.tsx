@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, partyAgingQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
-import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
+import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
 import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -326,7 +326,7 @@ function Reports() {
             {top.item ? (
               <>
                 <p className="truncate text-sm font-bold">{top.item.name}</p>
-                <p className={`text-lg font-bold ${balanceTone(top.item.profit)}`}><ProfitMoney value={top.item.profit} settings={settings} /></p>
+                <p className={`text-lg font-bold ${profitTone(top.item.profit)}`}><ProfitMoney value={top.item.profit} settings={settings} /></p>
               </>
             ) : (
               <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
@@ -342,7 +342,7 @@ function Reports() {
             {top.invoice ? (
               <>
                 <p className="truncate text-sm font-bold">{top.invoice.label}</p>
-                <p className={`text-lg font-bold ${balanceTone(top.invoice.profit)}`}><ProfitMoney value={top.invoice.profit} settings={settings} /></p>
+                <p className={`text-lg font-bold ${profitTone(top.invoice.profit)}`}><ProfitMoney value={top.invoice.profit} settings={settings} /></p>
               </>
             ) : (
               <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
