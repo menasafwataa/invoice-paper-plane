@@ -21,9 +21,11 @@ export function Money({
   /** Words that follow the money («لنا» / «علينا»), kept outside the no-break pair. */
   after?: ReactNode;
 }) {
+  // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
+  const zero = Math.abs(Number(value) || 0) < 0.004;
   return (
     <span
-      className={`inline-flex items-baseline whitespace-nowrap${className ? ` ${className}` : ""}`}
+      className={`inline-flex items-baseline whitespace-nowrap${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
     >
       <span>{formatMoney(value)}</span>{" "}
       <span className="text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
