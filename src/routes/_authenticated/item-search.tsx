@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney, round2, currencyOf } from "@/lib/format";
+import { formatMoney, round2, currencyOf, formatDate } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -135,7 +135,7 @@ function ItemSearch() {
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{r.name}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
-                  {r.invoice.party_name || t("نقدي")} • {new Date(r.invoice.created_at).toLocaleDateString("ar-EG-u-nu-latn")}
+                  {r.invoice.party_name || t("نقدي")} • {formatDate(r.invoice.created_at)}
                 </span>
               </span>
               <span className="whitespace-nowrap text-center">{formatMoney(r.qty)}</span>

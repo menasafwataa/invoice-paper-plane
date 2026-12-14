@@ -11,11 +11,10 @@ import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pen
 import { useNotLoaded } from "@/lib/offline-status";
 import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
   salesInMonth,
-  salesOnDay,
-} from "@/lib/accounting";
+  salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
-import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf, formatDate } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -328,7 +327,7 @@ function Reports() {
             {top.item ? (
               <>
                 <p className="truncate text-sm font-bold">{top.item.name}</p>
-                <p className={`text-lg font-bold ${top.item.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.item.profit)}</p>
+                <p className={`text-lg font-bold ${balanceTone(top.item.profit)}`}><Money value={top.item.profit} settings={settings} /></p>
               </>
             ) : (
               <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
@@ -344,7 +343,7 @@ function Reports() {
             {top.invoice ? (
               <>
                 <p className="truncate text-sm font-bold">{top.invoice.label}</p>
-                <p className={`text-lg font-bold ${top.invoice.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(top.invoice.profit)}</p>
+                <p className={`text-lg font-bold ${balanceTone(top.invoice.profit)}`}><Money value={top.invoice.profit} settings={settings} /></p>
               </>
             ) : (
               <p className="mt-1 text-sm font-bold text-muted-foreground">{t("لا مبيعات")}</p>
@@ -389,7 +388,7 @@ function Reports() {
         </Link>
         <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
           <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary">{formatMoney(r.netProfit)}</p>
+          <p className="text-lg font-bold text-primary"><Money value={r.netProfit} settings={settings} /></p>
         </Link>
       </div>
       )}
@@ -487,7 +486,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex items-center justify-between py-1.5">
               <span className="truncate">{p.name}</span>
               <span className="text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${new Date(lastSale.get(p.id) as number).toLocaleDateString("ar-EG-u-nu-latn")}` : t("لم تُبع أبداً")} — {formatMoney(p.qty)} {p.unit} ({formatMoney(Number(p.qty) * Number(p.cost_price))} {currency})
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : t("لم تُبع أبداً")} — {formatMoney(p.qty)} {p.unit} ({formatMoney(Number(p.qty) * Number(p.cost_price))} {currency})
               </span>
             </li>
           ))}

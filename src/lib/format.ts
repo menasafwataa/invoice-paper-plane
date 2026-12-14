@@ -25,11 +25,17 @@ function moneyFormat(): Intl.NumberFormat {
   return moneyFormatter;
 }
 
+/**
+ * One date shape in the whole program: 14/12/2026 - day, month, year, in Cairo.
+ *
+ * The app used to inherit whatever order the phone's locale asked for, so the same screen showed
+ * the chip «14/12/2026» and the movement line under it «2026/12/14». en-GB is the locale that
+ * writes day/month/year, and the time zone is fixed so the day is the Cairo day on any phone.
+ */
 function dayFormat(): Intl.DateTimeFormat {
-  const locale = getLocale();
-  if (!dayFormatter || dayLocale !== locale) {
-    dayLocale = locale;
-    dayFormatter = new Intl.DateTimeFormat(locale, {
+  if (!dayFormatter) {
+    dayFormatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Cairo",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
