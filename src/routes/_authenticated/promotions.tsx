@@ -92,12 +92,29 @@ function Promotions() {
             <button key={p.id} type="button" className="block w-full rounded-lg border border-border px-3 py-2 text-start text-sm" onClick={() => { setProductId(p.id); setSearch(p.name); }}>{p.name}</button>
           ))}
           <NumberField value={minQty} onValue={setMinQty} placeholder={t("أقل كمية (مثال 10)")} />
+          {/* The usual numbers are one tap: a child should not have to invent «10» or «10%». */}
+          <div className="flex gap-1.5">
+            {[5, 10, 20].map((n) => (
+              <Button key={n} type="button" size="chip" variant={Number(minQty) === n ? "chipActive" : "chip"} onClick={() => setMinQty(n)}>
+                {t("{n} قطعة", { n: String(n) })}
+              </Button>
+            ))}
+          </div>
           <div className="flex gap-1.5">
             <Button type="button" size="chip" variant={kind === "percent" ? "chipActive" : "chip"} onClick={() => setKind("percent")}>{t("خصم ٪")}</Button>
             <Button type="button" size="chip" variant={kind === "amount" ? "chipActive" : "chip"} onClick={() => setKind("amount")}>{t("خصم مبلغ للوحدة")}</Button>
             <Button type="button" size="chip" variant={kind === "bonus" ? "chipActive" : "chip"} onClick={() => setKind("bonus")}>{t("بونص مجاني")}</Button>
           </div>
           <NumberField value={value} onValue={setValue} placeholder={kind === "percent" ? t("النسبة ٪") : kind === "amount" ? t("المبلغ المخصوم من سعر الوحدة") : t("عدد الوحدات المجانية لكل كمية كاملة")} />
+          {kind === "percent" && (
+            <div className="flex gap-1.5">
+              {[5, 10, 15, 20].map((n) => (
+                <Button key={n} type="button" size="chip" variant={Number(value) === n ? "chipActive" : "chip"} onClick={() => setValue(n)}>
+                  {t("{n}٪", { n: String(n) })}
+                </Button>
+              ))}
+            </div>
+          )}
           <div className="flex gap-2">
             <DateField value={from} onChange={setFrom} aria-label={t("من تاريخ")} />
             <DateField value={to} onChange={setTo} aria-label={t("إلى تاريخ")} />
