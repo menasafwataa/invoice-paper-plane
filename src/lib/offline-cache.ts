@@ -3,6 +3,7 @@ import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
+import { noteDownloadRequest } from "./download-stats";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -1477,6 +1478,8 @@ export async function withOfflineFallback<T>(
   const controller = new AbortController();
   liveAttempts.get(key)?.abort();
   liveAttempts.set(key, controller);
+  // One line per read the download starts, so a step that fires ten of them is visible.
+  noteDownloadRequest();
   try {
     // A connection that reports itself up but carries nothing leaves the request hanging, so every
     // read gets a deadline and the saved copy answers when it passes. The request is cancelled as

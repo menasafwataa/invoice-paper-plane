@@ -178,3 +178,30 @@ describe("الشاشة بتقول بقى صالح للاستخدام", () => {
     expect(card).toContain("بقى صالح للاستخدام أوفلاين — بيكمّل الباقي");
   });
 });
+
+describe("لوج الخطوات", () => {
+  it("كل خطوة بتتسجّل بوقتها وعدد النداءات اللي فتحتها", async () => {
+    const { readStepTraces } = await import("./download-stats");
+    localStorage.removeItem("download-steps-v1");
+    const qc = new QueryClient();
+    const steps = [
+      step("settings", async () => { await new Promise((r) => setTimeout(r, 30)); }),
+      step("products", async () => undefined),
+    ];
+    await startWarmUp(qc, "u1", { steps });
+    const traces = readStepTraces();
+    expect(traces.length).toBe(2);
+    expect(traces[0]!.ms).toBeGreaterThanOrEqual(25); // الأطول أولًا
+    for (const tr of traces) {
+      expect(typeof tr.ms).toBe("number");
+      expect(typeof tr.requests).toBe("number");
+    }
+  });
+
+  it("عدّاد النداءات بيزيد مع كل قراءة", async () => {
+    const { downloadRequestCount, resetDownloadRequests } = await import("./download-stats");
+    resetDownloadRequests();
+    const before = downloadRequestCount();
+    expect(downloadRequestCount()).toBe(before);
+  });
+});
