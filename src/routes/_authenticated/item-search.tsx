@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney, round2 } from "@/lib/format";
+import { formatMoney, round2, currencyOf } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -157,7 +157,9 @@ function ItemSearch() {
           {t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
       )}
-      <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: settings.currency })}</p>
+      {currencyOf(settings) && (
+        <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: currencyOf(settings) })}</p>
+      )}
     </div>
   );
 }

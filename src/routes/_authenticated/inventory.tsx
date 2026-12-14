@@ -12,7 +12,7 @@ import { usePendingStockCounts } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
@@ -122,18 +122,18 @@ function Inventory() {
   const uncostedStock = products.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
 
   const reportRows = () => sorted(products).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
-  const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), settings.currency, settings));
+  const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings));
   const whatsapp = () => {
     const total = products.reduce((sum, p) => sum + Number(p.qty) * Number(p.cost_price), 0);
     openWhatsapp(
       `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
         products.map((p) => `${p.name}: ${formatMoney(Number(p.qty))} ${p.unit}`).join("\n") +
-        `\n------------------------\n${t("عدد الأصناف")}: ${products.length}\n${t("قيمة المخزون")}: ${formatMoney(total)} ${settings.currency}`,
+        `\n------------------------\n${t("عدد الأصناف")}: ${products.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
     );
   };
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
-import { round2, formatDateTime } from "@/lib/format";
+import { round2, formatDateTime, currencyOf } from "@/lib/format";
 import { formatMoney } from "@/lib/format";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadCsv } from "@/lib/csv";
@@ -159,7 +159,7 @@ function CollectionsLoaded() {
         settings.store_name || t("مبيعاتي"),
         isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
         list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
-        settings.currency,
+        currencyOf(settings),
         settings,
         totalOwed,
       ),
@@ -170,7 +170,7 @@ function CollectionsLoaded() {
       settings.store_name || t("مبيعاتي"),
       isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
       list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
-      settings.currency,
+      currencyOf(settings),
       settings,
       totalOwed,
     );
@@ -195,7 +195,7 @@ function CollectionsLoaded() {
       name: p.name,
       store: settings.store_name || t("مبيعاتي"),
       owed: formatMoney(aging.owed),
-      currency: settings.currency,
+      currency: currencyOf(settings),
     });
     openWhatsapp(text, p.phone, settings.whatsapp_country_code);
   };
@@ -215,7 +215,7 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {partiesListMissing ? "—" : formatMoney(totalOwed)} <span className="text-base">{settings.currency}</span>
+          {partiesListMissing ? "—" : formatMoney(totalOwed)} <span className="text-base">{currencyOf(settings)}</span>
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         {!partiesListMissing && (localAging || invoicesCopyAt) && (invoicesCopyAt || lastSyncedAt) ? (

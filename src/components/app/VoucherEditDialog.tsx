@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { NotAllowedError, settingsQuery, updatePayment } from "@/lib/data";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { directionOf, voucherEffect } from "@/lib/accounting";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, moneyWithCurrency } from "@/lib/format";
 import { balanceSide, sideAmount } from "@/lib/share";
 import { usePartyBalanceMap } from "@/lib/pending";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
@@ -118,13 +118,13 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
                   <span className="font-bold">
-                    {formatMoney(before)} {settings.currency}
+                    {moneyWithCurrency(before, settings)}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between">
                   <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
                   <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
-                    {formatMoney(balanceSide(after, isSupplier) ? sideAmount(after) : after)} {settings.currency} {balanceSide(after, isSupplier)}
+                    {moneyWithCurrency(balanceSide(after, isSupplier) ? sideAmount(after) : after, settings)} {balanceSide(after, isSupplier)}
                   </span>
                 </div>
               </div>

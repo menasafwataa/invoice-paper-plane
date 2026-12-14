@@ -32,7 +32,7 @@ import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { displayedBalance, dayKey } from "@/lib/accounting";
-import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { formatMoney, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
@@ -331,8 +331,8 @@ function PartiesPage() {
   const printSummary = () => {
     const store = settings.store_name || t("مبيعاتي");
     const sections = [summarySection()];
-    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), {
-      text: accountsSummaryText(store, sections, settings.currency),
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), {
+      text: accountsSummaryText(store, sections, currencyOf(settings)),
     });
   };
   const shareSummary = async () => {
@@ -340,7 +340,7 @@ function PartiesPage() {
       accountsSummaryText(
         settings.store_name || t("مبيعاتي"),
         [summarySection()],
-        settings.currency,
+        currencyOf(settings),
       ),
     );
     if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
@@ -521,13 +521,13 @@ function PartiesPage() {
                           ? t("المستحق لكم عند {store}: {v} {currency}.", {
                               store: settings.store_name || t("مبيعاتي"),
                               v: formatMoney(Math.abs(bal)),
-                              currency: settings.currency,
+                              currency: currencyOf(settings),
                             })
                           : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v} {currency}.", {
                               name: p.name,
                               store: settings.store_name || t("مبيعاتي"),
                               v: formatMoney(Math.abs(bal)),
-                              currency: settings.currency,
+                              currency: currencyOf(settings),
                             }),
                         p.phone,
                         settings.whatsapp_country_code,

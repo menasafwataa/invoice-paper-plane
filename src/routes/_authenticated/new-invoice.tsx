@@ -102,8 +102,7 @@ import {
   formatMoney,
   invoiceNo,
   parseNumber,
-  round2,
-} from "@/lib/format";
+  round2, currencyOf } from "@/lib/format";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -3253,7 +3252,7 @@ function NewInvoice() {
                     <>
                       <p className="font-bold">
                         {t("سعر الشراء المسجل:")} {formatMoney(lookupItem.cost_price)}{" "}
-                        {settings.currency}
+                        {currencyOf(settings)}
                       </p>
                       <p className="mt-1 text-muted-foreground">
                         {t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}
@@ -3609,7 +3608,7 @@ function NewInvoice() {
                   placeholder={t("مفيش")}
                   aria-label={t("خصم مبلغ")}
                 />
-                <span className="text-sm">{settings.currency}</span>
+                <span className="text-sm">{currencyOf(settings)}</span>
                 <NumberField
                   className="h-10 w-16 text-center"
                   value={discountPctShown}

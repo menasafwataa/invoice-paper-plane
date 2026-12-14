@@ -16,7 +16,7 @@ import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { formatDateTime, formatMoney, round2 } from "@/lib/format";
+import { formatDateTime, formatMoney, round2, currencyOf } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -255,7 +255,7 @@ function PaymentsPage() {
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
       const part = rows.slice(i * per, (i + 1) * per);
-      return reportHtml(settings.store_name || t("مبيعاتي"), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, settings.currency, logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
+      return reportHtml(settings.store_name || t("مبيعاتي"), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, currencyOf(settings), logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
     });
   };
   const listText = () =>

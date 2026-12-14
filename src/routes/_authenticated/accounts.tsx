@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance,
 } from "@/lib/accounting";
-import { round2 } from "@/lib/format";
+import { round2, currencyOf } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
@@ -54,12 +54,12 @@ function Accounts() {
   };
   const printAll = () => {
     const { store, sections } = summary();
-    void printDoc(accountsSummaryHtml(store, sections, settings.currency, settings), { text: accountsSummaryText(store, sections, settings.currency) });
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), { text: accountsSummaryText(store, sections, currencyOf(settings)) });
   };
   const pdfAll = async () => {
     try {
       const { store, sections } = summary();
-      const { result } = await sharePdf(accountsSummaryHtml(store, sections, settings.currency, settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
