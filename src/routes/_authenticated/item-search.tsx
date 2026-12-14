@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney, round2, currencyOf, formatDate } from "@/lib/format";
+import { formatMoney, round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,7 @@ function ItemSearch() {
 
       {searched && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("{a} بند — صافي الكمية {b} — صافي القيمة {c}", { a: formatMoney(rows.length), b: formatMoney(totals.qty), c: formatMoney(totals.amount) })}
+          {t("{a} بند — صافي الكمية {b} — صافي القيمة {c}", { a: String(rows.length), b: formatQty(totals.qty), c: moneyWithCurrency(totals.amount, settings) })}
         </p>
       )}
 
