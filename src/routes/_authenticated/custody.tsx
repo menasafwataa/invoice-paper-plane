@@ -239,7 +239,7 @@ function Custody() {
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("إجمالي كاش اليوم: {v} {cur}", { v: cashReady ? formatMoney(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0)) : "—", cur: currencyOf(settings) })}
+          {t("إجمالي كاش اليوم: {v}", { v: cashReady ? moneyWithCurrency(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0), settings) : "—" })}
         </p>
       </div>
 

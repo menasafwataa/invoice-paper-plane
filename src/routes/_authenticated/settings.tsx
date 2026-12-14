@@ -226,7 +226,7 @@ function Field({
 function timeoutLabel(m: number) {
   if (m === -1) return t("عند إعادة فتح البرنامج فقط");
   if (m === 0) return t("فور الخروج من البرنامج");
-  return t("بعد {n} دقيقة بدون استخدام", { n: formatMoney(m) });
+  return t("بعد {n} دقيقة بدون استخدام", { n: String(m) });
 }
 
 /** Manager notification thresholds (admins only; hidden for reps and older databases). */

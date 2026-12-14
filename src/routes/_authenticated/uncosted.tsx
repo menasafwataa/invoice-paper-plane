@@ -1,5 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { settingsQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
+import { formatQty } from "@/lib/format";
 import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
@@ -69,6 +72,7 @@ function UncostedPage() {
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<UncostedSort>("name");
   const costFill = useCostBackfill();
@@ -119,7 +123,7 @@ function UncostedPage() {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold">{r.name}</p>
               <p className="text-xs text-muted-foreground">
-                {t("{n} بند", { n: String(r.lines) })} {"\u2022"} {t("المباع (وحدة أساسية):")} {formatMoney(r.qty)} {"\u2022"} {formatMoney(r.sales)}
+                {t("{n} بند", { n: String(r.lines) })} {"\u2022"} {t("المباع (وحدة أساسية):")} {formatQty(r.qty)} {"\u2022"} <Money value={r.sales} settings={settings} />
               </p>
             </div>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
