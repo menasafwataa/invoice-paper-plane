@@ -22,14 +22,16 @@ describe("the invoice draft paints before the history", () => {
 
 describe("the draft opens without the lists the phone never downloaded", () => {
   it("treats every list the draft needs as best effort in the loader", () => {
-    for (const q of [
-      "promotionsQuery()",
-      'partiesQuery("customers")',
-      'partiesQuery("suppliers")',
-      "settingsQuery()",
-      "quotationsQuery()",
-    ]) {
+    // Awaited, but never allowed to reject the loader: the route's error boundary would draw
+    // «تعذر تحميل الصفحة» for a draft that only lacked one list.
+    for (const q of ["promotionsQuery()", "settingsQuery()", "quotationsQuery()"]) {
       expect(SOURCE).toContain(`ensureQueryData(${q}).catch(`);
+    }
+    // The customer and supplier lists are not awaited at all: the name box is usable before they
+    // land, so the loader only asks for them and moves on (Mena, 14 December 2026: the list must
+    // not hold the invoice screen). A prefetch that is awaited here would be the same defect back.
+    for (const q of ['partiesQuery("customers")', 'partiesQuery("suppliers")']) {
+      expect(SOURCE).toContain(`void qc.prefetchQuery(${q})`);
     }
   });
 
