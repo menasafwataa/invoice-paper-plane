@@ -665,7 +665,7 @@ function AppLayout() {
           */}
           {offlineNotice.shown && (
             <div
-              className={`rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card ${noticeFadeClass(offlineNotice.fading)}`}
+              className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
             >
               {t("لا يوجد اتصال — البيانات من الموبايل")}
             </div>
@@ -673,7 +673,7 @@ function AppLayout() {
           {!offlineNotice.shown && pendingNotice.shown && (
             <button
               type="button"
-              className={`pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card ${noticeFadeClass(pendingNotice.fading)}`}
+              className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
               onClick={() => setShowPendingWrites(true)}
             >
               {pending > 0 && pendingMoves > 0

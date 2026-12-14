@@ -1,18 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, FileUp, Loader2, TriangleAlert, UploadCloud } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { ensureMyCompany, partiesQuery, productsQuery, teamQuery } from "@/lib/data";
+import { ensureMyCompany, partiesQuery, productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
 import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 
 export const Route = createFileRoute("/_authenticated/import-legacy")({
   head: () => ({
@@ -36,6 +37,7 @@ function ImportLegacyPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
   const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -178,10 +180,10 @@ function ImportLegacyPage() {
               <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesMatched ? `${t("ومتطابق مع الموجود:")} ${plan.stats.partiesMatched}` : undefined} />
               <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
               <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />
-              <Stat label={t("إجمالي المبيعات (بعد الخصم)")} value={formatMoney(plan.stats.salesTotal)} extra={t("فواتير البيع بس — من غير المشتريات")} />
-              <Stat label={t("المشتريات (بعد الخصم)")} value={formatMoney(plan.stats.purchasesTotal)} extra={t("فواتير الموردين — بضاعة اتشرت مش بيع")} />
-              <Stat label={t("مدفوع مع الفواتير")} value={formatMoney(plan.stats.paidWithInvoices)} extra={t("اللي اندفع على الفواتير نفسها")} />
-              <Stat label={t("سندات قبض")} value={formatMoney(plan.stats.collectedTotal)} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${formatMoney(plan.stats.paidOutTotal)}` : t("السندات لوحدها — مش المدفوع مع الفواتير")} />
+              <Stat label={t("إجمالي المبيعات (بعد الخصم)")} value={<Money value={plan.stats.salesTotal} settings={settings} />} extra={t("فواتير البيع بس — من غير المشتريات")} />
+              <Stat label={t("المشتريات (بعد الخصم)")} value={<Money value={plan.stats.purchasesTotal} settings={settings} />} extra={t("فواتير الموردين — بضاعة اتشرت مش بيع")} />
+              <Stat label={t("مدفوع مع الفواتير")} value={<Money value={plan.stats.paidWithInvoices} settings={settings} />} extra={t("اللي اندفع على الفواتير نفسها")} />
+              <Stat label={t("سندات قبض")} value={<Money value={plan.stats.collectedTotal} settings={settings} />} extra={plan.stats.paidOutTotal ? `${t("صرف")} ${moneyWithCurrency(plan.stats.paidOutTotal, settings)}` : t("السندات لوحدها — مش المدفوع مع الفواتير")} />
             </div>
             {plan.stats.dateFrom && plan.stats.dateTo && (
               <p className="text-xs text-muted-foreground">
@@ -236,7 +238,7 @@ function ImportLegacyPage() {
                   {failed.slice(0, 20).map((r) => (
                     <div key={r.name} className="flex justify-between gap-2 border-b border-border/60 py-1">
                       <span>{r.name}</span>
-                      <span className="text-muted-foreground">{formatMoney(r.computed)} / {formatMoney(r.expected)}</span>
+                      <span className="text-muted-foreground"><Money value={r.computed} settings={settings} /> / <Money value={r.expected} settings={settings} /></span>
                     </div>
                   ))}
                 </div>
@@ -337,7 +339,7 @@ function ImportLegacyPage() {
   );
 }
 
-function Stat({ label, value, extra }: { label: string; value: string | number; extra?: string | undefined }) {
+function Stat({ label, value, extra }: { label: string; value: ReactNode; extra?: string | undefined }) {
   return (
     <div className="rounded-lg border border-border/70 bg-background p-2">
       <div className="text-xs text-muted-foreground">{label}</div>

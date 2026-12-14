@@ -4,7 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { servedCopiesSnapshot, subscribeServedCopies } from "@/lib/offline-cache";
 import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
+import { useTransientNotice } from "@/components/app/TransientNotice";
 
 /**
  * Says out loud when a figure or list on the screen came from the copy saved on the device.
@@ -62,7 +62,7 @@ export function StaleDataBanner({ suppress = false }: { suppress?: boolean } = {
   return (
     <div
       role="status"
-      className={`pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning shadow-card ${noticeFadeClass(fading)}`}
+      className="pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning shadow-card"
     >
       <span>
         {oldest > 0
