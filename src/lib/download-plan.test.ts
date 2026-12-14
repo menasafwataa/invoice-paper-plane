@@ -47,7 +47,7 @@ describe("أعمدة التنزيل", () => {
 describe("نافذة البنود", () => {
   it("سنة، وبتصغر ٦ شهور وبعدها ٣ بدل ما تفضل سنتين", () => {
     expect(LINES_WINDOW_DAYS).toBe(365);
-    expect(DATA).toContain("for (const d of [days, 180, 90, 30, 7])");
+    expect(DATA).toContain("for (const d of [startDays, 180, 90, 30, 7])");
     expect(WARMUP).toContain("warmLinesMirror(userId, LINES_WINDOW_DAYS)");
   });
 });

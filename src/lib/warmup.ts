@@ -32,7 +32,7 @@ import {
   priceListPricesQuery,
   LINES_WINDOW_DAYS,
 } from "./data";
-import { probeDownloadStats } from "./download-stats";
+import { probeDownloadStats, resetDownloadBudget } from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
 import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
 import { t } from "./i18n";
@@ -388,6 +388,8 @@ export async function startWarmUp(
   // Every read in this walk may take its time: the deadline a screen uses is far too short for a
   // page on a slow link, and losing it is what left the phone without a customer list.
   setDownloadMode(true);
+  // A fresh count for this walk: the cap is about what this run puts on the phone.
+  resetDownloadBudget();
   // What the link actually carries, once per run: the sizes in the plan for a slow connection are
   // estimates until a phone reports its own. Sizes and headers only, and it never blocks the walk.
   if (!opts.steps) void probeDownloadStats();
