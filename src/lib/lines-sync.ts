@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { readLinesMirror, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { currentUserId } from "./session";
 
 /**
@@ -119,8 +119,27 @@ export async function syncInvoiceLines(opts: {
   return result;
 }
 
-/** What the device holds right now, without touching the network. */
+/**
+ * What the device holds right now, without touching the network.
+ *
+ * Two copies of the lines can live on the phone: the one this downloader writes, and the year of
+ * them the reports read offline (the `lines` mirror). The backup takes its lines from either, so
+ * the count has to look at both - a phone that had the year already was told it held none, and the
+ * backup screen called the copy short.
+ */
 export async function linesOnDevice(): Promise<{ rows: number; invoices: number }> {
   const rows = await rowsOf();
-  return { rows: rows.length, invoices: countInvoices(rows) };
+  if (rows.length) return { rows: rows.length, invoices: countInvoices(rows) };
+  const mirror = await readLinesMirror().catch(() => undefined);
+  const mirrorRows = mirror?.rows ?? [];
+  // The mirror is a list of invoices with their lines, so the invoice is the row's own id here -
+  // `invoice_id` is on a line, not on the invoice it belongs to.
+  let lines = 0;
+  const invoices = new Set<string>();
+  for (const inv of mirrorRows) {
+    const items = inv.invoice_items ?? [];
+    if (items.length) invoices.add(String(inv.id));
+    lines += items.length;
+  }
+  return { rows: lines, invoices: invoices.size };
 }
