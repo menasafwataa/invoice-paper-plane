@@ -423,6 +423,7 @@ function InvoicesPage() {
 
 /** Past purchase prices for an item name, newest first, each linked to its invoice. */
 function PurchasePriceResults({ query }: { query: string }) {
+  const { data: settings } = useQuery(settingsQuery());
   const q = query.trim();
   const online = useOnlineNow();
   // The server filters: only the matching purchase lines come back, not the whole invoice history.
@@ -445,7 +446,7 @@ function PurchasePriceResults({ query }: { query: string }) {
             <p className="truncate text-sm font-semibold">{r.product_name}</p>
             <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatQty(Number(r.qty))} {r.unit}</p>
           </div>
-          <span className="text-sm font-bold text-primary">{formatMoney(Number(r.price))}</span>
+          <span className="text-sm font-bold text-primary"><Money value={Number(r.price)} settings={settings} /></span>
         </Link>
       ))}
     </div>
