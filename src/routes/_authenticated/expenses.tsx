@@ -222,7 +222,15 @@ function ExpensesPage() {
       <BranchLine view={branchView} />
       <div className="rounded-2xl bg-tile-1 p-4 text-tile-foreground shadow-card">
         <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
-        <p className="font-display text-3xl font-extrabold">{expensesMissing ? "—" : formatMoney(total)}</p>
+        {/* No expenses is not «0»: a confident zero looks like a month he spent nothing in, when it
+            may simply be a month he has not recorded yet. */}
+        {expensesMissing ? (
+          <p className="font-display text-3xl font-extrabold">—</p>
+        ) : total > 0 ? (
+          <p className="font-display text-3xl font-extrabold tabular-nums">{formatMoney(total)}</p>
+        ) : (
+          <p className="font-display text-lg font-bold opacity-90">{t("مفيش مصروفات")}</p>
+        )}
       </div>
       <div className="mt-3">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث في المصروفات...")} />
@@ -236,7 +244,7 @@ function ExpensesPage() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="exp-amount">{t("المبلغ")}</Label>
-          <NumberField id="exp-amount" placeholder={t("مثلاً 150")} value={amount} onValue={setAmount} />
+          <NumberField id="exp-amount" placeholder={t("مثلاً قيمة المصروف")} value={amount} onValue={setAmount} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="exp-cat">{t("التصنيف")}</Label>
@@ -286,7 +294,8 @@ function ExpensesPage() {
         <Button type="button" variant="outline" className="w-full" onClick={() => fileRef.current?.click()}>
           <Camera /> {receipt ? t("صورة الإيصال جاهزة — {name}", { name: receipt.name }) : t("إرفاق صورة إيصال (اختياري)")}
         </Button>
-        {/* An expense of zero is not an expense: the button waits for a real amount. */}
+        {/* An expense of zero is not an expense: the button waits for a real amount, and says so. */}
+        {!(Number(amount) > 0) && <p className="text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
         <Button className="w-full" onClick={add} disabled={saving || !(Number(amount) > 0)}>
           <Plus /> {saving ? "..." : editing ? t("حفظ التعديل") : t("إضافة مصروف")}
         </Button>
