@@ -452,6 +452,11 @@ export async function buildDeviceBackup(
   const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
   if (settingsRows.length) backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
   else missing.push("app_settings");
+  // Where the lines in this file came from and how old they are: this copy is taken off the phone
+  // alone, so the source is the phone's mirror and the date is when that mirror was last written -
+  // not when the file was made. Anyone holding the file can tell how fresh the paper is.
+  const linesMirror = await readLinesMirror().catch(() => undefined);
+  const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
@@ -461,6 +466,11 @@ export async function buildDeviceBackup(
     unavailable,
     complete: missing.length === 0,
     source: "device",
+    lines: {
+      source: linesRows ? "device" : "none",
+      at: linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null,
+      rows: linesRows,
+    },
   };
   return backup;
 }
