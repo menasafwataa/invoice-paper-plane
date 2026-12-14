@@ -55,7 +55,7 @@ vi.mock("@/lib/offline-cache", () => ({
   readLinesMirror: vi.fn(async () => ({ rows: mirrorRows, fromIso: "2025-12-14T00:00:00.000Z", savedAt })),
 }));
 
-import { buildBackup, readBackupFile } from "./backup";
+import { buildBackup, buildDeviceBackup, readBackupFile } from "./backup";
 
 describe("a backup taken with no connection", () => {
   it("holds the lines the phone already has, and says where they came from", async () => {
@@ -67,5 +67,11 @@ describe("a backup taken with no connection", () => {
     expect(meta.lines.at).toBe("2026-12-13T21:00:00.000Z");
     expect(meta.lines.rows).toBe(2);
     expect(readBackupFile).toBeTypeOf("function");
+  });
+
+  it("says the same thing in the copy the phone takes on its own", async () => {
+    const device = await buildDeviceBackup();
+    const meta = device["_meta"] as { lines: { source: string; at: string | null; rows: number } };
+    expect(meta.lines).toEqual({ source: "device", at: "2026-12-13T21:00:00.000Z", rows: 2 });
   });
 });
