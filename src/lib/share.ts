@@ -421,7 +421,9 @@ const A4_INVOICE_CSS = `<style>
   .inv2 table.acc td.k{width:230px;text-align:start;border-inline-start:0}
   .inv2 table.acc td.v{width:120px;text-align:center;font-weight:700;border-inline-start:1px solid #bbb}
   .inv2 table.acc td.f{border-bottom:0}
-  .inv2 table.acc tr.hl td.v{background:#a8e0c5;color:#0000cc}
+  .inv2 table.acc tr.hl td{font-weight:800;border-top:2px solid #000}
+  /* الأخضر في المحاسبة معناه «اتسدد»، والورقة بتتكلم عن فلوس على العميل: اللون هنا بيكدب. */
+  .inv2 .z,.rci .z{color:#666;font-weight:400}
   .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:left;direction:ltr}
 </style>`;
 
@@ -432,8 +434,12 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // Latin digits on the A4 print, whatever the app language.
   // الورق بيمشي بنفس قواعد الشاشة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
-  const money = (n: number | string | null | undefined) =>
-    `${(Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`;
+  const money = (n: number | string | null | undefined) => {
+    const v = Number(n) || 0;
+    const txt = `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`;
+    // الصفر محايد: مفيش فلوس تتحرك، فمفيش لون ولا خط عريض يشد العين.
+    return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
+  };
   const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
   // نفس صيغة التاريخ اللي على الشاشة: 14/12/2026 04:55 ص
@@ -484,7 +490,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
     <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
     </td></tr></tbody></table>
@@ -605,6 +611,12 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const bal = invoice.party_id ? balIn : undefined;
   // نفس قواعد الشاشة والورقة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
+  const narrow = paper === "thermal58";
+  // على ٥٨ مم الوحدة في رأس العمود بدل ما تزنق الرقم في خانة ضيقة.
+  const cellMoney = (n: number | string | null | undefined) =>
+    narrow ? pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })) : money(n);
+  // الوحدة تحت اسم العمود في سطر تاني: ٤٨ مم مش بتاخد «الإجمالي (ج.م)» في خانة واحدة.
+  const colUnit = narrow && cur ? `<br><span class="u">${escapeHtml(cur)}</span>` : "";
   // الوحدة أصغر سنة زي باقي البرنامج، عشان «100 ج.م» تدخل خانة السعر في ٢٧٢ بكسل من غير ما تخبط في الكمية.
   // الرقم معزول LTR لوحده، والوحدة برّاه: في سطر عربي الوحدة تيجي على شمال الرقم زي الـA4
   // بالحرف. لو عزلنا الاتنين مع بعض، الوحدة تطلع على يمين الرقم ويتقري «ج.م ٣٠٠».
@@ -630,7 +642,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const itemRows = items
     .map(
       (it, i) =>
-        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${money(it.price)}</td><td class="num money">${money(it.total)}</td></tr>`,
+        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${cellMoney(it.price)}</td><td class="num money">${cellMoney(it.total)}</td></tr>`,
     )
     .join("");
 
@@ -661,7 +673,6 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
   const notes = invoice.notes ? `<div class="notes">${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : "";
 
-  const narrow = paper === "thermal58";
   const ts = textScale();
   const base = Math.round((narrow ? 10 : 12) * ts);
   // Fixed widths in px for the four narrow columns; the item name takes whatever is left and is the
@@ -684,7 +695,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   .rci th,.rci td{box-sizing:border-box}
   .rci th,.rci td{padding:3px 2px;font-size:${base}px}
   .rci th{font-size:${base - 2}px;padding-inline:1px;letter-spacing:-0.2px}
-  .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:2px}
+  .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:${narrow ? 3 : 2}px}
   .rci td.ix{white-space:nowrap;overflow-wrap:normal}
   .rci .u{font-size:${narrow ? base - 5 : base - 3}px;font-weight:400;margin-inline-start:1px;white-space:nowrap}
   .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
@@ -705,9 +716,9 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
       ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
     </div>
     <table>
-      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}</th><th style="width:${w.tot}px">${t("الإجمالي")}</th></tr></thead>
+      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-        <tr class="tot"><td></td><td class="name">${t("الإجمالي")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td></td><td class="num money">${money(itemsTotal)}</td></tr>
+        <tr class="tot"><td></td><td class="name">${t("الإجمالي")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
       </tbody>
     </table>
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
