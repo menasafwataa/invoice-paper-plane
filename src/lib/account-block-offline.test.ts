@@ -13,7 +13,12 @@ describe("the customer account block on an invoice", () => {
   it("is not gated on the server answering for the customer's invoices", () => {
     const ready = PAGE.slice(PAGE.indexOf("const balanceReady"), PAGE.indexOf("const balAsOf"));
     expect(ready).not.toContain("partyInvoicesFromCopy");
-    expect(ready).toContain("!partyInvoicesMissing");
+    // It used to require the party's OWN saved copy (`!partyInvoicesMissing`). Offline that copy
+    // exists only for a party whose statement was opened before, so the block said «غير متاح» about
+    // a customer whose invoices were in the company list the download fills (Mena, 14 December 2026).
+    expect(ready).not.toContain("!partyInvoicesMissing");
+    expect(ready).toContain("(!invoice.party_id || invoicesKnown)");
+    expect(PAGE).toContain("partyRowsKnown(");
   });
 
   it("refuses to read a list with no copy on the device as zero", () => {
