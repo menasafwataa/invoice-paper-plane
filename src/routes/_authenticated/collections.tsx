@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 
 import { usePartyBalanceMap, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
+import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -96,6 +97,20 @@ function CollectionsLoaded() {
   const localAging = serverAging || agingMissingForParty;
   const invoicesRead = useQuery({ ...invoicesQuery(), enabled: localAging });
   const paymentsRead = useQuery({ ...paymentsQuery(), enabled: localAging });
+  /**
+   * الحساب على الجهاز من غير القوايم = صفر لكل طرف، و«مفيش مستحقات — ممتاز!» على شغل عمره شهور.
+   * سند أو فاتورة مش متقريّة مش صفر: الرقم «غير متاح» والزرار بيقول ينزّل إيه.
+   */
+  const invoicesNotLoaded = useNotLoaded("invoices");
+  const paymentsNotLoaded = useNotLoaded("payments");
+  const localListsMissing =
+    localAging &&
+    !moneyListsOnDevice({
+      invoicesLoaded: !invoicesNotLoaded,
+      paymentsLoaded: !paymentsNotLoaded,
+      invoicesData: invoicesRead.data,
+      paymentsData: paymentsRead.data,
+    });
   const pendingInvoices = usePendingInvoices();
   const pendingPayments = usePendingPayments();
   const invoices = useMemo(
@@ -149,7 +164,12 @@ function CollectionsLoaded() {
   // The headline and the tiles come from the rows on screen, by construction: the rep can add the
   // list up himself and reach the same number.
   const totalsByBucket = bucketTotals(owing.map((r) => r.aging));
-  const tiles = BUCKETS.map(([key, label, cls]) => ({ key, label, cls, value: totalsByBucket.find((b) => b.key === key)?.value ?? 0 }));
+  const tiles = BUCKETS.map(([key, label, cls]) => ({
+    key,
+    label,
+    cls,
+    value: localListsMissing ? null : (totalsByBucket.find((b) => b.key === key)?.value ?? 0),
+  }));
   const totalOwed = headlineTotal(owing.map((r) => r.aging));
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
   const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
@@ -216,7 +236,7 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {partiesListMissing ? "—" : <Money value={totalOwed} settings={settings} />}
+          {partiesListMissing || localListsMissing ? t("غير متاح") : <Money value={totalOwed} settings={settings} />}
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         {!partiesListMissing && (localAging || invoicesCopyAt) && (invoicesCopyAt || lastSyncedAt) ? (
@@ -243,7 +263,9 @@ function CollectionsLoaded() {
             className={`min-w-0 overflow-hidden rounded-xl border p-2 text-center shadow-card ${bucket === b.key ? "border-primary bg-primary-soft" : "border-border bg-card"}`}
           >
             <p className="truncate text-[10px] text-muted-foreground">{t(b.label)}</p>
-            <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${moneyTone(b.value, b.cls)}`}><Money value={b.value} settings={settings} /></p>
+            <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${moneyTone(b.value ?? 0, b.cls)}`}>
+              {b.value === null ? t("غير متاح") : <Money value={b.value} settings={settings} />}
+            </p>
           </button>
         ))}
       </div>
@@ -258,9 +280,9 @@ function CollectionsLoaded() {
 
       <div className="mt-3 flex min-w-0 gap-2">
         <div className="min-w-0 flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
-        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0}><Printer className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0}><Sheet className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0 || localListsMissing}><Printer className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0 || localListsMissing}><FileDown className="size-5" /></Button>
+        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0 || localListsMissing}><Sheet className="size-5" /></Button>
       </div>
 
       <div className="mt-3 space-y-2">
@@ -298,7 +320,7 @@ function CollectionsLoaded() {
           </div>
         ))}
         {list.length === 0 &&
-          (notLoaded || agingMissing ? (
+          (notLoaded || agingMissing || localListsMissing ? (
             <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
             <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
