@@ -25,6 +25,23 @@ export function directionOf(p: Pick<Payment, "party_type" | "direction">): Payme
  * and its effect is then exactly the `- amount` this file used for every voucher, so nothing
  * that was on the phone before this change moves by a piastre.
  */
+/**
+ * The direction word for a party total, in place of a minus sign.
+ *
+ * «إجمالي حسابات العملاء: -1,000» makes the shop owner ask why it is negative; the truth is a
+ * direction, not a negative amount. The word says which way - customers with a negative total are
+ * owed by the shop («لهم»), a supplier total above zero is owed to the supplier («علينا») - and a
+ * zero total says nothing at all, just «0 ج.م».
+ */
+export type TotalKind = "customer" | "supplier";
+
+export function totalSideWord(amount: number, kind: TotalKind): string {
+  const v = Number(amount) || 0;
+  if (Math.abs(v) < 0.004) return "";
+  if (kind === "customer") return v < 0 ? "لهم" : "لنا";
+  return v > 0 ? "علينا" : "لنا";
+}
+
 export function voucherEffect(
   partyType: PartyType,
   direction: PaymentDirection | null | undefined,
