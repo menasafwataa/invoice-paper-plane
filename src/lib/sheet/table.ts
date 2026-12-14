@@ -155,7 +155,7 @@ export function autoMapping(headers: string[], kind: SheetKind): Array<string | 
 }
 
 /** صف إجمالي أو عنوان في آخر الجدول — مش عميل ولا صنف. */
-const TOTALS_RE = /^(اجمالي|الاجمالي|المجموع|مجموع|الجمله|النهائي|total|totals|sum|grand total)$/;
+const TOTALS_RE = /^(إجمالي|اجمالي|الإجمالي|الاجمالي|المجموع|مجموع|الجمله|النهائي|total|totals|sum|grand total)$/;
 
 export function looksLikeTotals(name: string): boolean {
   return TOTALS_RE.test(normHeader(name));

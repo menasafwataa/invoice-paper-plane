@@ -146,7 +146,8 @@ export function parseVoiceOrder(
   let payment: VoiceOrder["payment"] = null;
   for (let i = 0; i < tokens.length; i++) {
     const key = nameKey(tokens[i] ?? "");
-    if (key === "اجل" || key === "اجل" || key === "تقسيط" || key === "دين") {
+    // nameKey بتحوّل «آجل» و«اجل» لنفس المفتاح، فالمطابق بيقبل الشكلين: التحويل الصوتي بيوقع الهمزة.
+    if (key === "اجل" || key === "تقسيط" || key === "دين") {
       payment = "credit";
       used[i] = true;
     } else if (key === "نقدي" || key === "كاش" || key === "فوري") {

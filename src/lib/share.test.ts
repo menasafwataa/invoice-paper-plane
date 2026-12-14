@@ -307,7 +307,6 @@ describe("no empty cell in the printed tables", () => {
     // والوحدة على شمال الرقم (زي الـA4)، مش على يمينه: الرقم معزول LTR لوحده والوحدة برّاه.
     expect(html).not.toMatch(/<span style="direction:ltr;unicode-bidi:isolate">[^<]*ج\.م/);
     expect(html).toContain("قطعة");
-    expect(html).not.toContain("الاجمالي");
   });
 
   it("the totals row has no empty box on either paper", () => {

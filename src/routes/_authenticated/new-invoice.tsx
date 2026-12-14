@@ -2724,7 +2724,7 @@ function NewInvoice() {
             <th>{t("الصنف")}</th>
             <th>{t("الكمية")}</th>
             <th>{t("السعر")}</th>
-            <th>{t("الاجمالي")}</th>
+            <th>{t("الإجمالي")}</th>
           </tr>
         </thead>
         <tbody>
@@ -2979,14 +2979,14 @@ function NewInvoice() {
             </p>
           )}
           {/* Each number carries its own word. The strip used to be one bare figure beside
-              «الاجمالي» and a second bare figure beside it, so the piece count read as the money
+              «الإجمالي» and a second bare figure beside it, so the piece count read as the money
               total — and an invoice converted from a customer's order (every price zero) looked
               like a total that disagreed with its own lines. */}
           <table className="items mb-2 w-full" dir="rtl">
             <tbody>
               <tr className="tot">
                 <td className="whitespace-nowrap tabular-nums">
-                  <span className="lbl block">{t("الاجمالي")}</span>
+                  <span className="lbl block">{t("الإجمالي")}</span>
                   <span className="block text-base"><Money value={total} settings={settings} /></span>
                 </td>
                 <td style={{ width: 92 }} className="whitespace-nowrap tabular-nums">
@@ -3433,7 +3433,7 @@ function NewInvoice() {
             <DialogTitle>{t("دفع")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2.5">
-            <Row label={t("اجمالي الفاتورة")}>
+            <Row label={t("إجمالي الفاتورة")}>
               <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2 font-bold text-blue-700">
                 <Money value={total} settings={settings} />
               </div>
@@ -3745,7 +3745,7 @@ function NewInvoice() {
                 className="h-11 rounded-xl"
                 onClick={() => setPayOpen(false)}
               >
-                {t("الغاء")}
+                {t("إلغاء")}
               </Button>
             </div>
           </div>
