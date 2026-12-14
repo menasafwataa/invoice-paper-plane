@@ -805,7 +805,20 @@ export const invoiceReturnsQuery = (invoiceId: string) =>
   });
 
 /** Invoices WITH their lines created since `fromIso` (null = all), paged by invoice. */
-async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]> {
+async function fetchInvoicesWithLines(
+  fromIso: string | null,
+  /**
+   * Called with each page as it arrives, before the next one is asked for.
+   *
+   * The whole walk used to be collected in memory and saved once at the end, so a step that ran past
+   * its deadline threw away every page it had already paid for and the next attempt started from the
+   * first one again. On a 5 KB/s link a year of lines is minutes of transfer, so that step could
+   * never finish and never kept anything. Saving page by page makes the deadline cost one page.
+   */
+  onPage?: (rows: Invoice[]) => Promise<void>,
+  /** Continue strictly BEFORE this timestamp: the rows already on the device are not asked for again. */
+  beforeIso?: string | null,
+): Promise<Invoice[]> {
   // A page of a thousand invoices carries about five thousand lines - over a megabyte of JSON, which
   // is minutes on a weak link and past any deadline. The download page size is the one that fits.
   const pageSize = downloadPageSize();
@@ -816,7 +829,8 @@ async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]
       .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true });
-    if (fromIso) q = q.gte("created_at", fromIso);
+    if (beforeIso) q = q.lt("created_at", beforeIso);
+    else if (fromIso) q = q.gte("created_at", fromIso);
     const { data, error } = await q.range(from, from + pageSize - 1);
     if (error) throw error;
     const rows = (data ?? []) as unknown as Invoice[];
@@ -824,6 +838,8 @@ async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]
     out.push(...rows);
     // Pages come newest first, so stopping here cuts the OLDEST lines, and the date of the last row
     // in hand is what gets written down as the window the phone really holds.
+    // On the disk before the next page is asked for.
+    if (onPage && rows.length) await onPage(rows);
     if (overDownloadCap()) break;
     if (rows.length < pageSize) break;
   }
@@ -952,7 +968,18 @@ export async function warmLinesMirror(
   for (const d of [startDays, 180, 90, 30, 7]) {
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
-      const rows = await fetchInvoicesWithLines(from);
+      // Where to carry on from: the oldest row already on the device, when it is inside this window.
+      // Without this every attempt after a cut started at the newest invoice again, so a walk that
+      // could not finish in one go could never finish at all.
+      const resumeBefore =
+        existing && existing.rows.length && existing.fromIso && Date.parse(existing.fromIso) >= Date.parse(from)
+          ? existing.fromIso
+          : null;
+      const savePage = async (page: Invoice[]) => {
+        const oldestPage = page[page.length - 1]?.created_at ?? from;
+        await saveLinesFromQuery(page, oldestPage, userId, token);
+      };
+      const rows = await fetchInvoicesWithLines(from, savePage, resumeBefore);
       // An empty answer is not a window. Widening the saved copy to a year on nothing would make
       // the reports print a small total for a year the copy does not actually hold, which is the
       // one thing worse than saying the copy is missing.

@@ -45,10 +45,15 @@ export function OfflineReadyCard() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold">
             {busy
-              ? t("بينزّل البيانات للنزول بدون نت — {a} من {b}", {
-                  a: String(warm.done),
-                  b: String(warm.total),
-                })
+              ? warm.usable
+                ? t("بقى صالح للاستخدام أوفلاين — بيكمّل الباقي ({a} من {b})", {
+                    a: String(warm.done),
+                    b: String(warm.total),
+                  })
+                : t("بينزّل البيانات للنزول بدون نت — {a} من {b}", {
+                    a: String(warm.done),
+                    b: String(warm.total),
+                  })
               : never
                 ? t("البيانات لسه مش على الموبايل")
                 : incomplete

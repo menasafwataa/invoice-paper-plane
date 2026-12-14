@@ -183,6 +183,12 @@ export interface WarmState {
    * that the download had quietly lost it (Mena, 14 December 2026).
    */
   failedLabels: string[];
+  /**
+   * The lists a day's work needs are on the phone: settings, items, customers, suppliers, balances.
+   * From here the app can make an invoice and print it with no connection, so the card stops saying
+   * «بينزل» and says what he can do now while the rest arrives (Mena, 14 December 2026).
+   */
+  usable: boolean;
   /** Heavy steps left for a better connection, not failures. */
   deferred: number;
   finishedAt: number;
@@ -201,6 +207,9 @@ const STEP_LIMIT_MS = 180_000;
 /** How many lists download at the same time. */
 const WARM_CONCURRENCY = 4;
 
+/** The steps that make the app usable with no connection. The rest is history and extras. */
+const CORE_KEYS: ReadonlySet<string> = new Set(["settings", "products", "customers", "suppliers", "party_balances"]);
+
 const IDLE: WarmState = {
   running: false,
   done: 0,
@@ -208,6 +217,7 @@ const IDLE: WarmState = {
   label: "",
   failed: 0,
   failedLabels: [],
+  usable: false,
   deferred: 0,
   finishedAt: 0,
 };
@@ -468,7 +478,9 @@ export async function startWarmUp(
       failedLabels.push(step.label);
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
-    setState({ ...state, done: state.done + 1 });
+    // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
+    const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
+    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow });
   };
   try {
     // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is

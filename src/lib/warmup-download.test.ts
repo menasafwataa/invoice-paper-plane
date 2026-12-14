@@ -157,3 +157,24 @@ describe("التنزيل بالتوازي والتقدّم", () => {
     expect(card).toContain("ما نزلش: {list}");
   });
 });
+
+describe("الشاشة بتقول بقى صالح للاستخدام", () => {
+  it("بعد القوايم الأساسية، الحالة تبقى صالحة والتقدّم يكمّل", async () => {
+    const qc = new QueryClient();
+    const steps = [
+      step("settings", async () => undefined),
+      step("products", async () => undefined),
+      step("customers", async () => undefined),
+      step("suppliers", async () => undefined),
+      step("visits", async () => undefined),
+    ];
+    await startWarmUp(qc, "u1", { steps });
+    expect(warmStateSnapshot().usable).toBe(true);
+    expect(warmStateSnapshot().done).toBe(5);
+  });
+
+  it("الكارت بيقول «بقى صالح للاستخدام أوفلاين» بدل «بينزّل» لوحده", () => {
+    const card = readFileSync(resolve(process.cwd(), "src/components/app/OfflineReadyCard.tsx"), "utf8");
+    expect(card).toContain("بقى صالح للاستخدام أوفلاين — بيكمّل الباقي");
+  });
+});
