@@ -1,5 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
+import { custodySideWord, custodyTone } from "@/lib/accounting";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -247,7 +248,10 @@ function Custody() {
         {[...balances.entries()].map(([id, bal]) => (
           <div key={id} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
             <p className="font-bold">{nameOf(id)}</p>
-            <p className={`text-lg font-bold ${bal >= 0 ? "text-primary" : "text-destructive"}`}><Money value={bal} settings={settings} /></p>
+            <p className={`text-lg font-bold ${custodyTone(bal)}`}>
+              {custodySideWord(bal) ? `${custodySideWord(bal)} ` : ""}
+              <Money value={Math.abs(bal)} settings={settings} />
+            </p>
           </div>
         ))}
         {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
