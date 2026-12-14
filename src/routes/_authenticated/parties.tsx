@@ -33,7 +33,7 @@ import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
-import { formatMoney, parseNumber, round2, currencyOf } from "@/lib/format";
+import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
@@ -464,7 +464,7 @@ function PartiesPage() {
       </label>
       {!notLoaded && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("معروض {a} من {b}", { a: formatMoney(list.length), b: formatMoney(parties.length) })}
+          {t("معروض {a} من {b}", { a: String(list.length), b: String(parties.length) })}
         </p>
       )}
       <div className="mt-2 space-y-2">
@@ -506,7 +506,7 @@ function PartiesPage() {
                       : t("المستحق على العميل")}
                   : {balancesMissing ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
                   {!isSupplier && Number(p.credit_limit) > 0
-                    ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}`
+                    ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
                     : ""}
                 </p>
               </Link>
@@ -519,16 +519,14 @@ function PartiesPage() {
                   p.phone
                     ? openWhatsapp(
                         isSupplier
-                          ? t("المستحق لكم عند {store}: {v} {currency}.", {
+                          ? t("المستحق لكم عند {store}: {v}.", {
                               store: settings.store_name || t("مبيعاتي"),
-                              v: formatMoney(Math.abs(bal)),
-                              currency: currencyOf(settings),
+                              v: moneyWithCurrency(Math.abs(bal), settings),
                             })
-                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v} {currency}.", {
+                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v}.", {
                               name: p.name,
                               store: settings.store_name || t("مبيعاتي"),
-                              v: formatMoney(Math.abs(bal)),
-                              currency: currencyOf(settings),
+                              v: moneyWithCurrency(Math.abs(bal), settings),
                             }),
                         p.phone,
                         settings.whatsapp_country_code,
@@ -627,9 +625,9 @@ function PartiesPage() {
                       </p>
                       <p className="text-muted-foreground">
                         {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
-                          a: formatMoney(d.device),
-                          b: formatMoney(d.server),
-                          c: formatMoney(d.difference),
+                          a: moneyWithCurrency(d.device, settings),
+                          b: moneyWithCurrency(d.server, settings),
+                          c: moneyWithCurrency(d.difference, settings),
                         })}
                       </p>
                     </li>
