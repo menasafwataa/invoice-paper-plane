@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ShieldAlert, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { t } from "@/lib/i18n";
-import { dismissAsk, noteFirstOpen, readDismissed, shouldAskForContact } from "@/lib/keep-account";
+import { dismissAsk, dismissForever, isDismissedForever, noteFirstOpen, readDismissed, shouldAskForContact } from "@/lib/keep-account";
 
 /**
  * تنبيه حفظ الحساب: بعد أسبوع من أول استخدام، ولو لسه مفيش بريد ولا رقم مربوط، بيقول للمستخدم إن
@@ -16,6 +16,10 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
     let alive = true;
     void (async () => {
       const firstOpenAt = noteFirstOpen(userId);
+      if (isDismissedForever(userId)) {
+        if (alive) setShow(false);
+        return;
+      }
       let hasContact = false;
       try {
         const { data } = await supabase.auth.getUser();
@@ -32,6 +36,7 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
           dismissedAt: readDismissed(userId),
           hasContact,
           hasDocuments,
+          neverAsk: false,
         }),
       );
     })();
@@ -58,17 +63,29 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
           {t("اربط الحساب")}
         </Link>
       </div>
-      <button
-        type="button"
-        aria-label={t("بعدين")}
-        className="shrink-0 rounded p-1 text-muted-foreground"
-        onClick={() => {
-          dismissAsk(userId);
-          setShow(false);
-        }}
-      >
-        <X className="size-4" />
-      </button>
+      <div className="flex shrink-0 flex-col items-center gap-1">
+        <button
+          type="button"
+          aria-label={t("بعدين")}
+          className="rounded p-1 text-muted-foreground"
+          onClick={() => {
+            dismissAsk(userId);
+            setShow(false);
+          }}
+        >
+          <X className="size-4" />
+        </button>
+        <button
+          type="button"
+          className="whitespace-nowrap text-[10px] font-bold text-muted-foreground underline"
+          onClick={() => {
+            dismissForever(userId);
+            setShow(false);
+          }}
+        >
+          {t("ما تشوفهاش تاني")}
+        </button>
+      </div>
     </div>
   );
 }

@@ -141,10 +141,11 @@ function ProductMovement() {
             <div key={`l${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{logKind(row.log.kind)}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {formatDateTime(row.log.created_at)} • {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)}
+                <p className="text-xs text-muted-foreground">
+                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)}
                   {row.log.note ? ` • ${row.log.note}` : ""}
                 </p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(row.log.created_at)}</p>
               </div>
               <div className="text-end">
                 <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
@@ -172,7 +173,8 @@ function ProductMovement() {
             <Link key={i} to="/invoice/$id" params={{ id: row.move.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[row.move.type]} {row.move.number ? `— ${invoiceNo(row.move.number)}` : ""}</p>
-                <p className="truncate text-xs text-muted-foreground">{row.move.party || "—"} • {formatDateTime(row.move.date)}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.move.party || "—"}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(row.move.date)}</p>
               </div>
               <div className="text-end">
                 {row.move.inQty > 0 && <p className="font-bold text-success"><SignedQty value={Number(row.move.inQty)} /></p>}

@@ -27,13 +27,35 @@ export function shouldAskForContact(args: {
    * مش بعد أسبوع — لأن ده الشغل اللي بيضيع لو الجلسة ضاعت.
    */
   hasDocuments?: boolean;
+  /** المستخدم قال «ما تشوفهاش تاني»: مفيش سؤال تاني. */
+  neverAsk?: boolean;
 }): boolean {
   if (args.hasContact) return false;
   if (args.firstOpenAt === null) return false;
+  if (args.neverAsk) return false;
   // Said from the first open: a device-only account is one lost browser away from an empty app, and
   // that is true before the first invoice as much as after it.
   if (args.dismissedAt !== null && args.now - args.dismissedAt < ASK_AGAIN_DAYS * DAY) return false;
   return true;
+}
+
+/** «ما تشوفهاش تاني»: قرار نهائي، مش تأجيل — مفيش سؤال تاني بعدها. */
+const foreverKey = (userId: string) => `account-ask-never:${userId}`;
+
+export function dismissForever(userId: string): void {
+  try {
+    localStorage.setItem(foreverKey(userId), "1");
+  } catch {
+    /* جهاز مش قادر يتذكر القرار هيسأل تاني — وده الفشل الآمن */
+  }
+}
+
+export function isDismissedForever(userId: string): boolean {
+  try {
+    return localStorage.getItem(foreverKey(userId)) === "1";
+  } catch {
+    return false;
+  }
 }
 
 const firstKey = (userId: string) => `account-first-open:${userId}`;
