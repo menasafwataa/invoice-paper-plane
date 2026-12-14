@@ -177,6 +177,12 @@ export interface WarmState {
   /** Arabic key of the step running now. */
   label: string;
   failed: number;
+  /**
+   * The steps that did not land, by name. A count alone let the app say «الباقي هيكمل» without ever
+   * saying which list was missing, so the man saw «قائمة العملاء لسه مش على الموبايل» with no idea
+   * that the download had quietly lost it (Mena, 14 December 2026).
+   */
+  failedLabels: string[];
   /** Heavy steps left for a better connection, not failures. */
   deferred: number;
   finishedAt: number;
@@ -188,6 +194,7 @@ const IDLE: WarmState = {
   total: WARM_STEPS.length,
   label: "",
   failed: 0,
+  failedLabels: [],
   deferred: 0,
   finishedAt: 0,
 };
@@ -382,6 +389,7 @@ export async function startWarmUp(
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   setState({ ...IDLE, running: true });
   let failed = 0;
+  const failedLabels: string[] = [];
   let deferred = 0;
   const steps = opts.steps ?? WARM_STEPS;
   const slow = isSlowLink() && !opts.force;
@@ -427,10 +435,12 @@ export async function startWarmUp(
       );
       if (missed) {
         failed += 1;
+        failedLabels.push(step.label);
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
     } catch {
       failed += 1;
+      failedLabels.push(step.label);
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     setState({ ...state, done: i + 1 });
@@ -452,7 +462,10 @@ export async function startWarmUp(
     resumeAt = 0;
   }
   setLeftUndone(userId, failed > 0 || deferred > 0);
-  setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
+  setState({ ...state, running: false, label: "", failed, failedLabels, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  else if (failedLabels.length)
+    // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
+    toast(t("ما نزلش: {list} — جرّب تاني لما الشبكة تبقى أحسن.", { list: failedLabels.join("، ") }));
   else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
 }

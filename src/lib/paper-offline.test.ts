@@ -68,7 +68,37 @@ describe("شاشة الفاتورة بتقرا القايمة الكبيرة م�
 
   it("ما بقتش تشترط نسخة العميل الخاصة عشان تحسب", () => {
     expect(SCREEN).toContain("const invoicesKnown = partyRowsKnown(");
-    expect(SCREEN).toContain("(!invoice.party_id || invoicesKnown)");
+    expect(SCREEN).toContain("const balanceReady = !balanceGap;");
     expect(SCREEN).not.toContain("    !partyInvoicesMissing &&\n    (!invoice.party_id || partyInvoicesRead.data !== undefined)");
+  });
+});
+
+describe("سبب «الرصيد مش ظاهر»", () => {
+  it("فاتورة بيع محتاجة قايمة العملاء بس — مش قايمة الموردين", async () => {
+    const { balanceGapFor } = await import("./paper-account");
+    // Customers on the device, suppliers missing: a sale still has everything it needs.
+    expect(balanceGapFor({ partyId: "p1", sideListReady: true, paymentsReady: true, invoicesKnown: true })).toBeNull();
+  });
+
+  it("لو القايمة اللي الفاتورة محتاجاها مش على الجهاز، السبب بيقولها بالاسم", async () => {
+    const { balanceGapFor } = await import("./paper-account");
+    expect(balanceGapFor({ partyId: "p1", sideListReady: false, paymentsReady: true, invoicesKnown: true })).toBe("parties");
+    expect(balanceGapFor({ partyId: "p1", sideListReady: true, paymentsReady: false, invoicesKnown: true })).toBe("payments");
+    expect(balanceGapFor({ partyId: "p1", sideListReady: true, paymentsReady: true, invoicesKnown: false })).toBe("invoices");
+  });
+
+  it("فاتورة بدون عميل مالهاش حساب أصلًا", async () => {
+    const { balanceGapFor } = await import("./paper-account");
+    expect(balanceGapFor({ partyId: null, sideListReady: false, paymentsReady: false, invoicesKnown: false })).toBeNull();
+  });
+
+  it("الشاشة بقت تقول السبب وتدّي زرار تنزيل، مش جملة واحدة مبهمة", () => {
+    expect(SCREEN).toContain("const sideList = purchaseSide ? \"suppliers\" : \"customers\";");
+    expect(SCREEN).toContain("const balanceGap = balanceGapFor({");
+    expect(SCREEN).toContain("const balanceReady = !balanceGap;");
+    expect(SCREEN).toContain("الرصيد مش ظاهر لأن قايمة {list} لسه مش على الموبايل.");
+    expect(SCREEN).toContain("{balanceGap && <DownloadNowButton />}");
+    // The old rule asked for both lists on every invoice.
+    expect(SCREEN).not.toContain("customersRead.data !== undefined &&\n    suppliersRead.data !== undefined &&");
   });
 });
