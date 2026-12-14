@@ -182,7 +182,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       continue;
     }
     if (name.length > 200) {
-      const why = "الاسم أطول من ٢٠٠ حرف";
+      const why = "الاسم أطول من 200 حرف";
       planned.push({ rowNumber: row.rowNumber, action: "error", reason: why, values: null, changes: [], name: name.slice(0, 40) });
       problems.push(`صف ${row.rowNumber}: ${why}`);
       error++;

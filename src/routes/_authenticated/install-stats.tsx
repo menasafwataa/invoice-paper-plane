@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated/install-stats")({
   head: () => ({
     meta: [
       { title: "الأجهزة — المندوب" },
-      { name: "description", content: "عدد الأجهزة اللي فتحت البرنامج، والنشطة آخر ٧ أيام." },
+      { name: "description", content: "عدد الأجهزة اللي فتحت البرنامج، والنشطة آخر 7 أيام." },
       { property: "og:title", content: "الأجهزة — المندوب" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -70,7 +70,7 @@ function InstallStatsPage() {
               </p>
             </Card>
             <Card className="text-center">
-              <p className="text-xs text-muted-foreground">{t("نشطة آخر ٧ أيام")}</p>
+              <p className="text-xs text-muted-foreground">{t("نشطة آخر 7 أيام")}</p>
               <p className="mt-1 text-3xl font-bold tabular-nums" dir="ltr">
                 {stats.active7}
               </p>

@@ -46,7 +46,7 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
   multiCompany: { title: "تعدد الشركات والفروع", sub: "أكتر من شركة أو فرع على نفس الحساب" },
   noAds: { title: "إزالة الإعلانات", sub: "البرنامج يشتغل من غير إعلانات" },
   cheques: { title: "إدارة الشيكات", sub: "تسجيل شيكات العملاء ومتابعة المتأخر والتحصيل" },
-  voice: { title: "الأمر الصوتي", sub: "تقول «فاتورة لأحمد ٣ شاي» والبرنامج يجهزها" },
+  voice: { title: "الأمر الصوتي", sub: "تقول «فاتورة لأحمد 3 شاي» والبرنامج يجهزها" },
 };
 
 const STORE_KEY = "license";

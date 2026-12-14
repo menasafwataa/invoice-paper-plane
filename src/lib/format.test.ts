@@ -127,3 +127,21 @@ describe("formatters", () => {
     }
   });
 });
+
+/**
+ * Arabic-Indic digits typed on an Arabic keyboard are the same number: the shop types ١٥٠٠ and
+ * means 1500. This is the one thing the digit cleanup could break, so it is pinned here.
+ */
+describe("Arabic-Indic digits in an amount", () => {
+  it("reads ١٥٠٠ as 1500", () => {
+    expect(parseNumber("١٥٠٠")).toBe(1500);
+  });
+
+  it("reads a plain ١٢ as 12", () => {
+    expect(parseNumber("١٢")).toBe(12);
+  });
+
+  it("reads ١٢٫٥ with an Arabic decimal separator as 12.5", () => {
+    expect(parseNumber("١٢٫٥")).toBe(12.5);
+  });
+});

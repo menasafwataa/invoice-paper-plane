@@ -432,7 +432,7 @@ function PurchasePriceResults({ query }: { query: string }) {
   if (rows.length === 0)
     return (
       <p className="py-4 text-center text-sm text-muted-foreground">
-        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر ٩٠ يوم)") : t("لا توجد فواتير شراء بهذا الاسم")}
+        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر 90 يوم)") : t("لا توجد فواتير شراء بهذا الاسم")}
       </p>
     );
   return (
