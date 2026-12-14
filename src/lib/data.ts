@@ -4,6 +4,7 @@ import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { storedUserId } from "./auth-session";
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
+import { cairoDay } from "./cairo-time";
 import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
@@ -1110,6 +1111,18 @@ export function chequeDay(dueDate: string): string {
 }
 
 /**
+ * The day a collected cheque turns into money: the day it was collected, not the day written on it.
+ *
+ * A cheque dated 20/12 that clears on 14/12 brings the cash in on the 14th, so the customer's
+ * balance has to drop that day. The payment used to carry the cheque's due date, which left the
+ * balance wrong until the due date came round. Noon UTC keeps the Cairo day stable on any phone,
+ * the same as chequeDay.
+ */
+export function collectedOn(now: Date = new Date()): string {
+  return chequeDay(cairoDay(now));
+}
+
+/**
  * Cleared at the bank: the money is real now, so it becomes a payment on the customer's account.
  *
  * The id is made on the device when the collection is queued, so a retry after a lost answer lands
@@ -1117,7 +1130,7 @@ export function chequeDay(dueDate: string): string {
  * money is already there - not a failure.
  */
 export async function collectCheque(c: Cheque, paymentId?: string) {
-  const day = chequeDay(c.due_date);
+  const day = collectedOn();
   const { data, error } = await fromAny("payments")
     .insert({
       ...(paymentId ? { id: paymentId } : {}),
@@ -1154,12 +1167,13 @@ export async function editCheque(c: Cheque, patch: ChequeDraft) {
         amount: patch.amount,
         reference: patch.cheque_number,
         notes: patch.notes,
-        created_at: chequeDay(patch.due_date),
       })
       .eq("id", c.payment_id);
     if (error) throw error;
   }
-  await updateCheque(c.id, { ...patch, ...(c.payment_id ? { collected_at: chequeDay(patch.due_date) } : {}) });
+  // The collection day stays the day it was collected: editing the due date or the amount of a
+  // cheque that already cleared must not move the money to another day in the statement.
+  await updateCheque(c.id, { ...patch });
 }
 
 /** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
