@@ -70,6 +70,14 @@ export interface WarmStep {
    * something other than a list (the 90-day invoice lines), which reports for itself.
    */
   covers?: OfflineKey[];
+  /**
+   * A step that saves page by page as it goes, so a deadline in the middle costs one page and the
+   * next run carries on from there. Such a step gets NO whole-step deadline: on a 5 KB/s link a year
+   * of invoice lines is minutes of transfer, and killing it at three minutes meant it could never
+   * finish - every run failed the step and kept a little more. The per-page deadline is what bounds
+   * it now (DOWNLOAD_WAIT_MS in offline-cache).
+   */
+  resumable?: boolean;
 }
 
 export const WARM_STEPS: WarmStep[] = [
@@ -144,7 +152,7 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
   // Lines last: a year of them is the heaviest thing the phone keeps, and everything above works
   // without them.
-  { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, ensure: async (_qc, userId) => {
+  { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
     const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS);
     if (!saved) throw new Error("lines mirror not saved");
   }, covers: [] },
@@ -465,12 +473,15 @@ export async function startWarmUp(
       }
     }
     try {
-      await Promise.race([
-        step.ensure(qc, userId),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), STEP_LIMIT_MS),
-        ),
-      ]);
+      // A resumable step is bounded page by page instead: see the `resumable` note above.
+      await (step.resumable
+        ? step.ensure(qc, userId)
+        : Promise.race([
+            step.ensure(qc, userId),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), STEP_LIMIT_MS),
+            ),
+          ]));
       // A step that answered from the device copy, or with a substituted empty list, did not put
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.

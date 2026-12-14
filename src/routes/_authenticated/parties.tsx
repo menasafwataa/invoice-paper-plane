@@ -63,6 +63,8 @@ import {
 
 import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
+import { storedUserId } from "@/lib/auth-session";
 import { partyHasFoldedData } from "@/lib/party-form";
 
 export const Route = createFileRoute("/_authenticated/parties")({
@@ -128,6 +130,11 @@ function PartiesPage() {
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
   const balMap = usePartyBalanceMap();
   const [showDisagreements, setShowDisagreements] = useState(false);
+  // While the first download is still filling the phone, a difference from the server is expected
+  // and means nothing: the warning waits (Mena, 14 December 2026).
+  const warmState = useWarmState();
+  const downloadStillRunning =
+    warmState.running || leftUndone(storedUserId() ?? "") || needsAnyDownload(storedUserId() ?? "");
   // The names this screen already has, so the disagreement list reads as names and not ids. Both
   // sides: a customer shows up in the list while the suppliers tab is open, and that is where the
   // id was printed instead of the name.
@@ -576,7 +583,10 @@ function PartiesPage() {
 
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
-          {balMap.disagreements.length > 0 && (
+          {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم
+              مختلف» before the lists have landed turns a download in progress into a scare about the
+              numbers, so the warning waits for the walk to finish (Mena, 14 December 2026). */}
+          {balMap.disagreements.length > 0 && !downloadStillRunning && (
             <button
               type="button"
               className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
