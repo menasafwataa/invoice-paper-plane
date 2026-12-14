@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { t } from "@/lib/i18n";
+import { DEFAULT_EXPENSE_CATEGORY, expenseCategories } from "@/lib/expense-categories";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -61,13 +62,18 @@ function ExpensesPage() {
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState(0);
-  const [category, setCategory] = useState("عام");
+  const [category, setCategory] = useState(DEFAULT_EXPENSE_CATEGORY);
+  // «قسم جديد» opens a text box; otherwise the category is picked from what the shop already uses.
+  const [newCategory, setNewCategory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
   const [receipt, setReceipt] = useState<File | null>(null);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [search, setSearch] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  // The categories the shop already uses, most used first: the form offers them instead of asking
+  // a child to spell one from memory.
+  const categories = useMemo(() => expenseCategories(expenses), [expenses]);
   const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
   const s = search.trim().toLowerCase();
   const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
@@ -234,7 +240,47 @@ function ExpensesPage() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="exp-cat">{t("التصنيف")}</Label>
-          <Input id="exp-cat" placeholder={t("عام، مواصلات، بضاعة...")} value={category} onChange={(e) => setCategory(e.target.value)} />
+          {newCategory ? (
+            <div className="flex gap-2">
+              <Input
+                id="exp-cat"
+                autoFocus
+                placeholder={t("اسم القسم الجديد")}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setNewCategory(false);
+                  setCategory(DEFAULT_EXPENSE_CATEGORY);
+                }}
+              >
+                {t("إلغاء")}
+              </Button>
+            </div>
+          ) : (
+            <select
+              id="exp-cat"
+              aria-label={t("التصنيف")}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={category}
+              onChange={(e) => {
+                if (e.target.value === "__new") {
+                  setNewCategory(true);
+                  setCategory("");
+                  return;
+                }
+                setCategory(e.target.value);
+              }}
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+              <option value="__new">{t("+ قسم جديد")}</option>
+            </select>
+          )}
         </div>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />
         <Button type="button" variant="outline" className="w-full" onClick={() => fileRef.current?.click()}>

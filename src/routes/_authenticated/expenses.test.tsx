@@ -92,7 +92,8 @@ describe("an expense saved with no connection", () => {
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.change(desc, { target: { value: "كهربا" } });
     fireEvent.change(screen.getByPlaceholderText("0"), { target: { value: "250" } });
-    fireEvent.change(screen.getByPlaceholderText("عام، مواصلات، بضاعة..."), { target: { value: "عام" } });
+    // The category is picked from the shop's own list now («عام» is always in it).
+    fireEvent.change(screen.getByLabelText("التصنيف"), { target: { value: "عام" } });
     fireEvent.click(screen.getByRole("button", { name: /إضافة مصروف/ }));
 
     await waitFor(() => expect(queued).toHaveLength(1));
