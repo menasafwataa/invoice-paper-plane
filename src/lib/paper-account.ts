@@ -44,6 +44,18 @@ export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | 
 }
 
 /**
+ * The movement rows a statement may print, or none when the party's receipts were not read.
+ *
+ * A running balance per row is worked out from invoices **and** vouchers: print the rows with the
+ * vouchers missing and every «الرصيد» column on the sheet is a number that is too high. When they are
+ * missing the sheet carries «الرصيد غير متاح» and the screen offers the download, instead of a
+ * statement the customer can add up and find wrong (14 December 2026).
+ */
+export function statementRowsForPrint<T>(rows: T[], paymentsKnown: boolean): T[] {
+  return paymentsKnown ? rows : [];
+}
+
+/**
  * The receipts and vouchers the paper may use for this party, or `null` when the phone cannot say.
  *
  * The per-party read is the only one that survives a statement never opened before, and offline it
