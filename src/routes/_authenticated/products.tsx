@@ -588,14 +588,21 @@ function ProductsPage() {
               </div>
             ))}
           </div>
-          <Button type="button" variant="ghost" size="sm" className="mt-1 w-full justify-start text-xs" onClick={() => setMore((v) => !v)}>
-            {more ? t("تفاصيل أقل") : t("تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)")}
-          </Button>
+          <button
+            type="button"
+            className="mt-1 w-full text-start text-xs font-bold text-primary underline underline-offset-4"
+            onClick={() => setMore((v) => !v)}
+          >
+            {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)")}
+          </button>
           {more && (
           <div className="grid grid-cols-2 gap-2.5">
             {FIELDS.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "code" || key === "unit2_name" ? "col-span-2 space-y-1" : "space-y-1"}>
-                <Label className="text-xs">{t(label)}</Label>
+                <Label className="text-xs">
+                  {t(label)}
+                  {key === "code" && <span className="ms-1 font-normal text-muted-foreground">({t("تلقائي — تقدر تغيّره")})</span>}
+                </Label>
                 {key === "code" ? (
                   <div className="flex gap-2">
                     <Input className="flex-1" inputMode="text" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
@@ -630,7 +637,9 @@ function ProductsPage() {
             </div>
           </div>
           )}
-          <DialogFooter className="gap-2 sm:justify-start">
+          {/* The save button rides at the bottom of the dialog: a folded form opens, and the button
+              is on screen without scrolling - and it is never hidden behind the bottom bar. */}
+          <DialogFooter className="sticky bottom-0 -mx-4 -mb-4 gap-2 border-t border-border bg-card px-4 py-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
