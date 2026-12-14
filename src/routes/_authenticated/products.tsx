@@ -8,6 +8,7 @@ import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, te
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/product-form";
+import { isPrimaryField } from "@/lib/product-fields";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
@@ -114,6 +115,9 @@ function ProductsPage() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
+  // «تفاصيل أكتر»: the item form asks for three things first. The rest is folded, never dropped -
+  // and a field the form requires is never inside the fold.
+  const [more, setMore] = useState(false);
   const [scanning, setScanning] = useState(false);
   // The scanner opened from the item form fills the barcode field; the one on the list searches.
   const [formScanning, setFormScanning] = useState(false);
@@ -127,9 +131,10 @@ function ProductsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
 
-  const openNew = (code = "") => { setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products), category_id: cat && cat !== "__none" ? cat : "" }); setOpen(true); };
+  const openNew = (code = "") => { setMore(false); setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products), category_id: cat && cat !== "__none" ? cat : "" }); setOpen(true); };
   const openEdit = (p: Product) => {
     setEditing(p);
+    setMore(Boolean(p.code || p.cost_price || p.min_qty || p.unit2_name || p.category_id || (p.unit && p.unit !== "قطعة")));
     setForm({ category_id: p.category_id ?? "", name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
     setOpen(true);
   };
@@ -556,7 +561,7 @@ function ProductsPage() {
         <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
-            {FIELDS.map(([key, label, numeric]) => (
+            {FIELDS.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">{t(label)}</Label>
                 {key === "code" ? (
@@ -583,6 +588,29 @@ function ProductsPage() {
               </div>
             ))}
           </div>
+          <Button type="button" variant="ghost" size="sm" className="mt-1 w-full justify-start text-xs" onClick={() => setMore((v) => !v)}>
+            {more ? t("تفاصيل أقل") : t("تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)")}
+          </Button>
+          {more && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {FIELDS.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
+              <div key={key} className={key === "code" || key === "unit2_name" ? "col-span-2 space-y-1" : "space-y-1"}>
+                <Label className="text-xs">{t(label)}</Label>
+                {key === "code" ? (
+                  <div className="flex gap-2">
+                    <Input className="flex-1" inputMode="text" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                    <Button type="button" variant="outline" size="icon" aria-label={t("مسح الباركود بالكاميرا")} onClick={() => setFormScanning(true)}>
+                      <ScanLine className="size-5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                )}
+              </div>
+            ))}
+          </div>
+          )}
+          {more && (
           <div className="mt-2.5 space-y-1">
             <Label className="text-xs">{t("القسم")}</Label>
             <div className="flex gap-2">
@@ -601,6 +629,7 @@ function ProductsPage() {
               </Button>
             </div>
           </div>
+          )}
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
