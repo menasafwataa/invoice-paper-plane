@@ -512,4 +512,6 @@ export interface StockLog {
   reference: string | null;
   created_by?: string | null;
   created_at: string;
+  /** وقت ما الحركة اتنفذت على القاعدة فعلاً (بيختلف عن created_at للحركات الأوفلاين). */
+  applied_at?: string | null;
 }

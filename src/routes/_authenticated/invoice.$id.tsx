@@ -1,10 +1,9 @@
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { Money } from "@/components/app/Money";
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
@@ -19,7 +18,8 @@ import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
-import { formatDate, formatMoney, invoiceNo, moneyWithCurrency } from "@/lib/format";
+import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -494,26 +494,34 @@ function InvoiceDetail() {
                 )}
                 {it.product_name}
               </p>
-              <p className="text-xs text-muted-foreground">{formatMoney(it.qty)} {it.unit} × {formatMoney(it.price)}{Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}</p>
-              {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? ` (${t("وفّر")} ${formatMoney(it.promo_discount ?? 0)})` : ""}</p>}
+              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {it.unit} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}</p>
+              {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? (
+              <>
+                {" ("}
+                {t("وفّر")} <Money value={it.promo_discount ?? 0} settings={settings} />
+                {")"}
+              </>
+            ) : (
+              ""
+            )}</p>}
             </div>
-            <span className="font-bold">{formatMoney(it.total)}</span>
+            <span className="font-bold"><Money value={it.total} settings={settings} /></span>
           </div>
         ))}
       </div>
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
-        <Line label={t("الإجمالي الفرعي")} value={formatMoney(invoice.subtotal)} />
-        <Line label={t("الخصم")} value={formatMoney(invoice.discount)} />
-        {items.some((it) => Number(it.promo_discount) > 0) && <Line label={t("منها عروض الكميات (داخل أسعار البنود)")} value={formatMoney(items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0))} />}
+        <Line label={t("الإجمالي الفرعي")} value={<Money value={invoice.subtotal} settings={settings} />} />
+        <Line label={t("الخصم")} value={<Money value={invoice.discount} settings={settings} />} />
+        {items.some((it) => Number(it.promo_discount) > 0) && <Line label={t("منها عروض الكميات (داخل أسعار البنود)")} value={<Money value={items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0)} settings={settings} />} />}
         {invoiceExtras(invoice).map((e, i) => (
-          <Line key={i} label={e.name} value={formatMoney(e.amount)} />
+          <Line key={i} label={e.name} value={<Money value={e.amount} settings={settings} />} />
         ))}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الصافي")}</span>
           <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
-        {!refund && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
+        {!refund && <Line label={t("المدفوع")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass="text-success" />}
         {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
             القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
         {refund && (
@@ -527,7 +535,7 @@ function InvoiceDetail() {
                   ? "إشعار دائن على الحساب"
                   : "مرتجع قديم — قبل خيار الكاش/الإشعار",
             )}
-            value={formatMoney(refund.amount)}
+            value={<Money value={refund.amount} settings={settings} />}
             valueClass={refund.cash ? "text-destructive" : "text-muted-foreground"}
           />
         )}
@@ -539,7 +547,7 @@ function InvoiceDetail() {
             invoice.paid_parts.map((part, i) => (
               <p key={i} className="text-xs text-muted-foreground">
                 {t(paidPartLabel(part.method))}
-                {part.reference ? ` • ${part.reference}` : ""}: {formatMoney(part.amount)}
+                {part.reference ? ` • ${part.reference}` : ""}: <Money value={part.amount} settings={settings} />
               </p>
             ))
           ) : (
@@ -551,14 +559,14 @@ function InvoiceDetail() {
       {bal ? (
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
-        <Line label={t("الرصيد السابق:")} value={formatMoney(bal.previous)} />
-        <Line label={t("قيمة الفاتورة:")} value={formatMoney(invoice.total)} />
-        <Line label={t("المدفوع:")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />
-        <Line label={t("الباقي من الفاتورة:")} value={formatMoney(bal.remaining)} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
+        <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
+        <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
+        <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass="text-success" />
+        <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
         {Number(bal.overpaid) > 0 && (
           // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر
           // في «الرصيد الحالي» تحت. السطر ده بيقولها بالاسم بدل رقم أحمر بالسالب.
-          <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={formatMoney(Number(bal.overpaid))} valueClass="text-success" />
+          <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={<Money value={Number(bal.overpaid)} settings={settings} />} valueClass="text-success" />
         )}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
@@ -697,7 +705,7 @@ function InvoiceDetail() {
   );
 }
 
-function Line({ label, value, valueClass = "" }: { label: string; value: string; valueClass?: string }) {
+function Line({ label, value, valueClass = "" }: { label: string; value: ReactNode; valueClass?: string }) {
   return (
     <div className="flex justify-between">
       <span className="text-muted-foreground">{label}</span>

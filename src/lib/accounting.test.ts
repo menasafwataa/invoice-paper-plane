@@ -839,6 +839,26 @@ describe("movementChain", () => {
     expect(befores).toEqual([null, 100, 95]);
   });
 
+  it("orders and dates by applied_at: a count typed 08:39 and applied 10:05 goes above the 10:00 invoice", () => {
+    const log = [
+      { created_at: "2026-12-14T08:39:00Z", applied_at: "2026-12-14T10:05:00Z", qty_before: 100, qty_after: 95 },
+      { created_at: "2026-12-14T10:30:00Z", applied_at: "2026-12-14T10:30:00Z", qty_before: 95, qty_after: 90 },
+    ];
+    const moves = [{ date: "2026-12-14T10:00:00Z", inQty: 0, outQty: 10 }];
+    const { rows, opening, closing } = movementChain(90, log, moves);
+    expect(opening).toBe(110);
+    expect(closing).toBe(90);
+    // الفاتورة ١٠:٠٠ → الجرد (اتطبق ١٠:٠٥) → التعديل ١٠:٣٠: الترتيب تصاعدي بالوقت المعروض.
+    const dates = rows.map((r) => r.date);
+    expect(dates).toEqual([
+      "2026-12-14T10:00:00Z",
+      "2026-12-14T10:05:00Z",
+      "2026-12-14T10:30:00Z",
+    ]);
+    expect([...dates].sort()).toEqual(dates);
+    expect(rows.map((r) => r.after)).toEqual([100, 95, 90]);
+  });
+
   it("keeps the chain whole when the log explains the item exactly", () => {
     const log = [{ created_at: "2026-12-14T07:00:00Z", qty_before: 20, qty_after: 25 }];
     const moves = [
