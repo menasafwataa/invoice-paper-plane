@@ -44,6 +44,27 @@ export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | 
 }
 
 /**
+ * The receipts and vouchers the paper may use for this party, or `null` when the phone cannot say.
+ *
+ * The per-party read is the only one that survives a statement never opened before, and offline it
+ * answers with an empty list. An empty list is not "he never paid": it is "we could not read him".
+ * That `?? []` is exactly what printed 18,934.76 as «الحساب السابق» for محمود فؤاد while the
+ * database said 1,000.02, because the paper summed invoices and dropped 57 vouchers (14 December 2026).
+ *
+ * So: his own rows when they answered with something, else the company-wide list the download fills
+ * when it is on the device, else `null` — and the paper says «الرصيد غير متاح» instead of a number.
+ */
+export function paperPaymentsFor(
+  ownRows: Payment[] | null | undefined,
+  companyRows: Payment[] | null | undefined,
+  companyOnDevice: boolean,
+): Payment[] | null {
+  if (ownRows && ownRows.length > 0) return ownRows;
+  if (!companyOnDevice) return null;
+  return companyRows ?? null;
+}
+
+/**
  * Do we know this party's rows, or are we guessing?
  *
  * Three ways to know: the party's own saved copy answered, the company-wide list the download fills

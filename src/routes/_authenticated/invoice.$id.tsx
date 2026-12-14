@@ -14,7 +14,7 @@ import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
-import { balanceGapFor, paperAccountFor, partyRowsKnown } from "@/lib/paper-account";
+import { balanceGapFor, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
 import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -437,6 +437,12 @@ function InvoiceDetail() {
     // lists (every customer, every voucher) were required too, and a missing one of those put
     // «الرصيد غير متاح» on the paper while the rows the number is built from were right there.
     const ready = !balanceGap;
+    // Two ways of knowing his receipts: the company-wide list the download fills, or his own saved
+    // copy. Anything else means the vouchers were not read, and a number without them is wrong.
+    const companyPaymentsOnDevice = !isNotLoaded("payments");
+    // `?? []` here printed 18,934.76 as «الحساب السابق» on a customer who had paid 17,934.74: an
+    // empty list is not "he has no vouchers", it is "we could not read them".
+    const partyPayments = paperPaymentsFor(partyPaymentsRead.data, payments, companyPaymentsOnDevice);
     if (ready && (invoice.party_id || invoice.party_name?.trim())) {
       let inv = invoice;
       let invs = partyInvoices;
@@ -456,7 +462,9 @@ function InvoiceDetail() {
           partyType: side,
           openingBalance: Number(p?.opening_balance) || 0,
           invoices: invs,
-          payments: partyPaymentsRead.data ?? [],
+          // His own receipts when they answered, else the company-wide list on the device, else
+          // «الرصيد غير متاح». Never the invoices alone.
+          payments: partyPayments,
         });
         if (b) {
           const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);

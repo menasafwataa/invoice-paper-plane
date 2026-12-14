@@ -71,7 +71,8 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
-import { paperAccountFor } from "@/lib/paper-account";
+import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
+import type { Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
 import { isNotLoaded } from "@/lib/offline-cache";
@@ -1659,19 +1660,23 @@ function NewInvoice() {
       qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
       qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
     ]);
+    // His own saved receipts, or the company-wide list the download fills: an empty list is not
+    // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
+    // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).
+    const companyPays = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null;
+    const paysKnown = paperPaymentsFor(pays, companyPays, !isNotLoaded("payments"));
     const nothingAboutHim =
       !party ||
       !invs ||
-      !pays ||
-      (invs.length === 0 && isNotLoaded("invoices")) ||
-      (pays.length === 0 && isNotLoaded("payments"));
+      !paysKnown ||
+      (invs.length === 0 && isNotLoaded("invoices"));
     if (!nothingAboutHim) {
       const bal = paperAccountFor({
         invoice: inv,
         partyType: side,
         openingBalance: Number(party.opening_balance) || 0,
         invoices: invs,
-        payments: pays,
+        payments: paysKnown,
       });
       if (bal) {
         const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
