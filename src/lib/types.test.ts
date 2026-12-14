@@ -47,7 +47,7 @@ describe("invoiceTypeLabel", () => {
     expect(invoiceTypeLabel(purchase(400))).toBe("فاتورة شراء مدفوع منه");
   });
   it("leaves a sale as it was", () => {
-    expect(invoiceTypeLabel({ invoice_type: "cash_sale", total: 50, paid_amount: 50 } as Invoice)).toBe("فاتورة نقدي");
+    expect(invoiceTypeLabel({ invoice_type: "cash_sale", total: 50, paid_amount: 50 } as Invoice)).toBe("فاتورة نقدية");
   });
 });
 

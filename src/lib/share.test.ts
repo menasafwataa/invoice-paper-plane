@@ -223,7 +223,7 @@ describe("thermal invoice layout", () => {
       expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(2);
     }
     const text = invoiceText(credit, settings);
-    const at = ["الحساب السابق", "اجمالي الفاتورة", "المدفوع", "الحساب الحالي"].map((l) => text.indexOf(l));
+    const at = ["الحساب السابق", "إجمالي الفاتورة", "المدفوع", "الحساب الحالي"].map((l) => text.indexOf(l));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
@@ -253,7 +253,9 @@ describe("A4 sheet follows the old program", () => {
     const bal = { previous: 2791, effect: 2650, remaining: 2650, current: 5441 };
     const inv = { ...invoice, total: 2650, subtotal: 2650, discount: 0, paid_amount: 0, invoice_type: "sale" } as unknown as Invoice;
     const html = invoiceHtml(inv, inv.invoice_items ?? [], settings, bal, "a4");
-    const at = ["الحساب السابق (عليكم)", "اجمالي الفاتورة", "الاجمالي", "المدفوع", "الحساب الحالي (عليكم)"].map((l) => html.indexOf(l));
+    // The account block, not the whole sheet: «إجمالي الفاتورة» also appears in the items table.
+    const acc = html.slice(html.indexOf('class="acc"'));
+    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الحساب الحالي (عليكم)"].map((l) => acc.indexOf(l));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(html).toContain("5,441");

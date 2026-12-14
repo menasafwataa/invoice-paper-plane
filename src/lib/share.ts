@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { formatDate, formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
+import { currencyOf, formatDate, formatDateTime, formatMoney, invoiceNo, latinDigits } from "./format";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -286,7 +286,7 @@ export function accountLines(
   const out: AccountLine[] = [];
   const hasParty = !!invoice.party_id;
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
-  out.push({ label: t("اجمالي الفاتورة"), value: money(invoice.total) });
+  out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount)), strong: true });
@@ -430,15 +430,20 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // The account block shows for every invoice with a customer/supplier, cash ones too.
   const bal = invoice.party_id ? balIn : undefined;
   // Latin digits on the A4 print, whatever the app language.
-  const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // الورق بيمشي بنفس قواعد الشاشة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
+  const cur = currencyOf(settings);
+  const money = (n: number | string | null | undefined) =>
+    `${(Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`;
+  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = (d: Date) => cairoStamp(d);
+  // نفس صيغة التاريخ اللي على الشاشة: 14/12/2026 04:55 ص
+  const stamp = (d: Date) => formatDateTime(d.toISOString());
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyText(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -451,7 +456,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // فسطر «الاجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
   const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
   const day = new Date(invoice.created_at);
-  const iso = cairoDay(invoice.created_at);
+  const iso = formatDate(invoice.created_at);
   // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
   // after this invoice when the party has one, and the unpaid part of the invoice when it does not.
   const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
@@ -461,9 +466,10 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
-      const out = [row(l.label, l.value, !!l.strong)];
+      // Zero on the paper is neutral too: nothing is owed, so nothing is highlighted.
+      const out = [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
       // The old program's sheet adds previous account and invoice up, right under the invoice total.
-      if (bal && l.label === t("اجمالي الفاتورة")) out.push(row(t("الاجمالي"), money(previous + invoiceEffect)));
+      if (bal && l.label === t("إجمالي الفاتورة")) out.push(row(t("الإجمالي"), money(previous + invoiceEffect)));
       return out;
     }),
   ].join("");
@@ -478,7 +484,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
     <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
     </td></tr></tbody></table>
@@ -639,7 +645,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
       const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value)];
       // The same footer the A4 sheet carries: previous account and invoice added up, right under the
       // invoice total, so the narrow paper says the five lines he is used to, not four.
-      if (bal && l.label === t("اجمالي الفاتورة")) out.push(kv(t("الاجمالي"), money(sideAmount(previous + invoiceEffect))));
+      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الاجمالي"), money(sideAmount(previous + invoiceEffect))));
       return out;
     }),
   ].join("");
