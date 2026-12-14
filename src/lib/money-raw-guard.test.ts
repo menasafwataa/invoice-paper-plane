@@ -23,7 +23,7 @@ const BASELINE: Record<string, number> = {
   "src/routes/_authenticated/index.tsx": 0,
   "src/routes/_authenticated/inventory.tsx": 0,
   "src/routes/_authenticated/invoice.$id.tsx": 0,
-  "src/routes/_authenticated/invoices.tsx": 1,
+  "src/routes/_authenticated/invoices.tsx": 0,
   "src/routes/_authenticated/item-search.tsx": 0,
   "src/routes/_authenticated/new-order.tsx": 0,
   "src/routes/_authenticated/orders.tsx": 0,
