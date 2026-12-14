@@ -188,6 +188,16 @@ export interface WarmState {
   finishedAt: number;
 }
 
+/**
+ * How long one step may hold the whole walk.
+ *
+ * A step that never answers is worse than one that fails: the walk sits on it for ever, every later
+ * list is never tried, and the card says «بينزل» with a percentage that never moves. One endpoint
+ * that accepts the connection and says nothing was enough to freeze the download on a real phone
+ * (Mena, 14 December 2026). Past this limit the step counts as failed, by name, and the walk goes on.
+ */
+const STEP_LIMIT_MS = 180_000;
+
 const IDLE: WarmState = {
   running: false,
   done: 0,
@@ -425,7 +435,12 @@ export async function startWarmUp(
       }
     }
     try {
-      await step.ensure(qc, userId);
+      await Promise.race([
+        step.ensure(qc, userId),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), STEP_LIMIT_MS),
+        ),
+      ]);
       // A step that answered from the device copy, or with a substituted empty list, did not put
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.
