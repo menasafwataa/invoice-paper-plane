@@ -10,7 +10,7 @@ import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { formatMoney, invoiceNo, round2, formatQty } from "@/lib/format";
+import { formatMoney, invoiceNo, round2, formatQty, formatDate } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -354,7 +354,7 @@ function Orders() {
                   ) : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • <Money value={(o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)} settings={settings} />
+                  {o.delivery_date ? `${t("التسليم")} ${formatDate(o.delivery_date)}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • <Money value={(o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)} settings={settings} />
                 </p>
               </div>
               {!done && !canceled && owesStock(o) ? (

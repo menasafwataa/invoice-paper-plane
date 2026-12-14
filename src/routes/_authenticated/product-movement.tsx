@@ -77,7 +77,7 @@ function ProductMovement() {
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
-      (adjustment ? `\n${t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
+      (adjustment ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
       `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(selected.qty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
@@ -89,7 +89,7 @@ function ProductMovement() {
           [t("الرصيد الحالي"), `${formatQty(selected.qty)} ${selected.unit}`],
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
-          .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
+          .concat(adjustment ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
         currencyOf(settings),
         logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
@@ -101,8 +101,8 @@ function ProductMovement() {
         <PeriodPicker value={period} onChange={setPeriod} />
         <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
           {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
-          <Mini label={t("داخل")} value={formatQty(totalIn)} cls="text-success" />
-          <Mini label={t("خارج")} value={formatQty(totalOut)} cls="text-destructive" />
+          <Mini label={t("داخل")} value={`${formatQty(totalIn)} ${selected.unit}`} cls="text-success" />
+          <Mini label={t("خارج")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive" />
           <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
         <div className="mt-2 flex gap-2">
@@ -128,14 +128,12 @@ function ProductMovement() {
           {adjustment !== 0 && (
             <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold">{t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}</p>
+                <p className="text-sm font-bold">{t("رصيد افتتاحي")}</p>
                 <p className="text-xs text-muted-foreground">
-                  {log.length === 0
-                    ? t("قبل ما يتسجل السجل: كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")
-                    : t("كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")}
+                  {t("كمية موجودة في الصنف قبل أي فاتورة أو تحويل")}
                 </p>
               </div>
-              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)}</p>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
             </div>
           )}
           {moves.map((m, i) => m.kind === "transfer" ? (

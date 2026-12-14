@@ -46,4 +46,17 @@ describe("dates", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("are never spelled by hand either: no 20-12-2026 or 20/12/2026 typed into a screen", () => {
+    // The orders card printed «التسليم 20-12-2026» with dashes: the date came out of a template
+    // string, not out of toLocaleDateString, so the first guard never saw it.
+    const offenders: string[] = [];
+    for (const file of [...walk("src/routes"), ...walk("src/components")]) {
+      readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+        if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
+        if (/\d{2}[-/]\d{2}[-/]\d{4}/.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim().slice(0, 70)}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
 });
