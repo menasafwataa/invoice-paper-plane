@@ -71,6 +71,14 @@ export function formatMoney(n: number | string | null | undefined): string {
   return latinDigits(moneyFormat().format(Number(n) || 0));
 }
 
+/**
+ * A quantity, not money: 15 كرتونة, 3 قطع. Same digits as money, but it never takes a currency -
+ * a number that counts boxes is not pounds. Screens say which one they mean by which they call.
+ */
+export function formatQty(n: number | string | null | undefined): string {
+  return formatMoney(n);
+}
+
 export function formatDate(iso: string): string {
   return latinDigits(dayFormat().format(new Date(iso)));
 }

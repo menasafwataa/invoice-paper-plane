@@ -16,7 +16,7 @@ export function Money({
   after,
 }: {
   value: number | string | null | undefined;
-  settings?: { currency?: string | null } | null;
+  settings?: { currency?: string | null } | null | undefined;
   className?: string;
   /** Words that follow the money («لنا» / «علينا»), kept outside the no-break pair. */
   after?: ReactNode;

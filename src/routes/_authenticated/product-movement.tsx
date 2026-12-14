@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { formatDateTime, formatMoney, invoiceNo, currencyOf } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -71,24 +72,24 @@ function ProductMovement() {
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
     // unexplained five.
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
-    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatMoney(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
-    const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatMoney(m.inQty > 0 ? m.inQty : m.outQty)}`);
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
+    const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatQty(m.inQty > 0 ? m.inQty : m.outQty)}`);
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
-      (adjustment ? `\n${t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}: ${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}` : "") +
-      `\n------------------------\n${t("داخل")}: ${formatMoney(totalIn)}  ${t("خارج")}: ${formatMoney(totalOut)}\n${t("الرصيد الحالي")}: ${formatMoney(selected.qty)} ${selected.unit}`;
+      (adjustment ? `\n${t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
+      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(selected.qty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
         settings.store_name || t("مبيعاتي"),
         `${t("حركة الصنف")} — ${selected.name} — ${periodLabelOf(period)}`,
         ([
-          [t("داخل"), `${formatMoney(totalIn)} ${selected.unit}`],
-          [t("خارج"), `${formatMoney(totalOut)} ${selected.unit}`],
-          [t("الرصيد الحالي"), `${formatMoney(selected.qty)} ${selected.unit}`],
+          [t("داخل"), `${formatQty(totalIn)} ${selected.unit}`],
+          [t("خارج"), `${formatQty(totalOut)} ${selected.unit}`],
+          [t("الرصيد الحالي"), `${formatQty(selected.qty)} ${selected.unit}`],
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
-          .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}`] as [string, string]] : []),
+          .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
         currencyOf(settings),
         logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
@@ -99,10 +100,10 @@ function ProductMovement() {
         <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
         <PeriodPicker value={period} onChange={setPeriod} />
         <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
-          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatMoney(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
-          <Mini label={t("داخل")} value={formatMoney(totalIn)} cls="text-success" />
-          <Mini label={t("خارج")} value={formatMoney(totalOut)} cls="text-destructive" />
-          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatMoney(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
+          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
+          <Mini label={t("داخل")} value={formatQty(totalIn)} cls="text-success" />
+          <Mini label={t("خارج")} value={formatQty(totalOut)} cls="text-destructive" />
+          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
         <div className="mt-2 flex gap-2">
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(moveDoc())}><Printer className="size-4" /> {t("طباعة")}</Button>
@@ -114,13 +115,13 @@ function ProductMovement() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{logKind(r.kind)}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {formatDateTime(r.created_at)} • {formatMoney(r.qty_before)} ← {formatMoney(r.qty_after)}
+                  {formatDateTime(r.created_at)} • {formatQty(r.qty_before)} ← {formatQty(r.qty_after)}
                   {r.note ? ` • ${r.note}` : ""}
                 </p>
               </div>
               <p className={`font-bold ${Number(r.delta) > 0 ? "text-success" : "text-destructive"}`}>
                 {Number(r.delta) > 0 ? "+" : ""}
-                {formatMoney(Number(r.delta))}
+                {formatQty(Number(r.delta))}
               </p>
             </div>
           ))}
@@ -134,7 +135,7 @@ function ProductMovement() {
                     : t("كمية في الصنف ما وراها فاتورة أو تحويل مسجل بتاريخ")}
                 </p>
               </div>
-              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatMoney(adjustment)}</p>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)}</p>
             </div>
           )}
           {moves.map((m, i) => m.kind === "transfer" ? (
@@ -143,7 +144,7 @@ function ProductMovement() {
                 <p className="truncate text-sm font-bold">{t("تحويل بين المخازن")}</p>
                 <p className="truncate text-xs text-muted-foreground">{m.transferNote} • {formatDateTime(m.date)}</p>
               </div>
-              <p className="font-bold text-muted-foreground">{formatMoney(m.transferQty ?? 0)}</p>
+              <p className="font-bold text-muted-foreground">{formatQty(m.transferQty ?? 0)}</p>
             </div>
           ) : (
             <Link key={i} to="/invoice/$id" params={{ id: m.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -152,9 +153,9 @@ function ProductMovement() {
                 <p className="truncate text-xs text-muted-foreground">{m.party || "—"} • {formatDateTime(m.date)}</p>
               </div>
               <div className="text-end">
-                {m.inQty > 0 && <p className="font-bold text-success">+{formatMoney(m.inQty)}</p>}
-                {m.outQty > 0 && <p className="font-bold text-destructive">-{formatMoney(m.outQty)}</p>}
-                <p className="text-xs text-muted-foreground">{formatMoney(m.total)}</p>
+                {m.inQty > 0 && <p className="font-bold text-success">+{formatQty(m.inQty)}</p>}
+                {m.outQty > 0 && <p className="font-bold text-destructive">-{formatQty(m.outQty)}</p>}
+                <p className="text-xs text-muted-foreground"><Money value={m.total} settings={settings} /></p>
               </div>
             </Link>
           ))}
@@ -180,7 +181,7 @@ function ProductMovement() {
           <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
-              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatMoney(p.qty)} {p.unit}</p>
+              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatQty(p.qty)} {p.unit}</p>
             </div>
             <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
