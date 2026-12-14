@@ -8,8 +8,8 @@ import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
-import { round2, formatDateTime, currencyOf } from "@/lib/format";
-import { formatMoney } from "@/lib/format";
+import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
+import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadCsv } from "@/lib/csv";
 import { printDoc } from "@/lib/print-doc";
@@ -195,7 +195,7 @@ function CollectionsLoaded() {
     const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed} {currency}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
       name: p.name,
       store: settings.store_name || t("مبيعاتي"),
-      owed: formatMoney(aging.owed),
+      owed: moneyWithCurrency(aging.owed, settings),
       currency: currencyOf(settings),
     });
     openWhatsapp(text, p.phone, settings.whatsapp_country_code);
@@ -228,8 +228,8 @@ function CollectionsLoaded() {
         ) : null}
         <p className="mt-1 break-words text-[11px] opacity-75">
           {isCustomer
-            ? t("منها أرصدة دائنة للعملاء {credit} — صافي حساب العملاء {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })
-            : t("منها مدفوع مقدماً للموردين {credit} — صافي حساب الموردين {net}", { credit: formatMoney(creditTotal), net: formatMoney(netTotal) })}
+            ? t("منها أرصدة دائنة للعملاء {credit} — صافي حساب العملاء {net}", { credit: moneyWithCurrency(creditTotal, settings), net: moneyWithCurrency(netTotal, settings) })
+            : t("منها مدفوع مقدماً للموردين {credit} — صافي حساب الموردين {net}", { credit: moneyWithCurrency(creditTotal, settings), net: moneyWithCurrency(netTotal, settings) })}
         </p>
       </div>
 
@@ -243,7 +243,7 @@ function CollectionsLoaded() {
             className={`min-w-0 overflow-hidden rounded-xl border p-2 text-center shadow-card ${bucket === b.key ? "border-primary bg-primary-soft" : "border-border bg-card"}`}
           >
             <p className="truncate text-[10px] text-muted-foreground">{t(b.label)}</p>
-            <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${b.cls}`}>{formatMoney(b.value)}</p>
+            <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${moneyTone(b.value, b.cls)}`}><Money value={b.value} settings={settings} /></p>
           </button>
         ))}
       </div>
@@ -271,7 +271,7 @@ function CollectionsLoaded() {
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
                   {t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })}
-                  {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: formatMoney(aging.credit) }) : ""}
+                  {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) }) : ""}
                 </p>
               </Link>
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} search={{ pay: true }}>
@@ -284,13 +284,13 @@ function CollectionsLoaded() {
                   <MessageCircle className="size-5" />
                 </Button>
               )}
-              <span className="shrink-0 truncate text-base font-bold tabular-nums text-destructive">{formatMoney(aging.owed)}</span>
+              <span className={`shrink-0 truncate text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
             <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
               {BUCKETS.map(([key, label, cls]) => (
                 <span key={key} className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-1 py-1 text-center">
                   <span className="block text-[9px] text-muted-foreground">{t(label)}</span>
-                  <span className={`block truncate text-[11px] font-bold tabular-nums ${cls}`}>{formatMoney(aging[key])}</span>
+                  <span className={`block truncate text-[11px] font-bold tabular-nums ${moneyTone(aging[key], cls)}`}><Money value={aging[key]} settings={settings} /></span>
                 </span>
               ))}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />

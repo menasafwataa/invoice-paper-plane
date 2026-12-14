@@ -17,7 +17,7 @@ import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { formatDateTime, formatMoney, round2, currencyOf } from "@/lib/format";
+import { formatDateTime, moneyWithCurrency, round2, currencyOf } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -153,7 +153,7 @@ function PaymentsPage() {
       // is money out, and it belongs on that side of the screen.
       if (side !== "all" && directionOf(p) !== side) return false;
       if (!s) return true;
-      return [p.party_name, p.method, p.reference, p.notes, String(p.amount), formatMoney(Number(p.amount)), formatDateTime(p.created_at)]
+      return [p.party_name, p.method, p.reference, p.notes, String(p.amount), moneyWithCurrency(Number(p.amount), settings), formatDateTime(p.created_at)]
         .join(" ")
         .toLowerCase()
         .includes(s);
@@ -251,8 +251,8 @@ function PaymentsPage() {
   const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
   const listPages = () => {
     const per = 40;
-    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${formatMoney(Number(view.amount))}`] as [string, string]);
-    const totals: Array<[string, string]> = [[t("قبض من العملاء"), formatMoney(inTotal)], [t("صرف للموردين"), formatMoney(outTotal)]];
+    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${moneyWithCurrency(Number(view.amount), settings)}`] as [string, string]);
+    const totals: Array<[string, string]> = [[t("قبض من العملاء"), moneyWithCurrency(inTotal, settings)], [t("صرف للموردين"), moneyWithCurrency(outTotal, settings)]];
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
       const part = rows.slice(i * per, (i + 1) * per);
@@ -261,8 +261,8 @@ function PaymentsPage() {
   };
   const listText = () =>
     `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
-    paperVouchers.map(({ view }) => `${listLine(view)}: ${formatMoney(Number(view.amount))}`).join("\n") +
-    `\n------------------------\n${t("قبض من العملاء")}: ${formatMoney(inTotal)}\n${t("صرف للموردين")}: ${formatMoney(outTotal)}`;
+    paperVouchers.map(({ view }) => `${listLine(view)}: ${moneyWithCurrency(Number(view.amount), settings)}`).join("\n") +
+    `\n------------------------\n${t("قبض من العملاء")}: ${moneyWithCurrency(inTotal, settings)}\n${t("صرف للموردين")}: ${moneyWithCurrency(outTotal, settings)}`;
 
   const row = (p: Payment, parts: Payment[] = [p]) => {
     const split = parts.length > 1;
@@ -392,7 +392,7 @@ function PaymentsPage() {
           <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : <Money value={outTotal} settings={settings} />}</p>
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: formatMoney(list.length) })}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: String(list.length) })}</p>
       <div className="mt-2 flex gap-2">
         <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => void printDocPages(listPages())}><Printer className="size-4" /> {t("طباعة")}</Button>
         <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => openWhatsapp(listText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
@@ -410,7 +410,7 @@ function PaymentsPage() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف السند")}
-        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: formatMoney(Number(toDelete.amount)) }) : ""}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: moneyWithCurrency(Number(toDelete.amount), settings) }) : ""}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && removePayment(toDelete)}
       />
