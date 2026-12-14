@@ -40,7 +40,7 @@ const BASELINE: Record<string, number> = {
   "src/routes/_authenticated/statement.$kind.$id.tsx": 0,
   "src/routes/_authenticated/uncosted.tsx": 0,
   "src/routes/_authenticated/warehouses.tsx": 0,
-  "src/routes/order.$token.tsx": 2,
+  "src/routes/order.$token.tsx": 0,
 };
 
 function walk(dir: string, out: string[] = []): string[] {
