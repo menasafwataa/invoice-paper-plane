@@ -30,7 +30,9 @@ import {
   warehousesQuery,
   warmLinesMirror,
   priceListPricesQuery,
+  LINES_WINDOW_DAYS,
 } from "./data";
+import { probeDownloadStats } from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
 import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
 import { t } from "./i18n";
@@ -78,11 +80,6 @@ export const WARM_STEPS: WarmStep[] = [
     ensure: (qc) => qc.ensureQueryData(partiesQuery("suppliers")),
   },
   {
-    key: "party_balances",
-    label: "الأرصدة",
-    ensure: (qc) => qc.ensureQueryData(partyBalancesQuery()),
-  },
-  {
     key: "invoices_page",
     label: "آخر الفواتير",
     ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
@@ -114,8 +111,6 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "notifications", label: "التنبيهات", ensure: (qc) => qc.ensureQueryData(notificationsQuery()) },
   // The reports screen reads the aging table with useSuspenseQuery: with no copy it threw, the route
   // boundary showed an empty page, and the phone said nothing at all - no figure, no note.
-  { key: "doc_counts", label: "عدد المستندات", ensure: (qc) => qc.ensureQueryData(docCountsQuery()) },
-  { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
   // An empty activity log and a log that was never downloaded looked the same: «لا يوجد نشاط مسجل
   // بعد». The list is small, so it is downloaded with the rest.
   { key: "activity", label: "سجل النشاط", ensure: (qc) => qc.ensureQueryData(activityQuery()) },
@@ -126,11 +121,27 @@ export const WARM_STEPS: WarmStep[] = [
   // A year of invoices with their items, so an invoice and every report inside the year open
   // offline without having been opened online first. Not forced: a copy that is fresh and already
   // reaches the whole year is not downloaded again, which matters at about 20 MB a time.
+  // The invoice rows without their lines come BEFORE the lines, and before the server's balance
+  // tables: every balance, report and list on the device is counted from these rows, and the rows
+  // are a fifth of the bytes of the lines. With them the numbers are right over the whole history
+  // while the lines are still arriving (Mena, 14 December 2026).
+  { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+  // Server-side aggregates last: the device counts balances and aging from the invoice rows now, so
+  // these are a cross-check, not the source. They used to run before the invoices and delayed the
+  // numbers he actually reads.
+  {
+    key: "party_balances",
+    label: "الأرصدة",
+    ensure: (qc) => qc.ensureQueryData(partyBalancesQuery()),
+  },
+  { key: "doc_counts", label: "عدد المستندات", ensure: (qc) => qc.ensureQueryData(docCountsQuery()) },
+  { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
+  // Lines last: a year of them is the heaviest thing the phone keeps, and everything above works
+  // without them.
   { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, ensure: async (_qc, userId) => {
-    const saved = await warmLinesMirror(userId);
+    const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS);
     if (!saved) throw new Error("lines mirror not saved");
   }, covers: [] },
-  { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
 ];
 
 /**
@@ -377,6 +388,9 @@ export async function startWarmUp(
   // Every read in this walk may take its time: the deadline a screen uses is far too short for a
   // page on a slow link, and losing it is what left the phone without a customer list.
   setDownloadMode(true);
+  // What the link actually carries, once per run: the sizes in the plan for a slow connection are
+  // estimates until a phone reports its own. Sizes and headers only, and it never blocks the walk.
+  if (!opts.steps) void probeDownloadStats();
   const startAt = opts.from ?? Math.max(resumeAt, opts.steps ? 0 : firstMissingStep());
   try {
   for (let i = startAt; i < steps.length; i += 1) {

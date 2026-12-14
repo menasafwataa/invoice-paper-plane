@@ -152,13 +152,29 @@ async function fetchAllRows<T>(
   return out;
 }
 
+/**
+ * The columns the phone keeps for the invoices it will read with no signal.
+ *
+ * `select *` sent the plumbing as well: who created the row, which company, the device session.
+ * On a 6 KB/s link that is ٣٤ ميجا of JSON for Mena's account instead of ~٢٠, and it is the same
+ * row copied four times over. Everything a screen or a print reads stays here (notes, the payment
+ * split, the phone on the paper, extra charges, whether stock was applied); only the columns no
+ * device code ever reads are gone.
+ */
+export const INVOICE_DOWNLOAD_COLS =
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id";
+export const ITEM_DOWNLOAD_COLS =
+  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_factor,unit_cost,promo_id,promo_name,promo_kind,promo_discount,created_at";
+export const PRODUCT_DOWNLOAD_COLS =
+  "id,name,code,category_id,unit,unit2_name,unit2_factor,unit2_price,sale_price,cost_price,qty,min_qty,stopped_at,created_at";
+
 export const productsQuery = () =>
   queryOptions({
     queryKey: ["products"],
     queryFn: () =>
       withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>("products", "*", "name", true, signal),
+        (signal) => fetchAllRows<Product>("products", PRODUCT_DOWNLOAD_COLS, "name", true, signal),
         [] as Product[],
       ),
   });
@@ -275,7 +291,8 @@ export const invoicesQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "invoices",
-        (signal) => fetchAllRows<Invoice>("invoices", "*", "created_at", false, signal, true),
+        (signal) =>
+          fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true),
         [] as Invoice[],
         // Every party balance is built from this list. It gets no deadline at all and it insists on
         // the server's own row count, because a list that stops short is a balance that is wrong.
@@ -657,7 +674,7 @@ export const returnInvoicesQuery = (sourceId: string) =>
     queryFn: async (): Promise<Invoice[]> => {
       // ref_invoice_id is newer than the generated types (see fromAny).
       const { data, error } = await fromAny("invoices")
-        .select("*, invoice_items(*)")
+        .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
         .eq("ref_invoice_id", sourceId)
         .order("created_at", { ascending: false })
         .limit(500);
@@ -762,12 +779,14 @@ export const invoiceReturnsQuery = (invoiceId: string) =>
 
 /** Invoices WITH their lines created since `fromIso` (null = all), paged by invoice. */
 async function fetchInvoicesWithLines(fromIso: string | null): Promise<Invoice[]> {
-  const pageSize = 1000;
+  // A page of a thousand invoices carries about five thousand lines - over a megabyte of JSON, which
+  // is minutes on a weak link and past any deadline. The download page size is the one that fits.
+  const pageSize = downloadPageSize();
   const out: Invoice[] = [];
   for (let from = 0; ; from += pageSize) {
     let q = supabase
       .from("invoices")
-      .select("*, invoice_items(*)")
+      .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true });
     if (fromIso) q = q.gte("created_at", fromIso);
@@ -857,6 +876,13 @@ export function linesCoverPeriod(mirrorFromIso: string | null, fromIso: string |
  */
 export const LINES_MIRROR_DAYS = 730;
 /**
+ * What the first download keeps of the lines: a year. Two years is about ٤٠ ميجا on Mena's account,
+ * which no phone finishes on the connection he has; a year is ~٩ ميجا and the older lines are asked
+ * for one invoice at a time when he opens one. `FULL_HISTORY_DAYS` is still there for the button
+ * that asks for the rest on purpose.
+ */
+export const LINES_WINDOW_DAYS = 365;
+/**
  * What "كل الفواتير" means when he asks for the rest of his history in one tap. Long enough to hold
  * any account the app has (the oldest invoice on the largest one is well inside ten years), and it
  * is only asked for on demand, never on the first run.
@@ -888,7 +914,7 @@ export async function warmLinesMirror(
   if (!force && fresh && wideEnough) return true;
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
-  for (const d of [days, 90, 30, 7]) {
+  for (const d of [days, 180, 90, 30, 7]) {
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
       const rows = await fetchInvoicesWithLines(from);
