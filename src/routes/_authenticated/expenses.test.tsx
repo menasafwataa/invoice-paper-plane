@@ -102,7 +102,8 @@ describe("an expense saved with no connection", () => {
     await waitFor(() => {
       // One row, and the total above it is that row's own amount - not twice it.
       expect(screen.getAllByText("كهربا")).toHaveLength(1);
-      expect(document.querySelector(".font-display")?.textContent).toBe("250");
+      // The total carries its unit now: «250 ج.م», never a bare number and never «undefined».
+      expect(document.querySelector(".font-display")?.textContent).toBe("250 ج.م");
     });
   });
 });

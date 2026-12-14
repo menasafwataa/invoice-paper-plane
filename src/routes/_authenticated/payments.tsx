@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -296,7 +297,7 @@ function PaymentsPage() {
                     {part.method ? t(part.method) : t("بدون طريقة")}
                     {part.reference ? ` • ${part.reference}` : ""}
                   </span>
-                  <span className="shrink-0 tabular-nums">{formatMoney(Number(part.amount) || 0)}</span>
+                  <span className="shrink-0 tabular-nums"><Money value={Number(part.amount) || 0} settings={settings} /></span>
                 </div>
               ))}
             </div>
@@ -315,7 +316,7 @@ function PaymentsPage() {
           ) : null}
         </div>
         <span className={`font-bold ${split ? "self-start text-end" : ""} ${p.party_type === "customer" ? "text-success" : "text-info"}`}>
-          {formatMoney(Number(p.amount))}
+          <Money value={Number(p.amount)} settings={settings} />
           {split ? <span className="block text-[10px] font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
         </span>
       </>
@@ -384,11 +385,11 @@ function PaymentsPage() {
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("قبض من العملاء")}</p>
-          <p className="mt-1 text-base font-bold text-success">{paymentsMissing ? "—" : formatMoney(inTotal)}</p>
+          <p className="mt-1 text-base font-bold text-success">{paymentsMissing ? "—" : <Money value={inTotal} settings={settings} />}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("صرف للموردين")}</p>
-          <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : formatMoney(outTotal)}</p>
+          <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : <Money value={outTotal} settings={settings} />}</p>
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: formatMoney(list.length) })}</p>

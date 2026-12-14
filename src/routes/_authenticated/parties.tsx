@@ -1,4 +1,5 @@
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { Money } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -503,7 +504,7 @@ function PartiesPage() {
                     : bal < -0.004
                       ? t("رصيد للعميل (له)")
                       : t("المستحق على العميل")}
-                  : {balancesMissing ? "—" : formatMoney(bal < -0.004 ? Math.abs(bal) : bal)}
+                  : {balancesMissing ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${formatMoney(Number(p.credit_limit))}`
                     : ""}
@@ -590,17 +591,17 @@ function PartiesPage() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="font-bold">{formatMoney(totals.customers)}</span>
+            <span className="font-bold"><Money value={totals.customers} settings={settings} /></span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="font-bold">{formatMoney(totals.suppliers)}</span>
+            <span className="font-bold"><Money value={totals.suppliers} settings={settings} /></span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
             <span className="font-semibold">
               {totals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}
             </span>
-            <span className="font-bold">{formatMoney(Math.abs(totals.net))}</span>
+            <span className="font-bold"><Money value={Math.abs(totals.net)} settings={settings} /></span>
           </div>
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
