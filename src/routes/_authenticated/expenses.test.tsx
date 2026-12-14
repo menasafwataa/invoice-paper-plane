@@ -92,7 +92,7 @@ describe("an expense saved with no connection", () => {
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.change(desc, { target: { value: "كهربا" } });
     // The amount box opens empty: a ready zero reads as an amount already entered.
-    fireEvent.change(screen.getByPlaceholderText("مثلاً 150"), { target: { value: "250" } });
+    fireEvent.change(screen.getByPlaceholderText("مثلاً قيمة المصروف"), { target: { value: "250" } });
     // The category is picked from the shop's own list now («عام» is always in it).
     fireEvent.change(screen.getByLabelText("التصنيف"), { target: { value: "عام" } });
     fireEvent.click(screen.getByRole("button", { name: /إضافة مصروف/ }));
