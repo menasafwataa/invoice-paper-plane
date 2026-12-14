@@ -1,54 +1,55 @@
 import { useEffect, useState } from "react";
-import { useRouter } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { isOnline } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
 /**
- * The screen shown while a page is still loading.
+ * الشاشة اللي بتظهر والصفحة لسه بتحمّل.
  *
- * A spinner alone is not an answer: on a phone that says it is online while nothing goes through,
- * a page could spin for as long as the phone stayed that way. After a few seconds this offers the
- * two things a person can actually do: try again, or go home and come back when there is a signal.
+ * قبل كده: سبينر ٧ ثواني، وبعدها الشاشة كلها بتتحول لـ«الصفحة دي بطيئة في التحميل» بزرارين.
+ * على نت ضعيف (مينا: ٤.٧ كيلو/ثانية على ٤G) ده كان بيحصل في كل فتحة، فالبرنامج كان بيبان
+ * كأنه واقف — والمفروض العكس: البرنامج عنده كاش على الجهاز وبيعرف يكمّل.
+ *
+ * القاعدة دلوقتي: **التأخير مش فشل**. السبينر بيفضل، والتحميل بيكمّل. بعد شوية بيظهر تحتيه
+ * سطر هادي يقول إن النت بطيء، مع زرار «إعادة المحاولة» — من غير ما يقفل الصفحة أو يمنع التنقل.
+ * شاشة الفشل الحقيقية (طلب رجع بخطأ) مكانها `RouteError`، مش هنا.
  */
 export function PendingScreen() {
   const router = useRouter();
+  // المسار جزء من الحالة: التنقل بين صفحتين بيعيد العدّ من الأول، فما تبقاش شاشة قديمة شغالة.
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [waited, setWaited] = useState(false);
 
   useEffect(() => {
+    setWaited(false);
     const timer = setTimeout(() => setWaited(true), 7000);
     return () => clearTimeout(timer);
-  }, []);
-
-  if (!waited) {
-    return (
-      <div className="grid min-h-[50vh] place-items-center">
-        <div className="size-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary" aria-label={t("جارٍ التحميل")} />
-      </div>
-    );
-  }
+  }, [pathname]);
 
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">
       <div className="max-w-sm">
-        <p className="text-lg font-bold text-foreground">{t("الصفحة دي بطيئة في التحميل")}</p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {isOnline()
-            ? t("لو النت ضعيف، جرّب تقفل الصفحة وتفتحها تاني بعد شوية.")
-            : t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")}
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button
-            onClick={() => {
-              void router.invalidate();
-            }}
-          >
-            {t("إعادة المحاولة")}
-          </Button>
-          <Button variant="outline" onClick={() => void router.navigate({ to: "/" })}>
-            {t("الرئيسية")}
-          </Button>
-        </div>
+        <div
+          className="mx-auto size-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary"
+          aria-label={t("جارٍ التحميل")}
+        />
+        <p className="mt-3 text-sm text-muted-foreground">{t("بنجيب البيانات…")}</p>
+        {waited && (
+          <>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => void router.invalidate()}>
+                {t("إعادة المحاولة")}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void router.navigate({ to: "/" })}>
+                {t("الرئيسية")}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
