@@ -65,3 +65,16 @@ describe("الكمية مش مبلغ", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("طبقة البيانات مبتبنيش نص فلوس بإيدها", () => {
+  /**
+   * إشعار «فاتورة كبيرة» كان بيبني المبلغ بـ`toFixed(2)`: «300.00» من غير وحدة، وبأرقام
+   * إنجليزي وبلا فواصل، في إشعار بيقراه المدير على الموبايل. أي مبلغ في طبقة البيانات لازم
+   * يعدّي على `moneyWithCurrency` زي أي شاشة.
+   */
+  it("مفيش toFixed في src/lib/data.ts", () => {
+    const src = readFileSync("src/lib/data.ts", "utf8");
+    const hits = [...src.matchAll(/.*toFixed\(.*/g)].map((m) => m[0].trim());
+    expect(hits).toEqual([]);
+  });
+});

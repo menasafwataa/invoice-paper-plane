@@ -29,7 +29,8 @@ import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { activeCompanyId } from "./scope";
-import { formatMoney, invoiceNo } from "./format";
+import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
+import { t } from "./i18n";
 import type {
   ActivityEntry,
   Advance,
@@ -2436,9 +2437,15 @@ export async function notifyLargeInvoiceOnce(inv: {
     .eq("entity_id", inv.id)
     .limit(1);
   if (((already ?? []) as unknown[]).length > 0) return;
+  // المبلغ بوحدته: الإشعار ده بيتقرا على الموبايل زي أي رقم في الشاشة، و«300.00» لوحدها
+  // مش مبلغ. العملة من إعدادات الشركة، والافتراضي «ج.م» زي باقي البرنامج.
+  const { data: cs } = await fromAny("company_settings").select("currency").limit(1).maybeSingle();
   await pushNotification(
     "large_invoice",
-    `فاتورة كبيرة: ${invoiceNo(inv.number)} بقيمة ${Number(inv.total).toFixed(2)}`,
+    t("فاتورة كبيرة: {n} بقيمة {v}", {
+      n: invoiceNo(inv.number),
+      v: moneyWithCurrency(Number(inv.total), cs as { currency?: string | null } | null),
+    }),
     inv.id,
   );
 }
