@@ -272,3 +272,19 @@ describe("the device copy before the phone is called filled", () => {
     vi.resetModules();
   });
 });
+
+/**
+ * A list that is in the offline key set but not in the warm-up has no copy on the phone, and a
+ * screen that reads it either throws (the reports page: an empty page, no note) or shows an empty
+ * list that reads as "there is nothing" (the activity log). Every whole list is downloaded.
+ */
+describe("every whole list in the offline set is downloaded", () => {
+  const perEntity = new Set(["invoice_items", "party_invoices", "party_payments", "member_cash", "stock_movements", "wanted"]);
+  it("has a warm-up step", async () => {
+    const { OFFLINE_KEYS } = await import("./offline-cache");
+    const { WARM_STEPS } = await import("./warmup");
+    const keys = new Set(WARM_STEPS.map((s) => s.key));
+    const missing = OFFLINE_KEYS.filter((k) => !perEntity.has(k) && !keys.has(k));
+    expect(missing).toEqual([]);
+  });
+});
