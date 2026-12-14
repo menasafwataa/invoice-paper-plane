@@ -52,3 +52,17 @@ describe("the digits a person reads", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("a money box opens empty", () => {
+  it("never hints with a bare 0 that looks like a real value", () => {
+    // Mena, twice: "الـ placeholder اللي هو «0» بيبان بالظبط زي القيمة الحقيقية" - so every money
+    // field hints with words, not with a number that could be mistaken for the amount already there.
+    const offenders: string[] = [];
+    for (const file of walk("src")) {
+      for (const { line, at } of codeLines(readFileSync(file, "utf8"))) {
+        if (/placeholder=\{?["']0["']/.test(line)) offenders.push(`${file}:${at}: ${line.trim().slice(0, 60)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

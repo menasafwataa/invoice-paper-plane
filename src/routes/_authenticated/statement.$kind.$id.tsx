@@ -655,7 +655,7 @@ function Statement() {
                     </button>
                   )}
                 </div>
-                <NumberField autoFocus={i === 0} placeholder="0" value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
+                <NumberField autoFocus={i === 0} placeholder={t("سيبه فاضي لو مفيش")} value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
                 <Select value={part.method} onValueChange={(m) => setParts(parts.map((x, j) => (j === i ? { ...x, method: m } : x)))}>
                   <SelectTrigger aria-label={t("طريقة الدفع")}>
                     <SelectValue placeholder={t("طريقة الدفع")} />

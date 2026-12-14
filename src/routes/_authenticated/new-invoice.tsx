@@ -2512,7 +2512,7 @@ function NewInvoice() {
             className="h-10 w-36 text-center"
             value={paid}
             onValue={setPaid}
-            placeholder="0"
+            placeholder={t("سيبه فاضي لو مفيش")}
           />
           {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
               ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
@@ -2773,7 +2773,7 @@ function NewInvoice() {
                         value={Number(it.discount) || 0}
                         onValue={(v) => { markChosen(idx); setDisc(idx, v); }}
                         aria-label={t("خصم ٪")}
-                        placeholder="0"
+                        placeholder={t("مفيش")}
                       />
                     </span>
                     <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
@@ -3499,7 +3499,7 @@ function NewInvoice() {
                   <div key={i} className="flex items-center gap-1.5">
                     <NumberField
                       className="h-10 w-24 text-center"
-                      placeholder="0"
+                      placeholder={t("مفيش")}
                       value={part.amount}
                       onValue={(v) =>
                         setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))
@@ -3559,7 +3559,7 @@ function NewInvoice() {
                   // above it said المدفوع 700. One figure, the one that gets written.
                   value={cashMode || paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
                   onValue={setPaid}
-                  placeholder="0"
+                  placeholder={t("سيبه فاضي لو مفيش")}
                 />
               </Row>
             )}
@@ -3606,7 +3606,7 @@ function NewInvoice() {
                     setDiscountPct(false);
                     setDiscount(v);
                   }}
-                  placeholder="0"
+                  placeholder={t("مفيش")}
                   aria-label={t("خصم مبلغ")}
                 />
                 <span className="text-sm">{settings.currency}</span>
@@ -3617,7 +3617,7 @@ function NewInvoice() {
                     setDiscountPct(true);
                     setDiscount(v);
                   }}
-                  placeholder="0"
+                  placeholder={t("مفيش")}
                   aria-label={t("خصم ٪")}
                 />
                 <span className="text-sm">%</span>
@@ -3646,7 +3646,7 @@ function NewInvoice() {
                       onValue={(v) =>
                         setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: v } : x)))
                       }
-                      placeholder="0"
+                      placeholder={t("مفيش")}
                     />
                     <button
                       type="button"
