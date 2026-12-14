@@ -17,9 +17,9 @@ describe("بنود الفواتير: صفحة بصفحة، والاستكمال 
 
   it("بيكمّل من أقدم صف محفوظ، مش من أول نافذة", () => {
     expect(warm).toContain("const resumeBefore =");
-    expect(warm).toContain("existing.fromIso");
-    // Strictly older: the rows already on the device are not downloaded twice.
-    expect(lines).toContain('if (beforeIso) q = q.lt("created_at", beforeIso);');
+    expect(warm).toContain("oldestSaved");
+    // الأقدم بالوقت **والمعرّف**: صفوف بنفس الثانية ما تتفوتش ولا تتنزّل مرتين.
+    expect(lines).toContain("if (before) q = q.or(linesBeforeFilter(before.at, before.id));");
   });
 
   it("الفشل في نص الطلب ما بيضيعش اللي اتحفظ", () => {

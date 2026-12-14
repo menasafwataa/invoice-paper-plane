@@ -810,6 +810,19 @@ export const invoiceReturnsQuery = (invoiceId: string) =>
   });
 
 /** Invoices WITH their lines created since `fromIso` (null = all), paged by invoice. */
+/**
+ * Where a resumed lines download carries on from: strictly older than (time, id).
+ *
+ * A timestamp alone is not a cursor. Invoices written in the same second - a shop that saves two
+ * bills together, an import that stamps a whole day at 00:00 - sit on both sides of a page boundary,
+ * and `created_at < X` skips every one of them that shares X. The phone then says the history is
+ * downloaded while rows are missing, which is a wrong number in the books, not a slow screen. The
+ * id is the tiebreaker that makes the cursor total.
+ */
+export function linesBeforeFilter(at: string, id: string): string {
+  return `created_at.lt.${at},and(created_at.eq.${at},id.lt.${id})`;
+}
+
 async function fetchInvoicesWithLines(
   fromIso: string | null,
   /**
@@ -821,8 +834,8 @@ async function fetchInvoicesWithLines(
    * never finish and never kept anything. Saving page by page makes the deadline cost one page.
    */
   onPage?: (rows: Invoice[]) => Promise<void>,
-  /** Continue strictly BEFORE this timestamp: the rows already on the device are not asked for again. */
-  beforeIso?: string | null,
+  /** Continue strictly before this (time, id): the rows already on the device are not asked again. */
+  before?: { at: string; id: string } | null,
 ): Promise<Invoice[]> {
   // A page of a thousand invoices carries about five thousand lines - over a megabyte of JSON, which
   // is minutes on a weak link and past any deadline. The download page size is the one that fits.
@@ -833,8 +846,10 @@ async function fetchInvoicesWithLines(
       .from("invoices")
       .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
       .order("created_at", { ascending: false })
-      .order("id", { ascending: true });
-    if (beforeIso) q = q.lt("created_at", beforeIso);
+      // Descending too: the cursor walks (created_at, id) in one direction, so a page boundary that
+      // lands in the middle of a group of equal timestamps cannot skip the rest of the group.
+      .order("id", { ascending: false });
+    if (before) q = q.or(linesBeforeFilter(before.at, before.id));
     else if (fromIso) q = q.gte("created_at", fromIso);
     const { data, error } = await q.range(from, from + pageSize - 1);
     if (error) throw error;
@@ -976,9 +991,14 @@ export async function warmLinesMirror(
       // Where to carry on from: the oldest row already on the device, when it is inside this window.
       // Without this every attempt after a cut started at the newest invoice again, so a walk that
       // could not finish in one go could never finish at all.
+      const oldestSaved = existing && existing.rows.length
+        ? existing.rows.reduce((a, b) =>
+            a.created_at < b.created_at || (a.created_at === b.created_at && a.id < b.id) ? a : b,
+          )
+        : null;
       const resumeBefore =
-        existing && existing.rows.length && existing.fromIso && Date.parse(existing.fromIso) >= Date.parse(from)
-          ? existing.fromIso
+        oldestSaved && Date.parse(oldestSaved.created_at) >= Date.parse(from)
+          ? { at: oldestSaved.created_at, id: oldestSaved.id }
           : null;
       const savePage = async (page: Invoice[]) => {
         const oldestPage = page[page.length - 1]?.created_at ?? from;
