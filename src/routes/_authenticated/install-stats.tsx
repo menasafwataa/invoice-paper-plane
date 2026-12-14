@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { installStatsQuery, teamQuery } from "@/lib/data";
-import { installStats } from "@/lib/install-stats";
+import { installStats, installStatsView } from "@/lib/install-stats";
 import { formatDateLong } from "@/lib/format";
 import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { t } from "@/lib/i18n";
+import { useOnlineNow } from "@/lib/offline-status";
 
 /**
  * How many phones have the app, and how many opened it this week.
@@ -36,25 +37,30 @@ function InstallStatsPage() {
     enabled: allowed,
   });
   const stats = rows ? installStats(rows) : null;
+  const online = useOnlineNow();
+  // Offline the read never settles: the screen showed its skeleton for ever, with no word about why.
+  const view = installStatsView({ allowed, online, isPending, isError, hasStats: !!stats });
 
   return (
     <div>
       <PageHeader back title={t("الأجهزة")} />
-      {!allowed ? (
+      {view === "not-owner" ? (
         <EmptyState>{t("الشاشة دي لصاحب الحساب بس")}</EmptyState>
-      ) : isPending ? (
+      ) : view === "offline" ? (
+        <EmptyState>{t("عدد الأجهزة بيتقرا من السيرفر ومش بيتخزن على الموبايل — افتح الشاشة وانت متصل.")}</EmptyState>
+      ) : view === "loading" ? (
         <div className="space-y-2" aria-busy="true">
           <div className="h-24 animate-pulse rounded-xl border border-border bg-card" />
           <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
         </div>
-      ) : isError ? (
+      ) : view === "error" ? (
         // A refused or failed read is not a zero: saying «0» would be a number he cannot trust.
         <EmptyState>{t("مش قادر أقرأ الأرقام دلوقتي — افتح الشاشة تاني وانت متصل")}</EmptyState>
-      ) : !stats ? (
+      ) : view === "empty" ? (
         <EmptyState>
           {t("لسه مفيش أجهزة مسجّلة — الرقم بيظهر أول ما جهاز يفتح البرنامج وهو متصل")}
         </EmptyState>
-      ) : (
+      ) : !stats ? null : (
         <>
           <div className="mb-3 grid grid-cols-2 gap-2">
             <Card className="text-center">
