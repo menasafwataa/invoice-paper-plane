@@ -29,7 +29,7 @@ import {
   priceListPricesQuery,
 } from "./data";
 import type { OfflineKey } from "./offline-cache";
-import { isNotLoaded, servedCopiesSnapshot } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot } from "./offline-cache";
 import { t } from "./i18n";
 
 /**
@@ -364,6 +364,10 @@ export async function startWarmUp(
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
   // and a fresh "last updated" line: the next start would never try again, and the copy on the
   // device sits at the hour of that run for good. Deferred counts, not only failed.
+  // The copy goes to disk before the phone is called filled: the debounce means a device taken out
+  // of coverage a second after this run would have said «downloaded» with nothing written yet, and
+  // the next open offline would find every list missing.
+  await flushOfflineCache(qc, userId).catch(() => undefined);
   if (failed === 0 && deferred === 0) markWarmed(userId);
   setLeftUndone(userId, failed > 0 || deferred > 0);
   setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
