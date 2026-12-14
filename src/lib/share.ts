@@ -750,7 +750,11 @@ export function statementHtml(
   title: string,
   partyName: string,
   rows: StatementRow[],
-  finalBalance: number,
+  /**
+   * الرصيد النهائي، أو `null` لما السندات مش متقريّة على الجهاز. رقم من غير السندات أسوأ من
+   * «غير متاح»: كشف حساب فيه 18,934.76 بدل 1,000.02 هو نفس باج الورق (مني، 14 ديسمبر 2026).
+   */
+  finalBalance: number | null,
   currency: string,
   sideLabel = "",
   settings?: AppSettings | null,
@@ -768,7 +772,10 @@ export function statementHtml(
     undefined,
     t("لا توجد حركات"),
   );
-  const total = kvRow(t("الرصيد النهائي"), `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`);
+  const total = kvRow(
+    t("الرصيد النهائي"),
+    finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
+  );
   return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${total}${docFoot(id)}`);
 }
 
@@ -785,7 +792,7 @@ export function statementPagesHtml(
   title: string,
   partyName: string,
   rows: StatementRow[],
-  finalBalance: number,
+  finalBalance: number | null,
   currency: string,
   sideLabel = "",
   settings?: AppSettings | null,
@@ -809,7 +816,12 @@ export function statementPagesHtml(
       ]),
     );
     const last = i === pages - 1;
-    const total = last ? kvRow(t("الرصيد النهائي"), `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`) : "";
+    const total = last
+      ? kvRow(
+          t("الرصيد النهائي"),
+          finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
+        )
+      : "";
     const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
     out.push(docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${pageLine}${body}${total}${docFoot(id)}`));
   }

@@ -9,13 +9,15 @@ import { useEffect, useMemo, useState } from "react";
 import { RouteError } from "@/components/app/RouteError";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
-import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
 import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
+import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { downloadCsv } from "@/lib/csv";
@@ -128,10 +130,6 @@ function Statement() {
     () => applyQueuedInvoiceWrites(ownInvoices.data ?? [], queue, writes).filter((i) => i.party_id === params.id),
     [ownInvoices.data, queue, writes, params.id],
   );
-  const payments = useMemo(
-    () => applyQueuedPaymentWrites(ownPayments.data ?? [], writes).filter((p) => p.party_id === params.id),
-    [ownPayments.data, writes, params.id],
-  );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
   // بيتغيّر مع أول ما «الفواتير» تبقى ناقصة، وكشف الحساب يقع.
@@ -140,6 +138,23 @@ function Statement() {
   const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
+  /**
+   * سندات الحساب: اللي على الجهاز منه هو، وإلا القايمة الكبيرة اللي التنزيل بيملاها، وإلا `null`.
+   *
+   * قراءة الطرف لوحده بترجع فاضية أوفلاين لأي طرف متفتحش كشفه قبل كده، والقايمة الفاضية كانت
+   * بتتقري «مفيش سندات» فيطلع كشف الحساب برقم من الفواتير لوحدها. الورق طبع 18,934.76 بدل
+   * 1,000.02 لنفس السبب بالظبط (مني، 14 ديسمبر 2026).
+   */
+  const statementPays = paperPaymentsFor(
+    ownPayments.data,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    !paymentsNotLoaded,
+  );
+  const paymentsUnknown = statementPays === null;
+  const payments = useMemo(
+    () => applyQueuedPaymentWrites(statementPays ?? [], writes).filter((p) => p.party_id === params.id),
+    [statementPays, writes, params.id],
+  );
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.
    *
@@ -204,15 +219,27 @@ function Statement() {
     );
   }
   const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to);
-  const balance = rows.at(-1)?.balance ?? 0;
+  // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
+  const balance: number | null = paymentsUnknown ? null : (rows.at(-1)?.balance ?? 0);
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
   // The sheet carries the store name on its own line, so the printed title is just the document type.
   const docTitle = t("كشف حساب");
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(docTitle, subtitle, rows, balance, currencyOf(settings), balanceSide(balance, isSupplier), settings);
-  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, rows, balance, currencyOf(settings), balanceSide(balance, isSupplier), settings);
+  // السندات ناقصة ⇒ مفيش صفوف ولا أرقام رصيد تتعرض: كل صف جنبه رصيد محسوب من غير السندات.
+  const printableRows = statementRowsForPrint(rows, !paymentsUnknown);
+  const sideOf = (n: number) => balanceSide(n, isSupplier);
+  const html = () => statementHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
+  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
+  /** ورقة فيها «الرصيد غير متاح» مقصودة؛ ورقة فيها رقم ناقص السندات مش مقصودة. */
+  const refusePaper = (): boolean => {
+    if (!paymentsUnknown) return false;
+    toast.error(t("سندات الحساب مش محفوظة على الجهاز — نزّلها الأول عشان الكشف يطلع برصيده"));
+    return true;
+  };
+
   const pdf = async () => {
+    if (refusePaper()) return;
     setPdfBusy(true);
     try {
       const { result, file } = await sharePdf(html(), `${t("كشف حساب")}-${party.name}.pdf`);
@@ -245,6 +272,7 @@ function Statement() {
   };
 
   const whatsappPdf = async () => {
+    if (refusePaper()) return;
     if (!party.phone) {
       toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }));
       return;
@@ -263,13 +291,15 @@ function Statement() {
 
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
-    rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + moneyWithCurrency(r.debit, settings) : "-" + moneyWithCurrency(r.credit, settings)} → ${moneyWithCurrency(r.balance, settings)}`).join("\n") +
-    t("\n------------------------\nالرصيد النهائي: {v0} {side}", { v0: moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings), side: balanceSide(balance, isSupplier) });
+    printableRows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + moneyWithCurrency(r.debit, settings) : "-" + moneyWithCurrency(r.credit, settings)} → ${moneyWithCurrency(r.balance, settings)}`).join("\n") +
+    (balance === null
+      ? t("\n------------------------\nالرصيد النهائي: الرصيد غير متاح")
+      : t("\n------------------------\nالرصيد النهائي: {v0} {side}", { v0: moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings), side: balanceSide(balance, isSupplier) }));
 
   const csv = () =>
     downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
       [t("التاريخ"), t("البيان"), t("مدين"), t("دائن"), t("الرصيد")],
-      ...rows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
+      ...printableRows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
     ]);
 
   /** The rows that make up one voucher: a split collection is several, a plain one is itself. */
@@ -474,7 +504,7 @@ function Statement() {
     }
   };
 
-  const balCls = balanceTone(balance, isSupplier ? "supplier" : "customer");
+  const balCls = balanceTone(balance ?? 0, isSupplier ? "supplier" : "customer");
 
   return (
     <div className="pb-20">
@@ -489,8 +519,18 @@ function Statement() {
         }
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
-        <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
-        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
+        {balance === null ? (
+          <>
+            <p className="text-sm text-muted-foreground">{t("سندات الحساب مش محفوظة على الجهاز — الأرصدة مش متاحة")}</p>
+            <p className="mt-1 font-display text-2xl font-extrabold text-muted-foreground">{t("الرصيد غير متاح")}</p>
+            <div className="mt-2 flex justify-center"><DownloadNowButton /></div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
+            <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
+          </>
+        )}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
         <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
@@ -531,6 +571,13 @@ function Statement() {
         <FileDown className="size-5" /> {t("إرسال كشف الحساب PDF على واتساب")}
       </Button>
 
+      {paymentsUnknown ? (
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 text-center shadow-card">
+          <p className="text-sm font-semibold">{t("سندات الحساب مش محفوظة على الجهاز")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("الحركات والأرصدة هتظهر بعد ما تتنزّل — الأرقام اللي من غيرها غلط.")}</p>
+          <div className="mt-3 flex justify-center"><DownloadNowButton /></div>
+        </div>
+      ) : (
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
@@ -590,11 +637,16 @@ function Statement() {
         })}
         {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("لا توجد حركات")}</EmptyState>)}
       </div>
+      )}
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
-          <span className={`text-xl font-bold ${balCls}`}><Money value={balanceSide(balance, isSupplier) ? sideAmount(balance) : balance} settings={settings} after={balanceSide(balance, isSupplier)} /></span>
+          {balance === null ? (
+            <span className="text-sm font-bold text-muted-foreground">{t("الرصيد غير متاح")}</span>
+          ) : (
+            <span className={`text-xl font-bold ${balCls}`}><Money value={balanceSide(balance, isSupplier) ? sideAmount(balance) : balance} settings={settings} after={balanceSide(balance, isSupplier)} /></span>
+          )}
         </div>
       </div>
 
@@ -701,7 +753,7 @@ function Statement() {
                 (sum, x) => sum + voucherEffect(partyType, dir, Number(x.amount) || 0),
                 0,
               );
-              const after = Math.round((balance + effect) * 100) / 100;
+              const after = Math.round(((balance ?? 0) + effect) * 100) / 100;
               return (
                 <div className="rounded-xl border border-border bg-secondary/40 p-2 text-xs">
                   <div className="flex items-center justify-between">
