@@ -62,6 +62,7 @@ import {
 
 import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { partyHasFoldedData } from "@/lib/party-form";
 
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({
@@ -153,17 +154,25 @@ function PartiesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
+  // «طفل يعرف يتعامل معاها»: a new customer asks for the name. Phone, code, address, opening
+  // balance, price list and credit limit are all optional, so they sit under «تفاصيل أكتر» -
+  // folded, never dropped, and nothing required is ever inside the fold.
+  const [more, setMore] = useState(false);
   // قوايم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
   const { data: priceLists = [] } = useQuery(priceListsQuery());
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
 
   const openNew = () => {
+    setMore(false);
     setEditing(null);
     setForm(EMPTY);
     setOpen(true);
   };
   const openEdit = (p: Party) => {
+    // A party that already has something in the folded fields opens with them showing: nobody saves
+    // a form while blind to a phone number or a credit limit they set earlier.
+    setMore(partyHasFoldedData(p));
     setEditing(p);
     setForm({
       name: p.name,
@@ -643,6 +652,15 @@ function PartiesPage() {
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
+            <button
+              type="button"
+              className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
+              onClick={() => setMore((v) => !v)}
+            >
+              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الهاتف، الكود، العنوان، رصيد افتتاحي، قايمة الأسعار، حد الائتمان)")}
+            </button>
+            {more && (
+            <>
             <Input
               placeholder={t("الكود (اختياري)")}
               inputMode="numeric"
@@ -709,6 +727,8 @@ function PartiesPage() {
                   emptyWhenZero={false}
                 />
               </label>
+            )}
+            </>
             )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
