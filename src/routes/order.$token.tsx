@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMoney, latinDigits } from "@/lib/format";
+import { latinDigits } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 
 /**
  * صفحة الطلب العامة: العميل يفتح لينك الشركة من أي موبايل، من غير حساب ومن غير ما ينزّل البرنامج.
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/order/$token")({
 });
 
 type CatalogItem = { id: string; name: string; unit: string | null; price: number | null; category?: string | null };
-type Catalog = { ok: boolean; reason?: string; company?: string; items?: CatalogItem[] };
+type Catalog = { ok: boolean; reason?: string; company?: string; items?: CatalogItem[]; currency?: string };
 
 type Line = { id: string; name: string; unit: string | null; price: number | null; qty: number };
 
@@ -184,7 +185,7 @@ function PublicOrderPage() {
                       <p className="text-xs text-muted-foreground">
                         {i.unit ? i.unit : ""}
                         {i.unit && Number(i.price) > 0 ? " · " : ""}
-                        {Number(i.price) > 0 ? formatMoney(Number(i.price)) : ""}
+                        {Number(i.price) > 0 ? <Money value={Number(i.price)} settings={{ currency: catalog.data?.currency ?? null }} /> : ""}
                       </p>
                     ) : null}
                   </div>
@@ -230,7 +231,7 @@ function PublicOrderPage() {
         {error ? <p className="mb-2 text-center text-xs font-bold text-destructive">{error}</p> : null}
         <div className="mb-2 flex items-center justify-between text-sm">
           <span className="text-muted-foreground">{lines.length ? `${lines.length} صنف` : "لسه مختارتش أصناف"}</span>
-          {total > 0 ? <span className="font-bold">{formatMoney(total)}</span> : null}
+          {total > 0 ? <span className="font-bold"><Money value={total} settings={{ currency: catalog.data?.currency ?? null }} /></span> : null}
         </div>
         <p className="mb-2 text-center text-xs text-muted-foreground">الأسعار هتتأكد مع المندوب</p>
         <Button
