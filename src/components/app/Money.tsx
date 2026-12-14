@@ -23,9 +23,9 @@ export function Money({
 }) {
   return (
     <span
-      className={`inline-flex items-baseline gap-1 whitespace-nowrap${className ? ` ${className}` : ""}`}
+      className={`inline-flex items-baseline whitespace-nowrap${className ? ` ${className}` : ""}`}
     >
-      <span>{formatMoney(value)}</span>
+      <span>{formatMoney(value)}</span>{" "}
       <span className="text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
       {after ? <span className="text-[0.7em]">{after}</span> : null}
     </span>
