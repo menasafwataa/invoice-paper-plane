@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
 import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { formatMoney, invoiceNo, round2 } from "@/lib/format";
+import { formatMoney, invoiceNo, round2, formatQty } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -22,7 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { isStopped, type InvoiceItem, type Order, type Product } from "@/lib/types";
+import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
 
@@ -317,14 +318,14 @@ function Orders() {
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 text-sm font-bold">{row.name}</p>
                   <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                    {formatMoney(row.qty)}{row.unit ? ` ${row.unit}` : ""}
+                    {formatQty(row.qty)}{row.unit ? ` ${row.unit}` : ""}
                   </span>
                 </div>
                 <div className="mt-1.5 space-y-0.5">
                   {row.people.map((x, i) => (
                     <p key={`${x.name}-${i}`} className="flex justify-between text-xs text-muted-foreground">
                       <span>{x.name}</span>
-                      <span className="tabular-nums">{formatMoney(x.qty)}</span>
+                      <span className="tabular-nums">{formatQty(x.qty)}</span>
                     </p>
                   ))}
                 </div>
@@ -353,7 +354,7 @@ function Orders() {
                   ) : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • {formatMoney((o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))}
+                  {o.delivery_date ? `${t("التسليم")} ${o.delivery_date}` : t("بدون ميعاد")} • {(o.items ?? []).length} {t("صنف")} • <Money value={(o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)} settings={settings} />
                 </p>
               </div>
               {!done && !canceled && owesStock(o) ? (
@@ -455,6 +456,7 @@ function Orders() {
         products={products}
         customers={customers}
         pricingMode={settings?.pricing_mode ?? "party"}
+        settings={settings}
         onClose={() => setOpen(false)}
         onSaved={() => { setOpen(false); void qc.invalidateQueries({ queryKey: ["orders"] }); }}
       />
@@ -468,6 +470,7 @@ function OrderEditor({
   products,
   customers,
   pricingMode,
+  settings,
   onClose,
   onSaved,
 }: {
@@ -476,6 +479,7 @@ function OrderEditor({
   products: Product[];
   customers: Array<{ id: string; name: string; phone?: string | null }>;
   pricingMode: string;
+  settings: AppSettings | null | undefined;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -641,7 +645,7 @@ function OrderEditor({
               <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-border">
                 {found.map((p) => (
                   <button key={p.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => addProduct(p)}>
-                    {p.name} — {formatMoney(priceFor(p))}
+                    {p.name} — <Money value={priceFor(p)} settings={settings} />
                     {lastPrices.get(p.id) != null ? <span className="ms-1 text-[10px] text-muted-foreground">({t("آخر سعر")})</span> : null}
                   </button>
                 ))}
@@ -666,7 +670,7 @@ function OrderEditor({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{it.product_name}</span>
-                  {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} {formatMoney(last)}</span> : null}
+                  {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} <Money value={last} settings={settings} /></span> : null}
                   {waitingOnStock(it, productsById, productsByName) ? (
                     <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-[10px] font-semibold text-destructive">{t("مش متوفر")}</span>
                   ) : arrivedSinceTyped(it, productsById, productsByName) ? (
@@ -681,8 +685,8 @@ function OrderEditor({
                     !
                   </span>
                 ) : null}
-                <span className="text-xs text-muted-foreground tabular-nums">{formatMoney(Number(it.qty))} × {formatMoney(Number(it.price))}</span>
-                <span className="w-16 text-end text-sm font-semibold tabular-nums">{formatMoney(Number(it.total) || 0)}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{formatQty(Number(it.qty))} × <Money value={Number(it.price)} settings={settings} /></span>
+                <span className="w-16 text-end text-sm font-semibold tabular-nums"><Money value={Number(it.total) || 0} settings={settings} /></span>
               </button>
               );
             })}
@@ -694,7 +698,7 @@ function OrderEditor({
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-muted-foreground">{t("إجمالي الطلبية")}</span>
-            <span className="tabular-nums">{formatMoney(items.reduce((sum, it) => sum + (Number(it.total) || 0), 0))}</span>
+            <span className="tabular-nums"><Money value={items.reduce((sum, it) => sum + (Number(it.total) || 0), 0)} settings={settings} /></span>
           </div>
           <Dialog open={rowMenu !== null} onOpenChange={(v) => { if (!v) { setRowMenu(null); setRowEdit(false); } }}>
             <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-xl p-4">
@@ -702,7 +706,7 @@ function OrderEditor({
                 <>
                   <DialogTitle className="text-center text-base font-bold">{items[rowMenu].product_name}</DialogTitle>
                   <p className="text-center text-sm text-muted-foreground">
-                    {formatMoney(Number(items[rowMenu].qty))} {items[rowMenu].unit} — {formatMoney(Number(items[rowMenu].total) || 0)}
+                    {formatQty(Number(items[rowMenu].qty))} {items[rowMenu].unit} — <Money value={Number(items[rowMenu].total) || 0} settings={settings} />
                   </p>
                   {rowEdit ? (
                     <div className="grid grid-cols-2 gap-2">
