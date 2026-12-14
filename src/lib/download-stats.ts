@@ -1,0 +1,76 @@
+import { supabase } from "@/integrations/supabase/client";
+
+/**
+ * What the first real download measured on this phone.
+ *
+ * The plan for a slow link is built on a guess: how much JSON the server actually sends and whether
+ * the edge compresses it. Neither can be read from the app's normal queries - the client library
+ * hides the response headers - so the first download asks for one small page directly and writes
+ * down four numbers. Sizes and headers only: no name, no amount, no document.
+ */
+export interface DownloadStats {
+  /** When the probe ran, ISO. */
+  at: string;
+  /** Rows the probe asked for. */
+  rows: number;
+  /** Bytes of JSON the phone received (before any decoding it did not do). */
+  jsonBytes: number;
+  /** `content-length` when the server sent one. */
+  wireBytes: number | null;
+  /** `content-encoding`: "gzip" means the bytes on the link were a fraction of the JSON. */
+  encoding: string | null;
+}
+
+const KEY = "download-stats-v1";
+
+export function readDownloadStats(): DownloadStats | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? (JSON.parse(raw) as DownloadStats) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDownloadStats(stats: DownloadStats): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(stats));
+  } catch {
+    /* a phone with no storage still downloads; it just cannot tell us what it measured */
+  }
+}
+
+/**
+ * One page of invoice ids, measured. Best effort: any failure returns null and the download carries
+ * on, because a diagnostic that can block the download is worse than no diagnostic.
+ */
+export async function probeDownloadStats(): Promise<DownloadStats | null> {
+  try {
+    const url = String(import.meta.env["VITE_SUPABASE_URL"] ?? "");
+    const key = String(import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ?? "");
+    if (!url || !key) return null;
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return null;
+    const res = await fetch(
+      `${url}/rest/v1/invoices?select=id,created_at&order=created_at.desc&limit=200`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${token}`, Accept: "application/json" },
+      },
+    );
+    if (!res.ok) return null;
+    const text = await res.text();
+    const length = Number(res.headers.get("content-length") ?? "");
+    const stats: DownloadStats = {
+      at: new Date().toISOString(),
+      rows: 200,
+      jsonBytes: text.length,
+      wireBytes: Number.isFinite(length) && length > 0 ? length : null,
+      encoding: res.headers.get("content-encoding"),
+    };
+    saveDownloadStats(stats);
+    return stats;
+  } catch {
+    return null;
+  }
+}
