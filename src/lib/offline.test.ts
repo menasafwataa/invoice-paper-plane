@@ -1,6 +1,6 @@
 import { cacheScope } from "./scope";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, isDeleted, MAX_SEND_FAILURES, parseQueue, readDeleted, readQueue, removeQueued, retryQueued } from "./offline-queue";
+import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, isDeleted, MAX_SEND_FAILURES, parseQueue, RETRY_MAX_MS, readDeleted, readQueue, removeQueued, retryQueued } from "./offline-queue";
 import { markPrinted, numberChangeFor, readNumberChanges, staleNumberNotice } from "./number-changes";
 import { LINES_MIRROR_DAYS, purchasePricesFromDevice, warmLinesMirror } from "./data";
 import { readLinesMirror, saveLinesFromQuery, writeLinesMirror } from "./offline-cache";
@@ -131,8 +131,16 @@ describe("offline queue", () => {
     const refuse = async () => {
       throw new Error("new row violates row-level security policy");
     };
+    // Since #455 a refusal waits before the next try (30s, 60s, 2m, 4m), so the clock moves between
+    // attempts: hammering flushQueue at the same instant would only ever be one attempt.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T09:43:00Z"));
+    try {
     let last = await flushQueue("u1", refuse, () => true);
-    for (let i = 1; i < MAX_SEND_FAILURES; i++) last = await flushQueue("u1", refuse, () => true);
+    for (let i = 1; i < MAX_SEND_FAILURES; i++) {
+      vi.advanceTimersByTime(RETRY_MAX_MS);
+      last = await flushQueue("u1", refuse, () => true);
+    }
     expect(last.stuck).toBe(1);
     const entry = readQueue("u1")[0]!;
     expect(entry.stuck).toBe(true);
@@ -144,6 +152,9 @@ describe("offline queue", () => {
     // A stuck invoice is not tried again behind his back.
     const quiet = await flushQueue("u1", refuse, () => true);
     expect(quiet).toMatchObject({ failed: 0, stuck: 0, remaining: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("«جرّب تاني» puts a stuck invoice back in the queue with a clean slate", async () => {
@@ -151,7 +162,17 @@ describe("offline queue", () => {
     const refuse = async () => {
       throw new Error("boom");
     };
-    for (let i = 0; i < MAX_SEND_FAILURES; i++) await flushQueue("u1", refuse, () => true);
+    // Same wait between attempts as above: without it the entry is never due and never gets stuck.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T09:43:00Z"));
+    try {
+      for (let i = 0; i < MAX_SEND_FAILURES; i++) {
+        if (i > 0) vi.advanceTimersByTime(RETRY_MAX_MS);
+        await flushQueue("u1", refuse, () => true);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
     expect(readQueue("u1")[0]!.stuck).toBe(true);
     expect(retryQueued("u1", readQueue("u1")[0]!.localId)).toBe(true);
     const after = readQueue("u1")[0]!;
