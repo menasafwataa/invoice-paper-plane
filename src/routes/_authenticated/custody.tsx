@@ -1,6 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
-import { custodySideWord, custodyTone } from "@/lib/accounting";
+import { balanceTone, custodySideWord, custodyTone } from "@/lib/accounting";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -202,11 +202,11 @@ function Custody() {
             <div key={m.user_id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
-                <p className={`text-lg font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-primary"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
+                <p className={`text-lg font-bold ${c ? balanceTone(c.inHand, "rep") : "text-muted-foreground"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {c
-                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })
+                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
                   : t("كاش العهدة محتاج تحديث قاعدة البيانات — شغّل ملف member_cash")}
               </p>
             </div>
@@ -229,11 +229,11 @@ function Custody() {
                   <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {c
-                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: formatMoney(c.cashSales), b: formatMoney(c.collected), c: formatMoney(c.spent), d: formatMoney(c.handed) })
+                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
                       : t("مش محسوب")}
                   </p>
                 </div>
-                <p className={`text-sm font-bold ${c && c.inHand < 0 ? "text-destructive" : "text-success"}`}>{c ? formatMoney(c.inHand) : "—"}</p>
+                <p className={`text-sm font-bold ${c ? balanceTone(c.inHand, "rep") : "text-muted-foreground"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
               </div>
             );
           })}
@@ -262,7 +262,7 @@ function Custody() {
           <div key={a.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">{nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}</p>
-              <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive"}`}>{a.kind === "give" ? "+" : "−"}{formatMoney(a.amount)}</span>
+              <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
             </div>
             <p className="text-xs text-muted-foreground">{formatDateTime(a.created_at)}{a.note ? ` — ${a.note}` : ""}</p>
           </div>

@@ -85,9 +85,10 @@ describe("formatters", () => {
   it("prints the same text the old per-call path printed", () => {
     const d = new Date("2026-11-30T20:00:00Z");
     expect(formatMoney(12345.678)).toBe((12345.678).toLocaleString("ar-EG-u-nu-latn", { maximumFractionDigits: 2 }));
-    expect(formatDate("2026-11-30T20:00:00Z")).toBe(d.toLocaleDateString("ar-EG-u-nu-latn", { year: "numeric", month: "2-digit", day: "2-digit" }));
+    // 20:00Z on the 30th is 22:00 in Cairo, still the 30th: day/month/year, one shape everywhere.
+    expect(formatDate("2026-11-30T20:00:00Z")).toBe("30/11/2026");
     expect(formatDateTime("2026-11-30T20:00:00Z")).toBe(
-      `${d.toLocaleDateString("ar-EG-u-nu-latn", { year: "numeric", month: "2-digit", day: "2-digit" })} ${d.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}`,
+      `30/11/2026 ${d.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}`,
     );
   });
 

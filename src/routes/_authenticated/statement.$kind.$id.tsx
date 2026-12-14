@@ -13,7 +13,7 @@ import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyP
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
-import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect } from "@/lib/accounting";
+import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
@@ -474,7 +474,7 @@ function Statement() {
     }
   };
 
-  const balCls = balance > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success";
+  const balCls = balanceTone(balance, isSupplier ? "supplier" : "customer");
 
   return (
     <div className="pb-20">

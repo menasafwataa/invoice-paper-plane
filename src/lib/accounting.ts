@@ -46,11 +46,22 @@ export function totalSideWord(amount: number, kind: TotalKind): string {
  * The colour a party balance carries. Zero is not money in hand: it gets the quiet grey, not the
  * green that says there is something to collect.
  */
-export function partyBalanceTone(balance: number, kind: TotalKind): string {
+export type ToneKind = "customer" | "supplier" | "rep";
+
+/**
+ * One colour rule for a money balance: zero is grey in every screen, because zero is not money in
+ * hand and it is not a warning. Only a real direction gets a colour.
+ */
+export function balanceTone(balance: number, kind: ToneKind = "customer"): string {
   const v = Number(balance) || 0;
   if (Math.abs(v) < 0.004) return "text-muted-foreground";
-  if (v > 0) return kind === "supplier" ? "text-warning" : "text-destructive";
-  return "text-success";
+  if (kind === "supplier") return v > 0 ? "text-warning" : "text-success";
+  if (kind === "rep") return v > 0 ? "text-primary" : "text-destructive";
+  return v > 0 ? "text-destructive" : "text-success";
+}
+
+export function partyBalanceTone(balance: number, kind: TotalKind): string {
+  return balanceTone(balance, kind);
 }
 
 /**
@@ -65,9 +76,7 @@ export function custodySideWord(balance: number): string {
 
 /** Red only when the rep owes the shop money - that is the warning the owner needs to see. */
 export function custodyTone(balance: number): string {
-  const v = Number(balance) || 0;
-  if (Math.abs(v) < 0.004) return "text-muted-foreground";
-  return v > 0 ? "text-primary" : "text-destructive";
+  return balanceTone(balance, "rep");
 }
 
 export function voucherEffect(
