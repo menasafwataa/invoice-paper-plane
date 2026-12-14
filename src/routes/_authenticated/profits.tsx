@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
+import { Money } from "@/components/app/Money";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
@@ -196,8 +197,7 @@ function ProfitsLoaded() {
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">
-          {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : formatMoney(totalProfit)}{" "}
-          {!profitIsUnknown(totalProfit, uncosted) && <span className="text-base">{currencyOf(settings)}</span>}
+          {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : <Money value={totalProfit} settings={settings} />}
         </p>
       </div>
       {discountRows.length > 0 && (

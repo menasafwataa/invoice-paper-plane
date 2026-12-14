@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
@@ -489,7 +490,7 @@ function Statement() {
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
-        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(Math.abs(balance) < 0.004 ? 0 : Math.abs(balance))} <span className="text-base">{currencyOf(settings)}</span></p>
+        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
         <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
@@ -593,7 +594,7 @@ function Statement() {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
-          <span className={`text-xl font-bold ${balCls}`}>{moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings)} {balanceSide(balance, isSupplier)}</span>
+          <span className={`text-xl font-bold ${balCls}`}><Money value={balanceSide(balance, isSupplier) ? sideAmount(balance) : balance} settings={settings} after={balanceSide(balance, isSupplier)} /></span>
         </div>
       </div>
 
@@ -706,13 +707,13 @@ function Statement() {
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
                     <span className="font-bold">
-                      {moneyWithCurrency(balance, settings)}
+                      <Money value={balance} settings={settings} />
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
                     <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
-                      {moneyWithCurrency(balanceSide(after, isSupplier) ? sideAmount(after) : after, settings)} {balanceSide(after, isSupplier)}
+                      <Money value={balanceSide(after, isSupplier) ? sideAmount(after) : after} settings={settings} after={balanceSide(after, isSupplier)} />
                     </span>
                   </div>
                 </div>

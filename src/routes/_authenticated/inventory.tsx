@@ -1,4 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
+import type { ReactNode } from "react";
 import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -148,7 +150,7 @@ function Inventory() {
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("قيمة المخزون")} value={productsMissing ? "—" : formatMoney(value)} />
+          <Stat label={t("قيمة المخزون")} value={productsMissing ? "—" : <Money value={value} settings={settings} />} />
           {!productsMissing && uncostedStock.length > 0 && (
             <p className="col-span-2 text-xs text-muted-foreground">
               {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
@@ -224,7 +226,7 @@ function Inventory() {
   );
 }
 
-function Stat({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
+function Stat({ label, value, danger }: { label: string; value: ReactNode; danger?: boolean }) {
   return (
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
