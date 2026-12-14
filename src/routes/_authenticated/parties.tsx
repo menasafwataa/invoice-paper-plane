@@ -687,7 +687,7 @@ function PartiesPage() {
                   placeholder="0"
                   value={form.opening}
                   onValue={(v) => setForm({ ...form, opening: v })}
-                  emptyWhenZero={false}
+                  emptyWhenZero
                 />
               </label>
             )}
@@ -721,10 +721,10 @@ function PartiesPage() {
                 </span>
                 <NumberField
                   className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
-                  placeholder="0"
+                  placeholder={t("بلا حد")}
                   value={form.credit_limit}
                   onValue={(v) => setForm({ ...form, credit_limit: v })}
-                  emptyWhenZero={false}
+                  emptyWhenZero
                 />
               </label>
             )}
