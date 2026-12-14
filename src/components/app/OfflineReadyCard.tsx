@@ -35,6 +35,13 @@ export function OfflineReadyCard() {
 
   const pct = warm.total > 0 ? Math.round((warm.done / warm.total) * 100) : 0;
   const busy = warm.running;
+  // Three states, three sentences. «بينزل» covered a phone that can already sell and a phone that
+  // only has the settings, and the man cannot tell which one he is holding.
+  const done = (label: string) => warm.finishedLabels.includes(label);
+  const readyToSell =
+    done("الإعدادات") && done("الأصناف") && done("العملاء") && done("الموردين") && done("الأرصدة");
+  const historyDown = done("كل الفواتير");
+  const fullCopy = done("أصناف فواتير آخر سنة");
 
   return (
     <div className="mt-3 rounded-xl border border-border bg-card p-3 shadow-card">
@@ -45,15 +52,25 @@ export function OfflineReadyCard() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold">
             {busy
-              ? warm.usable
-                ? t("بقى صالح للاستخدام أوفلاين — بيكمّل الباقي ({a} من {b})", {
+              ? fullCopy
+                ? t("النسخة كاملة على الموبايل ({a} من {b})", {
                     a: String(warm.done),
                     b: String(warm.total),
                   })
-                : t("بينزّل البيانات للنزول بدون نت — {a} من {b}", {
-                    a: String(warm.done),
-                    b: String(warm.total),
-                  })
+                : readyToSell
+                  ? historyDown
+                    ? t("جاهز للبيع أوفلاين والسجل نزل — بيكمّل بنود الفواتير ({a} من {b})", {
+                        a: String(warm.done),
+                        b: String(warm.total),
+                      })
+                    : t("جاهز للبيع أوفلاين — السجل بينزل في الخلفية ({a} من {b})", {
+                        a: String(warm.done),
+                        b: String(warm.total),
+                      })
+                  : t("بينزّل البيانات للنزول بدون نت — {a} من {b}", {
+                      a: String(warm.done),
+                      b: String(warm.total),
+                    })
               : never
                 ? t("البيانات لسه مش على الموبايل")
                 : incomplete

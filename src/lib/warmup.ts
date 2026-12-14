@@ -203,6 +203,12 @@ export interface WarmState {
    * «بينزل» and says what he can do now while the rest arrives (Mena, 14 December 2026).
    */
   usable: boolean;
+  /**
+   * The steps that finished in the last walk, by name. One word for three different states is how a
+   * phone that can sell and a phone that only has the settings looked the same: «جاهز للبيع أوفلاين»
+   * is the core lists, «السجل نزل» is the invoice history, «النسخة كاملة» is the lines.
+   */
+  finishedLabels: string[];
   /** Heavy steps left for a better connection, not failures. */
   deferred: number;
   finishedAt: number;
@@ -232,6 +238,7 @@ const IDLE: WarmState = {
   failed: 0,
   failedLabels: [],
   usable: false,
+  finishedLabels: [],
   deferred: 0,
   finishedAt: 0,
 };
@@ -428,6 +435,7 @@ export async function startWarmUp(
   let failed = 0;
   const failedLabels: string[] = [];
   const traces: StepTrace[] = [];
+  const finishedLabels: string[] = [];
   let deferred = 0;
   const steps = opts.steps ?? WARM_STEPS;
   const slow = isSlowLink() && !opts.force;
@@ -508,9 +516,10 @@ export async function startWarmUp(
       requests: downloadRequestCount() - requestsBefore,
       ok: !stepFailed,
     });
+    if (!stepFailed) finishedLabels.push(step.label);
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
     const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
-    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow });
+    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow, finishedLabels: [...finishedLabels] });
   };
   try {
     // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is
@@ -544,7 +553,7 @@ export async function startWarmUp(
   // Which list was slow, and how many reads it fired: kept on the device for the next look.
   saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
   setLeftUndone(userId, failed > 0 || deferred > 0);
-  setState({ ...state, running: false, label: "", failed, failedLabels, deferred, finishedAt: Date.now() });
+  setState({ ...state, running: false, label: "", failed, failedLabels, finishedLabels, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
