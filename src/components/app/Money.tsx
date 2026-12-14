@@ -75,3 +75,15 @@ export function ProfitMoney({
     </span>
   );
 }
+
+/**
+ * لون الربح: موجب = نجاح، سالب = تحذيري، صفر = رمادي.
+ *
+ * كان مستعمل `balanceTone()` — وهي معمولة لأرصدة العملاء اللي موجبها معناه «عليه فلوس»،
+ * فكانت بتصبغ ربح موجب بالأحمر. الربح مالوش علاقة برصيد العميل: موجب ربح، سالب خسارة.
+ */
+export function profitTone(value: number | string | null | undefined): string {
+  const v = Number(value) || 0;
+  if (Math.abs(v) < 0.004) return "text-muted-foreground";
+  return v > 0 ? "text-success" : "text-destructive";
+}

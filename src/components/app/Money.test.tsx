@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { Money, ProfitMoney, moneyTone } from "./Money";
+import { Money, ProfitMoney, moneyTone, profitTone } from "./Money";
 
 /**
  * One shape for the unit: smaller than the figure, never a second number, never split over two
@@ -57,5 +57,13 @@ describe("ProfitMoney", () => {
     const html = renderToStaticMarkup(<ProfitMoney value={50} settings={settings} />);
     expect(html).not.toContain("خسارة");
     expect(html).toContain("50");
+  });
+});
+
+describe("profitTone", () => {
+  it("الربح الموجب مش أحمر — ده ربح مش رصيد عميل", () => {
+    expect(profitTone(120)).toBe("text-success");
+    expect(profitTone(0)).toBe("text-muted-foreground");
+    expect(profitTone(-200)).toBe("text-destructive");
   });
 });
