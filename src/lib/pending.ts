@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
-import type { ProductCategory } from "./data";
+import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
@@ -15,7 +15,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { voucherEffect, type PartyBalances } from "./accounting";
+import { voucherEffect, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -688,11 +688,107 @@ export function useExpensesWithPending(): Expense[] {
  * its own, so the same party read 2,326 in one screen and 1 in the other. The documents are the
  * truth on both screens now.
  */
-export function usePartyBalanceMap(): PartyBalances & {
+export type PartyBalanceView = PartyBalances & {
   disagreements: BalanceDisagreement[];
   /** How many documents the device holds fewer than the server (0 when it is up to date). */
   missingDocs: number;
-} {
+};
+
+export interface PartyBalanceSources {
+  server: PartyBalancesRows;
+  serverInvoices: Invoice[];
+  serverPayments: Payment[];
+  customers: Party[];
+  suppliers: Party[];
+  counts: DocCounts | null;
+  queue: QueuedInvoice[];
+  writes: QueuedWrite[];
+}
+
+/** The balance map built from the rows the device holds, with the queue's own moves on top. */
+export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
+  const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
+
+  const device = devicePartyBalances({
+    customers,
+    suppliers,
+    invoices: serverInvoices,
+    payments: serverPayments,
+  });
+  /**
+   * The number on screen is the device's own sum over the documents it holds — no server call in
+   * the path that draws it. The server's rows are read for one thing only: to say where the two
+   * disagree, which is the sign that the device is missing a document.
+   */
+  const map = device;
+  const disagreements = balanceDisagreements(map, server.rows);
+  const missingDocs = missingDocumentCount(counts, serverInvoices.length, serverPayments.length);
+  const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
+    if (!partyId || !delta) return;
+    const key = `${type}:${partyId}`;
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  const bump = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">, partyId: string | null | undefined, sign: 1 | -1) => {
+    const e = invoiceEffect(inv);
+    if (e) add(e.side, partyId, sign * e.amount);
+  };
+  // Invoices written on the device move the balance at once, not when the signal returns.
+  for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
+  // مرتجع كاش على الجهاز: السيرفر بيكتب سند الصرف جوه نفس الحفظ، فالرصيد بيرجع زي ما كان.
+  // السند ده مش موجود على الجهاز قبل المزامنة، فبيتضاف هنا — والطابور بس، عشان لما الفاتورة
+  // توصل تخرج من الطابور والسند ياخد دوره من السيرفر: مفيش عدّ مزدوج ومفيش سند تاني على القاعدة.
+  for (const inv of pendingAsInvoices(queue)) {
+    if (inv.refund_kind !== "cash") continue;
+    const cash = Number(inv.refund_cash) || 0;
+    if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
+  }
+  // An edit to an invoice already on the server moves it by the difference between the two states.
+  const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
+  for (const q of queue) {
+    if (q.kind !== "update" || !q.invoiceId) continue;
+    // The invoice as the server had it: from the list when the device holds it, otherwise the few
+    // numbers the queue kept when the edit was made. Offline the list may not hold an old invoice
+    // at all, and skipping the edit then left the balance untouched after a save that did happen.
+    const before = beforeEditOf(q, invoiceById);
+    if (!before) continue;
+    const after = asEditedInvoice(before, q);
+    bump(before, before.party_id, -1);
+    bump(after, after.party_id, 1);
+  }
+  const paymentById = new Map(serverPayments.map((p) => [p.id, p]));
+  for (const w of writes) {
+    if (w.op === "invoice_delete") {
+      const gone = invoiceById.get(w.args.id);
+      if (gone) bump(gone, gone.party_id, -1);
+    } else if (w.op === "payment_update") {
+      const old = paymentById.get(w.args.id);
+      if (!old) continue;
+      const patch = w.args.patch as { amount?: number; direction?: PaymentDirection };
+      const next = Number(patch.amount ?? old.amount) || 0;
+      const side = old.party_type === "supplier" ? "supplier" : "customer";
+      // The balance carries the voucher's signed effect, so a corrected direction moves it too:
+      // the old effect comes out and the new one goes in.
+      add(
+        side,
+        old.party_id,
+        voucherEffect(old.party_type, patch.direction ?? old.direction, next) -
+          voucherEffect(old.party_type, old.direction, old.amount),
+      );
+    } else if (w.op === "payment_delete") {
+      const old = paymentById.get(w.args.id);
+      if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
+    }
+  }
+  // A voucher written on the device lowers the balance the same way it will once it is sent.
+  for (const pay of pendingAsPayments(writes)) {
+    if (!pay.party_id) continue;
+    add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
+  }
+  // The map carries the opening balance itself, so nothing may add it a second time.
+  return { map, withOpening: true, disagreements, missingDocs };
+}
+
+export function usePartyBalanceMap(): PartyBalanceView {
   const { data: server } = useSuspenseQuery(partyBalancesQuery());
   const { data: serverInvoices } = useSuspenseQuery(invoicesQuery());
   const { data: serverPayments } = useSuspenseQuery(paymentsQuery());
@@ -701,85 +797,52 @@ export function usePartyBalanceMap(): PartyBalances & {
   const { data: counts } = useSuspenseQuery(docCountsQuery());
   const queue = usePendingQueue();
   const writes = usePendingWrites();
-  return useMemo(() => {
-    const device = devicePartyBalances({
-      customers,
-      suppliers,
-      invoices: serverInvoices,
-      payments: serverPayments,
-    });
-    /**
-     * The number on screen is the device's own sum over the documents it holds — no server call in
-     * the path that draws it. The server's rows are read for one thing only: to say where the two
-     * disagree, which is the sign that the device is missing a document.
-     */
-    const map = device;
-    const disagreements = balanceDisagreements(map, server.rows);
-    const missingDocs = missingDocumentCount(counts, serverInvoices.length, serverPayments.length);
-    const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
-      if (!partyId || !delta) return;
-      const key = `${type}:${partyId}`;
-      map.set(key, (map.get(key) ?? 0) + delta);
-    };
-    const bump = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">, partyId: string | null | undefined, sign: 1 | -1) => {
-      const e = invoiceEffect(inv);
-      if (e) add(e.side, partyId, sign * e.amount);
-    };
-    // Invoices written on the device move the balance at once, not when the signal returns.
-    for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
-    // مرتجع كاش على الجهاز: السيرفر بيكتب سند الصرف جوه نفس الحفظ، فالرصيد بيرجع زي ما كان.
-    // السند ده مش موجود على الجهاز قبل المزامنة، فبيتضاف هنا — والطابور بس، عشان لما الفاتورة
-    // توصل تخرج من الطابور والسند ياخد دوره من السيرفر: مفيش عدّ مزدوج ومفيش سند تاني على القاعدة.
-    for (const inv of pendingAsInvoices(queue)) {
-      if (inv.refund_kind !== "cash") continue;
-      const cash = Number(inv.refund_cash) || 0;
-      if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
-    }
-    // An edit to an invoice already on the server moves it by the difference between the two states.
-    const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
-    for (const q of queue) {
-      if (q.kind !== "update" || !q.invoiceId) continue;
-      // The invoice as the server had it: from the list when the device holds it, otherwise the few
-      // numbers the queue kept when the edit was made. Offline the list may not hold an old invoice
-      // at all, and skipping the edit then left the balance untouched after a save that did happen.
-      const before = beforeEditOf(q, invoiceById);
-      if (!before) continue;
-      const after = asEditedInvoice(before, q);
-      bump(before, before.party_id, -1);
-      bump(after, after.party_id, 1);
-    }
-    const paymentById = new Map(serverPayments.map((p) => [p.id, p]));
-    for (const w of writes) {
-      if (w.op === "invoice_delete") {
-        const gone = invoiceById.get(w.args.id);
-        if (gone) bump(gone, gone.party_id, -1);
-      } else if (w.op === "payment_update") {
-        const old = paymentById.get(w.args.id);
-        if (!old) continue;
-        const patch = w.args.patch as { amount?: number; direction?: PaymentDirection };
-        const next = Number(patch.amount ?? old.amount) || 0;
-        const side = old.party_type === "supplier" ? "supplier" : "customer";
-        // The balance carries the voucher's signed effect, so a corrected direction moves it too:
-        // the old effect comes out and the new one goes in.
-        add(
-          side,
-          old.party_id,
-          voucherEffect(old.party_type, patch.direction ?? old.direction, next) -
-            voucherEffect(old.party_type, old.direction, old.amount),
-        );
-      } else if (w.op === "payment_delete") {
-        const old = paymentById.get(w.args.id);
-        if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
-      }
-    }
-    // A voucher written on the device lowers the balance the same way it will once it is sent.
-    for (const pay of pendingAsPayments(writes)) {
-      if (!pay.party_id) continue;
-      add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
-    }
-    // The map carries the opening balance itself, so nothing may add it a second time.
-    return { map, withOpening: true, disagreements, missingDocs };
-  }, [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes]);
+  return useMemo(
+    () => partyBalanceMapOf({ server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes }),
+    [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes],
+  );
+}
+
+/**
+ * The same map without suspense: `null` until every list it is built from is already on the device.
+ *
+ * Nothing is fetched here (`enabled: false`): a name list draws first and shows a balance beside a
+ * name only when the device already holds the rows. Mena's rule, 14 December 2026: a balance beside
+ * a name must never be something the list waits for, and the list must never pull every customer's
+ * balance to draw itself.
+ */
+export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
+  const server = useQuery({ ...partyBalancesQuery(), enabled: false });
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: false });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: false });
+  const customers = useQuery({ ...partiesQuery("customers"), enabled: false });
+  const suppliers = useQuery({ ...partiesQuery("suppliers"), enabled: false });
+  const counts = useQuery({ ...docCountsQuery(), enabled: false });
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const ready =
+    server.data !== undefined &&
+    serverInvoices.data !== undefined &&
+    serverPayments.data !== undefined &&
+    customers.data !== undefined &&
+    suppliers.data !== undefined &&
+    counts.data !== undefined;
+  return useMemo(
+    () =>
+      ready
+        ? partyBalanceMapOf({
+            server: server.data as PartyBalancesRows,
+            serverInvoices: serverInvoices.data as Invoice[],
+            serverPayments: serverPayments.data as Payment[],
+            customers: customers.data as Party[],
+            suppliers: suppliers.data as Party[],
+            counts: (counts.data ?? null) as DocCounts | null,
+            queue,
+            writes,
+          })
+        : null,
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes],
+  );
 }
 
 /** Products with queued invoices' stock effect applied. */

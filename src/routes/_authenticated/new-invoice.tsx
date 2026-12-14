@@ -152,7 +152,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   applyQueuedPartyWrites,
   useInvoicesWithPending,
-  usePartyBalanceMap,
+  usePartyBalanceMapIfReady,
   usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
@@ -712,14 +712,17 @@ function NewInvoice() {
   // الأرصدة بتيجي من السيرفر (party_balances) مش من تحميل كل فواتير الشركة على الجهاز.
   // تحميل كل الفواتير (١١ طلب ورا بعض) كان بيعدّي الـ٤ ثواني على شبكة بطيئة، والشاشة كانت بترجع
   // لنسخة قديمة محفوظة على الجهاز: عميل رصيده صفر كان بيظهر سالب بقيمة إجمالي سنداته.
-  const balMap = usePartyBalanceMap();
+  // The balance beside a name is a bonus, never something the list waits for: this reads what the
+  // device already has and never fetches every customer's balance to draw a name list.
+  const balanceView = usePartyBalanceMapIfReady();
+  const balMap = balanceView ?? { map: new Map<string, number>(), withOpening: true, disagreements: [], missingDocs: 0 };
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
   // الأرصدة مش موثوقة لو الخدمة لسه ما اشتغلتش والنسخة اللي على الجهاز قديمة: السطر ما يظهرش.
   // The item list answered from the copy on the device instead of the server: the prices on this
   // invoice may be yesterday's. He is told before he types, not after the customer sees it.
   const priceCopyAt = useServedSavedAt("products");
   // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
-  const balancesMissing = useNotLoaded("party_balances");
+  const balancesMissing = balanceView === null;
   const balance = selected
     ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
