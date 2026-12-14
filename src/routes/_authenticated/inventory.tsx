@@ -9,6 +9,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { usePendingStockCounts } from "@/lib/pending";
+import { settleStocktake } from "@/lib/stock-count";
+import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
 import { formatMoney } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
@@ -93,7 +95,9 @@ function Inventory() {
       }
     }
     setSaving(false);
-    void qc.invalidateQueries({ queryKey: ["products"] }).catch(() => undefined);
+    // Online: refetch. Offline: write the list to the device - invalidating there left the products
+    // screen on the quantity from before the count while the stock screen already showed the new one.
+    await settleStocktake(qc, await currentUserId()).catch(() => undefined);
     setCounts({});
     setBases({});
     setStocktake(false);
