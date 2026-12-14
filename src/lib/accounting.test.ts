@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementTimeline, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
 import { round2 } from "./format";
@@ -816,5 +816,22 @@ describe("voucher direction", () => {
     expect(refund?.debit).toBe(200);
     expect(refund?.credit).toBe(0);
     expect(rows[rows.length - 1]?.balance).toBe(partyBalance("c1", 0, invoices, payments, "customer"));
+  });
+});
+
+describe("movementTimeline", () => {
+  it("puts a count, an invoice and a hand edit in one list, oldest first", () => {
+    const log = [
+      { created_at: "2026-12-14T08:30:00Z", kind: "manual", qty_before: 95, qty_after: 90 },
+      { created_at: "2026-12-14T06:34:00Z", kind: "count", qty_before: 100, qty_after: 95 },
+    ];
+    const moves = [{ date: "2026-12-14T08:00:00Z", inQty: 0, outQty: 10 }];
+    const rows = movementTimeline(log, moves);
+    expect(rows.map((r) => r.kind)).toEqual(["log", "move", "log"]);
+    expect(rows.map((r) => r.date)).toEqual([
+      "2026-12-14T06:34:00Z",
+      "2026-12-14T08:00:00Z",
+      "2026-12-14T08:30:00Z",
+    ]);
   });
 });
