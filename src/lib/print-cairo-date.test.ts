@@ -43,8 +43,11 @@ describe("تاريخ الورق بيوم القاهرة", () => {
   });
 
   it("الفاتورة المطبوعة بتحمل ١٢/١٢ مش ١١/١٢", () => {
+    // الورق بيطبع التاريخ بصيغة اليوم/الشهر/السنة بالقاهرة (`formatDate`, مثبّت على Africa/Cairo).
+    // التست كان بيدوّر على الصيغة القديمة `2026-12-12` وبقى فاشل بعد ما الصيغة اتغيّرت، وهو بيدوّر
+    // على نفس الحاجة: يوم القاهرة (١٢) مش يوم UTC (١١).
     const html = invoiceHtml(inv, items, settings, undefined, "a4");
-    expect(html).toContain("2026-12-12");
-    expect(html).not.toContain("2026-12-11");
+    expect(html).toContain("12/12/2026");
+    expect(html).not.toContain("11/12/2026");
   });
 });
