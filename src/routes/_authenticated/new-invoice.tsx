@@ -72,6 +72,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { paperAccountFor } from "@/lib/paper-account";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
@@ -2643,7 +2644,7 @@ function NewInvoice() {
         </p>
       )}
       {!noParty && (partyNoteHere === "searching" || partyNoteHere === "missing") && (
-        <p className="mb-2 text-xs text-muted-foreground">
+        <div className="mb-2 text-xs text-muted-foreground">
           {partyNoteHere === "missing"
             ? isPurchase
               ? t("قايمة الموردين لسه مش على الموبايل — محتاجة نت مرة واحدة")
@@ -2651,7 +2652,12 @@ function NewInvoice() {
             : isPurchase
               ? t("بيدوّر على الموردين…")
               : t("بيدوّر على العملاء…")}
-        </p>
+          {partyNoteHere === "missing" && (
+            <div>
+              <DownloadNowButton what={isPurchase ? t("الموردين") : t("العملاء")} />
+            </div>
+          )}
+        </div>
       )}
 
       {warehouses.length > 1 && (
@@ -2705,6 +2711,11 @@ function NewInvoice() {
           {ps && !pick && productMatches.length === 0 && itemNoteHere !== "none" && (
             <p className="mb-1 text-xs text-muted-foreground">
               {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
+              {itemNoteHere === "missing" && (
+                <span className="ms-1 inline-block">
+                  <DownloadNowButton what={t("الأصناف")} />
+                </span>
+              )}
             </p>
           )}
           {ps && !pick && productMatches.length > 0 && (

@@ -1355,6 +1355,26 @@ const LINK_DOWN_MS = 20_000;
  */
 const LINK_RETRY_WAIT_MS = 900;
 
+/**
+ * How long a read may wait while the phone is filling itself.
+ *
+ * The ordinary deadline is four seconds — right for a screen that has a copy to fall back on, and
+ * impossible for a download on a 6 KB/s link: one page of a thousand customers is about 200 KB, so
+ * every attempt lost the deadline, fell back to a copy that did not exist, and was counted as a
+ * failed step. The phone then retried forever and the list never arrived (Mena, 14 December 2026).
+ */
+export const DOWNLOAD_WAIT_MS = 120_000;
+let downloadMode = false;
+
+/** Set while the warm-up walk is running; a read that is part of it is allowed to take its time. */
+export function setDownloadMode(on: boolean): void {
+  downloadMode = on;
+}
+
+export function downloadModeOn(): boolean {
+  return downloadMode;
+}
+
 let linkDownUntil = 0;
 
 function linkIsDown(): boolean {
@@ -1464,7 +1484,8 @@ export async function withOfflineFallback<T>(
     const down = linkDownSignal();
     // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
     // deadline to find out the same thing.
-    const deadline = linkIsDown() ? Math.min(waitMs, LINK_RETRY_WAIT_MS) : waitMs;
+    const budget = downloadMode ? Math.max(waitMs, DOWNLOAD_WAIT_MS) : waitMs;
+    const deadline = linkIsDown() ? Math.min(budget, LINK_RETRY_WAIT_MS) : budget;
     let live: T | null;
     try {
       live =

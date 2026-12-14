@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { t } from "@/lib/i18n";
 import { useOnlineNow } from "@/lib/offline-status";
 
@@ -46,6 +47,9 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
         <RefreshCw className={busy ? "size-3.5 animate-spin" : "size-3.5"} />
         {online ? t("حمّلها دلوقتي") : t("لما الشبكة ترجع")}
       </Button>
+      {/* The retry above only asks for this one list again. On a slow link that read times out again,
+          so the same line carries the download that walks every list with a long deadline. */}
+      <DownloadNowButton />
     </div>
   );
 }

@@ -74,6 +74,30 @@ type TableName =
   "products" | "customers" | "suppliers" | "invoices" | "invoice_items" | "payments" | "expenses";
 
 /** Reads every row (the data API returns at most 1000 rows per request). */
+/**
+ * How many rows a page asks for.
+ *
+ * A thousand rows is a fine page on a good link and an impossible one on a slow one: the read has a
+ * deadline, and a page that cannot arrive inside it fails the whole list. Two hundred rows is a
+ * page a 6 KB/s phone can finish, and the loop keeps asking until the server's own count is reached.
+ */
+export function downloadPageSize(slow = isSlowNetwork()): number {
+  return slow ? 100 : 200;
+}
+
+/** The browser's own guess about the link. Missing means "no idea", which is treated as slow. */
+export function isSlowNetwork(): boolean {
+  try {
+    const c = (navigator as unknown as { connection?: { effectiveType?: string; downlink?: number } }).connection;
+    if (!c) return false;
+    if (c.effectiveType && /(^|-)2g$|slow-2g|3g/.test(c.effectiveType)) return true;
+    if (typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.2) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function fetchAllRows<T>(
   table: TableName,
   select: string,
@@ -89,7 +113,7 @@ async function fetchAllRows<T>(
    */
   untilCount = false,
 ): Promise<T[]> {
-  const pageSize = 1000;
+  const pageSize = downloadPageSize();
   const out: T[] = [];
   let expected = 0;
   if (untilCount) {

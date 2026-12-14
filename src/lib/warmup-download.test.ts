@@ -1,0 +1,90 @@
+import { QueryClient } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { downloadPageSize, isSlowNetwork } from "./data";
+import { DOWNLOAD_WAIT_MS, downloadModeOn, setDownloadMode } from "./offline-cache";
+import { resetResume, resumeStep, startWarmUp, type WarmStep } from "./warmup";
+
+beforeEach(() => {
+  localStorage.clear();
+  resetResume();
+  setDownloadMode(false);
+});
+
+const step = (key: string, ensure: WarmStep["ensure"]): WarmStep => ({ key: key as WarmStep["key"], label: key, ensure });
+
+describe("التنزيل على نت بطيء", () => {
+  it("الصفحة بتصغر على الشبكة البطيئة", () => {
+    expect(downloadPageSize(false)).toBe(200);
+    expect(downloadPageSize(true)).toBe(100);
+  });
+
+  it("قراءة الشبكة البطيئة بتتعرف من المتصفح", () => {
+    const nav = navigator as unknown as { connection?: { effectiveType?: string; downlink?: number } };
+    nav.connection = { effectiveType: "slow-2g" };
+    expect(isSlowNetwork()).toBe(true);
+    nav.connection = { effectiveType: "4g", downlink: 10 };
+    expect(isSlowNetwork()).toBe(false);
+    delete nav.connection;
+    expect(isSlowNetwork()).toBe(false);
+  });
+
+  it("مهلة التنزيل ١٢٠ ثانية، وبترجع زي ما كانت بعد ما التنزيل يخلص", () => {
+    expect(DOWNLOAD_WAIT_MS).toBe(120_000);
+    setDownloadMode(true);
+    expect(downloadModeOn()).toBe(true);
+    setDownloadMode(false);
+    expect(downloadModeOn()).toBe(false);
+    const src = readFileSync(resolve(process.cwd(), "src/lib/offline-cache.ts"), "utf8");
+    expect(src).toMatch(/const budget = downloadMode \? Math\.max\(waitMs, DOWNLOAD_WAIT_MS\) : waitMs;/);
+  });
+});
+
+describe("التنزيل بيكمّل من الخطوة اللي فشلت", () => {
+  it("خطوة فشلت → المحاولة التانية بتبدأ منها، مش من الأول", async () => {
+    const qc = new QueryClient();
+    const calls: string[] = [];
+    let customerAttempts = 0;
+    const steps = [
+      step("settings", async () => void calls.push("settings")),
+      step("customers", async () => {
+        calls.push("customers");
+        customerAttempts += 1;
+        if (customerAttempts === 1) throw new Error("timeout on a slow link");
+      }),
+      step("suppliers", async () => void calls.push("suppliers")),
+    ];
+
+    await startWarmUp(qc, "u1", { steps });
+    // A step that fails does not stop the rest: half the data on the phone beats none.
+    expect(calls).toEqual(["settings", "customers", "suppliers"]);
+    expect(resumeStep()).toBe(1);
+
+    // Second attempt: it carries on from the list that was lost, not from the settings again.
+    await startWarmUp(qc, "u1", { steps });
+    expect(calls).toEqual(["settings", "customers", "suppliers", "customers", "suppliers"]);
+    // Everything landed this time: the next run starts from the top again.
+    expect(resumeStep()).toBe(0);
+  });
+});
+
+describe("زرار النزول في الشاشة اللي بتقول القايمة مش موجودة", () => {
+  it("شاشة الفاتورة فيها الزرار جنب سطر العملاء وسطر الأصناف", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8");
+    expect((src.match(/<DownloadNowButton/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(src).toMatch(/partyNoteHere === "missing" && \(\s*<div>\s*<DownloadNowButton/s);
+    expect(src).toMatch(/itemNoteHere === "missing" && \(/);
+  });
+
+  it("كل شاشة بتقول «لسه مش متحمّلة» فيها الزرار، مش زرار إعادة قراءة بس", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/components/app/NotLoadedState.tsx"), "utf8");
+    expect(src).toMatch(/<DownloadNowButton \/>/);
+  });
+
+  it("الزرار بينادي التنزيل بالقوة ومن غير ما يحجز الشاشة", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/components/app/DownloadNowButton.tsx"), "utf8");
+    expect(src).toMatch(/startWarmUp\(qc, user\.id, \{ force: true \}\)/);
+    expect(src).toMatch(/void startWarmUp/);
+  });
+});
