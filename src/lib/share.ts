@@ -284,7 +284,9 @@ export function accountLines(
   // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
   const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
   const out: AccountLine[] = [];
-  const hasParty = !!invoice.party_id;
+  // A customer typed on the invoice has an account too — it starts at zero. Without this the sheet
+  // printed «الباقي» instead of «الحساب السابق: ٠» for every new customer (Mena, 14 December 2026).
+  const hasParty = !!invoice.party_id || !!String(invoice.party_name ?? "").trim();
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
@@ -432,7 +434,9 @@ const A4_INVOICE_CSS = `<style>
 /** A4 layout: header row, bordered items table with a totals row, then the account block. */
 function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, note?: string): string {
   // The account block shows for every invoice with a customer/supplier, cash ones too.
-  const bal = invoice.party_id ? balIn : undefined;
+  // A customer typed on the invoice has an account too (it starts at zero), so his balance block
+  // belongs on the paper exactly like a saved customer's.
+  const bal = invoice.party_id || String(invoice.party_name ?? "").trim() ? balIn : undefined;
   // Latin digits on the A4 print, whatever the app language.
   // الورق بيمشي بنفس قواعد الشاشة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
@@ -610,7 +614,9 @@ const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir
  * the page. Latin digits, like the A4 invoice.
  */
 function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80", note?: string): string {
-  const bal = invoice.party_id ? balIn : undefined;
+  // A customer typed on the invoice has an account too (it starts at zero), so his balance block
+  // belongs on the paper exactly like a saved customer's.
+  const bal = invoice.party_id || String(invoice.party_name ?? "").trim() ? balIn : undefined;
   // نفس قواعد الشاشة والورقة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
   const narrow = paper === "thermal58";

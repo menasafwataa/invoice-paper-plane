@@ -59,6 +59,8 @@ import {
   promotionsQuery,
   notifyLargeInvoiceOnce,
   pushNotification,
+  partyInvoicesQuery,
+  partyPaymentsQuery,
   quotationsQuery,
   KindSwitchError,
   saveInvoiceOnce,
@@ -69,6 +71,8 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
+import { paperAccountFor } from "@/lib/paper-account";
+import { isNotLoaded } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -1623,25 +1627,41 @@ function NewInvoice() {
    * number (a wrong «حساب سابق» is money) and the sheet says «الرصيد غير متاح» instead of dropping the line.
    */
   const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined | null> => {
-    if (!inv.party_id) return undefined;
-    // From the balances already on the device (the same figure the save dialog shows), never from
-    // the server: «حساب سابق» is the balance without this invoice, then this invoice's effect.
-    if (selected && selected.id === inv.party_id && !balancesMissing) {
-      const isRet = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return";
-      const own = editing
-        ? editing.invoice_type === "sale_return" || editing.invoice_type === "purchase_return"
-          ? -(Number(editing.total) || 0)
-          : (Number(editing.total) || 0) - (Number(editing.paid_amount) || 0)
-        : 0;
-      const previous = balance - own;
-      const total = Number(inv.total) || 0;
-      const remaining = isRet ? 0 : total - (Number(inv.paid_amount) || 0);
-      const effect = isRet ? -total : remaining;
-      const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
-      return { previous, effect, remaining, current: previous + effect, ...(asOf ? { asOf } : {}) };
+    const side: "customer" | "supplier" = isPurchase ? "supplier" : "customer";
+    // A customer typed on this invoice: he is created when the invoice is saved, so he has no history
+    // yet and his account starts at zero. This used to print «الرصيد غير متاح» (Mena, 14 Dec 2026).
+    if (!inv.party_id) {
+      const bal = paperAccountFor({ invoice: inv, partyType: side, openingBalance: 0, invoices: [], payments: [] });
+      return bal ?? undefined;
     }
-    // No trusted balance on the device: the sheet would print «الرصيد غير متاح» where the customer's
-    // account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
+    // The party's own rows on the device — his invoices and his receipts — whatever the company-wide
+    // balance list is doing. «حساب سابق» needs his history, not every customer's balance.
+    const party = parties.find((p) => p.id === inv.party_id) ?? null;
+    const [invs, pays] = await Promise.all([
+      qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
+      qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
+    ]);
+    const nothingAboutHim =
+      !party ||
+      !invs ||
+      !pays ||
+      (invs.length === 0 && isNotLoaded("invoices")) ||
+      (pays.length === 0 && isNotLoaded("payments"));
+    if (!nothingAboutHim) {
+      const bal = paperAccountFor({
+        invoice: inv,
+        partyType: side,
+        openingBalance: Number(party.opening_balance) || 0,
+        invoices: invs,
+        payments: pays,
+      });
+      if (bal) {
+        const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
+        return asOf ? { ...bal, asOf } : bal;
+      }
+    }
+    // The device has nothing about this party: the sheet would print «الرصيد غير متاح» where the
+    // customer's account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
     return window.confirm(
       t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
     )
