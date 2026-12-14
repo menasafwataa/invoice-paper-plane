@@ -603,7 +603,15 @@ const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir
  */
 function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80"): string {
   const bal = invoice.party_id ? balIn : undefined;
-  const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // نفس قواعد الشاشة والورقة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
+  const cur = currencyOf(settings);
+  // الوحدة أصغر سنة زي باقي البرنامج، عشان «100 ج.م» تدخل خانة السعر في ٢٧٢ بكسل من غير ما تخبط في الكمية.
+  // الرقم معزول LTR لوحده، والوحدة برّاه: في سطر عربي الوحدة تيجي على شمال الرقم زي الـA4
+  // بالحرف. لو عزلنا الاتنين مع بعض، الوحدة تطلع على يمين الرقم ويتقري «ج.م ٣٠٠».
+  const unit = cur ? ` <span class="u">${escapeHtml(cur)}</span>` : "";
+  const money = (n: number | string | null | undefined) =>
+    `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${unit}`;
+  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
@@ -616,13 +624,13 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
   const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
   const day = new Date(invoice.created_at);
-  const isoDate = cairoDay(invoice.created_at);
+  const isoDate = formatDate(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
 
   const itemRows = items
     .map(
       (it, i) =>
-        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${pnum(money(it.qty))}</td><td class="num">${pnum(money(it.price))}</td><td class="num money">${pnum(money(it.total))}</td></tr>`,
+        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${money(it.price)}</td><td class="num money">${money(it.total)}</td></tr>`,
     )
     .join("");
 
@@ -642,10 +650,10 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
-      const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : pnum(l.value)}</div></div>` : kv(l.label, l.value)];
+      const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : l.value}</div></div>` : kv(l.label, l.value)];
       // The same footer the A4 sheet carries: previous account and invoice added up, right under the
       // invoice total, so the narrow paper says the five lines he is used to, not four.
-      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الاجمالي"), money(sideAmount(previous + invoiceEffect))));
+      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الإجمالي"), money(sideAmount(previous + invoiceEffect))));
       return out;
     }),
   ].join("");
@@ -658,7 +666,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const base = Math.round((narrow ? 10 : 12) * ts);
   // Fixed widths in px for the four narrow columns; the item name takes whatever is left and is the
   // only cell allowed to wrap. 58mm prints 48mm, about 181px: 13+28+36+46 leaves 58px for the name. Widths are border-box, padding included.
-  const w = narrow ? { ix: 13, qty: 28, price: 36, tot: 46 } : { ix: 22, qty: 40, price: 50, tot: 62 };
+  const w = narrow ? { ix: 13, qty: 28, price: 38, tot: 48 } : { ix: 18, qty: 52, price: 58, tot: 60 };
   const css = `<style>
   .rci{font-size:${base}px;line-height:1.3}
   .rci .hdr{text-align:center;padding:0 2px 4px;margin-bottom:4px;border-bottom:1px solid #000}
@@ -678,6 +686,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   .rci th{font-size:${base - 2}px;padding-inline:1px;letter-spacing:-0.2px}
   .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:2px}
   .rci td.ix{white-space:nowrap;overflow-wrap:normal}
+  .rci .u{font-size:${narrow ? base - 5 : base - 3}px;font-weight:400;margin-inline-start:1px;white-space:nowrap}
   .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
   .rci .acc .kv{align-items:center}
   .rci .acc .k{flex:1;min-width:0;white-space:normal}
@@ -696,9 +705,9 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
       ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
     </div>
     <table>
-      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}</th><th style="width:${w.tot}px">${t("الاجمالي")}</th></tr></thead>
+      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}</th><th style="width:${w.tot}px">${t("الإجمالي")}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-        <tr class="tot"><td></td><td class="name">${t("الاجمالي")}</td><td class="num">${pnum(money(qtyTotal))}</td><td></td><td class="num money">${pnum(money(itemsTotal))}</td></tr>
+        <tr class="tot"><td></td><td class="name">${t("الإجمالي")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td></td><td class="num money">${money(itemsTotal)}</td></tr>
       </tbody>
     </table>
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
