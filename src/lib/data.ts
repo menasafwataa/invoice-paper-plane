@@ -160,24 +160,50 @@ export const categoriesQuery = () =>
       ),
   });
 
+/**
+ * The role that decides whether the company-wide opening balance is shown. Read once and kept for a
+ * minute: it was read on every customer-list fetch, as a second and third round trip after the rows
+ * had already arrived, and the invoice screen waited for them before it could show a single name.
+ */
+let roleCache: { at: number; role: string | null } | null = null;
+const ROLE_TTL_MS = 60_000;
+
+async function myRole(): Promise<string | null> {
+  if (roleCache && Date.now() - roleCache.at < ROLE_TTL_MS) return roleCache.role;
+  const { data: u } = await supabase.auth.getUser();
+  const { data: me } = await (supabase.from as unknown as (t: string) => any)("company_members")
+    .select("role")
+    .eq("user_id", u.user?.id ?? "")
+    .maybeSingle();
+  const role = (me?.role as string | undefined) ?? null;
+  roleCache = { at: Date.now(), role };
+  return role;
+}
+
+/** Forgets the cached role. For tests, and for a sign-out that changes who is signed in. */
+export function resetRoleCache(): void {
+  roleCache = null;
+}
+
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
+    // A name list does not change between two invoices: a rep opens ten invoices in a minute and the
+    // list was re-downloaded for every one of them. Five minutes keeps the names instant and still
+    // picks up a customer added on another phone soon after.
+    staleTime: 5 * 60_000,
     queryFn: () =>
       withOfflineFallback(
         kind,
         async (signal) => {
-          const rows = await fetchAllRows<Party>(kind, "*", "name", true, signal);
+          // The rows and the role are read together, not one after the other.
+          const [rows, role] = await Promise.all([
+            fetchAllRows<Party>(kind, "*", "name", true, signal),
+            myRole().catch(() => null),
+          ]);
           // A rep's balances come from his own invoices and vouchers only, so the company-wide
           // opening balance is hidden from him (it is one number on the shared customer row).
-          const { data: u } = await supabase.auth.getUser();
-          const { data: me } = await (supabase.from as unknown as (t: string) => any)(
-            "company_members",
-          )
-            .select("role")
-            .eq("user_id", u.user?.id ?? "")
-            .maybeSingle();
-          if (me?.role !== "rep") return rows;
+          if (role !== "rep") return rows;
           return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
         },
         [] as Party[],

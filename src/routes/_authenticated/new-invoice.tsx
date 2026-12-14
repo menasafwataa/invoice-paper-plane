@@ -72,6 +72,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { paperAccountFor } from "@/lib/paper-account";
+import { matchParties, partyIndex } from "@/lib/party-search";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { userFacingError } from "@/lib/offline-errors";
@@ -244,8 +245,11 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
       // the screen. An unguarded ensureQueryData here rejects the whole loader, and the route's
       // error boundary then draws «تعذر تحميل الصفحة» for a draft that only lacked promotions.
       qc.ensureQueryData(promotionsQuery()).catch(() => null),
-      qc.ensureQueryData(partiesQuery("customers")).catch(() => null),
-      qc.ensureQueryData(partiesQuery("suppliers")).catch(() => null),
+      // The customer and supplier lists are not what the form is made of: the name box is usable
+      // before they arrive, and the device copy answers the moment it is read. Awaiting them here
+      // held the whole invoice screen on two lists it may already have (Mena, 14 December 2026).
+      void qc.prefetchQuery(partiesQuery("customers")),
+      void qc.prefetchQuery(partiesQuery("suppliers")),
       // The history is not what a draft is made of: the order, its lines, the items and the
       // customer are. A cold fetch of ten thousand invoices used to hold the whole screen, and
       // when it missed its deadline the draft never drew at all. Best effort, like the two below.
@@ -1026,11 +1030,14 @@ function NewInvoice() {
     );
   }, [pickedLines, lastPick]);
 
-  const q = partyName.trim().toLowerCase();
-  const matched = q ? parties.filter((p) => p.name.toLowerCase().includes(q)) : parties;
-  const exact = parties.find((p) => p.name.toLowerCase() === q);
+  // Names are lowercased once per list, and the search reads that, instead of rebuilding every name
+  // on every render — twice — while he types.
+  const partyIdx = useMemo(() => partyIndex(parties), [parties]);
+  const partyMatches = useMemo(() => matchParties(partyIdx, partyName), [partyIdx, partyName]);
+  const matched = partyMatches.rows;
+  const exact = partyMatches.exact;
   // The note under the name box waits for the list, and says it is searching until it has it.
-  const partyNoteHere = partyNote({ typed: partyName.trim(), exact: !!exact, matches: matched.length, ready: partiesReady, missing: partyListMissing });
+  const partyNoteHere = partyNote({ typed: partyName.trim(), exact: !!exact, matches: partyMatches.count, ready: partiesReady, missing: partyListMissing });
 
   const ps = productSearch.trim().toLowerCase();
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
