@@ -156,9 +156,12 @@ describe("money with a currency", () => {
     expect(moneyWithCurrency(1500, { currency: "ج.م" })).toBe("1,500 ج.م");
   });
 
-  it("says nothing when there is no currency, never «undefined»", () => {
-    expect(moneyWithCurrency(0, { currency: null })).toBe("0");
-    expect(moneyWithCurrency(0, null)).toBe("0");
-    expect(moneyWithCurrency(0, { currency: "   " })).toBe("0");
+  it("falls back to the Egyptian pound when the shop has not picked a currency", () => {
+    // «undefined» was the bug; a bare «1,500» was the next complaint. The program is Egyptian, so a
+    // shop with no currency shows ج.م, and a shop that picked one keeps its own.
+    expect(moneyWithCurrency(0, { currency: null })).toBe("0 ج.م");
+    expect(moneyWithCurrency(0, null)).toBe("0 ج.م");
+    expect(moneyWithCurrency(0, { currency: "   " })).toBe("0 ج.م");
+    expect(moneyWithCurrency(1500, { currency: "ر.س" })).toBe("1,500 ر.س");
   });
 });
