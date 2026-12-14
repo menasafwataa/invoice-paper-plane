@@ -489,7 +489,6 @@ function NewOrder() {
                     <NumberField
                       dir="ltr"
                       className="h-10 w-full text-center"
-                      emptyWhenZero={false}
                       value={Number(it.qty) || 0}
                       aria-label={t("الكمية")}
                       onValue={(v) => setQty(i, v)}
@@ -500,7 +499,6 @@ function NewOrder() {
                     <NumberField
                       dir="ltr"
                       className="h-10 w-full text-center"
-                      emptyWhenZero={false}
                       value={Number(it.price) || 0}
                       aria-label={t("السعر")}
                       onValue={(v) => setPrice(i, v)}

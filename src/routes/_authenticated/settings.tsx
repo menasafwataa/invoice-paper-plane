@@ -274,10 +274,10 @@ function NotifySection() {
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("فاتورة بيع أكبر من")} htmlFor="ntf-over">
-          <NumberField id="ntf-over" value={over} onValue={setOver} emptyWhenZero={false} />
+          <NumberField id="ntf-over" value={over} onValue={setOver} />
         </Field>
         <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct">
-          <NumberField id="ntf-pct" value={pct} onValue={setPct} emptyWhenZero={false} />
+          <NumberField id="ntf-pct" value={pct} onValue={setPct} />
         </Field>
       </div>
       <Button variant="outline" className="w-full" onClick={save} disabled={busy}>
