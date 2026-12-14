@@ -5,7 +5,8 @@ import { Search } from "lucide-react";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
-import { formatMoney, round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
+import { round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
+import { Money, moneyTone } from "@/components/app/Money";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
@@ -138,16 +139,16 @@ function ItemSearch() {
                   {r.invoice.party_name || t("نقدي")} • {formatDate(r.invoice.created_at)}
                 </span>
               </span>
-              <span className="whitespace-nowrap text-center">{formatMoney(r.qty)}</span>
-              <span className="whitespace-nowrap text-center">{formatMoney(r.price)}</span>
-              <span className={`whitespace-nowrap text-center font-bold ${r.total < 0 ? "text-destructive" : ""}`}>{formatMoney(r.total)}</span>
+              <span className="whitespace-nowrap text-center">{formatQty(r.qty)}</span>
+              <span className="whitespace-nowrap text-center"><Money value={r.price} settings={settings} /></span>
+              <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive" : "")}`}><Money value={r.total} settings={settings} /></span>
             </Link>
           ))}
           <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary">
             <span>{t("الإجمالي")}</span>
-            <span className="whitespace-nowrap text-center">{formatMoney(totals.qty)}</span>
+            <span className="whitespace-nowrap text-center">{formatQty(totals.qty)}</span>
             <span />
-            <span className="whitespace-nowrap text-center">{formatMoney(totals.amount)}</span>
+            <span className="whitespace-nowrap text-center"><Money value={totals.amount} settings={settings} /></span>
           </div>
         </div>
       )}

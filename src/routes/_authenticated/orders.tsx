@@ -10,7 +10,7 @@ import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { formatMoney, invoiceNo, round2, formatQty, formatDate } from "@/lib/format";
+import { invoiceNo, round2, formatQty, formatDate, moneyWithCurrency } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -680,7 +680,7 @@ function OrderEditor({
                 {warn ? (
                   <span
                     className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-[10px] font-bold text-destructive"
-                    title={t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) })}
+                    title={t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: moneyWithCurrency(warn.cost, settings) })}
                   >
                     !
                   </span>
@@ -735,7 +735,7 @@ function OrderEditor({
                             const warn = it ? priceVsCost(price, liveLineCost(it, costByProduct), Number(it.discount) || 0) : null;
                             if (warn) {
                               toast.warning(
-                                t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: formatMoney(warn.cost) }),
+                                t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: moneyWithCurrency(warn.cost, settings) }),
                                 { id: "price-below-cost", duration: 2000 },
                               );
                             }
