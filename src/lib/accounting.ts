@@ -42,6 +42,34 @@ export function totalSideWord(amount: number, kind: TotalKind): string {
   return v > 0 ? "علينا" : "لنا";
 }
 
+/**
+ * The colour a party balance carries. Zero is not money in hand: it gets the quiet grey, not the
+ * green that says there is something to collect.
+ */
+export function partyBalanceTone(balance: number, kind: TotalKind): string {
+  const v = Number(balance) || 0;
+  if (Math.abs(v) < 0.004) return "text-muted-foreground";
+  if (v > 0) return kind === "supplier" ? "text-warning" : "text-destructive";
+  return "text-success";
+}
+
+/**
+ * A custody balance as words: «معاه 500» while the rep holds the shop's cash, «مستحق له 200» when
+ * he has spent more than he holds. Zero says nothing - there is no direction to name.
+ */
+export function custodySideWord(balance: number): string {
+  const v = Number(balance) || 0;
+  if (Math.abs(v) < 0.004) return "";
+  return v > 0 ? "معاه" : "مستحق له";
+}
+
+/** Red only when the rep owes the shop money - that is the warning the owner needs to see. */
+export function custodyTone(balance: number): string {
+  const v = Number(balance) || 0;
+  if (Math.abs(v) < 0.004) return "text-muted-foreground";
+  return v > 0 ? "text-primary" : "text-destructive";
+}
+
 export function voucherEffect(
   partyType: PartyType,
   direction: PaymentDirection | null | undefined,

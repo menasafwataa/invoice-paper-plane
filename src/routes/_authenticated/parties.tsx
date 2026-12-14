@@ -32,7 +32,7 @@ import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { displayedBalance, dayKey, totalSideWord } from "@/lib/accounting";
+import { displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
 import { formatMoney, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -464,7 +464,7 @@ function PartiesPage() {
       </label>
       {!notLoaded && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("ظاهر {a} من {b}", { a: formatMoney(list.length), b: formatMoney(parties.length) })}
+          {t("معروض {a} من {b}", { a: formatMoney(list.length), b: formatMoney(parties.length) })}
         </p>
       )}
       <div className="mt-2 space-y-2">
@@ -495,7 +495,7 @@ function PartiesPage() {
                   </p>
                 )}
                 <p
-                  className={`mt-0.5 text-sm font-semibold ${bal > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}
+                  className={`mt-0.5 text-sm font-semibold ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
                 >
                   {isSupplier
                     ? bal < -0.004
@@ -591,11 +591,11 @@ function PartiesPage() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="font-bold"><Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer")} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} /></span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="font-bold"><Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier")} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} /></span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
             <span className="font-semibold">
@@ -605,7 +605,7 @@ function PartiesPage() {
                   ? t("الصافي (لنا)")
                   : t("الصافي (علينا)")}
             </span>
-            <span className="font-bold"><Money value={Math.abs(totals.net)} settings={settings} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.net)} settings={settings} /></span>
           </div>
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>

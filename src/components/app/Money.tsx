@@ -27,7 +27,7 @@ export function Money({
     >
       <span>{formatMoney(value)}</span>{" "}
       <span className="text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
-      {after ? <span className="text-[0.7em]">{after}</span> : null}
+      {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
     </span>
   );
 }
