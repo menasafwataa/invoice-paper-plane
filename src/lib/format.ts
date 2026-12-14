@@ -142,14 +142,17 @@ export function invoiceNo(number: string | number | null | undefined): string {
  * The currency a money line ends with.
  *
  * A shop whose settings have no currency yet printed «0 undefined» on the custody screen - a word
- * in the place of the unit of money. The money is the number; the unit is either a real currency or
- * nothing at all, never the word "undefined".
+ * in the place of the unit of money. A money figure with no unit reads as incomplete in an
+ * accounting program, so a shop that has not picked one shows the Egyptian pound: the program is
+ * Egyptian, and «1,500» on its own is what Mena called «ده إيه ده».
  */
+export const DEFAULT_CURRENCY = "ج.م";
+
 export function currencyOf(settings: { currency?: string | null } | null | undefined): string {
-  return String(settings?.currency ?? "").trim();
+  return String(settings?.currency ?? "").trim() || DEFAULT_CURRENCY;
 }
 
-/** «1,500 ج.م» with a currency, «1,500» without one - never «1,500 undefined». */
+/** «1,500 ج.م» - the amount with its unit, never «1,500 undefined». */
 export function moneyWithCurrency(
   amount: number | string | null | undefined,
   settings: { currency?: string | null } | null | undefined,

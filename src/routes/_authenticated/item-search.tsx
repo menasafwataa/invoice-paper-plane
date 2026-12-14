@@ -157,9 +157,7 @@ function ItemSearch() {
           {t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
       )}
-      {currencyOf(settings) && (
-        <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: currencyOf(settings) })}</p>
-      )}
+      <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: currencyOf(settings) })}</p>
     </div>
   );
 }
