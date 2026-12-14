@@ -61,3 +61,26 @@ export function installStats(rows: PingRow[], now: number = Date.now()): Install
     .sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0));
   return { devices: devices.size, active7: recent.size, versions, lastOpen: lastOpen || null };
 }
+
+/**
+ * Which state the devices screen is in.
+ *
+ * Offline the read never settles, so the screen used to sit on its skeleton for ever: a page with
+ * a title and nothing under it, and no word about why. A count that comes from the server is not
+ * something the device can answer, so it says so instead of pretending to load.
+ */
+export type InstallStatsView = "not-owner" | "offline" | "loading" | "error" | "empty" | "ready";
+
+export function installStatsView(input: {
+  allowed: boolean;
+  online: boolean;
+  isPending: boolean;
+  isError: boolean;
+  hasStats: boolean;
+}): InstallStatsView {
+  if (!input.allowed) return "not-owner";
+  if (!input.online) return "offline";
+  if (input.isPending) return "loading";
+  if (input.isError) return "error";
+  return input.hasStats ? "ready" : "empty";
+}

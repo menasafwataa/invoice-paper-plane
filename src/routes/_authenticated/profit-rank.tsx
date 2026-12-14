@@ -4,7 +4,7 @@ import { ChevronLeft, Trophy } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
-import { profitRanking } from "@/lib/profit-rank";
+import { emptyRankText, profitRanking } from "@/lib/profit-rank";
 import { formatDate, formatMoney } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 
@@ -82,7 +82,7 @@ function ProfitRankPage() {
         </Link>
       )}
       <div className="mt-3 space-y-2">
-        {rows.length === 0 && <EmptyState>{t("لا مبيعات")}</EmptyState>}
+        {rows.length === 0 && <EmptyState>{emptyRankText(rank, which)}</EmptyState>}
         {which === "item"
           ? rank.items.map((r, i) => (
               <Link

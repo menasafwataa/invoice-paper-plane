@@ -1,5 +1,5 @@
 import { inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
-import { invoiceNo } from "@/lib/format";
+import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -47,6 +47,23 @@ export interface ProfitRanking {
  * that a line with no cost recorded is left out rather than counted as pure profit.
  * Returns sorted, highest profit first; the card simply takes the first row.
  */
+/**
+ * What the list says when it has no rows.
+ *
+ * «لا مبيعات» was wrong whenever the sales existed but none of their lines carried a cost: the
+ * screen said nothing had been sold while the invoices screen showed the sale. It now says which
+ * of the two it is, and keeps the number of sales on screen either way.
+ */
+export function emptyRankText(rank: ProfitRanking, which: "item" | "invoice"): string {
+  if (rank.skippedLines === 0) return t("لا مبيعات");
+  const what = which === "item" ? t("صنف") : t("فاتورة");
+  return t("مفيش {what} بتكلفة مسجّلة يتحسب — {n} بند (مبيع بـ{sales}) مستثنى. سجّل سعر الشراء عشان يظهر.", {
+    what,
+    n: String(rank.skippedLines),
+    sales: formatMoney(rank.skippedSales),
+  });
+}
+
 export function profitRanking(
   invoices: Invoice[],
   products: Product[],
