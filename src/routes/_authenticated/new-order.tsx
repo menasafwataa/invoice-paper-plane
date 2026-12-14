@@ -27,7 +27,8 @@ import {
 import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
 import { orderPrice } from "@/lib/pricing";
-import { formatMoney, parseNumber, round2 } from "@/lib/format";
+import { parseNumber, round2, formatQty } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
 import { NumberField } from "@/components/app/NumberField";
 import { printDoc } from "@/lib/print-doc";
@@ -423,7 +424,7 @@ function NewOrder() {
                 >
                   <span className="font-semibold">{p.name}</span>
                   <span className="ms-2 text-xs text-muted-foreground">
-                    {formatMoney(priceFor(p))} {p.unit ? `— ${p.unit}` : ""}
+                    <Money value={priceFor(p)} settings={settings} /> {p.unit ? `— ${p.unit}` : ""}
                   </span>
                 </button>
               ))}
@@ -507,7 +508,7 @@ function NewOrder() {
                   <div>
                     <p className="lbl">{t("الإجمالي")}</p>
                     <p className="flex h-10 items-center justify-end pe-1 text-sm font-bold tabular-nums">
-                      {formatMoney(Number(it.total) || 0)}
+                      <Money value={Number(it.total) || 0} settings={settings} />
                     </p>
                   </div>
                 </div>
@@ -518,10 +519,10 @@ function NewOrder() {
 
         <div className="tot mt-2 grid grid-cols-[1fr_auto]">
           <span>{t("الإجمالي")}</span>
-          <span className="tabular-nums">{formatMoney(total)}</span>
+          <span className="tabular-nums"><Money value={total} settings={settings} /></span>
         </div>
         <p className="mt-1 text-center text-xs text-muted-foreground">
-          {t("القطع")}: <span className="tabular-nums">{formatMoney(pieces)}</span>
+          {t("القطع")}: <span className="tabular-nums">{formatQty(pieces)}</span>
         </p>
 
         <div>
