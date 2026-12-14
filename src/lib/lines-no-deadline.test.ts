@@ -23,3 +23,22 @@ describe("تحذير اختلاف السيرفر", () => {
     expect(PARTIES).toContain("needsAnyDownload(storedUserId() ?? \"\")");
   });
 });
+
+describe("التقسيم التلاتي للشاشة", () => {
+  const CARD = readFileSync(resolve(process.cwd(), "src/components/app/OfflineReadyCard.tsx"), "utf8");
+
+  it("تلات حالات بأسمائها: جاهز للبيع · السجل نزل · النسخة كاملة", () => {
+    expect(CARD).toContain("const readyToSell =");
+    expect(CARD).toContain("const historyDown = done(\"كل الفواتير\");");
+    expect(CARD).toContain("const fullCopy = done(\"أصناف فواتير آخر سنة\");");
+    expect(CARD).toContain("جاهز للبيع أوفلاين — السجل بينزل في الخلفية");
+    expect(CARD).toContain("جاهز للبيع أوفلاين والسجل نزل — بيكمّل بنود الفواتير");
+    expect(CARD).toContain("النسخة كاملة على الموبايل");
+  });
+
+  it("الخطوات اللي خلصت بتتسجّل بالاسم", () => {
+    const WARM = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
+    expect(WARM).toContain("finishedLabels.push(step.label)");
+    expect(WARM).toContain("finishedLabels: [...finishedLabels]");
+  });
+});

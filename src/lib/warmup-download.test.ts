@@ -175,7 +175,9 @@ describe("الشاشة بتقول بقى صالح للاستخدام", () => {
 
   it("الكارت بيقول «بقى صالح للاستخدام أوفلاين» بدل «بينزّل» لوحده", () => {
     const card = readFileSync(resolve(process.cwd(), "src/components/app/OfflineReadyCard.tsx"), "utf8");
-    expect(card).toContain("بقى صالح للاستخدام أوفلاين — بيكمّل الباقي");
+    // Three named states instead of one «بينزل»: sell-ready, history down, full copy.
+    expect(card).toContain("جاهز للبيع أوفلاين — السجل بينزل في الخلفية");
+    expect(card).toContain("النسخة كاملة على الموبايل");
   });
 });
 
