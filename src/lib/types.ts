@@ -440,7 +440,7 @@ export const EMPTY_SETTINGS: AppSettings = {
 };
 
 const INVOICE_TYPE_AR: Record<InvoiceType, string> = {
-  cash_sale: "فاتورة نقدي",
+  cash_sale: "فاتورة نقدية",
   credit_sale: "فاتورة آجل",
   purchase: "فاتورة شراء",
   sale_return: "مرتجع بيع",
