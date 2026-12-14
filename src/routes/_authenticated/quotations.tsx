@@ -6,7 +6,8 @@ import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } fro
 import { quotationsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
+import { formatDateTime, invoiceNo } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -93,7 +94,7 @@ function Quotations() {
                 <p className="truncate font-bold">{invoiceNo(q.number)} — {q.party_name || t("نقدي")}</p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(q.created_at)} • {(q.items ?? []).length} {t("صنف")}</p>
               </div>
-              <span className="text-lg font-bold text-primary">{formatMoney(q.total)}</span>
+              <span className="text-lg font-bold text-primary"><Money value={q.total} settings={settings} /></span>
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {q.invoice_id || pendingQuoteIds.has(q.id) ? (

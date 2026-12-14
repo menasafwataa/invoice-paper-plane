@@ -141,7 +141,7 @@ function Custody() {
       t("العهدة والسلف"),
       [...balances.entries()]
         .map(([id, bal]) => [nameOf(id), moneyWithCurrency(bal, settings)] as [string, string])
-        .concat(shown.map((a) => [`${nameOf(a.member_id)} — ${a.kind === "give" ? t("تسليم عهدة") : t("تسوية")} — ${formatDateTime(a.created_at)}${a.note ? ` — ${a.note}` : ""}`, `${a.kind === "give" ? "+" : "−"}${formatMoney(a.amount)}`] as [string, string])),
+        .concat(shown.map((a) => [`${nameOf(a.member_id)} — ${a.kind === "give" ? t("تسليم عهدة") : t("تسوية")} — ${formatDateTime(a.created_at)}${a.note ? ` — ${a.note}` : ""}`, `${a.kind === "give" ? "+" : "−"}${moneyWithCurrency(a.amount, settings)}`] as [string, string])),
       currencyOf(settings),
       logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),

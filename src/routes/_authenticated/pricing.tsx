@@ -9,7 +9,8 @@ import { invoicesQuery, partiesQuery, productsQuery, settingsQuery } from "@/lib
 import { useProductsWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { parseNumber, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -92,9 +93,9 @@ function Pricing() {
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{t("الشراء:")} {formatMoney(p.cost_price)}  {t("• الوحدة:")} {p.unit}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
-                  <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: formatMoney(last) }) : t("لم يُبع لهذا التاجر")}</p>
+                  <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: moneyWithCurrency(last, settings) }) : t("لم يُبع لهذا التاجر")}</p>
                 )}
               </div>
               <NumberField

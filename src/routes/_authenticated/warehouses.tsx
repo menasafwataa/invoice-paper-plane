@@ -12,7 +12,7 @@ import { productsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery }
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDateTime, parseNumber, formatQty } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -202,7 +202,7 @@ function WarehousesPage() {
                   {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
                 </p>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{stockMissing ? "—" : t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatMoney(totalQty) })}</span>
+                  <span className="text-xs text-muted-foreground">{stockMissing ? "—" : t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatQty(totalQty) })}</span>
                   {isAdmin && w.kind === "vehicle" && (
                     <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
                   )}
@@ -213,7 +213,7 @@ function WarehousesPage() {
                   {lines.slice(0, 8).map((l) => (
                     <li key={l.name} className="flex items-center justify-between py-1">
                       <span>{l.name}</span>
-                      <b>{l.product ? formatStockQty({ ...l.product, qty: l.qty }) : formatMoney(l.qty)}</b>
+                      <b>{l.product ? formatStockQty({ ...l.product, qty: l.qty }) : formatQty(l.qty)}</b>
                     </li>
                   ))}
                   {lines.length > 8 && <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: lines.length - 8 })}</li>}
@@ -235,7 +235,7 @@ function WarehousesPage() {
           <div key={tr.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
-                {tr.product_name || "—"} — {formatMoney(tr.qty)}
+                {tr.product_name || "—"} — {formatQty(tr.qty)}
                 {tr.pending ? (
                   <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                     {t("على الموبايل — هتتبعت")}
