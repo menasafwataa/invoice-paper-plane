@@ -1,10 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadPageSize, isSlowNetwork } from "./data";
 import { DOWNLOAD_WAIT_MS, downloadModeOn, setDownloadMode } from "./offline-cache";
-import { resetResume, resumeStep, startWarmUp, type WarmStep } from "./warmup";
+import { resetResume, resumeStep, startWarmUp, warmStateSnapshot, type WarmStep } from "./warmup";
 
 beforeEach(() => {
   localStorage.clear();
@@ -86,5 +86,32 @@ describe("زرار النزول في الشاشة اللي بتقول القاي
     const src = readFileSync(resolve(process.cwd(), "src/components/app/DownloadNowButton.tsx"), "utf8");
     expect(src).toMatch(/startWarmUp\(qc, user\.id, \{ force: true \}\)/);
     expect(src).toMatch(/void startWarmUp/);
+  });
+});
+
+describe("خطوة بتعلّق ما توقفش التنزيل", () => {
+  it("خطوة ما بتردش بتتسجّل باسمها والتنزيل بيكمّل", async () => {
+    vi.useFakeTimers();
+    try {
+      const qc = new QueryClient();
+      const calls: string[] = [];
+      const steps = [
+        step("customers", () => new Promise<void>(() => calls.push("hang"))),
+        step("products", async () => void calls.push("products")),
+      ];
+      const run = startWarmUp(qc, "u1", { steps });
+      await vi.advanceTimersByTimeAsync(180_001);
+      await run;
+      expect(calls).toContain("products");
+      expect(warmStateSnapshot().failedLabels).toContain("customers");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("الحد موجود في الكود", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
+    expect(src).toContain("const STEP_LIMIT_MS = 180_000;");
+    expect(src).toContain("step timeout");
   });
 });
