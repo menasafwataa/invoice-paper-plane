@@ -52,11 +52,15 @@ export function OfflineReadyCard() {
               : never
                 ? t("البيانات لسه مش على الموبايل")
                 : incomplete
-                  ? warm.deferred + warm.failed > 0
-                    ? t("نزول البيانات لسه ناقص — {n} خطوة مستنية الشبكة تبقى أحسن", {
-                        n: String(warm.deferred + warm.failed),
+                  ? warm.failedLabels.length > 0
+                    ? t("نزول البيانات لسه ناقص — ما نزلش: {list}", {
+                        list: warm.failedLabels.join("، "),
                       })
-                    : t("نزول البيانات لسه ناقص")
+                    : warm.deferred + warm.failed > 0
+                      ? t("نزول البيانات لسه ناقص — {n} خطوة مستنية الشبكة تبقى أحسن", {
+                          n: String(warm.deferred + warm.failed),
+                        })
+                      : t("نزول البيانات لسه ناقص")
                   : t("آخر تحديث من السيرفر: {d}", {
                       d: formatDateTime(new Date(lastSynced).toISOString()),
                     })}

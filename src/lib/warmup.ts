@@ -198,6 +198,9 @@ export interface WarmState {
  */
 const STEP_LIMIT_MS = 180_000;
 
+/** How many lists download at the same time. */
+const WARM_CONCURRENCY = 4;
+
 const IDLE: WarmState = {
   running: false,
   done: 0,
@@ -412,15 +415,22 @@ export async function startWarmUp(
   // estimates until a phone reports its own. Sizes and headers only, and it never blocks the walk.
   if (!opts.steps) void probeDownloadStats();
   const startAt = opts.from ?? Math.max(resumeAt, opts.steps ? 0 : firstMissingStep());
-  try {
-  for (let i = startAt; i < steps.length; i += 1) {
+  /**
+   * One step, start to finish: drop a stale cache entry, download, and record a miss by name.
+   *
+   * Written as a function so the walk can run several of them at once. On a link where each request
+   * carries seconds of waiting, one list after another made a first download take the better part of
+   * an hour (29 steps, each waiting its turn); the lists do not depend on each other, so four at a
+   * time is the same data in a quarter of the waiting.
+   */
+  const runStep = async (i: number): Promise<void> => {
     const step = steps[i]!;
     // A big download on a weak link does not run while he is using the app: it never finishes, and
     // it takes the bandwidth of the screen he is on with it.
     if (slow && step.heavy) {
       deferred += 1;
-      setState({ ...state, done: i + 1 });
-      continue;
+      setState({ ...state, done: state.done + 1 });
+      return;
     }
     setState({ ...state, label: step.label });
     // ensureQueryData hands back whatever is in the cache without asking the server (query-core
@@ -458,8 +468,21 @@ export async function startWarmUp(
       failedLabels.push(step.label);
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
-    setState({ ...state, done: i + 1 });
-  }
+    setState({ ...state, done: state.done + 1 });
+  };
+  try {
+    // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is
+    // not asked to carry four downloads of the same list at once.
+    let next = startAt;
+    const workers = Array.from({ length: Math.min(WARM_CONCURRENCY, Math.max(1, steps.length - startAt)) }, async () => {
+      for (;;) {
+        const i = next;
+        next += 1;
+        if (i >= steps.length) return;
+        await runStep(i);
+      }
+    });
+    await Promise.all(workers);
   } finally {
     // The screens go back to their own short deadline whatever happened here.
     setDownloadMode(false);

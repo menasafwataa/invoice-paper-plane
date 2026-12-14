@@ -115,3 +115,45 @@ describe("خطوة بتعلّق ما توقفش التنزيل", () => {
     expect(src).toContain("step timeout");
   });
 });
+
+describe("التنزيل بالتوازي والتقدّم", () => {
+  it("أربع خطوات في نفس الوقت، مش واحدة ورا التانية", async () => {
+    const qc = new QueryClient();
+    let live = 0;
+    let peak = 0;
+    const steps = ["a", "b", "c", "d"].map((k) =>
+      step(k, async () => {
+        live += 1;
+        peak = Math.max(peak, live);
+        await new Promise((r) => setTimeout(r, 40));
+        live -= 1;
+      }),
+    );
+    await startWarmUp(qc, "u1", { steps });
+    // One after another peaks at 1; four at a time hides the waiting of each request.
+    expect(peak).toBeGreaterThan(1);
+    expect(warmStateSnapshot().done).toBe(4);
+  });
+
+  it("خطوة تفشل في نص اللفة ما بتمنعش اللي بعدها، واسمها بيتسجّل", async () => {
+    const qc = new QueryClient();
+    const ran: string[] = [];
+    const steps = [
+      step("a", async () => void ran.push("a")),
+      step("b", async () => {
+        ran.push("b");
+        throw new Error("500");
+      }),
+      step("c", async () => void ran.push("c")),
+    ];
+    await startWarmUp(qc, "u1", { steps });
+    expect(ran).toEqual(expect.arrayContaining(["a", "c"]));
+    expect(warmStateSnapshot().failedLabels).toContain("b");
+  });
+
+  it("الكارت بيقول اللي ما نزلش باسمه", () => {
+    const card = readFileSync(resolve(process.cwd(), "src/components/app/OfflineReadyCard.tsx"), "utf8");
+    expect(card).toContain("warm.failedLabels.join");
+    expect(card).toContain("ما نزلش: {list}");
+  });
+});
