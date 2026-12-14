@@ -1,0 +1,39 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * عدد مش فلوس.
+ *
+ * تلات مرات نفس الغلطة: «{n} سند» في السندات، «معروض {a} من {b}» في العملاء، وسطر مشابه في
+ * الدفعات — كلهم عدّاد (`.length`) عدّى على `formatMoney`، فطلع عدد السندات بالفواصل العشرية
+ * وكأنه مبلغ. العيب مش في الرقم، العيب في إن الاتنين بيتنسّقوا بنفس الدالة.
+ *
+ * الحاجز ده بيمنع الصنف كله من الرجوع: أي `formatMoney(...)` جواه `.length` أو `count` أو
+ * `Count` بيفشل التِست. العدّاد بياخد `String(n)` أو `formatQty(n)`، والمبلغ هو الوحيد اللي
+ * بياخد `formatMoney`.
+ */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\./.test(name)) out.push(p);
+  }
+  return out;
+}
+
+describe("العدّاد مش مبلغ", () => {
+  it("مفيش عدّاد بيتنسّق كفلوس", () => {
+    const bad: string[] = [];
+    for (const file of [...walk("src/routes"), ...walk("src/components"), ...walk("src/lib")]) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        for (const m of line.matchAll(/formatMoney\(([^)]*)/g)) {
+          const arg = m[1] ?? "";
+          if (/\.length|[^a-zA-Z]count|Count/.test(arg)) bad.push(`${file}:${i + 1} — formatMoney(${arg.trim()})`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});

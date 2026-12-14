@@ -293,7 +293,7 @@ function InvoicesPage() {
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
       {!notLoaded && firstPage !== undefined && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("{n} فاتورة — صافي البيع {v}", { n: formatMoney(sorted.length), v: formatMoney(sums.netSales) })}
+          {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: formatMoney(sums.netSales) })}
           {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: formatMoney(sums.purchases) })}</>}
         </p>
       )}
@@ -403,7 +403,7 @@ function InvoicesPage() {
         ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
-            {t("عرض المزيد — باقي {n} فاتورة", { n: formatMoney(sorted.length - shown) })}
+            {t("عرض المزيد — باقي {n} فاتورة", { n: String(sorted.length - shown) })}
           </Button>
         )}
       </div>
