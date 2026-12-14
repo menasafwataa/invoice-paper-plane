@@ -51,6 +51,13 @@ export interface QueuedInvoice {
    */
   stuck?: boolean;
   /**
+   * When this entry may be tried again. A refusal sets it further out each time (backoff), so a
+   * server that keeps saying no is not hammered; a lost connection leaves it empty and the next beat
+   * picks the entry up immediately. It never stops the retries: an entry that is not due is skipped
+   * this pass, not for good.
+   */
+  nextAttemptAt?: number;
+  /**
    * A voucher queued beside the invoice by a build from before 11 December 2026, when money paid
    * above the total was kept off the invoice and written as its own payment. Nothing creates one any
    * more: the invoice carries the whole paid amount and the party's balance holds the excess as
@@ -277,8 +284,39 @@ export function queuedUpdateFor(queue: QueuedInvoice[], invoiceId: string): Queu
   return queue.find((q) => q.kind === "update" && q.invoiceId === invoiceId);
 }
 
-/** How many refusals make an invoice stop trying by itself and ask for him. */
+/** How many refusals make an invoice ask for him on its own card. It keeps retrying after that. */
 export const MAX_SEND_FAILURES = 5;
+
+/** The first wait after a refusal, and the longest wait it can grow to. */
+export const RETRY_BASE_MS = 30_000;
+export const RETRY_MAX_MS = 10 * 60_000;
+
+/**
+ * How long an entry waits after `failures` refusals: 30s, 60s, 2m, 4m, then 10m for good.
+ *
+ * The queue used to stop trying a refused entry for good after five refusals, and a slow network
+ * that turned every attempt into a refusal left an edit sitting on the phone while the shop kept
+ * selling — the invoice in the books stayed on its old lines and the paper said otherwise. Nothing
+ * is ever dropped here: a refusal only says «not now, later», and later always comes.
+ */
+export function retryDelayMs(failures: number): number {
+  const n = Math.max(Number(failures) || 1, 1);
+  return Math.min(RETRY_BASE_MS * 2 ** (n - 1), RETRY_MAX_MS);
+}
+
+/** How long until the queue has something due again, or `null` when nothing is waiting. */
+export function nextQueuedAttemptIn(userId: string): number | null {
+  const queue = readQueue(userId);
+  if (queue.length === 0) return null;
+  const now = Date.now();
+  let soonest = 0;
+  for (const entry of queue) {
+    const due = Number(entry.nextAttemptAt) || 0;
+    if (due <= now) return 0;
+    if (soonest === 0 || due - now < soonest) soonest = due - now;
+  }
+  return soonest;
+}
 
 export interface FlushResult {
   /** New invoices that reached the server. */
@@ -317,6 +355,7 @@ function refused(q: QueuedInvoice, e: unknown): QueuedInvoice {
     lastError: invoiceSendProblem(e),
     lastErrorRaw: rawProblem(e),
     stuck: failures >= MAX_SEND_FAILURES,
+    nextAttemptAt: Date.now() + retryDelayMs(failures),
   };
 }
 
@@ -393,8 +432,12 @@ export async function flushQueue(
   };
   entries: for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
-    // Already refused for the last time: it waits for him, not for another silent attempt.
-    if (entry.stuck) continue;
+    // Not due yet: a refusal set a wait that grows with every refusal. The entry is kept and tried
+    // again when the wait is over — the queue never gives up on a document.
+    if ((Number(entry.nextAttemptAt) || 0) > Date.now()) {
+      waiting++;
+      continue;
+    }
     // An edit needs the invoice's server id and an update call. Without one it waits rather than
     // going out as a new invoice, which would double what the customer owes.
     if (entry.kind === "update") {
@@ -532,7 +575,8 @@ export function retryQueued(userId: string, localId: string): boolean {
   const i = q.findIndex((x) => x.localId === localId);
   const entry = q[i];
   if (!entry) return false;
-  const { lastError: _e, lastErrorRaw: _r, stuck: _s, ...rest } = entry;
+  const { lastError: _e, lastErrorRaw: _r, stuck: _s, nextAttemptAt: _n, ...rest } = entry;
+  // His tap is the answer to the wait: the entry is due now, not after the backoff it had reached.
   q[i] = { ...rest, failures: 0, attempts: 0 };
   write(userId, q);
   return true;

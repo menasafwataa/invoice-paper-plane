@@ -128,6 +128,12 @@ function InvoiceDetail() {
   // An edit to a saved invoice waits on the device the same way a new one does, and the screen
   // shows what he typed - so it has to say that the server does not have it yet.
   const queuedEdit = isLocal ? undefined : queuedUpdateFor(queue, id);
+  /**
+   * What the paper says when the sheet is printed from a device copy whose edit has not reached the
+   * server: the person holding it must not be told the books already have these lines. Without this
+   * the paper and the books disagreed and only the screen knew.
+   */
+  const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
   const invoice: Invoice | undefined = (isLocal ? localInvoice : invoiceRead.data) ?? undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
@@ -377,7 +383,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
@@ -405,7 +411,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4"), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") {
@@ -437,7 +443,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal), { text: invoiceText(pb.inv, settings, pb.bal) });
+      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), { text: invoiceText(pb.inv, settings, pb.bal, localCopyNote) });
       // The paper now carries this number, so a notice about an older one has done its job.
       const uid = storedUserId();
       if (uid) {

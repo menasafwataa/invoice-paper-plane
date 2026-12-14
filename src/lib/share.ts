@@ -307,7 +307,7 @@ export function paperSide(amount: number, purchaseSide: boolean): string {
   return value > 0 ? t("(عليكم)") : t("(لكم)");
 }
 
-export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance): string {
+export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
   const items = invoice.invoice_items ?? [];
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
@@ -328,6 +328,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     accountLines(invoice, bal, (n) => `${formatMoney(n)}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, ""), balanceSide)
       .map((l) => `${l.label}: ${l.value}`)
       .join("\n") +
+    (note ? `\n${note}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
 }
@@ -429,7 +430,7 @@ const A4_INVOICE_CSS = `<style>
 </style>`;
 
 /** A4 layout: header row, bordered items table with a totals row, then the account block. */
-function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance): string {
+function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, note?: string): string {
   // The account block shows for every invoice with a customer/supplier, cash ones too.
   const bal = invoice.party_id ? balIn : undefined;
   // Latin digits on the A4 print, whatever the app language.
@@ -493,7 +494,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -608,7 +609,7 @@ const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir
  * their borders, and the money column is right-aligned inside its cell so the numbers line up down
  * the page. Latin digits, like the A4 invoice.
  */
-function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80"): string {
+function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80", note?: string): string {
   const bal = invoice.party_id ? balIn : undefined;
   // نفس قواعد الشاشة والورقة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
@@ -723,14 +724,20 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
       </tbody>
     </table>
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
+    ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
     ${rep ? `<div class="ft">${rep}</div>` : ""}
     ${notes}
   </div>`;
 }
 
-export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper()): string {
-  if (paper === "a4") return invoiceHtmlA4(invoice, items, settings, bal);
-  return invoiceHtmlThermal(invoice, items, settings, bal, paper);
+/**
+ * `note` is a line the paper carries under the seller's details: used when the sheet is a copy of a
+ * document that is still on the device (an edit that has not reached the server yet), so the person
+ * holding the paper is never told the books already have it.
+ */
+export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {
+  if (paper === "a4") return invoiceHtmlA4(invoice, items, settings, bal, note);
+  return invoiceHtmlThermal(invoice, items, settings, bal, paper, note);
 }
 
 export function statementHtml(
