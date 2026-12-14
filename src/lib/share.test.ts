@@ -231,7 +231,8 @@ describe("thermal invoice layout", () => {
     const noParty = { ...credit, party_id: null } as unknown as Invoice;
     const html = invoiceHtml(noParty, noParty.invoice_items ?? [], settings, undefined, "thermal58");
     expect(html).toContain("الباقي");
-    expect(html).toContain(">562<");
+    // والمبلغ بوحدة زي باقي الورق.
+    expect(html).toMatch(/562<\/span> <span class="u">ج\.م<\/span>/);
     // The balance could not be loaded: the line says so instead of vanishing.
     expect(html).not.toContain("الرصيد غير متاح");
     const none = { ...credit, party_id: null } as unknown as Invoice;
@@ -243,7 +244,7 @@ describe("thermal invoice layout", () => {
   it("keeps the header as real lines and fixes the number columns for 58mm", () => {
     const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
     expect(html).toContain('class="hdr"');
-    expect(html).toContain("width:46px");
+    expect(html).toContain("width:48px");
     expect(html).toContain('class="num');
   });
 });
@@ -267,27 +268,46 @@ describe("no empty cell in the printed tables", () => {
   // Mena opens the PDF and reads it cell by cell: an empty الصنف or الكمية cell is a sheet that
   // looks broken even when the data is there. Every cell of an item line carries something. The
   // totals row is a spacer row by design, so it is skipped.
-  const emptyCells = (html: string, tableClass: string) => {
-    const start = html.indexOf(`<table class="${tableClass}"`);
+  const emptyCellsIn = (html: string, open: string) => {
+    const start = html.indexOf(open);
     if (start < 0) return ["no table"];
     const block = html.slice(start, html.indexOf("</table>", start));
     const body = block.slice(block.indexOf("<tbody>"));
     const rows = body.split("<tr").slice(1).filter((r) => !/^\s*class="tot"/.test(r));
     const out: string[] = [];
     for (const row of rows) {
-      for (const [, attrs, inner] of row.matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)) {
+      for (const m of row.matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)) {
+        const attrs = m[1] ?? "";
+        const inner = m[2] ?? "";
         if (/class="f"/.test(attrs)) continue;
         if (inner.replace(/<[^>]*>/g, "").trim() === "") out.push(`empty cell ${attrs.trim()}`);
       }
     }
     return out;
   };
+  const emptyCells = (html: string, tableClass: string) => emptyCellsIn(html, `<table class="${tableClass}"`);
 
   // The A4 sheet is the paper Mena sends to the customer. The thermal receipt is a narrow till
   // slip with its own layout and spacer cells, so it is checked separately when it is next touched.
   it("the A4 invoice items table has no blank cell in any line", () => {
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "a4");
     expect(emptyCells(html, "items")).toEqual([]);
+  });
+
+  it("the thermal receipt table has no blank cell in any line", () => {
+    const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "thermal80");
+    expect(emptyCellsIn(html, "<table>")).toEqual([]);
+  });
+
+  it("the thermal receipt carries the currency, the item unit and one date shape", () => {
+    const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "thermal80");
+    expect(html).toContain("02/12/2026");
+    expect(html).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(html).toMatch(/50<\/span> <span class="u">ج\.م<\/span>/);
+    // والوحدة على شمال الرقم (زي الـA4)، مش على يمينه: الرقم معزول LTR لوحده والوحدة برّاه.
+    expect(html).not.toMatch(/<span style="direction:ltr;unicode-bidi:isolate">[^<]*ج\.م/);
+    expect(html).toContain("قطعة");
+    expect(html).not.toContain("الاجمالي");
   });
 
   it("an item with no unit still prints its name and numbers", () => {
