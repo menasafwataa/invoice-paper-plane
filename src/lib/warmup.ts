@@ -32,7 +32,7 @@ import {
   priceListPricesQuery,
 } from "./data";
 import type { OfflineKey } from "./offline-cache";
-import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
 import { t } from "./i18n";
 
 /**
@@ -205,6 +205,29 @@ export function useWarmState(): WarmState {
 }
 
 /** True until this device has filled itself once for this account. */
+/** Every list this step is responsible for. */
+function keysOf(step: WarmStep): OfflineKey[] {
+  return step.covers && step.covers.length ? step.covers : [step.key];
+}
+
+/** The first step whose lists are not on the device at all: a walk starts there, not at the top. */
+export function firstMissingStep(): number {
+  for (let i = 0; i < WARM_STEPS.length; i += 1) {
+    if (keysOf(WARM_STEPS[i]!).some((key) => isNotLoaded(key))) return i;
+  }
+  return 0;
+}
+
+/**
+ * Whether this device still owes itself a download — a run it never finished, or a list that is
+ * missing from it. The second half is new: a phone marked «خلص» in an older build never looked
+ * again, so every list added after that build stayed off it for good.
+ */
+export function needsAnyDownload(userId: string): boolean {
+  if (needsWarmUp(userId) || leftUndone(userId)) return true;
+  return WARM_STEPS.some((step) => keysOf(step).some((key) => isNotLoaded(key)));
+}
+
 export function needsWarmUp(userId: string): boolean {
   try {
     return !localStorage.getItem(`${WARMED_KEY}:${userId}`);
@@ -252,6 +275,22 @@ interface WarmSchedule {
 
 let schedule: WarmSchedule | null = null;
 
+/**
+ * Where the next walk starts. A run that lost a step remembers it, so the retry carries on from
+ * there instead of downloading the settings and the items again on every attempt — which on a 6 KB/s
+ * link is most of the bandwidth it has.
+ */
+let resumeAt = 0;
+
+/** For tests: the step the next walk will start from. */
+export function resumeStep(): number {
+  return resumeAt;
+}
+
+export function resetResume(): void {
+  resumeAt = 0;
+}
+
 function linkIsUp(): boolean {
   return typeof navigator === "undefined" || navigator.onLine;
 }
@@ -269,7 +308,7 @@ export function scheduleWarmUp(qc: QueryClient, userId: string): void {
   if (!userId) return;
   schedule = { qc, userId, timer: schedule?.timer ?? null, attempt: schedule?.attempt ?? 0 };
   if (state.running) return;
-  if (!needsWarmUp(userId) && !leftUndone(userId)) return;
+  if (!needsAnyDownload(userId)) return;
   // Nothing to do while the link is down: the online listener calls back the moment it is up.
   if (!linkIsUp()) return;
   if (schedule.timer !== null) return;
@@ -288,7 +327,7 @@ async function warmNow(): Promise<void> {
   }
   if (state.running || !linkIsUp()) return;
   await startWarmUp(current.qc, current.userId);
-  if (needsWarmUp(current.userId) || leftUndone(current.userId)) {
+  if (needsAnyDownload(current.userId)) {
     current.attempt += 1;
     scheduleWarmUp(current.qc, current.userId);
   } else {
@@ -326,16 +365,22 @@ export async function startWarmUp(
   qc: QueryClient,
   userId: string,
   /** He asked for it: run the heavy steps even on a weak link. */
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; from?: number; steps?: WarmStep[] } = {},
 ): Promise<void> {
   if (state.running) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   setState({ ...IDLE, running: true });
   let failed = 0;
   let deferred = 0;
+  const steps = opts.steps ?? WARM_STEPS;
   const slow = isSlowLink() && !opts.force;
-  for (let i = 0; i < WARM_STEPS.length; i += 1) {
-    const step = WARM_STEPS[i]!;
+  // Every read in this walk may take its time: the deadline a screen uses is far too short for a
+  // page on a slow link, and losing it is what left the phone without a customer list.
+  setDownloadMode(true);
+  const startAt = opts.from ?? Math.max(resumeAt, opts.steps ? 0 : firstMissingStep());
+  try {
+  for (let i = startAt; i < steps.length; i += 1) {
+    const step = steps[i]!;
     // A big download on a weak link does not run while he is using the app: it never finishes, and
     // it takes the bandwidth of the screen he is on with it.
     if (slow && step.heavy) {
@@ -364,11 +409,19 @@ export async function startWarmUp(
       const missed = (step.covers ?? [step.key]).some(
         (key) => isNotLoaded(key) || fromDevice.has(key),
       );
-      if (missed) failed += 1;
+      if (missed) {
+        failed += 1;
+        if (!resumeAt || i < resumeAt) resumeAt = i;
+      }
     } catch {
       failed += 1;
+      if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     setState({ ...state, done: i + 1 });
+  }
+  } finally {
+    // The screens go back to their own short deadline whatever happened here.
+    setDownloadMode(false);
   }
   // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
@@ -378,7 +431,10 @@ export async function startWarmUp(
   // of coverage a second after this run would have said «downloaded» with nothing written yet, and
   // the next open offline would find every list missing.
   await flushOfflineCache(qc, userId).catch(() => undefined);
-  if (failed === 0 && deferred === 0) markWarmed(userId);
+  if (failed === 0 && deferred === 0) {
+    markWarmed(userId);
+    resumeAt = 0;
+  }
   setLeftUndone(userId, failed > 0 || deferred > 0);
   setState({ ...state, running: false, label: "", failed, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
