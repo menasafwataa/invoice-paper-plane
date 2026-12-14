@@ -471,16 +471,33 @@ export function invoiceTypeLabel(inv: Invoice): string {
   return `${base} ${t("آجل")}`;
 }
 
+/** What the shelf says about one item: nothing on it, low, or nothing to say. */
+export type StockAlert = "out" | "low" | null;
+
 /**
- * An item is low when it was actually stocked — bought at some point, or given an opening stock —
- * and has reached its reorder limit. An item nobody ever bought is not "low", it is simply not
- * stocked: counting those made the alert fire for 393 of 401 items and meant nothing.
+ * The shelf state of one item, said as two different facts.
+ *
+ * An item is «خلص من المخزون» when nothing is left, and «وصل حد الطلب» when some is left but not
+ * above the reorder point. Both used to be one sentence: with a reorder limit of zero, every item
+ * that sold out read «وصل حد الطلب» — a restock warning for a limit the merchant never set, which
+ * reads as the app inventing a shortage (Mena, 14 December 2026). Zero on the shelf and zero as a
+ * limit are different facts and each says its own sentence.
+ *
+ * An item nobody ever bought is neither: it was never stocked, and counting those made the alert
+ * fire for 393 of 401 items and mean nothing.
  */
-export function isLowStock(p: Pick<Product, "qty" | "min_qty" | "cost_price">): boolean {
+export function stockAlert(p: Pick<Product, "qty" | "min_qty" | "cost_price">): StockAlert {
   const qty = Number(p.qty) || 0;
   const min = Number(p.min_qty) || 0;
   const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;
-  return stocked && qty <= min;
+  if (!stocked) return null;
+  if (qty <= 0) return "out";
+  return qty <= min ? "low" : null;
+}
+
+/** An item that needs attention: either it ran out or it reached its reorder limit. */
+export function isLowStock(p: Pick<Product, "qty" | "min_qty" | "cost_price">): boolean {
+  return stockAlert(p) !== null;
 }
 
 export const isPurchaseSide = (t: InvoiceType) => t === "purchase" || t === "purchase_return";
