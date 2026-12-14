@@ -127,7 +127,7 @@ function BackupPage() {
       setCloud(theirs);
       setLoaded(true);
     } catch {
-      if (!quiet) toast.error(t("تعذر قراءة النسخ المحفوظة على الجهاز."));
+      if (!quiet) toast.error(t("تعذر قراءة النسخ المحفوظة على الجهاز — افتح الشاشة تاني"));
     } finally {
       setBusy(null);
     }

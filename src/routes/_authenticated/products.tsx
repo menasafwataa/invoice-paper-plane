@@ -235,7 +235,7 @@ function ProductsPage() {
             ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
             : isNetworkFailure(e)
               ? t(NEEDS_CONNECTION)
-              : t("تعذر الحفظ"),
+              : t("تعذر الحفظ — جرّب تاني"),
       );
     } finally {
       setSaving(false);
@@ -261,7 +261,7 @@ function ProductsPage() {
       await qc.invalidateQueries({ queryKey: ["products"] });
       toast.success(t("تم حذف الصنف"));
     } catch (e) {
-      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الأصناف — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف"));
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف الأصناف — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف — جرّب تاني"));
     }
   };
 
@@ -293,7 +293,7 @@ function ProductsPage() {
           ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
           : isNetworkFailure(e)
             ? t(NEEDS_CONNECTION)
-            : t("تعذر الحفظ"),
+            : t("تعذر الحفظ — جرّب تاني"),
       );
     }
   };
@@ -342,7 +342,7 @@ function ProductsPage() {
           ? t("الاسم موجود بالفعل — اختار اسم تاني")
           : isNetworkFailure(e)
             ? t(NEEDS_CONNECTION)
-            : (e as Error)?.message || t("تعذر الحفظ"),
+            : (e as Error)?.message || t("تعذر الحفظ — جرّب تاني"),
       );
     }
   };
@@ -363,7 +363,7 @@ function ProductsPage() {
           ? t("الاسم موجود بالفعل — اختار اسم تاني")
           : isNetworkFailure(e)
             ? t(NEEDS_CONNECTION)
-            : (e as Error)?.message || t("تعذر الحفظ"),
+            : (e as Error)?.message || t("تعذر الحفظ — جرّب تاني"),
       );
     }
   };
@@ -388,7 +388,7 @@ function ProductsPage() {
             ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
             : isNetworkFailure(e)
               ? t(NEEDS_CONNECTION)
-              : t("تعذر الحذف"),
+              : t("تعذر الحذف — جرّب تاني"),
       );
     }
   };
@@ -408,7 +408,7 @@ function ProductsPage() {
             ? t("مش مسموح بتعديل الأصناف — كلّم صاحب الحساب")
             : isNetworkFailure(e)
               ? t(NEEDS_CONNECTION)
-              : t("تعذر الحفظ"),
+              : t("تعذر الحفظ — جرّب تاني"),
       );
     }
   };

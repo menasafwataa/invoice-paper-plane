@@ -136,7 +136,7 @@ function Inventory() {
       const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), settings.currency, settings), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
 

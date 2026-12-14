@@ -258,7 +258,7 @@ function NotifySection() {
       await qc.invalidateQueries({ queryKey: ["team"] });
       toast.success(how === "queued" ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ التنبيهات"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
     } finally {
       setBusy(false);
     }

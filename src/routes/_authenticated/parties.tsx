@@ -257,7 +257,7 @@ function PartiesPage() {
             ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب")
             : isNetworkFailure(e)
               ? t(NEEDS_CONNECTION)
-              : t("تعذر الحفظ"),
+              : t("تعذر الحفظ — جرّب تاني"),
       );
     } finally {
       setSaving(false);
@@ -281,7 +281,7 @@ function PartiesPage() {
           ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب")
           : isNetworkFailure(e)
             ? t(NEEDS_CONNECTION)
-            : t("تعذر الحذف"),
+            : t("تعذر الحذف — جرّب تاني"),
       );
     }
   };

@@ -1669,7 +1669,7 @@ function NewInvoice() {
       const paperUid = storedUserId();
       if (paperUid) markPrinted(paperUid, inv.number);
     } catch {
-      toast.error(t("تعذر فتح الطباعة"));
+      toast.error(t("تعذر فتح الطباعة — اقفل الشاشة وافتحها تاني"));
     }
   };
 
@@ -1694,7 +1694,7 @@ function NewInvoice() {
       const paperUid = storedUserId();
       if (paperUid) markPrinted(paperUid, inv.number);
     } catch {
-      toast.error(t("تعذر إنشاء ملف الفاتورة"));
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     }
   };
 

@@ -142,7 +142,7 @@ function Custody() {
       const { result } = await sharePdf(doc(), `${t("العهدة والسلف")}-${localDay(new Date().toISOString())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر إنشاء الملف"));
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
 
@@ -168,7 +168,7 @@ function Custody() {
       setNote("");
       toast.success(t("تم الحفظ"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
     } finally {
       setSaving(false);
     }

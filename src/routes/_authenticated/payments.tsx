@@ -208,7 +208,7 @@ function PaymentsPage() {
       const balanceAfter = await voucherBalance(parts);
       await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || t("بدون عميل"), balanceAfter, paperParts(parts)));
     } catch {
-      toast.error(t("تعذر تجهيز السند للطباعة"));
+      toast.error(t("تعذر تجهيز السند للطباعة — جرّب تاني"));
     }
   };
 
@@ -227,7 +227,7 @@ function PaymentsPage() {
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
-      toast.error(t("تعذر تجهيز السند للمشاركة"));
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
     } finally {
       setSharing(null);
     }

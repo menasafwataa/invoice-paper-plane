@@ -311,7 +311,7 @@ function InvoiceDetail() {
       } else {
         // The friendly line stays, and the server's own sentence goes under it: «تعذر حذف الفاتورة»
         // alone sent him, and us, round a full round trip guessing at the reason.
-        toast.error(t("تعذر حذف الفاتورة"), msg ? { description: msg.slice(0, 200), duration: 12_000 } : undefined);
+        toast.error(t("تعذر حذف الفاتورة — جرّب تاني"), msg ? { description: msg.slice(0, 200), duration: 12_000 } : undefined);
       }
     } finally {
       setBusy(false);
@@ -391,7 +391,7 @@ function InvoiceDetail() {
         });
       }
     } catch {
-      toast.error(t("تعذر إنشاء ملف الفاتورة"));
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {
       setBusy(false);
     }
@@ -423,7 +423,7 @@ function InvoiceDetail() {
         });
       }
     } catch {
-      toast.error(t("تعذر إنشاء ملف الفاتورة"));
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {
       setBusy(false);
     }
