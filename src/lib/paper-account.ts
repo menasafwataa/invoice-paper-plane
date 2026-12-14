@@ -42,3 +42,21 @@ export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | 
   if (sources.openingBalance === null || sources.invoices === null || sources.payments === null) return null;
   return invoiceBalance(invoice, sources.openingBalance, sources.invoices, sources.payments, sources.partyType);
 }
+
+/**
+ * Do we know this party's rows, or are we guessing?
+ *
+ * Three ways to know: the party's own saved copy answered, the company-wide list the download fills
+ * is on the device, or a local (unsent) invoice of his is here. One way to be unsure: the per-party
+ * read came back empty AND the company list is not on the device. The second case is what put
+ * «الرصيد غير متاح» on a customer whose invoices were sitting on the phone all along: the per-party
+ * read is the only one that survives a statement never opened before, and offline it answers empty.
+ */
+export function partyRowsKnown(
+  ownRows: number | undefined,
+  ownMissing: boolean,
+  rowsOnDevice: number,
+): boolean {
+  if (ownRows !== undefined && !ownMissing) return true;
+  return rowsOnDevice > 0;
+}

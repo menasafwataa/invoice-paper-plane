@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
-import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
@@ -13,7 +13,7 @@ import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
-import { paperAccountFor } from "@/lib/paper-account";
+import { paperAccountFor, partyRowsKnown } from "@/lib/paper-account";
 import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -184,7 +184,19 @@ function InvoiceDetail() {
   const queuedParty = invoice?.party_id
     ? pendingAsInvoices(queue).filter((i) => i.party_id === invoice.party_id && i.id !== invoice.id)
     : [];
-  const partyInvoices = [...(isLocal && localInvoice ? [localInvoice] : []), ...(partyInvoicesRead.data ?? []), ...queuedParty];
+  // The company-wide invoice list the download fills, read from the cache only: this screen must not
+  // start a download of its own. The per-party read above has a saved copy only for a party whose
+  // statement was opened before, so offline it answers empty while his invoices sit right here.
+  const { data: companyInvoices } = useQuery({ ...invoicesQuery(), enabled: false });
+  const devicePartyInvoices = invoice?.party_id
+    ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
+    : [];
+  const partyInvoices = [
+    ...(isLocal && localInvoice ? [localInvoice] : []),
+    ...(partyInvoicesRead.data ?? []),
+    ...devicePartyInvoices,
+    ...queuedParty,
+  ].filter((inv, i, all) => all.findIndex((x) => x.id === inv.id) === i);
   const paymentsRead = useQuery(paymentsQuery());
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
   // company, and this query keeps its rows on the device for the party it belongs to.
@@ -287,6 +299,14 @@ function InvoiceDetail() {
   // days old, so the balance line stays off: a wrong «الرصيد السابق» on a customer's invoice, or in
   // the message he sends him, is money. A dash is not.
 
+  // His invoices count as known when either copy answers — his own, or the company list on the
+  // device. Requiring his own was the whole defect: offline that one is empty for every party whose
+  // statement he never opened, and the screen said «غير متاح» about a customer it had every row for.
+  const invoicesKnown = partyRowsKnown(
+    partyInvoicesRead.data?.length,
+    partyInvoicesMissing,
+    devicePartyInvoices.length,
+  );
   const balanceReady =
     paymentsRead.data !== undefined &&
     customersRead.data !== undefined &&
@@ -294,9 +314,7 @@ function InvoiceDetail() {
     // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
     // would print a balance that ignores money already paid.
     !["payments", "customers", "suppliers"].some((k) => isNotLoaded(k)) &&
-    // No saved copy of this party's invoices at all: the line stays off rather than reading as 0.
-    !partyInvoicesMissing &&
-    (!invoice.party_id || partyInvoicesRead.data !== undefined);
+    (!invoice.party_id || invoicesKnown);
   // The opening balance comes from the customers/suppliers list, and any of these lists can be the
   // copy saved on the phone rather than a live read. The balance is still worked out — it is the
   // number he has — but it carries the day the oldest of them was saved, on the screen and on the
@@ -382,9 +400,8 @@ function InvoiceDetail() {
     // «الرصيد غير متاح» on the paper while the rows the number is built from were right there.
     const nothingAboutHim =
       !invoice.party_id ||
-      partyInvoicesRead.data === undefined ||
       partyPaymentsRead.data === undefined ||
-      (partyInvoicesRead.data.length === 0 && isNotLoaded("invoices")) ||
+      !invoicesKnown ||
       (partyPaymentsRead.data.length === 0 && isNotLoaded("payments"));
     const ready = !nothingAboutHim && customersRead.data !== undefined && suppliersRead.data !== undefined;
     if (ready && (invoice.party_id || invoice.party_name?.trim())) {
