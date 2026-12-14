@@ -90,7 +90,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
         <div className="space-y-2.5">
           <label className="block space-y-1 text-xs text-muted-foreground">
             {t("المبلغ")}
-            <NumberField autoFocus placeholder="0" value={amount} onValue={setAmount} />
+            <NumberField autoFocus placeholder={t("سيبه فاضي لو مفيش")} value={amount} onValue={setAmount} />
           </label>
           <Select value={method} onValueChange={setMethod}>
             <SelectTrigger aria-label={t("طريقة الدفع")}><SelectValue placeholder={t("طريقة الدفع")} /></SelectTrigger>
