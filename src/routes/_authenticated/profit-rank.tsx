@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, Trophy } from "lucide-react";
-import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
+import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
 import { emptyRankText, profitRanking } from "@/lib/profit-rank";
-import { formatDate, formatMoney } from "@/lib/format";
+import { ProfitMoney, moneyTone } from "@/components/app/Money";
+import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 
 import { t } from "@/lib/i18n";
@@ -55,6 +56,8 @@ function ProfitRankPage() {
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const currency = currencyOf(settings);
 
   const rank = profitRanking(invoices, products, rangeKey, win);
   const rows = which === "item" ? rank.items : rank.invoices;
@@ -96,7 +99,7 @@ function ProfitRankPage() {
                   <span className="block truncate text-sm font-bold">{r.name}</span>
                   <span className="block text-xs text-muted-foreground">{t("{n} وحدة", { n: String(r.units) })}</span>
                 </span>
-                <span className={`shrink-0 text-sm font-bold ${r.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(r.profit)}</span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
               </Link>
             ))
           : rank.invoices.map((r, i) => (
@@ -111,7 +114,7 @@ function ProfitRankPage() {
                   <span className="block truncate text-sm font-bold">{r.label}</span>
                   <span className="block text-xs text-muted-foreground">{formatDate(r.day)}</span>
                 </span>
-                <span className={`shrink-0 text-sm font-bold ${r.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(r.profit)}</span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
                 <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
               </Link>
             ))}

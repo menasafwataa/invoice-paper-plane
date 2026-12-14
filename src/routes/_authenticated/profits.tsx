@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
-import { Money } from "@/components/app/Money";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, MessageCircle, Printer, TrendingUp, Users } from "lucide-react";
@@ -11,7 +10,8 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
+import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -206,7 +206,7 @@ function ProfitsLoaded() {
           {discountRows.map(([label, value]) => (
             <div key={label} className="mt-1 flex items-center justify-between gap-2 text-sm">
               <span className="truncate text-muted-foreground">{label}</span>
-              <span className="shrink-0 font-bold text-warning">{formatMoney(value)}</span>
+              <span className={`shrink-0 font-bold ${moneyTone(value, "text-warning")}`}><Money value={value} settings={settings} /></span>
             </div>
           ))}
         </div>
@@ -228,9 +228,9 @@ function ProfitsLoaded() {
             <div key={name} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{name}</p>
-                <p className="text-xs text-muted-foreground">{t("المباع (وحدة أساسية):")} {formatMoney(v.sold)}</p>
+                <p className="text-xs text-muted-foreground">{t("المباع (وحدة أساسية):")} {formatQty(v.sold)}</p>
               </div>
-              <span className={`font-bold ${v.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(v.profit)}</span>
+              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
         {tab === "customers" &&
@@ -238,9 +238,9 @@ function ProfitsLoaded() {
             <div key={name} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{name}</p>
-                <p className="text-xs text-muted-foreground">{t("بيع:")} {formatMoney(v.sales)}</p>
+                <p className="text-xs text-muted-foreground">{t("بيع:")} <Money value={v.sales} settings={settings} /></p>
               </div>
-              <span className={`font-bold ${v.profit >= 0 ? "text-success" : "text-destructive"}`}>{formatMoney(v.profit)}</span>
+              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
         {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("لا توجد مبيعات في هذه الفترة")}</EmptyState>}

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { currencyOf, formatMoney } from "@/lib/format";
+import { t } from "@/lib/i18n";
 
 /**
  * A money figure and its unit, in one shape everywhere in the program.
@@ -30,6 +31,47 @@ export function Money({
       <span>{formatMoney(value)}</span>{" "}
       <span className="text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
       {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * لون الرقم حسب قيمته: الصفر رمادي محايد، وغير الصفر بياخد لونه.
+ *
+ * اللون في البرنامج جاي من كلاس على السطر (أحمر للمرتجع، برتقالي للخصم، أخضر للبيع النقدي).
+ * الصفر اللي واخد لون بيلفت العين على لا شيء: «خصم البنود 0 ج.م» بالأحمر تقرا كأن فيه مشكلة.
+ * مينا شاف ده في التقارير بعد ما الصفر بقى رمادي في شاشة الفاتورة، فالقاعدة واحدة في الاتنين.
+ */
+export function moneyTone(value: number | string | null | undefined, tone: string): string {
+  return Math.abs(Number(value) || 0) < 0.004 ? "text-muted-foreground" : tone;
+}
+
+/** هل الرقم ده خسارة (أقل من صفر بجد)؟ */
+export function isLoss(value: number | string | null | undefined): boolean {
+  return (Number(value) || 0) < -0.004;
+}
+
+/**
+ * الربح والخسارة: مفيش إشارة سالب في إجمالي ولا كارت.
+ *
+ * «−200 ج.م» تحت اسم «الربح» رقم بيتقري غلط: علامة ناقص مش كلمة. الكلمة هي اللي بتقول المعنى،
+ * والرقم بيفضل رقم عادي بلون تحذيري. قرار مينا: «خسارة 200 ج.م».
+ */
+export function ProfitMoney({
+  value,
+  settings,
+  className,
+}: {
+  value: number | string | null | undefined;
+  settings?: { currency?: string | null } | null | undefined;
+  className?: string;
+}) {
+  const loss = isLoss(value);
+  const abs = Math.abs(Number(value) || 0);
+  return (
+    <span className={`inline-flex items-baseline gap-1 whitespace-nowrap${className ? ` ${className}` : ""}`}>
+      {loss ? <span className="text-[0.8em] font-bold">{t("خسارة")}</span> : null}
+      <Money value={abs} settings={settings} {...(loss ? { className: "text-destructive" } : {})} />
     </span>
   );
 }

@@ -1,6 +1,7 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { Money } from "./Money";
+import { Money, ProfitMoney, moneyTone } from "./Money";
 
 /**
  * One shape for the unit: smaller than the figure, never a second number, never split over two
@@ -28,5 +29,33 @@ describe("<Money />", () => {
   it("keeps a trailing word like «لنا» outside the no-break pair", () => {
     render(<Money value={2000} settings={{ currency: "ج.م" }} after="لنا" />);
     expect(screen.getByText("لنا")).toBeTruthy();
+  });
+});
+
+const settings = { currency: "ج.م" };
+
+describe("moneyTone", () => {
+  it("الصفر رمادي مهما كان لونه الأصلي", () => {
+    expect(moneyTone(0, "text-destructive")).toBe("text-muted-foreground");
+    expect(moneyTone(0, "text-warning")).toBe("text-muted-foreground");
+  });
+  it("الرقم الحقيقي بيرجع لونه", () => {
+    expect(moneyTone(100, "text-warning")).toBe("text-warning");
+    expect(moneyTone(-50, "text-destructive")).toBe("text-destructive");
+  });
+});
+
+describe("ProfitMoney", () => {
+  it("الخسارة بكلمة، مش بإشارة سالب", () => {
+    const html = renderToStaticMarkup(<ProfitMoney value={-200} settings={settings} />);
+    expect(html).toContain("خسارة");
+    expect(html).toContain("200");
+    expect(html).not.toContain("-200");
+    expect(html).toContain("ج.م");
+  });
+  it("الربح الموجب زي ما هو", () => {
+    const html = renderToStaticMarkup(<ProfitMoney value={50} settings={settings} />);
+    expect(html).not.toContain("خسارة");
+    expect(html).toContain("50");
   });
 });
