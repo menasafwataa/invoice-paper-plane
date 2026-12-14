@@ -17,6 +17,9 @@ import {
   quotationsQuery,
   stockQuery,
   targetsQuery,
+  partyAgingQuery,
+  docCountsQuery,
+  activityQuery,
   teamQuery,
   transfersQuery,
   advancesQuery,
@@ -109,6 +112,13 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "targets", label: "التارجت", ensure: (qc) => qc.ensureQueryData(targetsQuery()) },
   { key: "advances", label: "العهدة", ensure: (qc) => qc.ensureQueryData(advancesQuery()) },
   { key: "notifications", label: "التنبيهات", ensure: (qc) => qc.ensureQueryData(notificationsQuery()) },
+  // The reports screen reads the aging table with useSuspenseQuery: with no copy it threw, the route
+  // boundary showed an empty page, and the phone said nothing at all - no figure, no note.
+  { key: "doc_counts", label: "عدد المستندات", ensure: (qc) => qc.ensureQueryData(docCountsQuery()) },
+  { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
+  // An empty activity log and a log that was never downloaded looked the same: «لا يوجد نشاط مسجل
+  // بعد». The list is small, so it is downloaded with the rest.
+  { key: "activity", label: "سجل النشاط", ensure: (qc) => qc.ensureQueryData(activityQuery()) },
   // A price list has to price a sale with no signal: the whole table is small and is kept once.
   { key: "price_list_prices", label: "أسعار القوايم", ensure: (qc) => qc.ensureQueryData(priceListPricesQuery()) },
   { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
