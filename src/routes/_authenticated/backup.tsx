@@ -510,12 +510,15 @@ function BackupPage() {
     <div>
       <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
 
-      {(lines === null || lines.total === 0 || lines.covered < lines.total) && (
-        <div className="mb-2 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
-          <p className="text-xs font-semibold text-foreground">
-            {!lines || lines.total === 0
-              ? t("مش عارفين الموبايل شايل بنود كام فاتورة — نزّل البنود الأول")
-              : t("الموبايل شايل بنود {covered} فاتورة من {total} — النسخة الاحتياطية هتطلع ناقصة لحد ما تكمّل", {
+      {/* The phone's own mirror is the source of the lines when there is no connection, so the
+          backup is complete offline. What is left here is the fact, and a repair button for a copy
+          that is still short - never «نزّل البنود الأول» as a condition for taking a backup. */}
+      {lines && lines.total > 0 && (
+        <div className="mb-2 rounded-xl border border-border bg-card p-3" role="status">
+          <p className="text-xs font-semibold text-muted-foreground">
+            {lines.covered >= lines.total
+              ? t("بنود الفواتير في النسخة: من الموبايل — {n} فاتورة كاملة", { n: String(lines.covered) })
+              : t("بنود الفواتير في النسخة: من الموبايل لـ{covered} فاتورة من {total}، والباقي من السيرفر لما النت يكون موجود", {
                   covered: String(lines.covered),
                   total: String(lines.total),
                 })}
@@ -539,10 +542,12 @@ function BackupPage() {
               </div>
             </div>
           )}
-          <Button variant="outline" className="mt-2 w-full" onClick={() => void refreshLines()} disabled={busy !== null && busy !== "lines"}>
-            {busy === "lines" ? <Loader2 className="animate-spin" /> : <RefreshCw />}{" "}
-            {busy === "lines" ? t("إيقاف (اللي نزل محفوظ)") : t("نزّل بنود الفواتير الناقصة")}
-          </Button>
+          {lines.covered < lines.total && (
+            <Button variant="outline" className="mt-2 w-full" onClick={() => void refreshLines()} disabled={busy !== null && busy !== "lines"}>
+              {busy === "lines" ? <Loader2 className="animate-spin" /> : <RefreshCw />}{" "}
+              {busy === "lines" ? t("إيقاف (اللي نزل محفوظ)") : t("نزّل بنود الفواتير الناقصة")}
+            </Button>
+          )}
         </div>
       )}
 

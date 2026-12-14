@@ -236,9 +236,20 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     }
   }
 
+  // Where the invoice lines in this file came from, and how old they are. A backup read off the
+  // phone's own mirror is complete, but it is only as fresh as the last download: anyone looking at
+  // the file has to be able to tell which of the two it holds.
+  const linesMirror = await readLinesMirror().catch(() => undefined);
+  const linesFromDevice = device.includes("invoice_items");
+  const lines = {
+    source: linesFromDevice ? "device" : backup["invoice_items"] ? "server" : "none",
+    at: linesFromDevice ? (linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null) : new Date().toISOString(),
+    rows: Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0,
+  };
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
+    lines,
     skipped,
     device,
     missing,
