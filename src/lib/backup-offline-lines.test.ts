@@ -8,7 +8,7 @@ class NodeFile extends NodeBlob {
     this.name = name;
   }
 }
-globalThis.File = NodeFile;
+globalThis.File = NodeFile as unknown as typeof File;
 import { describe, expect, it, vi } from "vitest";
 
 /**
