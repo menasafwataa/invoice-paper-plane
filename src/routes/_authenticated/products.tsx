@@ -7,6 +7,7 @@ import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, P
 import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
+import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/product-form";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
@@ -159,7 +160,6 @@ function ProductsPage() {
       toast.error(t("في رقم بالسالب — صحّحه الأول"));
       return;
     }
-    setSaving(true);
     const payload = {
       name: form.name.trim(),
       code: form.code.trim() || null,
@@ -172,7 +172,13 @@ function ProductsPage() {
       unit2_factor: form.unit2_name.trim() && parseNumber(form.unit2_factor) > 0 ? parseNumber(form.unit2_factor) : null,
       unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
       category_id: form.category_id || null,
-    };
+    } as ProductPayload;
+    // An untouched form is not a change: nothing is queued and nothing is sent.
+    if (editing && unchangedProduct(editing as unknown as ProductRow, payload)) {
+      setOpen(false);
+      return;
+    }
+    setSaving(true);
     try {
       // An item still waiting on the device is corrected where it waits: the queue keeps its id,
       // so a second edit never becomes a change to a row the server has not got yet.
