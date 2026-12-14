@@ -4,9 +4,10 @@ import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
-import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
-import { formatDate, formatDateTime, formatMoney, invoiceNo, round2 } from "@/lib/format";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
+import { Money, moneyTone } from "@/components/app/Money";
 import { downloadCsv } from "@/lib/csv";
 import { searchTextFor } from "@/lib/invoice-search-text";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -92,6 +93,7 @@ const FIRST_PAGE = 300;
 
 function InvoicesPage() {
   const navigate = useNavigate();
+  const { data: settings } = useQuery(settingsQuery());
   const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
@@ -293,8 +295,8 @@ function InvoicesPage() {
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
       {!notLoaded && firstPage !== undefined && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: formatMoney(sums.netSales) })}
-          {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: formatMoney(sums.purchases) })}</>}
+          {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: moneyWithCurrency(sums.netSales, settings) })}
+          {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: moneyWithCurrency(sums.purchases, settings) })}</>}
         </p>
       )}
       {showFilters && (
@@ -376,7 +378,7 @@ function InvoicesPage() {
               )}
             </div>
             <div className="flex flex-col items-end gap-1">
-              <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>
+              <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
               <button type="button" className="text-xs text-destructive underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
           </Link>
@@ -390,7 +392,7 @@ function InvoicesPage() {
               <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
             </div>
-            <span className={`text-lg font-bold ${Number(inv.total) < 0 ? "text-destructive" : "text-primary"}`}>{formatMoney(inv.total)}</span>
+            <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
           </Link>
         )))}
         {sorted.length === 0 && (notLoaded ? (
@@ -441,7 +443,7 @@ function PurchasePriceResults({ query }: { query: string }) {
         <Link key={r.id} to="/invoice/$id" params={{ id: r.invoice_id }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{r.product_name}</p>
-            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatMoney(Number(r.qty))} {r.unit}</p>
+            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatQty(Number(r.qty))} {r.unit}</p>
           </div>
           <span className="text-sm font-bold text-primary">{formatMoney(Number(r.price))}</span>
         </Link>
