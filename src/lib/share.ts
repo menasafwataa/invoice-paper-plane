@@ -265,7 +265,7 @@ export interface AccountLine {
 
 /**
  * The four lines every output of an invoice carries, in this order and always together:
- * الحساب السابق، اجمالي الفاتورة، المدفوع، الحساب الحالي. Print, PDF, share and the text for WhatsApp
+ * الحساب السابق، إجمالي الفاتورة، المدفوع، الحساب الحالي. Print, PDF, share and the text for WhatsApp
  * all read this one function, so no surface can drop or reorder a line. When the balance could not
  * be worked out the two account lines stay and say «الرصيد غير متاح». With no customer at all there is
  * no account: total, paid, and what is left of this invoice.
@@ -460,7 +460,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const promo = promoSaved(items);
   const previous = bal?.previous ?? 0;
   // المرتجع الكاش: الورقة بتحسب نفس اللي الشاشة بتحسبه. قبل كده كانت بتطرح إجمالي المرتجع كله،
-  // فسطر «الاجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
+  // فسطر «الإجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
   const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
   const day = new Date(invoice.created_at);
   const iso = formatDate(invoice.created_at);
@@ -1045,7 +1045,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     [t("العميل"), `${escapeHtml(q.party_name || t("نقدي"))}${q.party_phone ? `<span class="note">${escapeHtml(q.party_phone)}</span>` : ""}`],
   ];
   const table = docTable(
-    [{ label: "#", width: 22 }, { label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 38 }, { label: t("السعر"), width: 40 }, { label: t("الاجمالي"), kind: "money", width: 48 }],
+    [{ label: "#", width: 22 }, { label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 38 }, { label: t("السعر"), width: 40 }, { label: t("الإجمالي"), kind: "money", width: 48 }],
     (q.items ?? []).map((it, i) => [
       String(i + 1),
       `${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}`,
@@ -1053,7 +1053,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
       money(it.price),
       money(it.total),
     ]),
-    ["", t("الاجمالي"), money(qtyTotal), "", money(subtotal)],
+    ["", t("الإجمالي"), money(qtyTotal), "", money(subtotal)],
     t("لا توجد بنود"),
   );
   const account = accRows.map(([k, v, hl]) => kvRow(k, hl ? `<b>${v}</b>` : v)).join("");
@@ -1536,9 +1536,9 @@ export function orderHtml(
   <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
   <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${latinDigits(info.deliveryDate)}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
-  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الاجمالي")}</th></tr></thead>
+  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
   <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-  <tr class="tot"><td></td><td class="nm">${t("الاجمالي")}</td><td class="n">${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
+  <tr class="tot"><td></td><td class="nm">${t("الإجمالي")}</td><td class="n">${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
   ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
   <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
   </body></html>`;

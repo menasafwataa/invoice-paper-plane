@@ -505,7 +505,7 @@ function NewOrder() {
                     />
                   </div>
                   <div>
-                    <p className="lbl">{t("الاجمالي")}</p>
+                    <p className="lbl">{t("الإجمالي")}</p>
                     <p className="flex h-10 items-center justify-end pe-1 text-sm font-bold tabular-nums">
                       {formatMoney(Number(it.total) || 0)}
                     </p>
@@ -517,7 +517,7 @@ function NewOrder() {
         )}
 
         <div className="tot mt-2 grid grid-cols-[1fr_auto]">
-          <span>{t("الاجمالي")}</span>
+          <span>{t("الإجمالي")}</span>
           <span className="tabular-nums">{formatMoney(total)}</span>
         </div>
         <p className="mt-1 text-center text-xs text-muted-foreground">

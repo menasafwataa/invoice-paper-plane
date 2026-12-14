@@ -3,9 +3,9 @@ import { invoiceHtml } from "./share";
 import type { Invoice, InvoiceItem } from "./types";
 
 /**
- * ورقة المرتجع الكاش كانت بتطبع رقمين متضادين تحت بعض: «الاجمالي» = الرصيد السابق − إجمالي المرتجع،
+ * ورقة المرتجع الكاش كانت بتطبع رقمين متضادين تحت بعض: «الإجمالي» = الرصيد السابق − إجمالي المرتجع،
  * و«الحساب الحالي» = الرصيد السابق زي ما هو (لأن الكاش اللي رجع بيلغي أثر المرتجع على المديونية).
- * على مرتجع ٢٠٠ ورصيد سابق ٥٠٠: الورقة كانت تقول «الاجمالي ٣٠٠» و«الحساب الحالي ٥٠٠».
+ * على مرتجع ٢٠٠ ورصيد سابق ٥٠٠: الورقة كانت تقول «الإجمالي ٣٠٠» و«الحساب الحالي ٥٠٠».
  */
 const inv = (over: Partial<Invoice>): Invoice =>
   ({
@@ -42,30 +42,37 @@ const settings = { currency: "ج.م", store_name: "شركة الاختبار", p
 const bal = { previous: 500, effect: 0, remaining: 0, current: 500 };
 
 /** الرقم اللي على سطر معيّن في الورقة (بحث نصي مباشر، من غير regex على نص عربي). */
+/**
+ * قيمة سطر في بلوك الحساب. مثبّتة على `<td class="k">` بتاع البلوك نفسه: بعد ما رأس العمود
+ * بقى «الإجمالي» زي سطر الحساب، أول «الإجمالي» في الـHTML بقى رأس العمود مش السطر.
+ */
 function lineOf(html: string, label: string): string | null {
   const needle = `<td class="k">${label}</td><td class="v">`;
   const at = html.indexOf(needle);
   if (at < 0) return null;
   const start = at + needle.length;
-  const end = html.indexOf("<", start);
-  return html.slice(start, end).replace(/[^\d.-]/g, "");
+  const end = html.indexOf("</td>", start);
+  // رقم المبلغ بس: «ج.م» فيها نقطة، فلو شيلنا كل حاجة مش رقم كانت النقطة هتفضل في الآخر.
+  const plain = html.slice(start, end).replace(/<[^>]*>/g, "");
+  const num = plain.match(/-?\d[\d,]*(?:\.\d+)?/);
+  return num ? num[0].replace(/,/g, "") : null;
 }
 
 describe("ورقة المرتجع الكاش متسقة مع نفسها", () => {
-  it("«الاجمالي» = الرصيد السابق + أثر المرتجع، مش الرصيد ناقص المرتجع", () => {
+  it("«الإجمالي» = الرصيد السابق + أثر المرتجع، مش الرصيد ناقص المرتجع", () => {
     const html = invoiceHtml(inv({ refund_kind: "cash", refund_cash: 200 } as Partial<Invoice>), items, settings, bal, "a4");
-    expect(lineOf(html, "الاجمالي")).toBe("500");
+    expect(lineOf(html, "الإجمالي")).toBe("500");
     expect(lineOf(html, "الحساب السابق (عليكم)")).toBe("500");
     expect(lineOf(html, "الحساب الحالي (عليكم)")).toBe("500");
   });
 
-  it("مرتجع بإشعار دائن: الأثر كامل، والاجمالي ٣٠٠", () => {
+  it("مرتجع بإشعار دائن: الأثر كامل، والإجمالي ٣٠٠", () => {
     const html = invoiceHtml(inv({ refund_kind: "account" } as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
-    expect(lineOf(html, "الاجمالي")).toBe("300");
+    expect(lineOf(html, "الإجمالي")).toBe("300");
   });
 
   it("مرتجع قديم من غير refund_cash: زي الإشعار الدائن بالحرف", () => {
     const html = invoiceHtml(inv({} as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
-    expect(lineOf(html, "الاجمالي")).toBe("300");
+    expect(lineOf(html, "الإجمالي")).toBe("300");
   });
 });

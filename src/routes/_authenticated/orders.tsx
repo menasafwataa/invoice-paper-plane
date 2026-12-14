@@ -782,7 +782,7 @@ function OrderEditor({
           </Dialog>
           <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-orders pt-2">
             <Button className="gbtn h-11" disabled={busy} onClick={() => void save()}>{busy ? t("...") : t("حفظ")}</Button>
-            <Button variant="outline" className="h-11 rounded-xl" onClick={onClose}>{t("الغاء")}</Button>
+            <Button variant="outline" className="h-11 rounded-xl" onClick={onClose}>{t("إلغاء")}</Button>
           </div>
         </div>
       </DialogContent>
