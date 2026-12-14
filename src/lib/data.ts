@@ -3016,8 +3016,9 @@ export const teamQuery = () =>
           members: Membership[];
           company: CompanyInfo | null;
         }> => {
-          const { data: u } = await supabase.auth.getUser();
-          const uid = u.user?.id;
+          // The id is on the device: `auth.getUser()` is another network round-trip that can hang, and
+          // this list is not worth one. The members read below is the only request it needs.
+          const uid = storedUserId() ?? undefined;
           const { data: memRows, error: memErr } = await fromAny("company_members").select("*");
           if (memErr) throw memErr;
           const members = (memRows ?? []) as Membership[];

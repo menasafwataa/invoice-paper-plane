@@ -53,3 +53,14 @@ describe("نداء القايمة", () => {
     expect(typeof q.queryFn).toBe("function");
   });
 });
+
+describe("قايمة الفريق", () => {
+  it("ما بتستناش auth.getUser قبل ما تقرا الأعضاء", async () => {
+    const { teamQuery } = await import("./data");
+    const src = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
+    const body = src.slice(src.indexOf("export const teamQuery"), src.indexOf("export const teamQuery") + 1600);
+    expect(body).not.toMatch(/await supabase\.auth\.getUser\(\)/);
+    expect(body).toContain("storedUserId()");
+    expect(teamQuery().queryKey).toEqual(["team"]);
+  });
+});

@@ -108,3 +108,49 @@ export function downloadBudgetLeft(): number {
 export function overDownloadCap(): boolean {
   return usedBytes >= DOWNLOAD_CAP_BYTES;
 }
+
+/** How many network reads the download has started: a step that fires ten of them is the slow one. */
+let requestCount = 0;
+export function noteDownloadRequest(): void {
+  requestCount += 1;
+}
+export function downloadRequestCount(): number {
+  return requestCount;
+}
+export function resetDownloadRequests(): void {
+  requestCount = 0;
+}
+
+/**
+ * One line per step of the last walk: which list, how long it took, how many reads it fired.
+ *
+ * The walk was measured as a whole and the number never explained itself: five steps in four hundred
+ * seconds with most answers instant means something is retrying or firing far more requests than the
+ * list it downloads. This keeps that answer on the device instead of in someone's head.
+ */
+export interface StepTrace {
+  key: string;
+  label: string;
+  ms: number;
+  requests: number;
+  ok: boolean;
+}
+
+const TRACE_KEY = "download-steps-v1";
+
+export function saveStepTraces(traces: StepTrace[]): void {
+  try {
+    localStorage.setItem(TRACE_KEY, JSON.stringify(traces));
+  } catch {
+    /* a phone with no storage still downloads */
+  }
+}
+
+export function readStepTraces(): StepTrace[] {
+  try {
+    const raw = localStorage.getItem(TRACE_KEY);
+    return raw ? (JSON.parse(raw) as StepTrace[]) : [];
+  } catch {
+    return [];
+  }
+}

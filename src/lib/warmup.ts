@@ -32,7 +32,13 @@ import {
   priceListPricesQuery,
   LINES_WINDOW_DAYS,
 } from "./data";
-import { probeDownloadStats, resetDownloadBudget } from "./download-stats";
+import {
+  downloadRequestCount,
+  probeDownloadStats,
+  resetDownloadBudget,
+  saveStepTraces,
+  type StepTrace,
+} from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
 import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
 import { t } from "./i18n";
@@ -413,6 +419,7 @@ export async function startWarmUp(
   setState({ ...IDLE, running: true });
   let failed = 0;
   const failedLabels: string[] = [];
+  const traces: StepTrace[] = [];
   let deferred = 0;
   const steps = opts.steps ?? WARM_STEPS;
   const slow = isSlowLink() && !opts.force;
@@ -435,6 +442,9 @@ export async function startWarmUp(
    */
   const runStep = async (i: number): Promise<void> => {
     const step = steps[i]!;
+    const startedAt = Date.now();
+    const requestsBefore = downloadRequestCount();
+    let stepFailed = false;
     // A big download on a weak link does not run while he is using the app: it never finishes, and
     // it takes the bandwidth of the screen he is on with it.
     if (slow && step.heavy) {
@@ -470,14 +480,23 @@ export async function startWarmUp(
       );
       if (missed) {
         failed += 1;
+        stepFailed = true;
         failedLabels.push(step.label);
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
     } catch {
       failed += 1;
+      stepFailed = true;
       failedLabels.push(step.label);
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
+    traces.push({
+      key: step.key,
+      label: step.label,
+      ms: Date.now() - startedAt,
+      requests: downloadRequestCount() - requestsBefore,
+      ok: !stepFailed,
+    });
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
     const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
     setState({ ...state, done: state.done + 1, usable: state.usable || usableNow });
@@ -511,6 +530,8 @@ export async function startWarmUp(
     markWarmed(userId);
     resumeAt = 0;
   }
+  // Which list was slow, and how many reads it fired: kept on the device for the next look.
+  saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
   setLeftUndone(userId, failed > 0 || deferred > 0);
   setState({ ...state, running: false, label: "", failed, failedLabels, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
