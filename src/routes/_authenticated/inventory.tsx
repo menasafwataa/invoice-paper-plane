@@ -14,7 +14,7 @@ import { usePendingStockCounts } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
-import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
@@ -129,7 +129,7 @@ function Inventory() {
     const total = products.reduce((sum, p) => sum + Number(p.qty) * Number(p.cost_price), 0);
     openWhatsapp(
       `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
-        products.map((p) => `${p.name}: ${formatMoney(Number(p.qty))} ${p.unit}`).join("\n") +
+        products.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
         `\n------------------------\n${t("عدد الأصناف")}: ${products.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
     );
   };
@@ -210,12 +210,12 @@ function Inventory() {
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} {formatMoney(p.sale_price)}</p>
+                <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} <Money value={p.sale_price} settings={settings} /></p>
               </div>
               {stocktake ? (
-                <NumberField className="h-9 w-24 text-center" placeholder={formatMoney(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => { setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b)); setCounts((c) => ({ ...c, [p.id]: v })); }} onClick={(e) => e.preventDefault()} />
+                <NumberField className="h-9 w-24 text-center" placeholder={formatQty(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => { setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b)); setCounts((c) => ({ ...c, [p.id]: v })); }} onClick={(e) => e.preventDefault()} />
               ) : (
-                <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatMoney(p.qty)}</span>
+                <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatQty(p.qty)}</span>
               )}
             </Link>
           );

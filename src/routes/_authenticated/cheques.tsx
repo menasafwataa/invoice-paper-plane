@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { chequeDay, chequesQuery, partiesQuery, settingsQuery } from "@/lib/data";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { parseNumber } from "@/lib/format";
+import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -102,6 +103,7 @@ function ChequesPage() {
 
 function ChequesLoaded() {
   const qc = useQueryClient();
+  const { data: settings } = useQuery(settingsQuery());
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const [filter, setFilter] = useState<Filter>("pending");
@@ -245,7 +247,7 @@ function ChequesLoaded() {
             </span>
           </div>
           <div className="text-end">
-            <p className="text-sm font-bold tabular-nums">{formatMoney(Number(c.amount))}</p>
+            <p className="text-sm font-bold tabular-nums"><Money value={Number(c.amount)} settings={settings} /></p>
             {late > 0 ? (
               <p className="mt-0.5 text-[11px] font-bold text-destructive">{t("متأخر {n} يوم", { n: late })}</p>
             ) : c.status === "pending" ? (
@@ -284,15 +286,15 @@ function ChequesLoaded() {
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("تحت التحصيل")}</p>
-          <p className="mt-0.5 text-sm font-bold tabular-nums">{formatMoney(totals.pending)}</p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums"><Money value={totals.pending} settings={settings} /></p>
         </div>
         <div className={`rounded-xl border p-2.5 text-center shadow-card ${totals.overdue > 0 ? "border-destructive/40 bg-destructive-soft" : "border-border bg-card"}`}>
           <p className="text-[11px] text-muted-foreground">{t("متأخر")}</p>
-          <p className={`mt-0.5 text-sm font-bold tabular-nums ${totals.overdue > 0 ? "text-destructive" : ""}`}>{formatMoney(totals.overdue)}</p>
+          <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.overdue, "text-destructive")}`}><Money value={totals.overdue} settings={settings} /></p>
         </div>
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("محصل الشهر ده")}</p>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-success">{formatMoney(totals.collected)}</p>
+          <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.collected, "text-success")}`}><Money value={totals.collected} settings={settings} /></p>
         </div>
       </div>
 
