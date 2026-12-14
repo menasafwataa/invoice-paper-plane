@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, partyAgingQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
 import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -356,13 +357,13 @@ function Reports() {
       {isPurchaseReport ? (
         <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
           <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
-          <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(r.purchases)} <span className="text-base">{currencyOf(settings)}</span></p>
+          <p className="mt-1 font-display text-3xl font-extrabold"><Money value={r.purchases} settings={settings} /></p>
           <p className="mt-1 text-xs opacity-80">{purchaseCount} {t("فاتورة شراء")} — {t("اضغط تشوفهم")}</p>
         </Link>
       ) : (
       <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي البيع")}</p>
-        <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{currencyOf(settings)}</span></p>
+        <p className="mt-1 font-display text-3xl font-extrabold"><Money value={netSales} settings={settings} /></p>
         <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
       </Link>
       )}

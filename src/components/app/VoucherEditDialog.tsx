@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { NotAllowedError, settingsQuery, updatePayment } from "@/lib/data";
+import { Money } from "@/components/app/Money";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { directionOf, voucherEffect } from "@/lib/accounting";
 import { formatMoney, moneyWithCurrency } from "@/lib/format";
@@ -118,13 +119,13 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
                   <span className="font-bold">
-                    {moneyWithCurrency(before, settings)}
+                    <Money value={before} settings={settings} />
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between">
                   <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
                   <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
-                    {moneyWithCurrency(balanceSide(after, isSupplier) ? sideAmount(after) : after, settings)} {balanceSide(after, isSupplier)}
+                    <Money value={balanceSide(after, isSupplier) ? sideAmount(after) : after} settings={settings} after={balanceSide(after, isSupplier)} />
                   </span>
                 </div>
               </div>

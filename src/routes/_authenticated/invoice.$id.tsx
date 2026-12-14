@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
 import { writeOrQueue } from "@/lib/write-queue";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
@@ -509,7 +510,7 @@ function InvoiceDetail() {
         ))}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الصافي")}</span>
-          <span className="text-xl font-bold text-primary">{moneyWithCurrency(invoice.total, settings)}</span>
+          <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
         {!refund && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
@@ -561,7 +562,7 @@ function InvoiceDetail() {
         )}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
-          <span className="text-lg font-bold text-primary">{moneyWithCurrency(bal.current, settings)}</span>
+          <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
         {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
       </div>
