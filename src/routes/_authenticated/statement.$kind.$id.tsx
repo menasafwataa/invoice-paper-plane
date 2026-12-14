@@ -13,7 +13,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
 import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect } from "@/lib/accounting";
-import { formatDate, formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -209,8 +209,8 @@ function Statement() {
   // The sheet carries the store name on its own line, so the printed title is just the document type.
   const docTitle = t("كشف حساب");
   const subtitle = period ? `${party.name} — ${period}` : party.name;
-  const html = () => statementHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
-  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, rows, balance, settings.currency, balanceSide(balance, isSupplier), settings);
+  const html = () => statementHtml(docTitle, subtitle, rows, balance, currencyOf(settings), balanceSide(balance, isSupplier), settings);
+  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, rows, balance, currencyOf(settings), balanceSide(balance, isSupplier), settings);
   const pdf = async () => {
     setPdfBusy(true);
     try {
@@ -263,7 +263,7 @@ function Statement() {
   const text = () =>
     `${title}\n${subtitle}\n------------------------\n` +
     rows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + formatMoney(r.debit) : "-" + formatMoney(r.credit)} → ${formatMoney(r.balance)}`).join("\n") +
-    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: settings.currency, side: balanceSide(balance, isSupplier) });
+    t("\n------------------------\nالرصيد النهائي: {v0} {currency} {side}", { v0: formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance), currency: currencyOf(settings), side: balanceSide(balance, isSupplier) });
 
   const csv = () =>
     downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
@@ -489,7 +489,7 @@ function Statement() {
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
-        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(Math.abs(balance) < 0.004 ? 0 : Math.abs(balance))} <span className="text-base">{settings.currency}</span></p>
+        <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}>{formatMoney(Math.abs(balance) < 0.004 ? 0 : Math.abs(balance))} <span className="text-base">{currencyOf(settings)}</span></p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
         <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
@@ -593,7 +593,7 @@ function Statement() {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
-          <span className={`text-xl font-bold ${balCls}`}>{formatMoney(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance)} {settings.currency} {balanceSide(balance, isSupplier)}</span>
+          <span className={`text-xl font-bold ${balCls}`}>{moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings)} {balanceSide(balance, isSupplier)}</span>
         </div>
       </div>
 
@@ -706,13 +706,13 @@ function Statement() {
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
                     <span className="font-bold">
-                      {formatMoney(balance)} {settings.currency}
+                      {moneyWithCurrency(balance, settings)}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
                     <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
-                      {formatMoney(balanceSide(after, isSupplier) ? sideAmount(after) : after)} {settings.currency} {balanceSide(after, isSupplier)}
+                      {moneyWithCurrency(balanceSide(after, isSupplier) ? sideAmount(after) : after, settings)} {balanceSide(after, isSupplier)}
                     </span>
                   </div>
                 </div>

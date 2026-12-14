@@ -14,7 +14,7 @@ import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -186,25 +186,25 @@ function Reports() {
   // The printed sheet says what the screen says: one side of the ledger, never both.
   const docRows: Array<[string, string]> = isPurchaseReport
     ? [
-        [t("المشتريات (بعد مرتجع الشراء)"), `${formatMoney(r.purchases)} ${settings.currency}`],
-        [t("مرتجع الشراء"), `${formatMoney(purchaseReturns)} ${settings.currency}`],
+        [t("المشتريات (بعد مرتجع الشراء)"), `${moneyWithCurrency(r.purchases, settings)}`],
+        [t("مرتجع الشراء"), `${moneyWithCurrency(purchaseReturns, settings)}`],
         [t("عدد فواتير الشراء"), String(purchaseCount)],
-        [t("مدفوعات للموردين"), `${formatMoney(r.supplierPaid)} ${settings.currency}`],
+        [t("مدفوعات للموردين"), `${moneyWithCurrency(r.supplierPaid, settings)}`],
       ]
     : [];
   const reportDoc = () =>
     reportHtml(settings.store_name || t("مبيعاتي"), periodLabel,
-      (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${formatMoney(m.value)} ${settings.currency}`] as [string, string]).concat([
-        [t("صافي البيع"), `${formatMoney(netSales)} ${settings.currency}`],
+      (isPurchaseReport ? docRows : metrics.map((m) => [m.label, `${moneyWithCurrency(m.value, settings)}`] as [string, string]).concat([
+        [t("صافي البيع"), `${moneyWithCurrency(netSales, settings)}`],
         [
           r.uncostedLines > 0 ? `${t("الربح الإجمالي")} — ${t("ناقص")}` : t("الربح الإجمالي"),
           profitIsUnknown(r.grossProfit, r.uncostedLines)
             ? `${t("مش معروف")} — ${t("{n} بند من غير تكلفة", { n: String(r.uncostedLines) })}`
-            : `${formatMoney(r.grossProfit)} ${settings.currency}`,
+            : `${moneyWithCurrency(r.grossProfit, settings)}`,
         ],
-        [t("صافي الربح (بعد المصروفات)"), `${formatMoney(r.netProfit)} ${settings.currency}`],
+        [t("صافي الربح (بعد المصروفات)"), `${moneyWithCurrency(r.netProfit, settings)}`],
         [t(isPurchaseReport ? "عدد فواتير الشراء" : "عدد فواتير البيع"), String(r.count)],
-      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${formatMoney(r.uncostedSales)} ${settings.currency}`] as [string, string]] : []).concat(scopeLine ? [[t("الفرع"), scopeLine.replace(/^الفرع: /, "")] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), settings.currency, logoSrc(settings.logo_path),
+      ])).concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${moneyWithCurrency(r.uncostedSales, settings)}`] as [string, string]] : []).concat(scopeLine ? [[t("الفرع"), scopeLine.replace(/^الفرع: /, "")] as [string, string]] : []).concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : []).concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []), currencyOf(settings), logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -241,10 +241,10 @@ function Reports() {
           ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
           : formatMoney(r.grossProfit),
         v1: formatMoney(r.netProfit),
-        currency: settings.currency,
+        currency: currencyOf(settings),
         count: r.count,
       }) +
-      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency }) : "") +
+      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency})", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: currencyOf(settings) }) : "") +
       (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
@@ -296,7 +296,7 @@ function Reports() {
           {t("تقرير مشتريات")}
         </Button>
       </div>
-      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={settings.currency} monthFrom={monthFrom} />}
+      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={currencyOf(settings)} monthFrom={monthFrom} />}
       <PeriodPicker value={period} onChange={setPeriod} />
       <AllPeriodsNote shown={!win} />
       {!isPurchaseReport && (
@@ -352,17 +352,17 @@ function Reports() {
         )}
       </div>
       )}
-      {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={settings.currency} />}
+      {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={currencyOf(settings)} />}
       {isPurchaseReport ? (
         <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
           <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
-          <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(r.purchases)} <span className="text-base">{settings.currency}</span></p>
+          <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(r.purchases)} <span className="text-base">{currencyOf(settings)}</span></p>
           <p className="mt-1 text-xs opacity-80">{purchaseCount} {t("فاتورة شراء")} — {t("اضغط تشوفهم")}</p>
         </Link>
       ) : (
       <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي البيع")}</p>
-        <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{settings.currency}</span></p>
+        <p className="mt-1 font-display text-3xl font-extrabold">{formatMoney(netSales)} <span className="text-base">{currencyOf(settings)}</span></p>
         <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
       </Link>
       )}
@@ -398,7 +398,7 @@ function Reports() {
           search={win ? { from: win.from, to: win.to } : { range: "all" }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
-          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: settings.currency })}</span>
+          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0} {currency}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: formatMoney(r.uncostedSales), currency: currencyOf(settings) })}</span>
           <ChevronLeft className="size-4 shrink-0" />
         </Link>
       )}

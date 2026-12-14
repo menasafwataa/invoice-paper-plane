@@ -13,7 +13,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { newReceiptKey, putPendingReceipt } from "@/lib/receipt-store";
 import { useExpensesWithPending } from "@/lib/pending";
 import { supabase } from "@/integrations/supabase/client";
-import { formatDateTime, formatMoney, parseNumber } from "@/lib/format";
+import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { Label } from "@/components/ui/label";
 import type { Expense } from "@/lib/types";
@@ -96,8 +96,8 @@ function ExpensesPage() {
     reportHtml(
       settings.store_name || t("مبيعاتي"),
       t("المصروفات"),
-      shown.map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${formatMoney(Number(e.amount))} ${settings.currency}`] as [string, string]).concat([[t("الإجمالي"), `${formatMoney(shownTotal)} ${settings.currency}`]]),
-      settings.currency,
+      shown.map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${moneyWithCurrency(Number(e.amount), settings)}`] as [string, string]).concat([[t("الإجمالي"), `${moneyWithCurrency(shownTotal, settings)}`]]),
+      currencyOf(settings),
       logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
     );

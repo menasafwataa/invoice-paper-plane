@@ -18,7 +18,7 @@ import { forgetInvoiceInMirror, isNotLoaded, servedCopiesSnapshot } from "@/lib/
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
-import { formatDate, formatMoney, invoiceNo } from "@/lib/format";
+import { formatDate, formatMoney, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -509,7 +509,7 @@ function InvoiceDetail() {
         ))}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الصافي")}</span>
-          <span className="text-xl font-bold text-primary">{formatMoney(invoice.total)} {settings?.currency ?? ""}</span>
+          <span className="text-xl font-bold text-primary">{moneyWithCurrency(invoice.total, settings)}</span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
         {!refund && <Line label={t("المدفوع")} value={formatMoney(invoice.paid_amount)} valueClass="text-success" />}
@@ -561,7 +561,7 @@ function InvoiceDetail() {
         )}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد الحالي:")}</span>
-          <span className="text-lg font-bold text-primary">{formatMoney(bal.current)} {settings?.currency ?? ""}</span>
+          <span className="text-lg font-bold text-primary">{moneyWithCurrency(bal.current, settings)}</span>
         </div>
         {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
       </div>

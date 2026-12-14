@@ -11,7 +11,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { formatDateTime, formatMoney, invoiceNo } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo, currencyOf } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -89,7 +89,7 @@ function ProductMovement() {
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
           .concat(adjustment ? [[t("تسوية / تعديل يدوي / استرجاع / رصيد أول المدة"), `${adjustment > 0 ? "+" : ""}${formatMoney(adjustment)}`] as [string, string]] : []),
-        settings.currency,
+        currencyOf(settings),
         logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
         [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "),

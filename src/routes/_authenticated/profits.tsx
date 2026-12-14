@@ -10,7 +10,7 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -142,23 +142,23 @@ function ProfitsLoaded() {
       ([
         [
           tab === "items" ? t("ربح الأصناف") : t("ربح العميل"),
-          profitIsUnknown(totalProfit, uncosted) ? `${t("مش معروف")} — ${t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)")}` : `${formatMoney(totalProfit)} ${settings.currency}`,
+          profitIsUnknown(totalProfit, uncosted) ? `${t("مش معروف")} — ${t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)")}` : `${moneyWithCurrency(totalProfit, settings)}`,
         ],
         [t("عدد البنود"), String(shown.length)],
       ] as Array<[string, string]>)
-        .concat(discountRows.map(([label, value]) => [label, `${formatMoney(value)} ${settings.currency}`] as [string, string]))
+        .concat(discountRows.map(([label, value]) => [label, `${moneyWithCurrency(value, settings)}`] as [string, string]))
         .concat(uncosted > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), String(uncosted)] as [string, string]] : [])
-        .concat(shown.map(([name, v]) => [name, `${formatMoney(v.profit)} ${settings.currency}`] as [string, string])),
-      settings.currency,
+        .concat(shown.map(([name, v]) => [name, `${moneyWithCurrency(v.profit, settings)}`] as [string, string])),
+      currencyOf(settings),
       logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "),
     );
   const reportText = () =>
     `${t("تقرير الأرباح")} — ${rangeLabel}\n------------------------\n` +
-    shown.map(([name, v]) => `${name}: ${formatMoney(v.profit)} ${settings.currency}`).join("\n") +
-    `\n------------------------\n${t("الإجمالي")}: ${formatMoney(totalProfit)} ${settings.currency}` +
-    discountRows.map(([label, value]) => `\n${label}: ${formatMoney(value)} ${settings.currency}`).join("") +
+    shown.map(([name, v]) => `${name}: ${moneyWithCurrency(v.profit, settings)}`).join("\n") +
+    `\n------------------------\n${t("الإجمالي")}: ${moneyWithCurrency(totalProfit, settings)}` +
+    discountRows.map(([label, value]) => `\n${label}: ${moneyWithCurrency(value, settings)}`).join("") +
     (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
   const pdf = async () => {
     try {
@@ -197,7 +197,7 @@ function ProfitsLoaded() {
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">
           {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : formatMoney(totalProfit)}{" "}
-          {!profitIsUnknown(totalProfit, uncosted) && <span className="text-base">{settings.currency}</span>}
+          {!profitIsUnknown(totalProfit, uncosted) && <span className="text-base">{currencyOf(settings)}</span>}
         </p>
       </div>
       {discountRows.length > 0 && (
