@@ -416,11 +416,12 @@ const A4_INVOICE_CSS = `<style>
   .inv2 table.sheet>thead>tr>td,.inv2 table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
   .inv2 .tail{break-inside:avoid;page-break-inside:avoid}
   .inv2 .note{display:block;font-size:11px;color:#555}
-  .inv2 table.acc{margin-top:0;width:100%;border-top:1px solid #000}
+  /* بلوك الحساب جدول بعرض محتواه ومحاذي لليمين: قبل كده كان ممدود على الورقة كلها،
+     فكان بيطلع مستطيل فاضي على شماله والخط التقيل بيعدّي بره البلوك. */
+  .inv2 table.acc{margin-top:0;width:auto;margin-inline-start:auto;border-collapse:collapse;border-top:1px solid #000}
   .inv2 table.acc td{border:0;border-bottom:1px solid #ddd;padding:7px 8px;text-align:start}
   .inv2 table.acc td.k{width:230px;text-align:start;border-inline-start:0}
   .inv2 table.acc td.v{width:120px;text-align:center;font-weight:700;border-inline-start:1px solid #bbb}
-  .inv2 table.acc td.f{border-bottom:0}
   .inv2 table.acc tr.hl td{font-weight:800;border-top:2px solid #000}
   /* الأخضر في المحاسبة معناه «اتسدد»، والورقة بتتكلم عن فلوس على العميل: اللون هنا بيكدب. */
   .inv2 .z,.rci .z{color:#666;font-weight:400}
@@ -454,7 +455,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
+  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
   const previous = bal?.previous ?? 0;

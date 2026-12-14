@@ -328,6 +328,18 @@ describe("no empty cell in the printed tables", () => {
     expect(a4).toContain('<span class="z">');
   });
 
+  it("the A4 account block is its own table, hugging the right, with no empty box beside it", () => {
+    const bal = { previous: 500, effect: 200, remaining: 200, current: 700 };
+    const a4 = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
+    // الجدول بعرض محتواه ومحاذي لليمين: قبل كده كان ممدود على الورقة، فطلع مستطيل فاضي على شماله.
+    expect(a4).toContain("table.acc{margin-top:0;width:auto;margin-inline-start:auto");
+    // ومفيش خانة فاضية (td.f) في سطوره.
+    const block = a4.slice(a4.indexOf('<table class="acc"'), a4.indexOf("</table>", a4.indexOf('<table class="acc"')));
+    expect(block).not.toContain('class="f"');
+    const cells = [...block.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => (m[1]!.match(/<td/g) ?? []).length);
+    expect(cells.every((n) => n === 2)).toBe(true);
+  });
+
   it("an item with no unit still prints its name and numbers", () => {
     const bare = { ...invoice, invoice_items: [{ product_id: "x", product_name: "صنف بلا وحدة", qty: 2, price: 10, total: 20, discount: 0 }] } as unknown as Invoice;
     const html = invoiceHtml(bare, bare.invoice_items ?? [], settings, undefined, "a4");
