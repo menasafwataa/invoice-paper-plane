@@ -172,7 +172,6 @@ function AppLayout() {
    * Every screen puts a <header> at the top of the page, sticky or not, so one measurement
    * covers all of them; it is redone when the screen changes or the phone turns.
    */
-  const [noticeTop, setNoticeTop] = useState(0);
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -184,28 +183,6 @@ function AppLayout() {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
-
-  // The notices float just under the screen's header, so the title and the back arrow stay visible
-  // and tappable while one is showing.
-  useEffect(() => {
-    const measure = () => {
-      const header = document.querySelector("main header") as HTMLElement | null;
-      if (!header) {
-        setNoticeTop(0);
-        return;
-      }
-      setNoticeTop(Math.max(0, Math.round(header.getBoundingClientRect().bottom)));
-    };
-    measure();
-    const header = document.querySelector("main header") as HTMLElement | null;
-    const observer = header && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    if (header && observer) observer.observe(header);
-    window.addEventListener("resize", measure);
-    return () => {
-      if (observer) observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [pathname]);
 
   // A session the server has really dropped ends here, with the login screen and a reason. A session
   // that only lost its connection keeps the app exactly where it is, so nothing about being offline
@@ -670,10 +647,24 @@ function AppLayout() {
           appears or goes. The overlay is anchored to the top: the old fixed layer was at the bottom
           and landed on top of «عرض المزيد» in the invoices list, so a tap went to the wrong thing.
         */}
+        {/*
+          مكان التنبيهات: تحت، فوق شريط التنقل — مش فوق.
+
+          كانت مثبّتة تحت الهيدر، والهيدر ملزوق فيه شرائح الفترة (اليوم / أسبوع / شهر)، فالستاك
+          العائم كان بيغطيها: مينا شاف «1 فاتورة مستنية» و«الأرقام من نسخة محفوظة» فوق شرائح
+          مش مقروءة. الشريطين نفسهم مش فوق بعض (الترتيب flex-col gap-1) — اللي كان متغطي هو
+          عناصر التحكم اللي تحتهم. فالنقل لتحت بيخلّي التغطية على محتوى مش على أزرار، والتنبيه
+          نفسه عائم زي ما هو فمفيش قفزة في المحتوى.
+        */}
         <div
-          className="pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-lg flex-col gap-1 px-4"
-          style={{ top: noticeTop }}
+          className={`pointer-events-none fixed inset-x-0 z-50 mx-auto flex max-w-lg flex-col gap-2 px-4 ${showTabs ? "bottom-24" : "bottom-6"}`}
+          style={{ top: "auto" }}
         >
+          {/*
+            شريط واحد بس في المرة: الستاك عائم، فلو ظهر تنبيهين في نفس اللحظة بيركبوا على بعض
+            في نفس المكان. الأولوية: مفيش اتصال، بعده فواتير مستنية، بعده الأرقام من نسخة
+            محفوظة. الباقي بيستنى دوره — ومش بيضيع، لأن كل تنبيه بيظهر تاني لما حالته ترجع.
+          */}
           {offlineNotice.shown && (
             <div
               className={`rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card ${noticeFadeClass(offlineNotice.fading)}`}
@@ -681,7 +672,7 @@ function AppLayout() {
               {t("لا يوجد اتصال — البيانات من الموبايل")}
             </div>
           )}
-          {pendingNotice.shown && (
+          {!offlineNotice.shown && pendingNotice.shown && (
             <button
               type="button"
               className={`pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card ${noticeFadeClass(pendingNotice.fading)}`}
@@ -695,7 +686,7 @@ function AppLayout() {
             </button>
           )}
           <SyncChip />
-          <StaleDataBanner />
+          <StaleDataBanner suppress={offlineNotice.shown || pendingNotice.shown} />
 
         </div>
       {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a

@@ -22,7 +22,11 @@ import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientN
  * The strip stays up while its own button is being touched or focused, so the tap does not land on
  * a notice that faded out from under the finger.
  */
-export function StaleDataBanner() {
+/**
+ * `suppress` keeps the strip off the screen while another notice is using the same floating spot,
+ * without touching its own timer: the notice still comes back on its next change.
+ */
+export function StaleDataBanner({ suppress = false }: { suppress?: boolean } = {}) {
   const qc = useQueryClient();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => subscribeServedCopies(bump), []);
@@ -52,7 +56,7 @@ export function StaleDataBanner() {
   }, [showing, qc]);
 
   const online = typeof navigator === "undefined" ? true : navigator.onLine;
-  if (!shown || !online) return null;
+  if (!shown || !online || suppress) return null;
   const oldest = copies[0]?.savedAt ?? 0;
 
   return (
