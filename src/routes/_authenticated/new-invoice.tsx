@@ -102,7 +102,8 @@ import {
   formatMoney,
   invoiceNo,
   parseNumber,
-  round2, currencyOf } from "@/lib/format";
+  round2, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -1296,7 +1297,7 @@ function NewInvoice() {
         const same = items.find((it) => it.product_id === known.id);
         cap = round2(left / (Number(same?.unit_factor) || 1));
         if ((Number(same?.qty) || 0) + qty > cap + 0.004)
-          toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(cap) }));
+          toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatQty(cap) }));
       }
     }
     pushLine(
@@ -1424,7 +1425,7 @@ function NewInvoice() {
       const factor = Number(cur?.unit_factor) || 1;
       const maxLine = max / factor;
       if (qty > maxLine) {
-        toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatMoney(maxLine) }));
+        toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatQty(maxLine) }));
         qty = maxLine;
       }
     }
@@ -1890,8 +1891,8 @@ function NewInvoice() {
             !window.confirm(
               t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", {
                 name: selected.name,
-                limit: formatMoney(limit),
-                proj: formatMoney(projected),
+                limit: moneyWithCurrency(limit, settings),
+                proj: moneyWithCurrency(projected, settings),
               }),
             )
           )
@@ -2065,7 +2066,7 @@ function NewInvoice() {
       // number: the alert used to arrive with no invoice at all, so nobody could tell which sale
       // went over the limit.
       const creditAlertText = (number?: string | null) =>
-        `${t("تجاوز حد الائتمان")}: ${creditOverride?.name ?? ""} — ${t("رصيده")} ${formatMoney(creditOverride?.projected ?? 0)} (${t("الحد")} ${formatMoney(creditOverride?.limit ?? 0)})` +
+        `${t("تجاوز حد الائتمان")}: ${creditOverride?.name ?? ""} — ${t("رصيده")} ${moneyWithCurrency(creditOverride?.projected ?? 0, settings)} (${t("الحد")} ${moneyWithCurrency(creditOverride?.limit ?? 0, settings)})` +
         (number ? ` — ${t("فاتورة")} ${invoiceNo(number)}` : "");
       lastAttempt.current = editing ? null : { payload, items: savedItems };
       // A new invoice is on the device BEFORE the request leaves: if the app is killed while the
@@ -2438,9 +2439,10 @@ function NewInvoice() {
                           <>
                             {" "}
                             {t("• رصيد:")}{" "}
-                            {formatMoney(
-                              displayedBalance(balMap, partyType, p.id, p.opening_balance),
-                            )}
+                            <Money
+                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance)}
+                              settings={settings}
+                            />
                           </>
                         )}
                       </p>
@@ -2493,11 +2495,11 @@ function NewInvoice() {
             <p className="mt-1 text-[11px] text-muted-foreground">
               {screenKind === "cash"
                 ? t("هتبقى مدفوعة بالكامل — {amount} هتتشال من رصيد {name}", {
-                    amount: formatMoney(Math.abs(balanceMove)),
+                    amount: moneyWithCurrency(Math.abs(balanceMove), settings),
                     name: partyName.trim(),
                   })
                 : t("هتبقى آجل — {amount} هتتحول دين على {name}", {
-                    amount: formatMoney(Math.abs(balanceMove)),
+                    amount: moneyWithCurrency(Math.abs(balanceMove), settings),
                     name: partyName.trim(),
                   })}
             </p>
@@ -2518,13 +2520,13 @@ function NewInvoice() {
           {Number(paid) > total + 0.004 && (
             <p className="mt-1 text-[11px] text-warning">
               {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
-                v: formatMoney(round2(Number(paid) - total)),
+                v: moneyWithCurrency(round2(Number(paid) - total), settings),
                 name: partyName.trim(),
               })}
             </p>
           )}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {t("المتبقي على الفاتورة: {v}", { v: formatMoney(round2(Math.max(total - paidToSave, 0))) })}
+            {t("المتبقي على الفاتورة: {v}", { v: moneyWithCurrency(round2(Math.max(total - paidToSave, 0)), settings) })}
           </p>
         </div>
       )}
@@ -2536,13 +2538,21 @@ function NewInvoice() {
               balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"
             }
           >
-            {formatMoney(balanceSide(balance, isPurchase) ? sideAmount(balance) : balance)} {balanceSide(balance, isPurchase)}
+            <Money
+              value={balanceSide(balance, isPurchase) ? sideAmount(balance) : balance}
+              settings={settings}
+              after={balanceSide(balance, isPurchase)}
+            />
           </b>
           {items.length > 0 && (
             <span className="text-muted-foreground">
               {" • "}
-              {t("بعد هذه الفاتورة:")} {formatMoney(balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter)}{" "}
-              {balanceSide(balanceAfter, isPurchase)}
+              {t("بعد هذه الفاتورة:")}{" "}
+              <Money
+                value={balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter}
+                settings={settings}
+                after={balanceSide(balanceAfter, isPurchase)}
+              />
               {cashMode && (
                 <span className="text-[10px]">
                   {" ("}
@@ -2651,7 +2661,7 @@ function NewInvoice() {
                   >
                     <p className="text-sm font-semibold">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {branchView.filtering ? stockText(p, branchView, branchStock) : `${t("متوفر:")} ${formatStockQty(p)}`} {t("• سعر:")} {formatMoney(priceFor(p))}
+                      {branchView.filtering ? stockText(p, branchView, branchStock) : `${t("متوفر:")} ${formatStockQty(p)}`} {t("• سعر:")} <Money value={priceFor(p)} settings={settings} />
                       {duplicatedNames.has(nameKey(p.name)) && (
                         <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
                       )}
@@ -2792,7 +2802,7 @@ function NewInvoice() {
                         onClick={() => { markChosen(idx); setPrice(idx, last); }}
                         className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
                       >
-                        {t("آخر سعر للعميل")}: {formatMoney(last)} — {t("دوس تحطه")}
+                        {t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
                       </button>
                     );
                   })()}
@@ -2819,7 +2829,15 @@ function NewInvoice() {
                             name: other.supplier,
                             date: other.at ? formatDate(other.at) : "",
                           })}
-                          {other.price > 0 ? ` (${formatMoney(other.price)})` : ""}
+                          {other.price > 0 ? (
+                            <>
+                              {" ("}
+                              <Money value={other.price} settings={settings} />
+                              {")"}
+                            </>
+                          ) : (
+                            ""
+                          )}
                         </p>
                       );
                     if (cost > 0 && Math.abs(cost - price) < 0.005)
@@ -2846,12 +2864,17 @@ function NewInvoice() {
                         ? Number(it.price) === 0
                           ? ` — ${t("وحدات مجانية")}`
                           : ""
-                        : ` — ${t("وفّرت")} ${formatMoney(Number(it.promo_discount) || 0)}`}
+                        : (
+                            <>
+                              {" — "}
+                              {t("وفّرت")} <Money value={Number(it.promo_discount) || 0} settings={settings} />
+                            </>
+                          )}
                     </p>
                   )}
                   {nxt && (
                     <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
-                      {t("أضف {n} كمان وتاخد عرض", { n: formatMoney(nxt.missing) })}
+                      {t("أضف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
                     </p>
                   )}
                   {costWarn && (
@@ -2861,7 +2884,7 @@ function NewInvoice() {
                       role="status"
                     >
                       {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")}{" "}
-                      {formatMoney(costWarn.cost)}
+                      <Money value={costWarn.cost} settings={settings} />
                     </p>
                   )}
                   {prod && hasUnit2(prod) && (
@@ -2880,7 +2903,7 @@ function NewInvoice() {
                         variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"}
                         onClick={() => { markChosen(idx); setUnit(idx, true); }}
                       >
-                        {prod.unit2_name} ({formatMoney(Number(prod.unit2_factor) || 0)})
+                        {prod.unit2_name} ({formatQty(Number(prod.unit2_factor) || 0)})
                       </Button>
                     </div>
                   )}
@@ -2923,7 +2946,7 @@ function NewInvoice() {
                       if (warn) {
                         toast.warning(
                           t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", {
-                            v0: formatMoney(warn.cost),
+                            v0: moneyWithCurrency(warn.cost, settings),
                           }),
                           { id: "price-below-cost", duration: 2000 },
                         );
@@ -2933,7 +2956,7 @@ function NewInvoice() {
                   />
                 </td>
                 <td className="whitespace-nowrap text-[13px] font-bold leading-tight tabular-nums">
-                  {formatMoney(it.total)}
+                  <Money value={it.total} settings={settings} />
                 </td>
               </tr>
             );
@@ -2964,11 +2987,11 @@ function NewInvoice() {
               <tr className="tot">
                 <td className="whitespace-nowrap tabular-nums">
                   <span className="lbl block">{t("الاجمالي")}</span>
-                  <span className="block text-base">{formatMoney(total)}</span>
+                  <span className="block text-base"><Money value={total} settings={settings} /></span>
                 </td>
                 <td style={{ width: 92 }} className="whitespace-nowrap tabular-nums">
                   <span className="lbl block">{t("القطع")}</span>
-                  <span className="block text-sm">{formatMoney(qtyTotal)}</span>
+                  <span className="block text-sm">{formatQty(qtyTotal)}</span>
                 </td>
               </tr>
             </tbody>
@@ -3038,7 +3061,7 @@ function NewInvoice() {
               <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
                 {saving
                   ? t("جارٍ الحفظ...")
-                  : t("حفظ عرض السعر — {v0}", { v0: formatMoney(total) })}
+                  : t("حفظ عرض السعر — {v0}", { v0: moneyWithCurrency(total, settings) })}
               </Button>
             )}
             {/* Hidden while a receipt is a separate row from the invoice's own paid amount: the same
@@ -3251,8 +3274,7 @@ function NewInvoice() {
                   {lookupItem && Number(lookupItem.cost_price) > 0 ? (
                     <>
                       <p className="font-bold">
-                        {t("سعر الشراء المسجل:")} {formatMoney(lookupItem.cost_price)}{" "}
-                        {currencyOf(settings)}
+                        {t("سعر الشراء المسجل:")} <Money value={lookupItem.cost_price} settings={settings} />
                       </p>
                       <p className="mt-1 text-muted-foreground">
                         {t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}
@@ -3283,7 +3305,7 @@ function NewInvoice() {
                         ({r.date})
                       </span>
                       <span className="shrink-0 font-bold tabular-nums">
-                        ({formatMoney(r.price)})
+                        (<Money value={r.price} settings={settings} />)
                       </span>
                     </li>
                   ))}
@@ -3311,8 +3333,8 @@ function NewInvoice() {
                 {items[rowMenu].product_name}
               </DialogTitle>
               <p className="text-center text-sm text-muted-foreground">
-                {formatMoney(items[rowMenu].qty)} {items[rowMenu].unit} —{" "}
-                {formatMoney(items[rowMenu].total)}
+                {formatQty(items[rowMenu].qty)} {items[rowMenu].unit} —{" "}
+                <Money value={items[rowMenu].total} settings={settings} />
               </p>
               {rowEdit && (
                 <div className="grid grid-cols-2 gap-2">
@@ -3412,11 +3434,9 @@ function NewInvoice() {
           </DialogHeader>
           <div className="space-y-2.5">
             <Row label={t("اجمالي الفاتورة")}>
-              <Input
-                readOnly
-                className="h-10 w-36 bg-muted text-center font-bold text-blue-700"
-                value={formatMoney(total)}
-              />
+              <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2 font-bold text-blue-700">
+                <Money value={total} settings={settings} />
+              </div>
             </Row>
             {isSale && !isQuote && (
               <Row label={t("نوع الفاتورة")}>
@@ -3531,18 +3551,18 @@ function NewInvoice() {
                 ))}
                 <p className="text-xs text-muted-foreground">
                   {t("مجموع الأجزاء: {v0} — المدفوع: {v1}", {
-                    v0: formatMoney(splitTotal),
-                    v1: formatMoney(Number(paidToSave) || 0),
+                    v0: moneyWithCurrency(splitTotal, settings),
+                    v1: moneyWithCurrency(Number(paidToSave) || 0, settings),
                   })}
                 </p>
                 {Math.abs(partsDiff) > 0.004 && (
                   <p className="text-xs font-semibold text-destructive">
                     {partsDiff > 0
                       ? t("الأجزاء أكبر من المدفوع بـ {v0} — قلّل الأجزاء أو زوّد المدفوع قبل الحفظ", {
-                          v0: formatMoney(partsDiff),
+                          v0: moneyWithCurrency(partsDiff, settings),
                         })
                       : t("الأجزاء أقل من المدفوع بـ {v0} — كمّل الأجزاء أو قلّل المدفوع قبل الحفظ", {
-                          v0: formatMoney(Math.abs(partsDiff)),
+                          v0: moneyWithCurrency(Math.abs(partsDiff), settings),
                         })}
                   </p>
                 )}
@@ -3592,7 +3612,7 @@ function NewInvoice() {
             {!isReturnType && !cashSale && typedPaid > total + 0.004 && (
               <p className="text-xs font-semibold text-muted-foreground">
                 {t("المدفوع أكبر من الفاتورة — الزيادة ({a}) هتخصم من رصيده في الحساب", {
-                  a: formatMoney(round2(typedPaid - total)),
+                  a: moneyWithCurrency(round2(typedPaid - total), settings),
                 })}
               </p>
             )}
@@ -3694,20 +3714,16 @@ function NewInvoice() {
             )}
             {!isReturnType && (
               <Row label={t("الباقي")}>
-                <Input
-                  readOnly
-                  className="h-10 w-36 bg-muted text-center"
-                  value={formatMoney(remainingNow)}
-                />
+                <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2">
+                  <Money value={remainingNow} settings={settings} />
+                </div>
               </Row>
             )}
             {!noParty && selected && (
               <Row label={t("الحساب الحالي")}>
-                <Input
-                  readOnly
-                  className="h-10 w-36 bg-muted text-center font-bold text-blue-700"
-                  value={formatMoney(balanceAfter)}
-                />
+                <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2 font-bold text-blue-700">
+                  <Money value={balanceAfter} settings={settings} />
+                </div>
               </Row>
             )}
             <div>
