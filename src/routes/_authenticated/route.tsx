@@ -154,6 +154,25 @@ function AppLayout() {
       }
     })();
   }, [qc]);
+  /**
+   * فاتورة مستنية وصلت السيرفر: الدالة في القاعدة بتكون عملت عميلها الجديد من الاسم.
+   *
+   * القوايم (العملاء/الموردين) محفوظة على الجهاز، فلازم تتقرا تاني وإلا العميل بيفضل غايب عن
+   * «العملاء» لحد ما الـstaleTime يخلص — واللي شافه مينا: كتب عميل، فتح العملاء، مش لاقيه
+   * (15 ديسمبر 2026). المستمع هنا في الغلاف عشان يشتغل والشاشة اللي اتكتب منها الفاتورة اتقفلت.
+   */
+  useEffect(() => {
+    const onLanded = () => {
+      void qc.invalidateQueries({ queryKey: ["customers"] });
+      void qc.invalidateQueries({ queryKey: ["suppliers"] });
+      void qc.invalidateQueries({ queryKey: ["party_balances"] });
+      void qc.refetchQueries({ queryKey: ["customers"] });
+      void qc.refetchQueries({ queryKey: ["suppliers"] });
+    };
+    window.addEventListener("oqueue-invoice-landed", onLanded);
+    return () => window.removeEventListener("oqueue-invoice-landed", onLanded);
+  }, [qc]);
+
   const router = useRouter();
   const { data: settings } = useQuery(settingsQuery());
   const signOut = useSignOut();

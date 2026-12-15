@@ -523,6 +523,9 @@ export async function flushQueue(
         if (paid === null) throw new Error("timeout: the payment did not reach the server");
       }
       change((list) => list.filter((q) => q.localId !== entry.localId));
+      // الفاتورة وصلت: العميل الجديد اللي في اسمها بقى موجود في القاعدة، والقوايم على الجهاز
+      // لازم تسمع الخبر ده وتتقرا تاني.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-invoice-landed"));
       sent++;
       break attempts;
     } catch (e) {
