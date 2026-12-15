@@ -389,7 +389,15 @@ async function copyMatchesServerBalances(): Promise<boolean> {
       readSavedList<Party>("suppliers"),
     ]);
     if (!invoices || !payments || !customers || !suppliers) return false;
-    const { data, error } = await supabase.rpc("party_balances" as never);
+    // نداء من غير سقف زمني على شبكة الموبايل ممكن يعلّق للأبد؛ التحقق بيرجع «مفيش دليل» بدل ما يعلّق.
+    const rpc = supabase.rpc("party_balances" as never);
+    const timed = await Promise.race([
+      rpc,
+      new Promise<{ data: null; error: { message: string } }>((r) =>
+        setTimeout(() => r({ data: null, error: { message: "timeout" } }), 8000),
+      ),
+    ]);
+    const { data, error } = timed as { data: unknown; error: { message: string } | null };
     if (error || !Array.isArray(data)) return false;
     const serverRows = (data as Array<{ party_type: string; party_id: string; balance: number }>).map((r) => ({
       party_type: r.party_type === "supplier" ? "supplier" : "customer",
@@ -505,7 +513,9 @@ export const invoicesQuery = () =>
         // the server's own row count, because a list that stops short is a balance that is wrong.
         NO_DEADLINE,
       );
-      await confirmStoredCopy("invoices", rows.length);
+      // ممنوع الانتظار هنا: الشاشات اللي بتقرا القايمة دي بتعلّق على الكويري (suspense)، وأي
+      // انتظار جوه الدالة دي بيبقى شاشة فاضية على جهاز حقيقي. التحقق بيمشي في الخلفية.
+      void confirmStoredCopy("invoices", rows.length);
       return rows;
     },
   });
@@ -1371,7 +1381,7 @@ export const paymentsQuery = () =>
         [] as Payment[],
         NO_DEADLINE,
       );
-      await confirmStoredCopy("payments", rows.length);
+      void confirmStoredCopy("payments", rows.length);
       return rows;
     },
   });
