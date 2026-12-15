@@ -19,6 +19,7 @@ import {
 import {
   DuplicateNameError,
   NotAllowedError,
+  docCountsQuery,
   invoicesQuery,
   partiesQuery,
   partyBalancesQuery,
@@ -32,7 +33,7 @@ import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
+import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
 import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
@@ -41,7 +42,8 @@ import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { savedCopyProvablyCurrent } from "@/lib/offline-cache";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -151,6 +153,23 @@ function PartiesPage() {
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
+  /**
+   * الرقم المؤكد بس هو اللي بيتعرض. الرصيد بيتحسب من مستندات الجهاز (فواتير + سندات + افتتاحي)،
+   * فلو سند ناقص عميل متقفل بيبان مديون. التحذير لوحده مش كفاية: المديونية دي هي اللي بيتطالب بيها.
+   * مؤكد = نفس نسخة البيانات + العدّاد معروف + خطوتين التنزيل خلصوا + الأعداد مطابقة.
+   */
+  const warm = useWarmState();
+  const { data: docCounts } = useSuspenseQuery(docCountsQuery());
+  const listsFromServer = useServedSavedAt("invoices") === undefined && useServedSavedAt("payments") === undefined;
+  const figuresTrusted = balanceFigureTrusted({
+    counts: docCounts ? { invoices: Number(docCounts.invoices ?? 0), payments: Number(docCounts.payments ?? 0) } : null,
+    invoicesOnDevice: allInvoices.length,
+    paymentsOnDevice: allPayments.length,
+    sameDataVersion: listsFromServer || savedCopyProvablyCurrent(),
+  });
+  /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
+  const noBalanceFigure = balancesMissing || !figuresTrusted;
+
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
@@ -404,7 +423,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("طباعة كشف الحسابات")}
               onClick={printSummary}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <Printer className="size-5" />
             </Button>
@@ -414,7 +433,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("مشاركة")}
               onClick={shareSummary}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <MessageCircle className="size-5" />
             </Button>
@@ -424,7 +443,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("تصدير CSV")}
               onClick={exportCsv}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <FileSpreadsheet className="size-5" />
             </Button>
@@ -511,7 +530,7 @@ function PartiesPage() {
                     : bal < -0.004
                       ? t("رصيد للعميل (له)")
                       : t("المستحق على العميل")}
-                  : {balancesMissing ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
+                  : {noBalanceFigure ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
                     : ""}

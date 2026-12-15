@@ -1255,3 +1255,30 @@ export function salesInMonth(invoices: Invoice[], month: string, by?: string): n
   }
   return round2(sum);
 }
+
+/**
+ * هل رقم رصيد الطرف رقم مؤكد، ولا ممكن يكون محسوباً من مستندات ناقصة؟
+ *
+ * الرقم بيتحسب من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + اللي في الطابور)، فأي مستند ناقص
+ * بيغيّر الرقم: عميل فواتيره متقفلة بسندات بيبان مديون لو السندات مش على الجهاز. التحذير وحده مش
+ * كفاية — رقم المديونية ده هو اللي بيتطالب بيه العميل.
+ *
+ * ما ينفعش نعتبر «العددين متساويين» أو «خطوة خلصت» دليل كفاية:
+ *  - عدّاد المستندات نفسه ممكن يكون مجهول (ما وصلش)، وساعتها مفيش أي مقارنة.
+ *  - خطوة واحدة خلصت ما تقولش إن التانية خلصت.
+ *  - المستندات لازم تكون من نفس نسخة البيانات: نسخة قديمة على الجهاز بأعداد مطابقة تفضل قديمة.
+ */
+export function balanceFigureTrusted(input: {
+  /** عدّاد المستندات من السيرفر. null = مجهول. */
+  counts: { invoices: number; payments: number } | null;
+  /** عدد المستندات اللي على الجهاز فعلاً. */
+  invoicesOnDevice: number;
+  paymentsOnDevice: number;
+  /** نسخة الجهاز من نفس نسخة بيانات الشركة الحالية (مش نسخة قبل استيراد أو epoch قديم). */
+  sameDataVersion: boolean;
+}): boolean {
+  if (!input.sameDataVersion) return false;
+  // العدّاد مجهول = مفيش دليل. والمساواة مع عدّاد السيرفر هي الدليل: أي مستند ناقص بيكسرها.
+  if (!input.counts) return false;
+  return input.counts.invoices === input.invoicesOnDevice && input.counts.payments === input.paymentsOnDevice;
+}
