@@ -43,7 +43,8 @@ import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
-import { savedCopyProvablyCurrent } from "@/lib/offline-cache";
+import { bothListsCompleteSameVersion } from "@/lib/list-completeness";
+import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -158,14 +159,14 @@ function PartiesPage() {
    * فلو سند ناقص عميل متقفل بيبان مديون. التحذير لوحده مش كفاية: المديونية دي هي اللي بيتطالب بيها.
    * مؤكد = نفس نسخة البيانات + العدّاد معروف + خطوتين التنزيل خلصوا + الأعداد مطابقة.
    */
-  const warm = useWarmState();
-  const { data: docCounts } = useSuspenseQuery(docCountsQuery());
-  const listsFromServer = useServedSavedAt("invoices") === undefined && useServedSavedAt("payments") === undefined;
-  const figuresTrusted = balanceFigureTrusted({
-    counts: docCounts ? { invoices: Number(docCounts.invoices ?? 0), payments: Number(docCounts.payments ?? 0) } : null,
-    invoicesOnDevice: allInvoices.length,
-    paymentsOnDevice: allPayments.length,
-    sameDataVersion: listsFromServer || savedCopyProvablyCurrent(),
+  // الرقم المؤكد بس هو اللي بيتعرض: الفواتير والسندات كاملين لنفس الشركة والفرع ونفس نسخة
+  // البيانات، بعدد صفوف مطابق للي على الجهاز. معرّف المستخدم من التخزين (مش من الشبكة).
+  const figuresTrusted = bothListsCompleteSameVersion({
+    userId: storedUserId() ?? "",
+    companyId: activeCompanyId() ?? "",
+    branchId: activeBranchId(),
+    invoicesRows: allInvoices.length,
+    paymentsRows: allPayments.length,
   });
   /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
   const noBalanceFigure = balancesMissing || !figuresTrusted;

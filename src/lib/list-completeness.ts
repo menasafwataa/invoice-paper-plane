@@ -87,3 +87,38 @@ export function bothListsComplete(input: {
     markCovers(readCompleteMark(input.userId, "payments"), { ...base, list: "payments", rows: input.paymentsRows })
   );
 }
+
+/**
+ * نتيجة محاولة تحميل: كاملة (وصلت بعدد صفوف السيرفر) أو ناقصة.
+ * الناقصة بتمسح العلامة القديمة — نسخة أقصر ما ينفعش تورث علامة نسخة أكبر.
+ */
+export function noteFetchResult(userId: string, mark: CompleteMark | null, complete: boolean): void {
+  if (!userId) return;
+  if (!complete) {
+    if (mark) clearCompleteMark(userId, mark.list);
+    return;
+  }
+  if (mark) saveCompleteMark(userId, { ...mark, at: Date.now() });
+}
+
+/**
+ * القايمتين كاملين وبنفس نسخة البيانات، من غير ما الشاشة تعرف الـepoch الحالي بنفسها:
+ * العلامتين لازم يتفقوا على نسخة واحدة، وعلى نفس الشركة والفرع، وعلى عدد الصفوف اللي على الجهاز.
+ */
+export function bothListsCompleteSameVersion(input: {
+  userId: string;
+  companyId: string;
+  branchId: string | null;
+  invoicesRows: number;
+  paymentsRows: number;
+}): boolean {
+  const inv = readCompleteMark(input.userId, "invoices");
+  const pay = readCompleteMark(input.userId, "payments");
+  if (!inv || !pay) return false;
+  if (inv.dataVersion !== pay.dataVersion) return false;
+  const scope = { companyId: input.companyId, branchId: input.branchId, dataVersion: inv.dataVersion };
+  return (
+    markCovers(inv, { ...scope, list: "invoices", rows: input.invoicesRows }) &&
+    markCovers(pay, { ...scope, list: "payments", rows: input.paymentsRows })
+  );
+}

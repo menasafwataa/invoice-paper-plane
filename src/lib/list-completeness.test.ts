@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bothListsComplete, markCovers, saveCompleteMark, type CompleteMark } from "./list-completeness";
+import { bothListsComplete, bothListsCompleteSameVersion, markCovers, noteFetchResult, readCompleteMark, saveCompleteMark, type CompleteMark } from "./list-completeness";
 
 const base = { companyId: "co", branchId: "br", dataVersion: "e1" };
 const mark = (over: Partial<CompleteMark> = {}): CompleteMark => ({ list: "invoices", ...base, rows: 10, windowed: false, at: 1, ...over });
@@ -37,5 +37,25 @@ describe("علامة اكتمال القايمة", () => {
     saveCompleteMark("u", mark({ list: "invoices", rows: 10 }));
     saveCompleteMark("u", mark({ list: "payments", rows: 5 }));
     expect(bothListsComplete({ userId: "u", ...base, invoicesRows: 10, paymentsRows: 4 })).toBe(false);
+  });
+});
+
+describe("العلامة مربوطة بالقيمة نفسها", () => {
+  it("نسخة أقصر بتتمسح علامتها وما بتورثش علامة أكبر", () => {
+    saveCompleteMark("u", { list: "invoices", companyId: "co", branchId: "br", dataVersion: "e1", rows: 10, windowed: false, at: 1 });
+    noteFetchResult("u", { list: "invoices", companyId: "co", branchId: "br", dataVersion: "e1", rows: 10, windowed: false, at: 1 }, false);
+    expect(readCompleteMark("u", "invoices")).toBeNull();
+  });
+
+  it("القايمتين بنسختين مختلفتين ما يتقبلوش", () => {
+    saveCompleteMark("u", { list: "invoices", companyId: "co", branchId: "br", dataVersion: "e1", rows: 10, windowed: false, at: 1 });
+    saveCompleteMark("u", { list: "payments", companyId: "co", branchId: "br", dataVersion: "e2", rows: 4, windowed: false, at: 1 });
+    expect(bothListsCompleteSameVersion({ userId: "u", companyId: "co", branchId: "br", invoicesRows: 10, paymentsRows: 4 })).toBe(false);
+  });
+
+  it("نفس النسخة والنطاق والأعداد: مقبول", () => {
+    saveCompleteMark("u", { list: "invoices", companyId: "co", branchId: "br", dataVersion: "e1", rows: 10, windowed: false, at: 1 });
+    saveCompleteMark("u", { list: "payments", companyId: "co", branchId: "br", dataVersion: "e1", rows: 4, windowed: false, at: 1 });
+    expect(bothListsCompleteSameVersion({ userId: "u", companyId: "co", branchId: "br", invoicesRows: 10, paymentsRows: 4 })).toBe(true);
   });
 });
