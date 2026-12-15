@@ -9,6 +9,7 @@ import { cairoDay } from "./cairo-time";
 import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
+  copyIsFromAnotherEpoch,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -29,7 +30,7 @@ import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
-import { getCurrentDataVersion, saveCompleteMark, setCurrentDataVersion } from "./list-completeness";
+import { clearCompleteMark, countProvesCopyComplete, getCurrentDataVersion, markCovers, readCompleteMark, saveCompleteMark, setCurrentDataVersion } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
 import { t } from "./i18n";
@@ -343,11 +344,46 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
   }
 }
 
+/**
+ * القايمة اللي على الجهاز كاملة، والدليل سؤال صغير للسيرفر: عدّاده بيطابق عدد الصفوف المحفوظة.
+ *
+ * الجهاز اللي اتحدّث من نسخة قديمة عنده القوايم كاملة بس مفيش علامة (النسخة القديمة ما كانتش
+ * بتكتبها). من غير السؤال ده كان لازم ينزّل القوايم كلها تاني — على شبكة الموبايل ده يعني دقايق
+ * من «الرصيد غير متاح» في كل صف. العدّاد سؤال واحد رخيص، والنسخة لازم تكون من نفس نسخة البيانات،
+ * فأي تغيير في البيانات بيرجّع الشك ويمنع العلامة.
+ */
+async function confirmStoredCopy(list: "invoices" | "payments", rows: number): Promise<void> {
+  try {
+    const userId = storedUserId();
+    if (!userId) return;
+    const scope = {
+      list,
+      companyId: activeCompanyId() ?? "",
+      branchId: activeBranchId(),
+      dataVersion: getCurrentDataVersion(),
+      rows,
+    };
+    if (markCovers(readCompleteMark(userId, list), scope)) return;
+    if (copyIsFromAnotherEpoch(userId, scope.dataVersion)) return;
+    const { count, error } = await supabase
+      .from(list)
+      .select("id", { count: "exact", head: true });
+    if (error) return;
+    if (!countProvesCopyComplete({ rows, serverCount: count ?? null, sameEpoch: true, windowed: false })) {
+      clearCompleteMark(userId, list);
+      return;
+    }
+    saveCompleteMark(userId, { ...scope, windowed: false, at: Date.now() });
+  } catch {
+    /* السؤال الصغير فشل: الشاشة تفضل «غير متاح» زي ما هي */
+  }
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "invoices",
         async (signal) => {
           const rows = await fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true);
@@ -358,7 +394,10 @@ export const invoicesQuery = () =>
         // Every party balance is built from this list. It gets no deadline at all and it insists on
         // the server's own row count, because a list that stops short is a balance that is wrong.
         NO_DEADLINE,
-      ),
+      );
+      await confirmStoredCopy("invoices", rows.length);
+      return rows;
+    },
   });
 
 /**
@@ -1211,8 +1250,8 @@ export const purchasePriceItemsQuery = (name: string) =>
 export const paymentsQuery = () =>
   queryOptions({
     queryKey: ["payments"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "payments",
         async (signal) => {
           const rows = await fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true);
@@ -1221,7 +1260,10 @@ export const paymentsQuery = () =>
         },
         [] as Payment[],
         NO_DEADLINE,
-      ),
+      );
+      await confirmStoredCopy("payments", rows.length);
+      return rows;
+    },
   });
 
 /**

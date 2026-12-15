@@ -161,12 +161,23 @@ function PartiesPage() {
    */
   // الرقم المؤكد بس هو اللي بيتعرض: الفواتير والسندات كاملين لنفس الشركة والفرع ونفس نسخة
   // البيانات، بعدد صفوف مطابق للي على الجهاز. معرّف المستخدم من التخزين (مش من الشبكة).
+  // عدد الصفوف اللي جت من السيرفر بس: السند اللي لسه في الطابور على الجهاز مش صف على السيرفر،
+  // فلو اتحسب هنا العلامة عمرها ما هتطابق — وجهاز شغال أوفلاين كانت كل أرصدته تبقى «غير متاح»
+  // وهو ماسك كل مستنداته. الرصيد نفسه بيتحسب من الطابور فوق، اللي بيتقاس هنا هو اكتمال التنزيل.
+  const { data: serverInvoiceRows = 0 } = useQuery({
+    ...invoicesQuery(),
+    select: (rows) => rows.length,
+  });
+  const { data: serverPaymentRows = 0 } = useQuery({
+    ...paymentsQuery(),
+    select: (rows) => rows.length,
+  });
   const figuresTrusted = bothListsCompleteSameVersion({
     userId: storedUserId() ?? "",
     companyId: activeCompanyId() ?? "",
     branchId: activeBranchId(),
-    invoicesRows: allInvoices.length,
-    paymentsRows: allPayments.length,
+    invoicesRows: serverInvoiceRows,
+    paymentsRows: serverPaymentRows,
   });
   /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
   const noBalanceFigure = balancesMissing || !figuresTrusted;

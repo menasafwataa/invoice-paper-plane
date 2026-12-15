@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bothListsComplete, bothListsCompleteSameVersion, markCovers, noteFetchResult, readCompleteMark, saveCompleteMark, type CompleteMark } from "./list-completeness";
+import { bothListsComplete, bothListsCompleteSameVersion, markCovers, noteFetchResult, readCompleteMark, saveCompleteMark, type CompleteMark, countProvesCopyComplete } from "./list-completeness";
 
 const base = { companyId: "co", branchId: "br", dataVersion: "e1" };
 const mark = (over: Partial<CompleteMark> = {}): CompleteMark => ({ list: "invoices", ...base, rows: 10, windowed: false, at: 1, ...over });
@@ -57,5 +57,31 @@ describe("العلامة مربوطة بالقيمة نفسها", () => {
     saveCompleteMark("u", { list: "invoices", companyId: "co", branchId: "br", dataVersion: "e1", rows: 10, windowed: false, at: 1 });
     saveCompleteMark("u", { list: "payments", companyId: "co", branchId: "br", dataVersion: "e1", rows: 4, windowed: false, at: 1 });
     expect(bothListsCompleteSameVersion({ userId: "u", companyId: "co", branchId: "br", invoicesRows: 10, paymentsRows: 4 })).toBe(true);
+  });
+});
+
+describe("عدّاد السيرفر بيثبت إن نسخة الجهاز كاملة", () => {
+  const base = { rows: 2000, serverCount: 2000, sameEpoch: true, windowed: false };
+
+  it("العدّاد مطابق والنسخة واحدة: كاملة", () => {
+    expect(countProvesCopyComplete(base)).toBe(true);
+  });
+  it("العدّاد أكبر من اللي على الجهاز: ناقصة", () => {
+    expect(countProvesCopyComplete({ ...base, serverCount: 2003 })).toBe(false);
+  });
+  it("العدّاد أصغر: النسخة فيها صفوف متمسوحة", () => {
+    expect(countProvesCopyComplete({ ...base, serverCount: 1990 })).toBe(false);
+  });
+  it("نسخة بيانات مختلفة: مفيش دليل", () => {
+    expect(countProvesCopyComplete({ ...base, sameEpoch: false })).toBe(false);
+  });
+  it("قراءة نافذة أو حد أقصى: مش كاملة", () => {
+    expect(countProvesCopyComplete({ ...base, windowed: true })).toBe(false);
+  });
+  it("مفيش عدّاد (السؤال فشل): مفيش دليل", () => {
+    expect(countProvesCopyComplete({ ...base, serverCount: null })).toBe(false);
+  });
+  it("جهاز فاضي: مفيش دليل", () => {
+    expect(countProvesCopyComplete({ ...base, rows: 0, serverCount: 0 })).toBe(false);
   });
 });

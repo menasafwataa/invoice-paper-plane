@@ -131,3 +131,24 @@ export function setCurrentDataVersion(v: string | null | undefined): void {
 export function getCurrentDataVersion(): string {
   return currentVersion;
 }
+
+/**
+ * القايمة اللي على الجهاز كاملة، والدليل سؤال صغير للسيرفر: عدّاده بيطابق عدد الصفوف المحفوظة،
+ * والنسخة دي من نفس نسخة بيانات الشركة. السؤال ده رخيص (عدّاد بس، مش تنزيل القايمة)، وعشان كده
+ * يقدر يرجّع الأرصدة على جهاز اتحدّث من نسخة قديمة من غير ما ينزّل القوايم كلها تاني.
+ *
+ * العدّاد لوحده مش دليل كامل: صف اتمسح وصف تاني اتضاف بيخلّي العدّاد زي ما هو. عشان كده النسخة
+ * لازم تكون متطابقة النسخة (epoch) — أي تغيير بيانات بيرفع الـepoch، والنسخة القديمة بتترمي.
+ */
+export function countProvesCopyComplete(input: {
+  rows: number;
+  serverCount: number | null;
+  sameEpoch: boolean;
+  windowed: boolean;
+}): boolean {
+  if (input.windowed) return false;
+  if (!input.sameEpoch) return false;
+  if (input.serverCount === null) return false;
+  if (input.rows <= 0) return false;
+  return input.rows === input.serverCount;
+}
