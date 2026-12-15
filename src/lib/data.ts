@@ -615,11 +615,18 @@ async function fetchRangeWithRetry<T>(
   throw lastError instanceof Error ? lastError : new Error("page failed");
 }
 
-async function savePartialList<T>(userId: string, list: "invoices" | "payments", rows: T[], expected: number | null): Promise<void> {
+export async function savePartialList<T>(userId: string, list: "invoices" | "payments", rows: T[], expected: number | null): Promise<void> {
   if (!userId) return;
   try {
-    // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
-    await writeOfflineEntry(userId, list, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+    // الجزئي ما بيصغّرش النسخة اللي على الجهاز: محاولة تنزيل اتقطعت عند ٢٠٠٠ صف كانت بتمسح نسخة
+    // كاملة من ٣٨٩٧، والشاشة تقول «ناقص 1897 مستند» على جهاز كان كامل (مينا، 16 ديسمبر). التقدّم
+    // بيتسجّل في علامة الاستكمال، والبيانات الكاملة تفضل للقراءة لحد ما التنزيل يعدّيها.
+    const current = await readOfflineEntry<T[]>(list).catch(() => undefined);
+    const kept = Array.isArray(current) ? current.length : 0;
+    if (rows.length >= kept) {
+      // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
+      await writeOfflineEntry(userId, list, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+    }
     writeResumeMarker(userId, list, { rows: rows.length, expected, at: Date.now() });
   } catch {
     /* الحفظ فشل: التنزيل بيكمل، والمحاولة الجاية هتبدأ من آخر حفظ ناجح */

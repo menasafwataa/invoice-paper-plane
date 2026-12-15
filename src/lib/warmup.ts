@@ -99,7 +99,11 @@ export const WARM_STEPS: WarmStep[] = [
     label: "آخر الفواتير",
     ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
   },
-  { key: "payments", label: "السندات", ensure: (qc) => qc.ensureQueryData(paymentsQuery()) },
+  // resumable: السندات كانت الخطوة الوحيدة الكبيرة اللي تحت سقف ١٨٠ ثانية. على نت الموبايل ٣٨٩٧
+  // سند ما بيخلصوش في ٣ دقايق، فالخطوة كانت بتتقطع عند ٢٠٠٠ صف (٤ صفحات)، وكل محاولة تبدأ من الأول
+  // وتتقطع في نفس المكان — فالقايمة ما بتكملش أبدًا، والشاشة تقول «ناقص 1897 مستند» (مينا، 16 ديسمبر).
+  // الاستكمال بيرجّعها من آخر صفحة وصلت. مش heavy: السندات جزء من الأرصدة، ما ينفعش تتأجل على نت بطيء.
+  { key: "payments", label: "السندات", resumable: true, ensure: (qc) => qc.ensureQueryData(paymentsQuery()) },
   // A cheque and an order are lists he opens in the street too, and a list that was never fetched
   // here is a screen that asks for the network once - the same defect as the customers list.
   { key: "cheques", label: "الشيكات", ensure: (qc) => qc.ensureQueryData(chequesQuery()) },
