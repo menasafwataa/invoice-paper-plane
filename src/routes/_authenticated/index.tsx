@@ -45,7 +45,7 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
-import { balanceTile, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
+import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
@@ -331,6 +331,9 @@ function Home() {
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
+  // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
+  const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
+  const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
 
   const invoices = useMemo(
     () =>
@@ -345,7 +348,7 @@ function Home() {
   // Every tile opens the list its number was built from, on the same days.
   const todayKey = cairoDay(new Date());
   const monthStartKey = firstOfMonth(cairoMonth(new Date()));
-  const saleTypes = "cash_sale,credit_sale";
+
 
   return (
     <div className="pt-5">
@@ -385,14 +388,14 @@ function Home() {
       <div className="grid grid-cols-2 gap-2.5">
         <Link
           to="/invoices"
-          search={{ types: saleTypes, from: todayKey, to: todayKey }}
+          search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
           <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
         </Link>
         <Link
           to="/invoices"
-          search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
+          search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
           <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
@@ -404,7 +407,8 @@ function Home() {
         >
           <Tile
             label={t("مستحقات العملاء")}
-            value={balanceTile(customerSide.net, partiesMissing).value}
+            value={customerTile.value}
+            after={customerTile.after}
             note={
               balancesMissing
                 ? ""
@@ -421,7 +425,8 @@ function Home() {
         >
           <Tile
             label={t("مستحقات الموردين")}
-            value={balanceTile(supplierSide.net, partiesMissing).value}
+            value={supplierTile.value}
+            after={supplierTile.after}
             note={
               balancesMissing
                 ? ""
@@ -580,12 +585,25 @@ function Home() {
 }
 
 /** One home figure. The tile around it carries the link. */
-function Tile({ label, value, note, settings }: { label: string; value: number | string; note?: string; settings?: { currency?: string | null } | null }) {
+function Tile({
+  label,
+  value,
+  note,
+  after,
+  settings,
+}: {
+  label: string;
+  value: number | string;
+  note?: string;
+  /** كلمة الاتجاه بعد الرقم: «لنا» / «علينا» / «لهم». */
+  after?: string;
+  settings?: { currency?: string | null } | null;
+}) {
   return (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-bold">
-        {typeof value === "string" ? value : <Money value={value} settings={settings} />}
+        {typeof value === "string" ? value : <Money value={value} settings={settings} after={after || undefined} />}
       </p>
       {note ? (
         <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>

@@ -9,7 +9,34 @@
  *
  * A dash is honest in one case only: the list the figure is built from is not on the device at all.
  */
+import { totalSideWord } from "./accounting";
+
 export type TileState = { value: number | "—"; /** The list behind the figure is missing here. */ missing: boolean };
+
+/**
+ * أنواع الفواتير اللي كارت «بيع اليوم/الشهر» بيتحسب منها، واللي بيفتحها الكارت كمان.
+ *
+ * الكارت بيحسب **صافي بعد المرتجعات** (قرار مينا ١٣ ديسمبر)، فلو الليستة اللي بيفتحها ما فيهاش
+ * مرتجع البيع، الشهر اللي فيه مرتجع بيقرا رقمين: الكارت أقل من الليستة. النوعين لازم يفضلوا واحد.
+ */
+export const HOME_SALE_TYPES = "cash_sale,credit_sale,sale_return";
+
+/**
+ * كارت الرصيد: الرقم موجب ومعاه كلمة الاتجاه، مش رقم بالسالب.
+ *
+ * «مستحقات العملاء −42,738.21» بيتقري كأنه مستحقات بالسالب؛ شاشة العملاء بتقول نفس الرقم
+ * «علينا 42,738.21». رقم واحد في مكانين لازم يتقري بنفس الطريقة، فالكلمة هي اللي بتقول الاتجاه
+ * والرقم بيفضل موجب. الصفر من غير كلمة، والناقص «—» من غير كلمة.
+ */
+export function balanceTileSide(
+  net: number,
+  missing: boolean,
+  kind: "customer" | "supplier",
+): { value: number | "—"; after: string } {
+  if (missing) return { value: "—", after: "" };
+  const v = Number(net) || 0;
+  return { value: Math.abs(v), after: totalSideWord(v, kind) };
+}
 
 /**
  * هل قوايم الفواتير على الجهاز ناقصة؟

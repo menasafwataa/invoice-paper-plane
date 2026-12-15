@@ -44,11 +44,22 @@ function dayFormat(): Intl.DateTimeFormat {
   return dayFormatter;
 }
 
+/**
+ * الوقت بتوقيت القاهرة كمان، مش بتوقيت الجهاز.
+ *
+ * التاريخ بيتحسب بتوقيت القاهرة (dayFormat)، والوقت كان بيتحسب بتوقيت الموبايل: سطر واحد بيجمع
+ * تقويم القاهرة بساعة الجهاز، فلو ساعة الموبايل أو توقيته متزحزح السطر بيغلط. مينا شاف الساعة 12:14
+ * ص سطر مكتوب فيه «16/12/2026 12:13 م» — وقت لسه مجاش. التاريخ والوقت لازم يكونوا بتوقيت واحد.
+ */
 function timeFormat(): Intl.DateTimeFormat {
   const locale = getLocale();
   if (!timeFormatter || timeLocale !== locale) {
     timeLocale = locale;
-    timeFormatter = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+    timeFormatter = new Intl.DateTimeFormat(locale, {
+      timeZone: "Africa/Cairo",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
   return timeFormatter;
 }
