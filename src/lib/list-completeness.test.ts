@@ -1,0 +1,41 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { bothListsComplete, markCovers, saveCompleteMark, type CompleteMark } from "./list-completeness";
+
+const base = { companyId: "co", branchId: "br", dataVersion: "e1" };
+const mark = (over: Partial<CompleteMark> = {}): CompleteMark => ({ list: "invoices", ...base, rows: 10, windowed: false, at: 1, ...over });
+
+beforeEach(() => localStorage.clear());
+
+describe("علامة اكتمال القايمة", () => {
+  it("مكتملة بنفس النطاق والنسخة والعدد: مقبولة", () => {
+    expect(markCovers(mark(), { list: "invoices", ...base, rows: 10 })).toBe(true);
+  });
+  it("نافذة زمنية مش كاملة حتى لو العدد طابق", () => {
+    expect(markCovers(mark({ windowed: true }), { list: "invoices", ...base, rows: 10 })).toBe(false);
+  });
+  it("نسخة بيانات قديمة مش كاملة", () => {
+    expect(markCovers(mark(), { list: "invoices", ...base, dataVersion: "e2", rows: 10 })).toBe(false);
+  });
+  it("علامة قايمة تانية ما تنفعش للقايمة دي", () => {
+    expect(markCovers(mark({ list: "payments" }), { list: "invoices", ...base, rows: 10 })).toBe(false);
+  });
+  it("فرع مختلف أو شركة مختلفة: مرفوضة", () => {
+    expect(markCovers(mark(), { list: "invoices", ...base, branchId: "br2", rows: 10 })).toBe(false);
+    expect(markCovers(mark(), { list: "invoices", ...base, companyId: "co2", rows: 10 })).toBe(false);
+  });
+  it("عدد الصفوف اللي على الجهاز أقل من اللي اتسجل: مش كاملة", () => {
+    expect(markCovers(mark(), { list: "invoices", ...base, rows: 9 })).toBe(false);
+  });
+  it("القايمتين كاملين بس لما الاتنين مطابقين", () => {
+    const s = { userId: "u", ...base, invoicesRows: 10, paymentsRows: 4 };
+    saveCompleteMark("u", mark({ list: "invoices", rows: 10 }));
+    expect(bothListsComplete(s)).toBe(false);
+    saveCompleteMark("u", mark({ list: "payments", rows: 4 }));
+    expect(bothListsComplete(s)).toBe(true);
+  });
+  it("تحديث متقاطع ما يخلطش القايمتين: سندات اتحدّثت لوحدها", () => {
+    saveCompleteMark("u", mark({ list: "invoices", rows: 10 }));
+    saveCompleteMark("u", mark({ list: "payments", rows: 5 }));
+    expect(bothListsComplete({ userId: "u", ...base, invoicesRows: 10, paymentsRows: 4 })).toBe(false);
+  });
+});

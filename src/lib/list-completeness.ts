@@ -1,0 +1,89 @@
+/**
+ * علامة «القايمة دي كاملة» بتتكتب من نفس محاولة التحميل اللي جابت الصفوف.
+ *
+ * الرصيد بيتحسب من مستندات الجهاز، فلو سند واحد ناقص عميل متقفل بيبان مديون. العلامة بتقول إن
+ * القايمة وصلت بعدد الصفوف اللي السيرفر قال عليه، وبتتحفظ مع نوع القايمة والشركة والفرع ونسخة
+ * البيانات — عشان ما تتقراش علامة قايمة تانية، ولا علامة فرع تاني، ولا علامة نسخة بيانات قديمة.
+ */
+export type CompletenessList = "invoices" | "payments";
+
+export interface CompleteMark {
+  list: CompletenessList;
+  companyId: string;
+  /** الفرع اللي القايمة اتجابت له. null = كل فروع الشركة. */
+  branchId: string | null;
+  /** نسخة بيانات الشركة وقت التحميل (epoch). */
+  dataVersion: string;
+  /** الصفوف اللي وصلت. */
+  rows: number;
+  /** نافذة زمنية أو حد أقصى للصفوف: مش كاملة للحساب حتى لو الأعداد طابقت. */
+  windowed: boolean;
+  at: number;
+}
+
+export interface Scope {
+  list: CompletenessList;
+  companyId: string;
+  branchId: string | null;
+  dataVersion: string;
+  rows: number;
+}
+
+const key = (userId: string, list: CompletenessList) => `list-complete-v1:${userId}:${list}`;
+
+export function saveCompleteMark(userId: string, mark: CompleteMark): void {
+  try {
+    localStorage.setItem(key(userId, mark.list), JSON.stringify(mark));
+  } catch {
+    /* a phone with no storage still works; it just cannot prove completeness */
+  }
+}
+
+export function readCompleteMark(userId: string, list: CompletenessList): CompleteMark | null {
+  try {
+    const raw = localStorage.getItem(key(userId, list));
+    if (!raw) return null;
+    const m = JSON.parse(raw) as CompleteMark;
+    return m && m.list === list ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCompleteMark(userId: string, list: CompletenessList): void {
+  try {
+    localStorage.removeItem(key(userId, list));
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+/** هل العلامة دي بتخص نفس القايمة ونفس النطاق ونفس نسخة البيانات وبنفس عدد الصفوف؟ */
+export function markCovers(mark: CompleteMark | null, want: Scope): boolean {
+  if (!mark) return false;
+  if (mark.list !== want.list) return false;
+  if (mark.companyId !== want.companyId) return false;
+  if ((mark.branchId ?? null) !== (want.branchId ?? null)) return false;
+  if (mark.dataVersion !== want.dataVersion) return false;
+  if (mark.windowed) return false;
+  return mark.rows === want.rows;
+}
+
+/**
+ * القايمتين لازم يكونوا كاملين لنفس النطاق ونفس النسخة، وبعدد صفوف مطابق لما هو على الجهاز.
+ * لو واحدة منهم ناقصة، الرقم مش مؤكد.
+ */
+export function bothListsComplete(input: {
+  userId: string;
+  companyId: string;
+  branchId: string | null;
+  dataVersion: string;
+  invoicesRows: number;
+  paymentsRows: number;
+}): boolean {
+  const base = { companyId: input.companyId, branchId: input.branchId, dataVersion: input.dataVersion };
+  return (
+    markCovers(readCompleteMark(input.userId, "invoices"), { ...base, list: "invoices", rows: input.invoicesRows }) &&
+    markCovers(readCompleteMark(input.userId, "payments"), { ...base, list: "payments", rows: input.paymentsRows })
+  );
+}
