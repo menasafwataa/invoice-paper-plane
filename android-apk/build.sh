@@ -97,6 +97,21 @@ echo "== tools =="
 npm --prefix android-apk install --no-audit --no-fund
 BUN="$PWD/android-apk/node_modules/.bin/bun"
 
+# == نسختان من نفس الكوميت =====================================================
+# العادية (ADS=on، الافتراضي) فيها إعلانات، وأمازون (ADS=off) من غير أي إعلان: مفيش مكتبة
+# play-services-ads، ولا معرّف AdMob في المانيفست، ولا تسجيل للـplugin، ولا نداء إعلان في الويب.
+# الاتنين بنفس versionCode/versionName ونفس مفتاح التوقيع، ونسخة أمازون **ما بتتنشرش** على صفحة
+# التنزيل: رقم واحد لملفين مختلفين على نفس الصفحة هو اللي بيكسر التحديث.
+ADS_MODE="${ADS:-on}"
+case "$ADS_MODE" in
+  on|off) ;;
+  *) echo "::error::ADS must be on or off (got '$ADS_MODE')"; exit 1 ;;
+esac
+if [ "$ADS_MODE" = "off" ]; then
+  export VITE_ADS="off"
+  echo "== ad-free build (Amazon): no ads sdk, no ad id, no plugin, no ad call in the bundle =="
+fi
+
 # Build the web app as a static copy (APK_BUILD=1 switches on the single-page shell, see
 # vite.config.ts) so the APK carries it and opens with no network.
 echo "== building the web app =="
@@ -136,7 +151,39 @@ npx --no-install cap sync android
 echo "== native print and share =="
 JAVA_DIR=android/app/src/main/java/com/almandoub/app
 cp android-apk/native/*.java "$JAVA_DIR/"
+if [ "$ADS_MODE" = "on" ] && ! grep -q "registerPlugin(AdMobPlugin.class)" "$JAVA_DIR/MainActivity.java"; then
+  python3 - "$JAVA_DIR/MainActivity.java" <<'REG'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+s = s.replace("registerPlugin(NativePrintPlugin.class);", "registerPlugin(NativePrintPlugin.class);\n        registerPlugin(AdMobPlugin.class);", 1)
+open(p, "w", encoding="utf-8").write(s)
+REG
+fi
 
+if [ "$ADS_MODE" = "off" ]; then
+echo "== ads: removing every trace (Amazon build) =="
+python3 - <<'NOADS'
+import re
+gradle = "android/app/build.gradle"
+s = open(gradle, encoding="utf-8").read()
+s = "\n".join(l for l in s.split("\n") if "play-services-ads" not in l)
+open(gradle, "w", encoding="utf-8").write(s)
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+x = "\n".join(l for l in x.split("\n") if "com.google.android.gms.ads.APPLICATION_ID" not in l)
+open(manifest, "w", encoding="utf-8").write(x)
+main = "android/app/src/main/java/com/almandoub/app/MainActivity.java"
+m = open(main, encoding="utf-8").read()
+m = "\n".join(l for l in m.split("\n") if "registerPlugin(AdMobPlugin.class)" not in l)
+open(main, "w", encoding="utf-8").write(m)
+print("ads: sdk, manifest id and plugin registration removed")
+NOADS
+! grep -q "play-services-ads" android/app/build.gradle || { echo "::error::the ads sdk is still in build.gradle in an ad-free build"; exit 1; }
+! grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "::error::the ads app id is still in the manifest in an ad-free build"; exit 1; }
+! grep -q "registerPlugin(AdMobPlugin.class)" android/app/src/main/java/com/almandoub/app/MainActivity.java || { echo "::error::AdMobPlugin is still registered in an ad-free build"; exit 1; }
+rm -f android-apk/native/AdMobIds.java
+else
 echo "== ads =="
 # Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to
 # carry the app id, so it is read from that file rather than typed a second time: two copies of an id
@@ -166,6 +213,8 @@ print("ads: sdk in build.gradle, app id in the manifest: %s" % app_id)
 ADS
 grep -q "play-services-ads" android/app/build.gradle || { echo "the ads sdk was not added to build.gradle"; exit 1; }
 grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "the ads app id was not added to the manifest"; exit 1; }
+
+fi
 
 echo "== camera for barcode scanning =="
 # The scanner is the WebView's own camera (getUserMedia). Android only lets the page open it, and only
@@ -452,6 +501,11 @@ fi
 
 # Publishing. The workflow calls this script and nothing else, so the APK goes up from here: a
 # build that stays in an artifact nobody can download leaves the phone on the old copy.
+if [ "$ADS_MODE" = "off" ]; then
+  echo "::notice::ad-free (Amazon) build: kept as a workflow artifact only — not published to any release, and the version counter is left untouched so both builds of this commit carry the same versionCode"
+  exit 0
+fi
+
 echo "== publishing =="
 cd "$REPO_ROOT"
 # A copy in this repository first. Actions logs and artifacts cannot be read from outside, so this
