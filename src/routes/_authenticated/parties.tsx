@@ -632,6 +632,42 @@ function PartiesPage() {
           ))}
       </div>
 
+      {showServerSummary && (
+            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
+              <div className="font-semibold">
+                {t("ملخص أرصدة من السيرفر")}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between">
+                <span>{t("إجمالي حساب العملاء")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{t("إجمالي حساب الموردين")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
+                </span>
+              </div>
+              <div className="mt-1 text-muted-foreground">
+                {t("الأرقام دي محسوبة على السيرفر من كل المستندات، ومستندات الموبايل لسه ناقصة — عشان كده الأرقام اللي فوق «غير متاح».")}
+              </div>
+            </div>
+          )}
+      {queue.length > 0 && (
+            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(queue.length) })}
+            </div>
+          )}
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
           {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم
@@ -668,42 +704,6 @@ function PartiesPage() {
             </span>
             <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.net)} settings={settings} />}</span>
           </div>
-          {showServerSummary && (
-            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
-              <div className="font-semibold">
-                {t("ملخص أرصدة من السيرفر")}{" "}
-                <span className="font-normal text-muted-foreground">
-                  {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
-                </span>
-              </div>
-              <div className="mt-1 flex items-center justify-between">
-                <span>{t("إجمالي حساب العملاء")}</span>
-                <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>{t("إجمالي حساب الموردين")}</span>
-                <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
-                <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
-                </span>
-              </div>
-              <div className="mt-1 text-muted-foreground">
-                {t("الأرقام دي محسوبة على السيرفر من كل المستندات، ومستندات الموبايل لسه ناقصة — عشان كده الأرقام اللي فوق «غير متاح».")}
-              </div>
-            </div>
-          )}
-          {queue.length > 0 && (
-            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(queue.length) })}
-            </div>
-          )}
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
               <DialogContent className="max-w-sm">
