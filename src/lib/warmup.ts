@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { lastAbortReason } from "./offline-errors";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
@@ -154,7 +155,9 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
   // Lines last: a year of them is the heaviest thing the phone keeps, and everything above works
   // without them.
-  { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
+  // مفتاح مختلف عن «كل الفواتير»: نفس المفتاح كان بيخلّي removeQueries بتاع الخطوة دي يلغي
+  // قراءة الخطوة التانية اللي شغالة في نفس اللحظة.
+  { key: "invoice_items", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
     const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS, false, (rows, total) => {
       setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
     });
@@ -529,7 +532,9 @@ export async function startWarmUp(
       failedLabels.push(step.label);
       failedSteps.push({ n: i + 1, label: step.label });
       const msg = e instanceof Error ? e.message : String(e ?? "unknown");
-      lastError = /cancel|abort/i.test(msg) ? `${msg} (اتلغى من جوه التطبيق)` : msg;
+      lastError = /cancel|abort/i.test(msg)
+        ? `${msg} (اتلغى من جوه التطبيق — المصدر: ${lastAbortReason() ?? "غير مسجّل"})`
+        : msg;
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     traces.push({

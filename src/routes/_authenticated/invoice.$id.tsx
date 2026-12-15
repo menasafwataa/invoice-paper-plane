@@ -1,3 +1,4 @@
+import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -392,7 +393,11 @@ function InvoiceDetail() {
       // The row is gone on the server: take it out of the lists already on the phone and refresh
       // the totals in the background. This used to wait for a full refetch of every invoice and
       // payment, which is what made deleting an invoice feel like a download.
-      await Promise.all(["invoices", "invoices_page", "invoices_recent"].map((k) => qc.cancelQueries({ queryKey: [k] })));
+      // ممنوع إلغاء قراءة شغالة أثناء التنزيل: حفظ فاتورة كان بيلغي تنزيل «كل الفواتير» ويرجّع
+      // CancelledError في نص الخطوات (مينا، 15 ديسمبر 2026).
+      if (!downloadModeOn()) {
+        await Promise.all(["invoices", "invoices_page", "invoices_recent"].map((k) => qc.cancelQueries({ queryKey: [k] })));
+      }
       forgetInvoice(qc, invoice.id);
       void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
       refreshAfterInvoiceChange(qc);

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
+import { noteAbort } from "./offline-errors";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
@@ -1442,8 +1443,11 @@ function linkDown(except?: AbortController): void {
   for (const fire of [...linkDownListeners]) fire();
   for (const [key, controller] of [...liveAttempts]) {
     if (controller === except) continue;
+    // أثناء التنزيل ممنوع نلغي قراءات تانية: رابط بيسقط مرة كان بياخد معاه كل الخطوات الشغالة.
+    if (downloadMode) continue;
     liveAttempts.delete(key);
     try {
+      noteAbort("link-down");
       controller.abort();
     } catch {
       /* the request already finished */
@@ -1557,7 +1561,10 @@ export async function withOfflineFallback<T>(
     try {
       live =
         copyFirstBudget > 0
-          ? await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise])
+          ? await Promise.race([
+              withDeadlineAbort(fn, deadline, controller, !earlyCopy && !downloadMode),
+              down.promise,
+            ])
           : // No deadline: wait for the whole answer. Only a proven-dead link ends it early.
             await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);
     } finally {
