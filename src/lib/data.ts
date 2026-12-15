@@ -447,7 +447,9 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
       clearCompleteMark(userId, list);
       return;
     }
-    saveCompleteMark(userId, { ...scope, windowed: false, at: Date.now() });
+    // الدليل هنا أرصدة كل طرف، مش عدّاد: بيتحفظ مرة واحدة، والفتح بعد كده بيقراه من التخزين
+    // فورًا. بيتعاد التحقق لما البيانات تتغيّر أو لما يقدم (reconcileListMarks).
+    saveCompleteMark(userId, { ...scope, windowed: false, proof: "balances", at: Date.now() });
   } catch {
     /* السؤال الصغير فشل: الشاشة تفضل «غير متاح» زي ما هي */
   }
