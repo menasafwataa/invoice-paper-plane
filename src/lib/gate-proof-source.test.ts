@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  bothListsCompleteSameVersion,
   COMPANY_WIDE_BRANCH,
   figuresGateReason,
   proofOutcome,
@@ -64,8 +65,12 @@ describe("سبب رفض الرصيد", () => {
   it("نسخة بيانات مختلفة، وفرع مختلف، ونافذة جزئية: كل واحد باسمه", () => {
     saveCompleteMark("u-1", mark("invoices", { dataVersion: "e-0" }) as never);
     saveCompleteMark("u-1", mark("payments", { dataVersion: "e-0" }) as never);
-    expect(figuresGateReason(scope).code).toBe("session-version");
+    // نسخة جلسة مختلفة مش رفض: الرقم من الجهاز، والصفوف هي الحكم.
+    expect(figuresGateReason(scope).code).toBe("ok-device");
     expect(figuresGateReason({ ...scope, dataVersion: "e-0" }).code).toBe("ok");
+    // لكن الفواتير والسندات من نسختين مختلفتين تفضل رفض.
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "e-9" }) as never);
+    expect(figuresGateReason(scope).code).toBe("version-mismatch");
     localStorage.clear();
     saveCompleteMark("u-1", mark("invoices", { companyId: "c-2" }) as never);
     saveCompleteMark("u-1", mark("payments") as never);
@@ -145,5 +150,40 @@ describe("سبب الرفض على الشاشة", () => {
   it("الشاشة بتعرض السبب والأرقام، مش كلمة «غير متاح» بس", () => {
     expect(PARTIES).toContain("figuresGateReason(");
     expect(PARTIES).toContain("gateReason.detail");
+  });
+});
+
+describe("القراءة المحلية: الشبكة مش شرط للعرض", () => {
+  it("علامة من غير نسخة بيانات، وصفوفها مطابقة للجهاز: الرقم بيتعرض من الجهاز", () => {
+    // ده الجهاز اللي مفتوح من غير نت: مفيش نسخة بيانات مقروءة في الجلسة، والعلامة اتكتبت قبل كده.
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
+    const r = figuresGateReason({ ...scope, dataVersion: "" });
+    expect(r.code).toBe("ok-device");
+    expect(r.detail).toContain("الجهاز");
+  });
+
+  it("نسخة الجلسة مختلفة عن العلامة والصفوف مطابقة: برضه من الجهاز، مش «غير متاح»", () => {
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "e-old" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "e-old" }) as never);
+    expect(figuresGateReason(scope).code).toBe("ok-device");
+  });
+
+  it("لكن الصفوف المختلفة تفضل رفض: النسخة ناقصة فعلاً", () => {
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
+    expect(figuresGateReason({ ...scope, dataVersion: "", invoicesRows: 9_000 }).code).toBe("rows");
+  });
+
+  it("والشركة والفرع والنافذة الجزئية بتفضل ترفض", () => {
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "", companyId: "c-2" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
+    expect(figuresGateReason({ ...scope, dataVersion: "" }).code).toBe("company");
+  });
+
+  it("بوابة الشاشة بتقبل ok-device زي ok", () => {
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
+    expect(bothListsCompleteSameVersion({ ...scope, dataVersion: "" })).toBe(true);
   });
 });

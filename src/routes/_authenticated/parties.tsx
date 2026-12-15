@@ -181,7 +181,7 @@ function PartiesPage() {
     paymentsRows: serverPaymentRows,
     dataVersion: getCurrentDataVersion(),
   });
-  const figuresTrusted = gateReason.code === "ok";
+  const figuresTrusted = gateReason.code === "ok" || gateReason.code === "ok-device";
   /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
   const noBalanceFigure = balancesMissing || !figuresTrusted;
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
@@ -680,6 +680,9 @@ function PartiesPage() {
               {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
             </div>
           )}
+      {gateReason.code === "ok-device" && !noBalanceFigure ? (
+        <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
+      ) : null}
       {noBalanceFigure && gateWhy ? (
         <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
           {t("الرصيد مش متاح: {why}", { why: gateWhy })}

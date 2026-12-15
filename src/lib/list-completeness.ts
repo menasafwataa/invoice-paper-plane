@@ -121,6 +121,8 @@ export function noteFetchResult(userId: string, mark: CompleteMark | null, compl
  */
 export type GateCode =
   | "ok"
+  /** الأرقام من نسخة الجهاز: مفيش دليل من السيرفر، والصفوف اللي على الجهاز هي اللي العلامة وصفتها. */
+  | "ok-device"
   | "missing-mark"
   | "no-version"
   | "version-mismatch"
@@ -163,22 +165,19 @@ export function figuresGateReason(input: {
   }
   const inv = marks.invoices!;
   const pay = marks.payments!;
-  // علامة من غير نسخة بيانات (اتكتبت والسيرفر لسه ما اتقراش) مش دليل على حاجة.
-  if (!inv.dataVersion || !pay.dataVersion) {
-    return { code: "no-version", detail: "علامة الاكتمال اتكتبت من غير نسخة بيانات" };
-  }
-  if (inv.dataVersion !== pay.dataVersion) {
+  /**
+   * نسخة البيانات: لو الطرفين عندهم نسخة لازم يتفقوا. لكن «مفيش نسخة في الجلسة» مش سبب لرفض
+   * الرقم: البرنامج بيشتغل من غير نت، والسيرفر بقى اختياري. اللي بيحكم على الرقم هو الصفوف
+   * (تحت) والشركة والفرع — مش قدرة السيرفر على الرد.
+   */
+  if (inv.dataVersion && pay.dataVersion && inv.dataVersion !== pay.dataVersion) {
     return {
       code: "version-mismatch",
       detail: `الفواتير والسندات من نسختين مختلفتين (${inv.dataVersion} / ${pay.dataVersion})`,
     };
   }
-  if (input.dataVersion && inv.dataVersion !== input.dataVersion) {
-    return {
-      code: "session-version",
-      detail: `العلامة على نسخة ${inv.dataVersion} والتطبيق على نسخة ${input.dataVersion}`,
-    };
-  }
+  const deviceOnly =
+    !input.dataVersion || !inv.dataVersion || !pay.dataVersion || inv.dataVersion !== input.dataVersion;
   for (const [list, m] of [["invoices", inv], ["payments", pay]] as const) {
     const want = list === "invoices" ? input.invoicesRows : input.paymentsRows;
     if (m.companyId !== input.companyId) {
@@ -200,6 +199,12 @@ export function figuresGateReason(input: {
       };
     }
   }
+  if (deviceOnly) {
+    return {
+      code: "ok-device",
+      detail: `الأرقام من نسخة الجهاز (${num(input.invoicesRows)} فاتورة و${num(input.paymentsRows)} سند)`,
+    };
+  }
   return { code: "ok", detail: "" };
 }
 
@@ -215,7 +220,8 @@ export function bothListsCompleteSameVersion(input: {
   paymentsRows: number;
   dataVersion?: string;
 }): boolean {
-  return figuresGateReason(input).code === "ok";
+  const code = figuresGateReason(input).code;
+  return code === "ok" || code === "ok-device";
 }
 
 /**
