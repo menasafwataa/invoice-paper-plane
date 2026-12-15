@@ -76,6 +76,15 @@ describe("مفتاح الإعلانات في البناء", () => {
     expect(sh).toContain('USE_RELEASE_KEYSTORE="${USE_RELEASE_KEYSTORE:-1}"');
   });
 
+  it("نسخة أمازون من غير إذن تثبيت التطبيقات، والنسخة العادية محتفظة بيه", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    expect(sh).toContain('export VITE_STORE="amazon"');
+    expect(sh).toContain('REQUEST_INSTALL_PACKAGES removed: the store updates this copy');
+    expect(sh).toContain("REQUEST_INSTALL_PACKAGES is still in the manifest of an ad-free (store) build");
+    // والمانيفست الأصلي (النسخة العادية) لسه فيه الإذن
+    expect(readFileSync("android/app/src/main/AndroidManifest.xml", "utf8")).toContain("REQUEST_INSTALL_PACKAGES");
+  });
+
   it("ملفات الـplugin بتتشال من مصادر التطبيق في وضع أمازون", () => {
     const sh = readFileSync("android-apk/build.sh", "utf8");
     expect(sh).toContain("android/app/src/main/java/com/almandoub/app/AdMobPlugin.java");

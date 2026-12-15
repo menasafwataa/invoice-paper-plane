@@ -109,7 +109,10 @@ case "$ADS_MODE" in
 esac
 if [ "$ADS_MODE" = "off" ]; then
   export VITE_ADS="off"
-  echo "== ad-free build (Amazon): no ads sdk, no ad id, no plugin, no ad call in the bundle =="
+  # نسخة أمازون تحديثها من المتجر نفسه: ما بتثبتش ملفات APK، فإذن تثبيت التطبيقات بيتشال منها
+  # (المتجر رفضه في الفحص المستقل). والنسخة بتعرف متجرها من وقت البناء.
+  export VITE_STORE="amazon"
+  echo "== ad-free build (Amazon): no ads sdk, no ad id, no plugin, no ad call in the bundle; updates come from the store, so no install-apps permission =="
 fi
 
 # Build the web app as a static copy (APK_BUILD=1 switches on the single-page shell, see
@@ -188,6 +191,16 @@ rm -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java \
 
 test ! -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java || { echo "::error::AdMobPlugin.java is still in the app sources in an ad-free build"; exit 1; }
 test ! -f android/app/src/main/java/com/almandoub/app/AdMobIds.java || { echo "::error::AdMobIds.java is still in the app sources in an ad-free build"; exit 1; }
+# التحديث في نسخة المتجر بييجي من المتجر: إذن تثبيت التطبيقات مالوش لازمة هنا، والمتجر رفضه.
+python3 - <<'NOINSTALL'
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+kept = [l for l in x.split("\n") if "REQUEST_INSTALL_PACKAGES" not in l]
+open(manifest, "w", encoding="utf-8").write("\n".join(kept))
+print("REQUEST_INSTALL_PACKAGES removed: the store updates this copy")
+NOINSTALL
+! grep -q "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml || { echo "::error::REQUEST_INSTALL_PACKAGES is still in the manifest of an ad-free (store) build"; exit 1; }
+test "${VITE_STORE:-}" = "amazon" || { echo "::error::the store build must be compiled with VITE_STORE=amazon so updates open the store"; exit 1; }
 else
 echo "== ads =="
 # Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to

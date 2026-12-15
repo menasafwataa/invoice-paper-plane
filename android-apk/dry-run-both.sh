@@ -71,6 +71,10 @@ for mode in on off; do
     check "$(grep -q 'debuggable' "$log" || echo 1)" "مسار أمازون ما مرّش على assembleDebug"
     check "$([ -f "$tree/android/app/src/main/java/com/almandoub/app/AdMobPlugin.java" ] && echo 0 || echo 1)" "ملفات الإعلانات اتشالت من المصادر"
     check "$([ -f "$tree/android/app/src/main/java/com/almandoub/app/AdMobIds.java" ] && echo 0 || echo 1)" "AdMobIds.java اتشال من المصادر"
+    check "$(grep -q 'REQUEST_INSTALL_PACKAGES' "$tree/android/app/src/main/AndroidManifest.xml" && echo 0 || echo 1)" "إذن تثبيت التطبيقات اتشال من مانيفست نسخة المتجر"
+  fi
+  if [ "$mode" = "on" ]; then
+    check "$(grep -q 'REQUEST_INSTALL_PACKAGES' "$tree/android/app/src/main/AndroidManifest.xml" && echo 1 || echo 0)" "النسخة العادية محتفظة بإذن التثبيت (مسار تحديثها زي ما هو)"
   fi
   say "  سجل: $log"
 done

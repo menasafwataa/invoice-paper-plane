@@ -14,6 +14,7 @@ import {
   unfinishedInstall,
   type UpdateInfo,
 } from "@/lib/update-check";
+import { storeCopyOf } from "@/lib/store-channel";
 import { t } from "@/lib/i18n";
 
 /** The first look happens after the first paint: it must never stand between the rep and his invoices. */
@@ -109,7 +110,9 @@ export function safeToReload(
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [store, setStore] = useState("");
+  // نسخة المتجر بتبقى معروفة من وقت البناء، فزرار التحديث بيفتح المتجر من غير ما يعتمد على كشف
+  // مصدر التثبيت (اللي ممكن يفشل، وساعتها كان بيرجع لتنزيل APK — وده مش متاح في نسخة أمازون).
+  const [store, setStore] = useState<string>(() => storeCopyOf(undefined));
   const [needsPermission, setNeedsPermission] = useState(false);
   /** An update this phone will not take as it is, and why. */
   const [blocked, setBlocked] = useState<"signature" | "notinstalled" | null>(null);
@@ -129,7 +132,7 @@ export function UpdatePrompt() {
     if (storeCopy.current === null) {
       try {
         const answer = await updateNative<{ source?: string }>("installerSource");
-        storeCopy.current = answer?.source === "amazon" || answer?.source === "play";
+        storeCopy.current = storeCopyOf(answer?.source) !== "";
       } catch {
         storeCopy.current = false;
       }
@@ -227,7 +230,7 @@ export function UpdatePrompt() {
     let alive = true;
     void updateNative<{ source?: string }>("installerSource")
       .then((answer) => {
-        if (alive && answer?.source) setStore(answer.source);
+        if (alive) setStore(storeCopyOf(answer?.source));
       })
       .catch(() => undefined);
     return () => {
