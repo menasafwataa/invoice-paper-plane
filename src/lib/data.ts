@@ -275,9 +275,26 @@ export const partiesQuery = (kind: PartyKind) =>
       withOfflineFallback(
         kind,
         async (signal) => {
+          // القايمة دي صغيرة (٢٠٥ عميل و١٠ موردين في حساب مينا) وبتفتح في الشارع: لو التنزيل
+          // الكامل بطيء، بنجيبها بقراءة واحدة خفيفة بدل ما الشاشة تفضل «لسه مش متحمّلة» ورا
+          // تنزيل الفواتير. اللي بييجي بالقراءة دي بيتحفظ كنسخة ناقصة (windowed) فما بيمنحش
+          // ثقة في الأرصدة — بيخلي الشاشة تفتح بس.
+          const light = async (): Promise<Party[] | null> => {
+            const { data, error } = await supabase
+              .from(kind)
+              .select(PARTY_DOWNLOAD_COLS)
+              .order("name", { ascending: true })
+              .limit(1000);
+            if (error) return null;
+            return (data ?? []) as unknown as Party[];
+          };
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal),
+            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal).catch(async (e) => {
+              const quick = await light().catch(() => null);
+              if (quick && quick.length > 0) return quick;
+              throw e;
+            }),
             myRole().catch(() => null),
           ]);
           // A rep's balances come from his own invoices and vouchers only, so the company-wide
