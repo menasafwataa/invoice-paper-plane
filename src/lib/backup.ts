@@ -80,7 +80,8 @@ export interface BackupCopy {
  * all. A table read from the device is named in `_meta.device`, and one the device does not have is
  * named in `_meta.missing`, so the file never claims to be more than it is.
  */
-const DEVICE_COPIES: Record<string, string> = {
+/** جدول في الملف → مفتاح مراياه على الجهاز. */
+export const DEVICE_COPIES: Record<string, string> = {
   products: "products",
   customers: "customers",
   suppliers: "suppliers",

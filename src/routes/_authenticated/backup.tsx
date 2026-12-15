@@ -31,6 +31,7 @@ import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveSt
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
+import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,8 @@ function BackupPage() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "server" | "lines" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
+  const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
@@ -89,7 +92,7 @@ function BackupPage() {
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
   const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
-  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean } | null>(null);
+  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
   const [counts, setCounts] = useState<{
     incoming: Record<string, number>;
     current: Record<string, number>;
@@ -379,7 +382,7 @@ function BackupPage() {
       const parsed = await read();
       // What the file holds is read here, on the phone, before anything asks the server.
       const offline = isOfflineNow();
-      setFileInfo({ label, info: inspectBackup(parsed), offline });
+      setFileInfo({ label, info: inspectBackup(parsed), offline, parsed });
       if (offline) {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
@@ -396,6 +399,38 @@ function BackupPage() {
     }
   };
 
+  /**
+   * الاسترجاع على الموبايل: بيكتب في مرايا الجهاز بس، من غير ولا صف على السيرفر.
+   *
+   * ده اللي بيخلي «البيانات ترجع على الموبايل» حقيقة: الملف هو المصدر، والشاشات بتقرا من المرايا
+   * اللي اتكتبت هنا. الاسترجاع على السيرفر فضل زرار منفصل، مش الطريق الافتراضي.
+   */
+  const restoreOnPhone = async () => {
+    if (!fileInfo?.parsed) return;
+    setRestoring("phone");
+    try {
+      const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
+      setLocalRestore(r);
+      await qc.invalidateQueries();
+      await refresh(true);
+      if (r.complete) {
+        toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
+      } else {
+        toast.warning(
+          t("رجعت {n} سجل، والملف مش شايل: {list}", {
+            n: String(r.totalRows),
+            list: r.missing.map((m) => backupTableLabel(m)).join("، "),
+          }),
+          { duration: 14_000 },
+        );
+      }
+    } catch (e) {
+      toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(e)}`, { duration: 14_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -405,7 +440,7 @@ function BackupPage() {
       const parsed = await readBackupFile(file);
       // The file he picked is on the phone: its tables and counts are read with no network at all.
       const offline = isOfflineNow();
-      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline });
+      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline, parsed });
       if (offline) {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
@@ -813,10 +848,29 @@ function BackupPage() {
           {fileInfo.info.warning && (
             <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">{fileInfo.info.warning}</p>
           )}
-          {fileInfo.offline && (
-            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">
-              {t("الاسترجاع محتاج نت — الملف على الموبايل زي ما هو، ومفيش أي حاجة اتغيرت في بياناتك.")}
-            </p>
+          <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
+            {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
+            {t("رجّع النسخة على الموبايل")}
+          </Button>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {t("من غير سيرفر: الملف بيتكتب على الجهاز، والشاشات بتقرا منه.")}
+          </p>
+          {localRestore && (
+            <div className="mt-2 rounded-lg bg-muted p-2 text-[11px] leading-relaxed">
+              <p className="font-bold">
+                {t("رجعت {n} سجل على الموبايل", { n: String(localRestore.totalRows) })}
+              </p>
+              {localRestore.missing.length > 0 && (
+                <p className="font-semibold text-warning">
+                  {t("ناقص في الملف: {list}", { list: localRestore.missing.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+              {localRestore.skipped.length > 0 && (
+                <p className="text-muted-foreground">
+                  {t("اتخطى (مالوش مكان على الجهاز): {list}", { list: localRestore.skipped.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}
