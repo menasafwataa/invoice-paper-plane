@@ -3,7 +3,9 @@ import { remapIds, rowsWithoutId } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
-import { readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
+import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
+import { readQueue } from "@/lib/offline-queue";
+import { readWrites } from "@/lib/write-queue";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -458,6 +460,25 @@ export async function buildDeviceBackup(
   // not when the file was made. Anyone holding the file can tell how fresh the paper is.
   const linesMirror = await readLinesMirror().catch(() => undefined);
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
+  /**
+   * المستندات اللي لسه ما اترفعتش: كانت **غايبة عن الملف** لأن الملف بيقرا مرايا الجهاز بس،
+   * والمستند اللي اتعمل أوفلاين بيفضل في الطابور مش في المرايا. ملف من غيرهم بيضيّع شغل اليوم اللي
+   * اتعمل من غير نت — وهو كمان الفرق الوحيد بين أرقام الشاشة وأرقام السيرفر.
+   *
+   * بيتحفظ **للقراءة بس** (`_pending`)، والاسترجاع بيتخطاه: إعادة رفع مستندات من ملف قديم قرار
+   * منفصل.
+   */
+  try {
+    // من الجهاز بس: `storedUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
+    const uid = await lastUserId();
+    const queued = uid ? readQueue(uid) : [];
+    const pendingWrites = uid ? readWrites(uid) : [];
+    if (queued.length || pendingWrites.length) {
+      backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
+    }
+  } catch {
+    /* طابور مش مقروء: الملف يمشي من غيره بدل ما يفشل */
+  }
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,

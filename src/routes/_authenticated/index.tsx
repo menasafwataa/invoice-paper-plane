@@ -53,7 +53,7 @@ import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
-import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMap, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -334,6 +334,11 @@ function Home() {
   // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
   const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
   const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
+  // الأرقام دي شاملة المستندات اللي لسه على الجهاز. من غير السطر ده الرقم بيختلف عن السيرفر من غير
+  // ما يقول ليه، واللي بيشوفه بيحسبه غلط (مني، 16 ديسمبر 2026).
+  const pendingQueue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  const pendingDocs = countPendingDocuments(pendingQueue, pendingWrites);
 
   const invoices = useMemo(
     () =>
@@ -438,6 +443,11 @@ function Home() {
         </Link>
       </div>
 
+      {pendingDocs > 0 ? (
+        <p className="mt-2 rounded-xl bg-muted p-2.5 text-[11px] font-semibold leading-relaxed text-muted-foreground">
+          {t("شامل {n} مستند لسه ما اترفعش — الرقم بيتغيّر لما يطلع", { n: String(pendingDocs) })}
+        </p>
+      ) : null}
       {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
