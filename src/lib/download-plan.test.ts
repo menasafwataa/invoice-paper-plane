@@ -41,7 +41,7 @@ describe("أعمدة التنزيل", () => {
     // demand may still take everything, because it is one row.
     expect((DATA.match(/invoice_items\(\$\{ITEM_DOWNLOAD_COLS\}\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(DATA).toContain("const pageSize = downloadPageSize();");
-    expect(DATA).toContain("fetchAllRows<Invoice>(\"invoices\", INVOICE_DOWNLOAD_COLS");
+    expect(DATA).toContain('fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS');
     expect(DATA).toContain("fetchAllRows<Product>(\"products\", PRODUCT_DOWNLOAD_COLS");
   });
 });
@@ -50,7 +50,7 @@ describe("نافذة البنود", () => {
   it("سنة، وبتصغر ٦ شهور وبعدها ٣ بدل ما تفضل سنتين", () => {
     expect(LINES_WINDOW_DAYS).toBe(365);
     expect(DATA).toContain("for (const d of [startDays, 180, 90, 30, 7])");
-    expect(WARMUP).toContain("warmLinesMirror(userId, LINES_WINDOW_DAYS)");
+    expect(WARMUP).toContain("warmLinesMirror(userId, LINES_WINDOW_DAYS,");
   });
 });
 

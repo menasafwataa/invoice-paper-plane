@@ -8,8 +8,10 @@ const PARTIES = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/p
 
 describe("خطوة البنود القابلة للاستكمال بلا مهلة كلية", () => {
   it("الخطوة معلّمة resumable، وبالتالي مفيش سباق مهلة عليها", () => {
-    const lines = WARM_STEPS.find((s) => s.resumable);
-    expect(lines?.label).toBe("أصناف فواتير آخر سنة");
+    // الفواتير نفسها بقت resumable كمان، فبنقصد خطوة البنود باسمها.
+    const lines = WARM_STEPS.find((s) => s.label === "أصناف فواتير آخر سنة");
+    expect(lines?.resumable).toBe(true);
+    expect(WARM_STEPS.filter((s) => s.resumable).length).toBeGreaterThanOrEqual(2);
     expect(WARMUP).toContain("await (step.resumable");
     expect(WARMUP).toContain(": Promise.race([");
   });

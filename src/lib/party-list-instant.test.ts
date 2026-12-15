@@ -10,8 +10,11 @@ import { partiesQuery } from "./data";
  */
 describe("قايمة العملاء جاهزة قبل ما السيرفر يرد", () => {
   it("الليستة ليها staleTime، فالكاش بيتقدّم من غير إعادة تحميل في كل فاتورة", () => {
-    expect(partiesQuery("customers").staleTime).toBeGreaterThanOrEqual(60_000);
-    expect(partiesQuery("suppliers").staleTime).toBeGreaterThanOrEqual(60_000);
+    // كانت خمس دقايق، وبقت ٣٠ ثانية بقرار مني (15 ديسمبر 2026): العميل الجديد اللي بيتعمل جوه
+    // `save_invoice` كان بيغيب عن «العملاء» لحد ما المدة تخلص. أونلاين السيرفر الأول، والنسخة
+    // المحفوظة للقراءة الأوفلاين — لكن العمر لسه موجود، مش صفر.
+    expect(partiesQuery("customers").staleTime).toBeGreaterThanOrEqual(30_000);
+    expect(partiesQuery("suppliers").staleTime).toBeGreaterThanOrEqual(30_000);
   });
 
   it("شاشة الفاتورة بتعمل prefetch للقايمة مش بتستناها", () => {
