@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChevronLeft } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronLeft, Download } from "lucide-react";
 import { BrandIcon } from "@/components/app/BrandIcon";
 import logo from "@/assets/logo.png";
 import { PageHeader } from "@/components/app/PageHeader";
 import { APP_VERSION_NAME, SOCIAL_LINKS } from "@/lib/about";
-import { openExternal } from "@/lib/native-bridge";
+import { isNativeApp, openExternal, updateNative } from "@/lib/native-bridge";
 import { t } from "@/lib/i18n";
 
 /**
@@ -32,6 +33,34 @@ function openSafely(url: string) {
   }
 }
 
+/**
+ * «حدّث من أمازون» — بيظهر بس في نسخة جاية من متجر أمازون.
+ *
+ * النسخة اللي من المتجر ماينفعش تتحدّث بملف APK من صفحة تنزيل (توقيع مختلف)، وأمازون بيحدّثها
+ * لوحده. السطر ده هو المدخل اليدوي اللي بيفتح قايمة البرنامج في المتجر (مني، ١٥ ديسمبر ٢٠٢٦).
+ */
+function StoreUpdateRow() {
+  const [store, setStore] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let alive = true;
+    void updateNative<{ source?: string }>("installerSource")
+      .then((a) => { if (alive) setStore(a?.source ?? null); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+  if (store !== "amazon") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => { void updateNative("openStorePage", { store: "amazon" }).catch(() => undefined); }}
+      className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-3 text-sm font-bold shadow-card hover:bg-secondary"
+    >
+      <Download className="size-4" /> {t("حدّث من أمازون")}
+    </button>
+  );
+}
+
 function AboutPage() {
   return (
     <div>
@@ -43,6 +72,7 @@ function AboutPage() {
           {t("النسخة")} <span dir="ltr">{APP_VERSION_NAME}</span>
         </p>
       </div>
+      <StoreUpdateRow />
       <p className="lbl mb-1">{t("تابعنا")}</p>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {SOCIAL_LINKS.map((l, i) => {

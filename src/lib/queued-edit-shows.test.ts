@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { applyQueuedInvoiceWrites, type QueuedInvoice } from "./pending";
+import type { QueuedInvoice } from "./offline-queue";
+import { applyQueuedInvoiceWrites } from "./pending";
 import type { Invoice } from "./types";
 
 /**

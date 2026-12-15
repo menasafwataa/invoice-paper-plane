@@ -222,15 +222,16 @@ function apkUrl(release: Release): string | null {
  * build. A release that does not say which build it holds cannot answer at all, and is skipped rather
  * than guessed at.
  */
-export function newestRelease(list: Release[]): Release | null {
-  const usable = list.filter(
-    (release) =>
-      release &&
-      !release.draft &&
-      !release.prerelease &&
-      !Number.isNaN(declaredBuild(release.body)) &&
-      Boolean(apkUrl(release)),
-  );
+export function newestRelease(list: Release[], installedCode: number | null = null): Release | null {
+  const usable = list.filter((release) => {
+    if (!release || release.draft || release.prerelease) return false;
+    if (Number.isNaN(declaredBuild(release.body)) || !apkUrl(release)) return false;
+    // نسخة على صفحة التنزيل أقدم من اللي على الموبايل مش تحديث: زر تنزيلها بيعرض ملف أندرويد
+    // بيرفض يتركب، والمستخدم بيفتكر إن التحديث بايظ (مينا، ١٥ ديسمبر ٢٠٢٦).
+    const code = versionCodeOf(release.tag_name);
+    if (installedCode !== null && code >= 0 && code < installedCode) return false;
+    return true;
+  });
   if (usable.length === 0) return null;
   const built = (release: Release) => declaredBuild(release.body);
   const newest = usable.sort(
@@ -240,7 +241,7 @@ export function newestRelease(list: Release[]): Release | null {
 }
 
 /** The newest release on the download page as an answer, or null when it cannot be read. Never throws. */
-async function fetchNewest(): Promise<UpdateInfo | null> {
+async function fetchNewest(installedCode: number | null = null): Promise<UpdateInfo | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FETCH_WAIT_MS);
   try {
@@ -250,7 +251,7 @@ async function fetchNewest(): Promise<UpdateInfo | null> {
     });
     if (!res.ok) return null;
     const body = (await res.json()) as Release | Release[];
-    const release = newestRelease(Array.isArray(body) ? body : [body]);
+    const release = newestRelease(Array.isArray(body) ? body : [body], installedCode);
     if (!release) return null;
     const url = apkUrl(release);
     const declared = declaredBuild(release.body);
@@ -275,7 +276,7 @@ async function fetchNewest(): Promise<UpdateInfo | null> {
  * A newer build on the download page than this copy, or null. Silent by construction: no connection,
  * no build stamp, a refused request and an up-to-date app all answer the same way.
  */
-export async function checkForUpdate(): Promise<UpdateInfo | null> {
+export async function checkForUpdate(installedCode: number | null = null): Promise<UpdateInfo | null> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
   const built = buildTime();
   // A copy that cannot say when it was built cannot be told it is old.
@@ -283,7 +284,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
 
   // Asked every launch, never remembered between them: a phone that is a version behind is told so
   // each time it opens until it updates.
-  const latest = await fetchNewest();
+  const latest = await fetchNewest(installedCode);
   if (!latest) return null;
 
   const published = Date.parse(latest.build);

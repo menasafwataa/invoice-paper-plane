@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from "vitest";
-import { ANDROID_APK_URL, isNativeApp } from "@/lib/android-app";
+import { AMAZON_STORE_URL, ANDROID_APK_URL, isNativeApp } from "@/lib/android-app";
 
 const w = window as unknown as { Capacitor?: unknown };
 
@@ -7,14 +7,13 @@ afterEach(() => {
   w.Capacitor = undefined;
 });
 
-describe("android download link", () => {
-  it("points at the newest release, not a fixed version tag", () => {
-    expect(ANDROID_APK_URL).toContain("/releases/latest/download/");
-    expect(ANDROID_APK_URL).not.toMatch(/releases\/download\/vc\d+/);
-  });
-
-  it("asks for the asset name every release carries", () => {
-    expect(ANDROID_APK_URL.endsWith("/app-release.apk")).toBe(true);
+describe("لينك تنزيل البرنامج", () => {
+  it("بيروح لقايمة أمازون — القناة الرسمية — مش صفحة إصدارات قديمة", () => {
+    expect(ANDROID_APK_URL).toBe(AMAZON_STORE_URL);
+    expect(ANDROID_APK_URL).toContain("amazon.com/gp/mas/dl/android?p=com.almandoub.app");
+    // صفحة التنزيل القديمة كانت بتدي نسخة ١٣ ديسمبر ٢٠٢٦ (عصر 1.6.11).
+    expect(ANDROID_APK_URL).not.toContain("github.com");
+    expect(ANDROID_APK_URL).not.toContain("app-release.apk");
   });
 });
 
