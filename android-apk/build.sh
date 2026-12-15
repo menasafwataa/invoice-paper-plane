@@ -278,10 +278,13 @@ echo "== version code =="
 VERSION_FILE="android-apk/VERSION_CODE"
 VERSION_NAME_FILE="android-apk/VERSION_NAME"
 test -f "$VERSION_FILE" || { echo "::error::$VERSION_FILE is missing: the build has no versionCode to use"; exit 1; }
-VERSION_CODE=58
-test -n "$VERSION_CODE" || { echo "::error::$VERSION_FILE holds no number"; exit 1; }
-VERSION_NAME=1.6.48
-test -n "$VERSION_NAME" || VERSION_NAME="1.6.${VERSION_CODE}"
+# مصدر واحد للأرقام: الملفّان. الأرقام كانت مكتوبة هنا كمان، والملف فضل على 56 والاسكربت بنى 57
+# و58، فالرقم اللي على صفحة التنزيل والرقم اللي في الـAPK قد يختلفوا — وده بالظبط اللي بيكسر التحديث.
+VERSION_CODE=$(tr -cd '0-9' < "$VERSION_FILE")
+case "$VERSION_CODE" in ''|*[!0-9]*) echo "::error::$VERSION_FILE does not hold a number"; exit 1 ;; esac
+VERSION_NAME=$(tr -d ' \r\n' < "$VERSION_NAME_FILE")
+test -n "$VERSION_NAME" || { echo "::error::$VERSION_NAME_FILE is empty"; exit 1; }
+test "${#VERSION_NAME}" -lt 50 || { echo "::error::versionName '$VERSION_NAME' is 50 characters or more, which the store rejects"; exit 1; }
 
 # Every code built before: tags in this repository, release tags on the download page, and the log
 # this script appends to. The highest of them is the floor this build must clear.

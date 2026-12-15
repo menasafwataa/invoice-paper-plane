@@ -31,6 +31,24 @@ describe("مفتاح الإعلانات في البناء", () => {
     expect(sh).toContain('PINNED_KEYSTORE');
   });
 
+  it("رقم النسخة مصدره الملفّان، مفيش رقم مكتوب في السكربت", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    expect(sh).not.toMatch(/^VERSION_CODE=[0-9]+$/m);
+    expect(sh).not.toMatch(/^VERSION_NAME=[0-9]/m);
+    expect(sh).toContain('VERSION_CODE=$(tr -cd \'0-9\' < "$VERSION_FILE")');
+    expect(sh).toContain('VERSION_NAME=$(tr -d');
+    // وحماية الترقية: الرقم لازم يكون أعلى من أعلى رقم اتبنى قبل كده
+    expect(sh).toContain("is not above $SEEN_MAX");
+  });
+
+  it("توقيع أمازون بيتم عند مكان المفتاح بالشهادة التاريخية", () => {
+    const sh = readFileSync("android-apk/sign-amazon.sh", "utf8");
+    expect(sh).toContain("CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE");
+    expect(sh).toContain("apksigner");
+    expect(sh).toContain("debuggable");
+    expect(sh).toContain("trap wipe EXIT");
+  });
+
   it("السكربت بيرجع لجذر الريبو قبل كتابة سجل الإصدار", () => {
     const sh = readFileSync("android-apk/build.sh", "utf8");
     const afterGradle = sh.indexOf("./gradlew assemble");
