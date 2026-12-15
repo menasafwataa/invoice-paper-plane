@@ -1,0 +1,1 @@
+function e(e,t){let n=(e instanceof Error?e.message:typeof e==`string`?e:``).trim();return n?/[\u0600-\u06FF]/.test(n)?n:(console.warn(`[user-error]`,n),t):t}export{e as t};

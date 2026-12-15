@@ -13,6 +13,12 @@ const FORBIDDEN = [
   ["com.google.android.gms.ads.APPLICATION_ID", "معرّف التطبيق في المانيفست"],
 ];
 
+// ملفات الـplugin نفسها: وجودها في مصادر التطبيق معناه إن الإعلان رجع (Build لـ3b30365 وقف عليها).
+const FORBIDDEN_FILES = [
+  "android/app/src/main/java/com/almandoub/app/AdMobPlugin.java",
+  "android/app/src/main/java/com/almandoub/app/AdMobIds.java",
+];
+
 const files = [];
 const at = (rel) => join(ROOT, rel);
 const walk = (dir) => {
@@ -30,6 +36,9 @@ const singles = ["android/app/build.gradle", "android/app/src/main/java/com/alma
 for (const f of singles) if (existsSync(at(f))) files.push(at(f));
 
 const hits = [];
+for (const rel of FORBIDDEN_FILES) {
+  if (existsSync(join(ROOT, rel))) hits.push(`${join(ROOT, rel)}: ملف plugin الإعلانات موجود في مصادر التطبيق`);
+}
 for (const f of files) {
   let text = "";
   try { text = readFileSync(f, "utf8"); } catch { continue; }

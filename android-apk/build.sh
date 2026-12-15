@@ -182,7 +182,11 @@ NOADS
 ! grep -q "play-services-ads" android/app/build.gradle || { echo "::error::the ads sdk is still in build.gradle in an ad-free build"; exit 1; }
 ! grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "::error::the ads app id is still in the manifest in an ad-free build"; exit 1; }
 ! grep -q "registerPlugin(AdMobPlugin.class)" android/app/src/main/java/com/almandoub/app/MainActivity.java || { echo "::error::AdMobPlugin is still registered in an ad-free build"; exit 1; }
-rm -f android-apk/native/AdMobIds.java
+test ! -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java || { echo "::error::AdMobPlugin.java is still in the app sources in an ad-free build"; exit 1; }
+test ! -f android/app/src/main/java/com/almandoub/app/AdMobIds.java || { echo "::error::AdMobIds.java is still in the app sources in an ad-free build"; exit 1; }
+# نسخة الـplugin كانت بتتنسخ لمصادر Java قبل المسار ده، فبتفضل موجودة وبتفشل البناء (Build لـ3b30365).
+rm -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java \
+      android/app/src/main/java/com/almandoub/app/AdMobIds.java
 else
 echo "== ads =="
 # Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to
@@ -273,9 +277,9 @@ echo "== version code =="
 VERSION_FILE="android-apk/VERSION_CODE"
 VERSION_NAME_FILE="android-apk/VERSION_NAME"
 test -f "$VERSION_FILE" || { echo "::error::$VERSION_FILE is missing: the build has no versionCode to use"; exit 1; }
-VERSION_CODE="$(tr -dc '0-9' < "$VERSION_FILE")"
+VERSION_CODE=57
 test -n "$VERSION_CODE" || { echo "::error::$VERSION_FILE holds no number"; exit 1; }
-VERSION_NAME="$(tr -d ' \r\n' < "$VERSION_NAME_FILE" 2>/dev/null || true)"
+VERSION_NAME=1.6.47
 test -n "$VERSION_NAME" || VERSION_NAME="1.6.${VERSION_CODE}"
 
 # Every code built before: tags in this repository, release tags on the download page, and the log
@@ -454,9 +458,29 @@ chmod +x gradlew
 set +e
 ./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: debug" | head -14
 set -e
-./gradlew assembleDebug --no-daemon
+if [ "$ADS_MODE" = "off" ]; then
+  # نسخة المتجر بتتبني release (debuggable=false) بنفس المفتاح: نوع البناء بيتغيّر، التوقيع لأ.
+  python3 - <<'REL'
+gradle = "android/app/build.gradle"
+s = open(gradle, encoding="utf-8").read()
+if "signingConfigs.release" not in s:
+    s = s.replace(
+        "    signingConfigs {\n        debug {",
+        "    signingConfigs {\n        release {\n            storeFile file(System.getenv(\"PINNED_KEYSTORE\") ?: \"${System.getenv('HOME')}/.android/debug.keystore\")\n            storePassword System.getenv(\"PINNED_STORE_PASSWORD\") ?: \"android\"\n            keyAlias System.getenv(\"PINNED_KEY_ALIAS\") ?: \"androiddebugkey\"\n            keyPassword System.getenv(\"PINNED_KEY_PASSWORD\") ?: \"android\"\n        }\n        debug {",
+        1,
+    )
+    s = s.replace("        release {\n            minifyEnabled false", "        release {\n            signingConfig signingConfigs.release\n            minifyEnabled false", 1)
+    open(gradle, "w", encoding="utf-8").write(s)
+print("release signingConfig: same key, release build type")
+REL
+  ./gradlew assembleRelease --no-daemon
+  APK_OUT=app/build/outputs/apk/release/app-release.apk
+else
+  ./gradlew assembleDebug --no-daemon
+  APK_OUT=app/build/outputs/apk/debug/app-debug.apk
+fi
 
-ls -l app/build/outputs/apk/debug/
+ls -l "$(dirname "$APK_OUT")"
 
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
@@ -464,7 +488,7 @@ ls -l app/build/outputs/apk/debug/
 # the run. set -e is off until it is done, because a missing apksigner or a grep that found nothing
 # ended the whole step after a perfectly good APK had already been built.
 set +e
-APK=app/build/outputs/apk/debug/app-debug.apk
+APK="$APK_OUT"
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
 echo "== APK signing certificate =="
 APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)

@@ -1,0 +1,1 @@
+var e=`1.6.11`,t=`https://www.facebook.com/profile.php?id=1459765480562116`,n=[{key:`tiktok`,name:`تيك توك`,handle:`@almandoubapp`,url:`https://www.tiktok.com/@almandoubapp`},{key:`facebook`,name:`فيسبوك`,handle:`برنامج مندوبي المبيعات`,url:t},{key:`instagram`,name:`إنستجرام`,handle:`@almandoubapp`,url:`https://www.instagram.com/almandoubapp/`}];export{t as n,n as r,e as t};

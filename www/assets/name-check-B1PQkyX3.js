@@ -1,0 +1,1 @@
+var e=e=>(e??``).replace(/\s+/g,` `).trim().toLowerCase();function t(t,n,r){let i=e(n);return i?t.some(t=>t.id!==r&&e(t.name)===i):!1}export{t};

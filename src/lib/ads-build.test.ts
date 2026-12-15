@@ -23,6 +23,20 @@ describe("مفتاح الإعلانات في البناء", () => {
     expect(sh).toContain("ad-free (Amazon) build: kept as a workflow artifact only");
   });
 
+  it("نسخة أمازون release مش debug، وبنفس مفتاح التوقيع", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    expect(sh).toContain("./gradlew assembleRelease --no-daemon");
+    expect(sh).toContain("signingConfig signingConfigs.release");
+    // ونفس المفتاح: نفس متغيّرات PINNED_*
+    expect(sh).toContain('PINNED_KEYSTORE');
+  });
+
+  it("ملفات الـplugin بتتشال من مصادر التطبيق في وضع أمازون", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    expect(sh).toContain("android/app/src/main/java/com/almandoub/app/AdMobPlugin.java");
+    expect(sh).toContain("AdMobPlugin.java is still in the app sources");
+  });
+
   it("الفحص الآلي موجود وبيدوّر على معرّف الإعلانات", () => {
     const check = readFileSync("android-apk/check-no-ads.mjs", "utf8");
     expect(check).toContain("ca-app-pub-");
