@@ -21,6 +21,18 @@ type CapacitorBridge = {
  */
 const TRIAL = import.meta.env["VITE_ADS_TRIAL"] === "1";
 
+/**
+ * نسخة أمازون بتتبني بـ`VITE_ADS=off` (انظر `android-apk/build.sh`): المتجر رفض النسخة اللي فيها
+ * مكتبة إعلانات، فالنسخة دي لازم تكون من غير أي أثر — لا مكتبة، ولا معرّف، ولا نداء لـ`AdMob`
+ * من الويب. المفتاح بيتقري وقت البناء، مش من الجهاز: مفيش طريقة يفتحه بها المستخدم.
+ */
+const ADS_BUILT_IN = import.meta.env.VITE_ADS !== "off";
+
+/** هل النسخة دي فيها إعلانات أصلًا؟ (اختبار البناء بيتأكد إن الاتنين بيتعملوا صح) */
+export function adsBuiltIn(flag: string | undefined = import.meta.env.VITE_ADS): boolean {
+  return flag !== "off";
+}
+
 export function adsTrialOn(): boolean {
   return TRIAL;
 }
@@ -28,6 +40,7 @@ export function adsTrialOn(): boolean {
 /** تشغيل/قفل «إعلانات للتجربة». بيأثر في اللحظة، من غير ما يحتاج إعادة تشغيل. */
 /** سياسة الإعلانات للـnative: نفس شرط الترخيص اللي بيحكم الشريط، عشان إعلان فتح التطبيق ما يخالفوش. */
 export function applyAdsPolicy(): void {
+  if (!ADS_BUILT_IN) return;
   const cap = bridge();
   if (!cap?.nativePromise) return;
   try {
@@ -39,6 +52,7 @@ export function applyAdsPolicy(): void {
 
 /** الجسر لوحده، من غير أي شرط ترخيص: محتاجين نوصل للـnative عشان نقوله الإعلانات مقفولة كمان. */
 function bridge(): CapacitorBridge | undefined {
+  if (!ADS_BUILT_IN) return undefined;
   if (!isNativeApp()) return undefined;
   const cap = (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
   return typeof cap?.nativePromise === "function" ? cap : undefined;
@@ -46,6 +60,8 @@ function bridge(): CapacitorBridge | undefined {
 
 /** الإعلانات مسموحة؟ الترخيص المدفوع بيقفلها، إلا لو صاحب الجهاز شغّل وضع التجربة. */
 function adsAllowed(): boolean {
+  // نسخة من غير إعلانات: كل مسار الإعلان بيقف من أول خطوة.
+  if (!ADS_BUILT_IN) return false;
   return !(isPaid() && !adsTrialOn());
 }
 
@@ -57,6 +73,7 @@ function ads(): CapacitorBridge | undefined {
 }
 
 function call(method: string, then?: (value: unknown) => void): void {
+  if (!ADS_BUILT_IN) return;
   const cap = ads();
   if (!cap?.nativePromise) return;
   try {
