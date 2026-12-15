@@ -122,3 +122,12 @@ export function bothListsCompleteSameVersion(input: {
     markCovers(pay, { ...scope, list: "payments", rows: input.paymentsRows })
   );
 }
+
+/** نسخة بيانات الشركة الحالية كما عرفها التطبيق في هذه الجلسة (epoch). */
+let currentVersion = "";
+export function setCurrentDataVersion(v: string | null | undefined): void {
+  currentVersion = v ?? "";
+}
+export function getCurrentDataVersion(): string {
+  return currentVersion;
+}

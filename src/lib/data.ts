@@ -29,7 +29,8 @@ import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
-import { activeCompanyId } from "./scope";
+import { getCurrentDataVersion, saveCompleteMark, setCurrentDataVersion } from "./list-completeness";
+import { activeBranchId, activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
 import { t } from "./i18n";
 import type {
@@ -319,14 +320,40 @@ export async function searchInvoicesByNumber(q: string, isPurchase: boolean): Pr
   return (data ?? []) as unknown as InvoiceLookupRow[];
 }
 
+
+/**
+ * علامة «القايمة كاملة» من نفس محاولة التحميل اللي عدّت شرط عدد صفوف السيرفر.
+ * بتتحفظ مع القايمة والشركة والفرع ونسخة البيانات، فأي نقص بعدها بيمسحها (noteFetchResult).
+ */
+function markListComplete(list: "invoices" | "payments", rows: number): void {
+  try {
+    const userId = storedUserId();
+    if (!userId) return;
+    saveCompleteMark(userId, {
+      list,
+      companyId: activeCompanyId() ?? "",
+      branchId: activeBranchId(),
+      dataVersion: getCurrentDataVersion(),
+      rows,
+      windowed: false,
+      at: Date.now(),
+    });
+  } catch {
+    /* العلامة للعرض؛ فشل كتابتها ما يوقفش تحميل */
+  }
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
     queryFn: () =>
       withOfflineFallback(
         "invoices",
-        (signal) =>
-          fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true),
+        async (signal) => {
+          const rows = await fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true);
+          markListComplete("invoices", rows.length);
+          return rows;
+        },
         [] as Invoice[],
         // Every party balance is built from this list. It gets no deadline at all and it insists on
         // the server's own row count, because a list that stops short is a balance that is wrong.
@@ -476,7 +503,9 @@ export const dataEpochQuery = () =>
         if (missingFunction(error)) return null;
         throw error;
       }
-      return typeof data === "string" ? data : null;
+      const epoch = typeof data === "string" ? data : null;
+      setCurrentDataVersion(epoch);
+      return epoch;
     },
     staleTime: 60_000,
   });
@@ -1185,7 +1214,11 @@ export const paymentsQuery = () =>
     queryFn: () =>
       withOfflineFallback(
         "payments",
-        (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true),
+        async (signal) => {
+          const rows = await fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true);
+          markListComplete("payments", rows.length);
+          return rows;
+        },
         [] as Payment[],
         NO_DEADLINE,
       ),
