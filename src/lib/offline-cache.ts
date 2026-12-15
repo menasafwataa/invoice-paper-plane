@@ -1387,6 +1387,9 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
  */
 const liveAttempts = new Map<string, AbortController>();
 
+/** قد إيه بنستنى السيرفر لما النسخة المحفوظة موجودة قبل ما نرسم منها. */
+const COPY_FIRST_WAIT_MS = 800;
+
 /**
  * Whether the link itself is down, as opposed to the phone believing it is online.
  *
@@ -1526,6 +1529,14 @@ export async function withOfflineFallback<T>(
       return empty;
     }
   }
+  // النسخة المحفوظة موجودة؟ يبقى الشاشة ما تستناش السيرفر دقايق قبل أول رسم: بنستنى ٨٠٠ مللي
+  // وبعدها بنرسم من النسخة، والقراءة بتكمّل في الخلفية. من غير كده، على شبكة ميتة أو بطيئة، كل
+  // شاشة كانت بتقعد ~٤ ثواني (الفواتير أوفلاين كانت ٤.٨ ثانية) قبل ما تعرض أي حاجة.
+  const earlyCopy = await readCopy<T>(key, exactName).catch(() => undefined);
+  // النسخة موجودة: سقف الانتظار ٨٠٠ مللي لكل قراءة، مش بس اللي من غير مهلة. من غير كده أي قراءة
+  // بمهلة ٤ ثواني كانت بتقعد تستنى السيرفر على شبكة ميتة قبل ما ترسم من النسخة (الفواتير أوفلاين
+  // كانت ٤.٩ ثانية وأونلاين ٠.٩).
+  const copyFirstBudget = earlyCopy ? Math.min(waitMs === 0 ? COPY_FIRST_WAIT_MS : waitMs, COPY_FIRST_WAIT_MS) : waitMs;
   const controller = new AbortController();
   liveAttempts.get(key)?.abort();
   liveAttempts.set(key, controller);
@@ -1538,12 +1549,12 @@ export async function withOfflineFallback<T>(
     const down = linkDownSignal();
     // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
     // deadline to find out the same thing.
-    const budget = downloadMode ? Math.max(waitMs, DOWNLOAD_WAIT_MS) : waitMs;
+    const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;
     const deadline = linkIsDown() ? Math.min(budget, LINK_RETRY_WAIT_MS) : budget;
     let live: T | null;
     try {
       live =
-        waitMs > 0
+        copyFirstBudget > 0
           ? await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise])
           : // No deadline: wait for the whole answer. Only a proven-dead link ends it early.
             await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);

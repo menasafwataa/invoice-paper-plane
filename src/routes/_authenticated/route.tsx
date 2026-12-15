@@ -88,7 +88,9 @@ export const Route = createFileRoute("/_authenticated")({
     const knownScope = cacheScope(user.id) !== "none";
     if (knownScope) {
       markCopyCheckPending(true);
-      await withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
+      // ممنوع نستنى تحميل الكاش قبل أول رسم: ده كان بيأخّر كل شاشة ثواني على جهاز فيه نسخة محفوظة.
+      // بنبدأ التحميل في الخلفية، والشاشات بترسم، والكويري بيتحدّث لما النسخة توصل.
+      void withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
       // Not proven yet: a figure that needs the epoch still reads «—» until the check lands.
       recordCopyFreshness(user.id, null);
     }
