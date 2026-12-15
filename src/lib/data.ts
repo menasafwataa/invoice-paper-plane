@@ -11,6 +11,7 @@ import {
   NO_DEADLINE,
   copyIsFromAnotherEpoch,
   copyWasStaleAtStart,
+  storedDataEpoch,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -419,7 +420,9 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     if (!userId) return;
     // نسخة البيانات بتوصل من السيرفر بعد الكويري بمظة: العدّاد من غيرها مش دليل، فبنستناها
     // شوية بدل ما نكتب علامة بلا نسخة ونحرق فرصة الأرقام تظهر.
-    const dataVersion = await waitForDataVersion(3000);
+    // كويري نسخة البيانات ممكن يكون محفوظ وطازج فما بيشتغلش، والقيمة في الجلسة تفضل فاضية.
+    // في الحالة دي بنستخدم البصمة المحفوظة على الجهاز — نفس اللي اتحقق منها في أول التشغيل.
+    const dataVersion = (await waitForDataVersion(3000)) || (storedDataEpoch(userId) ?? "");
     if (!dataVersion) return;
     const scope = {
       list,
