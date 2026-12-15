@@ -139,7 +139,9 @@ export const WARM_STEPS: WarmStep[] = [
   // tables: every balance, report and list on the device is counted from these rows, and the rows
   // are a fifth of the bytes of the lines. With them the numbers are right over the whole history
   // while the lines are still arriving (Mena, 14 December 2026).
-  { key: "invoices", label: "كل الفواتير", heavy: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+  // resumable: السقف ١٨٠ ثانية كان بيقطع القايمة الكبيرة في النص على شبكة الموبايل. الاستكمال
+  // بيخلّي السقف لكل جزء (٥٠٠ صف، ٣ محاولات) بدل سقف واحد للجدول كله.
+  { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
   // Server-side aggregates last: the device counts balances and aging from the invoice rows now, so
   // these are a cross-check, not the source. They used to run before the invoices and delayed the
   // numbers he actually reads.
@@ -199,6 +201,8 @@ export interface WarmState {
    * that the download had quietly lost it (Mena, 14 December 2026).
    */
   failedLabels: string[];
+  /** الخطوات اللي فشلت بأرقامها: «الخطوة ٢٥ من ٢٩ — كل الفواتير». */
+  failedSteps?: Array<{ n: number; label: string }>;
   /** آخر سبب فشل بالحرف، عشان الشاشة تقوله بدل ما تسكت. */
   lastError?: string | undefined;
   /** سطر تفصيلي للخطوة اللي شغالة (مثلًا: بنود الفواتير — ١٢٠٠٠ من ٦٧٩٥٤). */
@@ -447,6 +451,7 @@ export async function startWarmUp(
   setState({ ...IDLE, running: true });
   let failed = 0;
   const failedLabels: string[] = [];
+  const failedSteps: Array<{ n: number; label: string }> = [];
   let lastError: string | undefined;
   const traces: StepTrace[] = [];
   const finishedLabels: string[] = [];
@@ -515,12 +520,14 @@ export async function startWarmUp(
         failed += 1;
         stepFailed = true;
         failedLabels.push(step.label);
+        failedSteps.push({ n: i + 1, label: step.label });
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
     } catch (e) {
       failed += 1;
       stepFailed = true;
       failedLabels.push(step.label);
+      failedSteps.push({ n: i + 1, label: step.label });
       lastError = e instanceof Error ? e.message : String(e ?? "unknown");
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
@@ -568,10 +575,14 @@ export async function startWarmUp(
   // Which list was slow, and how many reads it fired: kept on the device for the next look.
   saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
   setLeftUndone(userId, failed > 0 || deferred > 0);
-  setState({ ...state, running: false, label: "", failed, failedLabels, lastError, finishedLabels, deferred, finishedAt: Date.now() });
+  setState({ ...state, running: false, label: "", failed, failedLabels, failedSteps, lastError, finishedLabels, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
-    toast(t("ما نزلش: {list} — جرّب تاني لما الشبكة تبقى أحسن.", { list: failedLabels.join("، ") }));
+    toast(
+      t("ما نزلش: {list} — جرّب تاني لما الشبكة تبقى أحسن.", {
+        list: failedSteps.map((f) => `الخطوة ${f.n} من ${WARM_STEPS.length} — ${f.label}`).join("، "),
+      }),
+    );
   else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
 }
