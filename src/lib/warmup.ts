@@ -531,7 +531,15 @@ export async function startWarmUp(
       stepFailed = true;
       failedLabels.push(step.label);
       failedSteps.push({ n: i + 1, label: step.label });
-      const msg = e instanceof Error ? e.message : String(e ?? "unknown");
+      const err = e as { message?: string; code?: string; status?: number; details?: string } | null;
+      const msg = [
+        err?.status ? `HTTP ${err.status}` : null,
+        err?.code ?? null,
+        err?.message ?? (e instanceof Error ? e.message : String(e ?? "unknown")),
+        err?.details ?? null,
+      ]
+        .filter(Boolean)
+        .join(" — ");
       lastError = /cancel|abort/i.test(msg)
         ? `${msg} (اتلغى من جوه التطبيق — المصدر: ${lastAbortReason() ?? "غير مسجّل"})`
         : msg;

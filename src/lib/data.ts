@@ -267,6 +267,19 @@ export function resetRoleCache(): void {
 export const PARTY_DOWNLOAD_COLS =
   "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,created_at";
 
+/** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
+export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
+
+/** خطأ عمود مش موجود (PostgREST): الجدول مش عليه العمود ده، مش الشبكة. */
+function isMissingColumn(e: unknown): boolean {
+  const err = e as { code?: string; message?: string } | null;
+  return (
+    err?.code === "42703" ||
+    err?.code === "PGRST204" ||
+    /column .* does not exist|could not find the .* column/i.test(String(err?.message ?? e ?? ""))
+  );
+}
+
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
@@ -285,17 +298,27 @@ export const partiesQuery = (kind: PartyKind) =>
           // تنزيل الفواتير. اللي بييجي بالقراءة دي بيتحفظ كنسخة ناقصة (windowed) فما بيمنحش
           // ثقة في الأرصدة — بيخلي الشاشة تفتح بس.
           const light = async (): Promise<Party[] | null> => {
-            const { data, error } = await supabase
-              .from(kind)
-              .select(PARTY_DOWNLOAD_COLS)
-              .order("name", { ascending: true })
-              .limit(1000);
-            if (error) return null;
-            return (data ?? []) as unknown as Party[];
+            for (const cols of [PARTY_DOWNLOAD_COLS, PARTY_BASE_COLS]) {
+              const { data, error } = await supabase
+                .from(kind)
+                .select(cols)
+                .order("name", { ascending: true })
+                .limit(1000);
+              if (!error) return (data ?? []) as unknown as Party[];
+              if (!isMissingColumn(error)) return null;
+            }
+            return null;
           };
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal).catch(async (e) => {
+            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal)
+              .catch(async (e) => {
+                // عمود مش موجود في الجدول ده (الموردين مش زي العملاء): بنقرا الأساسيات بدل ما
+                // الخطوة تفشل كلها. ده اللي كان بيخلّي «الموردين» هي الخطوة الوحيدة الفاشلة.
+                if (!isMissingColumn(e)) throw e;
+                return await fetchAllRows<Party>(kind, PARTY_BASE_COLS, "name", true, signal);
+              })
+              .catch(async (e) => {
               const quick = await light().catch(() => null);
               if (quick && quick.length > 0) return quick;
               throw e;
