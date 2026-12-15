@@ -18,6 +18,7 @@ import {
   linesToken,
   readOfflineEntry,
   readSavedList,
+  writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
   writeLinesMirror,
@@ -34,6 +35,7 @@ import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
+import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
 import { clearCompleteMark, countProvesCopyComplete, getCurrentDataVersion, markCovers, readCompleteMark, saveCompleteMark, setCurrentDataVersion } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
@@ -497,6 +499,94 @@ export async function reconcileListMarks(): Promise<void> {
   }
 }
 
+/**
+ * تنزيل قايمة كبيرة جزء جزء، بيكمّل من حيث وقف.
+ *
+ * على شبكة الموبايل طلب واحد لـ10,695 فاتورة بيفشل، وكل محاولة كانت بتبدأ من الصفر. هنا: أجزاء
+ * 500 صف، كل جزء بيتحفظ على الجهاز مع علامة «واصل لحد فين»، والمحاولة الجاية بتكمّل من هناك.
+ */
+const RESUME_PAGE = 500;
+
+async function countRows(table: "invoices" | "payments"): Promise<number | null> {
+  try {
+    const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true });
+    if (error) return null;
+    return count ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRangeWithRetry<T>(
+  table: TableName,
+  select: string,
+  order: string,
+  ascending: boolean,
+  from: number,
+  size: number,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      if (signal?.aborted) throw new NeedsConnectionError();
+      let q = supabase
+        .from(table)
+        .select(select)
+        .order(order, { ascending })
+        .order("id", { ascending: true })
+        .range(from, from + size - 1);
+      if (signal) q = q.abortSignal(signal);
+      const { data, error } = await q;
+      if (error) throw error;
+      const rows = (data ?? []) as unknown as T[];
+      noteDownloadBytes(JSON.stringify(rows).length);
+      return rows;
+    } catch (e) {
+      lastError = e;
+      if (isNetworkFailure(e)) throw e;
+      await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("page failed");
+}
+
+async function savePartialList<T>(userId: string, list: "invoices" | "payments", rows: T[], expected: number | null): Promise<void> {
+  if (!userId) return;
+  try {
+    // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
+    await writeOfflineEntry(userId, list, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+    writeResumeMarker(userId, list, { rows: rows.length, expected, at: Date.now() });
+  } catch {
+    /* الحفظ فشل: التنزيل بيكمل، والمحاولة الجاية هتبدأ من آخر حفظ ناجح */
+  }
+}
+
+async function fetchAllRowsResumable<T>(
+  list: "invoices" | "payments",
+  select: string,
+  order: string,
+  ascending: boolean,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const userId = storedUserId() ?? "";
+  const expected = await countRows(list);
+  const saved = (await readSavedList<T>(list)) ?? [];
+  const start = resumeFrom(readResumeMarker(userId, list), saved.length, expected);
+  const out: T[] = start > 0 ? saved.slice(0, start) : [];
+  let pages = 0;
+  for (let from = start; ; from += RESUME_PAGE) {
+    const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal);
+    out.push(...rows);
+    pages += 1;
+    if (pages % 4 === 0 || rows.length < RESUME_PAGE) await savePartialList(userId, list, out, expected);
+    if (rows.length < RESUME_PAGE) break;
+    if (expected !== null && out.length >= expected) break;
+  }
+  if (userId) clearResumeMarker(userId, list);
+  return out;
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
@@ -504,7 +594,7 @@ export const invoicesQuery = () =>
       const rows = await withOfflineFallback(
         "invoices",
         async (signal) => {
-          const rows = await fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true);
+          const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal);
           markListComplete("invoices", rows.length);
           return rows;
         },
@@ -1374,7 +1464,7 @@ export const paymentsQuery = () =>
       const rows = await withOfflineFallback(
         "payments",
         async (signal) => {
-          const rows = await fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true);
+          const rows = await fetchAllRowsResumable<Payment>("payments", "*", "created_at", false, signal);
           markListComplete("payments", rows.length);
           return rows;
         },
