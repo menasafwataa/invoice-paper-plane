@@ -111,11 +111,18 @@ export function bothListsCompleteSameVersion(input: {
   branchId: string | null;
   invoicesRows: number;
   paymentsRows: number;
+  /** نسخة البيانات اللي التطبيق شايفها في الجلسة دي. لو معروفة، العلامة لازم تكون عليها. */
+  dataVersion?: string;
 }): boolean {
   const inv = readCompleteMark(input.userId, "invoices");
   const pay = readCompleteMark(input.userId, "payments");
   if (!inv || !pay) return false;
+  // علامة من غير نسخة بيانات (اتكتبت والسيرفر لسه ما اتقراش) مش دليل على حاجة.
+  if (!inv.dataVersion) return false;
   if (inv.dataVersion !== pay.dataVersion) return false;
+  // نسخة البيانات اللي في الجلسة معروفة؟ يبقى العلامة لازم تكون على نفس النسخة. علامة من نسخة
+  // تانية (استيراد حصل بعدها) مش دليل، حتى لو العدّاد طابق.
+  if (input.dataVersion && inv.dataVersion !== input.dataVersion) return false;
   const scope = { companyId: input.companyId, branchId: input.branchId, dataVersion: inv.dataVersion };
   return (
     markCovers(inv, { ...scope, list: "invoices", rows: input.invoicesRows }) &&
@@ -143,11 +150,16 @@ export function getCurrentDataVersion(): string {
 export function countProvesCopyComplete(input: {
   rows: number;
   serverCount: number | null;
-  sameEpoch: boolean;
+  /** نسخة بيانات الشركة اللي السؤال ده اتعمل عليها. لازم تكون مقروءة، مش فاضية. */
+  dataVersion: string;
+  /** النطاق اللي العدّاد اتحسب عليه = نفس نطاق القايمة. */
+  scopeMatches: boolean;
   windowed: boolean;
 }): boolean {
   if (input.windowed) return false;
-  if (!input.sameEpoch) return false;
+  // عدّاد من غير نسخة بيانات معروفة مش دليل: مش عارفين البيانات دي بتاعة أنهي شركة/أنهي لحظة.
+  if (!input.dataVersion) return false;
+  if (!input.scopeMatches) return false;
   if (input.serverCount === null) return false;
   if (input.rows <= 0) return false;
   return input.rows === input.serverCount;

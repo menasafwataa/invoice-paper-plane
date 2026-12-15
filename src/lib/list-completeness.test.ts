@@ -61,7 +61,7 @@ describe("العلامة مربوطة بالقيمة نفسها", () => {
 });
 
 describe("عدّاد السيرفر بيثبت إن نسخة الجهاز كاملة", () => {
-  const base = { rows: 2000, serverCount: 2000, sameEpoch: true, windowed: false };
+  const base = { rows: 2000, serverCount: 2000, dataVersion: "2026-12-10T00:00:00.000Z", scopeMatches: true, windowed: false };
 
   it("العدّاد مطابق والنسخة واحدة: كاملة", () => {
     expect(countProvesCopyComplete(base)).toBe(true);
@@ -73,7 +73,10 @@ describe("عدّاد السيرفر بيثبت إن نسخة الجهاز كام
     expect(countProvesCopyComplete({ ...base, serverCount: 1990 })).toBe(false);
   });
   it("نسخة بيانات مختلفة: مفيش دليل", () => {
-    expect(countProvesCopyComplete({ ...base, sameEpoch: false })).toBe(false);
+    expect(countProvesCopyComplete({ ...base, scopeMatches: false })).toBe(false);
+  });
+  it("مفيش نسخة بيانات معروفة: مفيش دليل", () => {
+    expect(countProvesCopyComplete({ ...base, dataVersion: "" })).toBe(false);
   });
   it("قراءة نافذة أو حد أقصى: مش كاملة", () => {
     expect(countProvesCopyComplete({ ...base, windowed: true })).toBe(false);
@@ -83,5 +86,14 @@ describe("عدّاد السيرفر بيثبت إن نسخة الجهاز كام
   });
   it("جهاز فاضي: مفيش دليل", () => {
     expect(countProvesCopyComplete({ ...base, rows: 0, serverCount: 0 })).toBe(false);
+  });
+});
+
+describe("علامة من نسخة بيانات قديمة ما بتمنحش ثقة", () => {
+  it("النسخة اللي في الجلسة مختلفة عن العلامة", () => {
+    expect(bothListsCompleteSameVersion({
+      userId: "u1", companyId: "c1", branchId: null, invoicesRows: 2, paymentsRows: 1,
+      dataVersion: "2026-12-15T01:36:20.000Z",
+    })).toBe(false);
   });
 });

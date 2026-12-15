@@ -43,7 +43,7 @@ import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
-import { bothListsCompleteSameVersion } from "@/lib/list-completeness";
+import { bothListsCompleteSameVersion, getCurrentDataVersion } from "@/lib/list-completeness";
 import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -178,6 +178,7 @@ function PartiesPage() {
     branchId: activeBranchId(),
     invoicesRows: serverInvoiceRows,
     paymentsRows: serverPaymentRows,
+    dataVersion: getCurrentDataVersion(),
   });
   /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
   const noBalanceFigure = balancesMissing || !figuresTrusted;

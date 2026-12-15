@@ -10,6 +10,7 @@ import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
   copyIsFromAnotherEpoch,
+  copyWasStaleAtStart,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
@@ -365,11 +366,13 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     };
     if (markCovers(readCompleteMark(userId, list), scope)) return;
     if (copyIsFromAnotherEpoch(userId, scope.dataVersion)) return;
+    // النسخة دي كانت من نسخة بيانات تانية في أول التشغيل: العدّاد لوحده مش دليل.
+    if (copyWasStaleAtStart()) return;
     const { count, error } = await supabase
       .from(list)
       .select("id", { count: "exact", head: true });
     if (error) return;
-    if (!countProvesCopyComplete({ rows, serverCount: count ?? null, sameEpoch: true, windowed: false })) {
+    if (!countProvesCopyComplete({ rows, serverCount: count ?? null, dataVersion: scope.dataVersion, scopeMatches: !copyIsFromAnotherEpoch(userId, scope.dataVersion), windowed: false })) {
       clearCompleteMark(userId, list);
       return;
     }

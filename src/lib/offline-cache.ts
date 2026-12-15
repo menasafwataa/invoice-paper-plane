@@ -634,6 +634,18 @@ export function stampCopyEpoch(userId: string, epoch: string | null): void {
   stampEpoch(userId, epoch);
 }
 
+/**
+ * هل نسخة الجهاز كانت من نسخة بيانات تانية في أول التشغيل ده؟
+ *
+ * الصفوف بتفضل على الجهاز (عشان الشاشة تفتح أوفلاين)، بس عدّاد السيرفر لوحده ما يبقاش دليل كفاية
+ * إنها هي نفس البيانات: صف اتمسح وصف تاني اتضاف بيخلّي العدّاد زي ما هو. في الحالة دي الأرقام
+ * بتفضل «غير متاح» لحد ما التنزيل الجديد يخلص.
+ */
+let staleFromOtherEpoch = false;
+export function copyWasStaleAtStart(): boolean {
+  return staleFromOtherEpoch;
+}
+
 export async function hydrateOfflineCache(
   qc: QueryClient,
   userId: string,
@@ -641,13 +653,19 @@ export async function hydrateOfflineCache(
   epoch: string | null = null,
 ): Promise<void> {
   if (copyIsFromAnotherEpoch(userId, epoch)) {
-    clearOfflineMirror(userId);
-    // The device is on the current epoch from now on. Without this the old stamp stays behind and
-    // the copy this session writes from the server is thrown away on the next start - and the one
-    // after that - so a device that discards once keeps discarding good data every time it opens.
+    // البيانات اتغيّرت (استيراد أو مسح)، فالنسخة اللي على الجهاز مش نسخة الشركة الحالية. بنسيبها
+    // على الجهاز ومابنمسحهاش: صفوفها بتفضل تتقرا أوفلاين، والأرقام منها ممنوعة أصلاً (علامة
+    // الاكتمال مربوطة بنسخة البيانات، فأي نسخة قديمة ما بتمررش). اللي بيتمسح هو الثقة مش البيانات.
+    //
+    // قبل كده كانت بتتمسح كلها: جهاز مينا بعد ما الـepoch اتغيّر الساعة 01:36 بقى مفيهوش لا
+    // موردين ولا فواتير، وطلب تنزيل 10,695 فاتورة على شبكة الموبايل — وده اللي كان بيخلّي كل
+    // الأرصدة «غير متاح» والقوايم «لسه مش متحمّلة».
+    staleFromOtherEpoch = true;
+    await markAllOfflineStale(userId);
     stampEpoch(userId, epoch);
     return;
   }
+  staleFromOtherEpoch = false;
   await hydrateSnapshot(qc, userId);
   stampEpoch(userId, epoch);
 }
@@ -707,6 +725,23 @@ export async function markOfflineStale(names: string[], userId: string | null = 
   const at = Date.now();
   for (const name of touched) snap[name] = { ...snap[name]!, staleAt: at };
   await writeEntries(uid, snap, touched);
+}
+
+/**
+ * كل نسخة الجهاز بقت قديمة من غير ما تتمسح: الصفوف تفضل (الشاشة تفتح أوفلاين)، والكويري بيسأل
+ * السيرفر من أول لحظة، والعلامات القديمة ما بتمنحش ثقة لأنها مربوطة بنسخة بيانات تانية.
+ */
+export async function markAllOfflineStale(userId: string): Promise<void> {
+  try {
+    const snap = await currentSnapshot(userId);
+    const keys = Object.keys(snap);
+    if (keys.length === 0) return;
+    const at = Date.now();
+    for (const key of keys) snap[key] = { ...snap[key]!, staleAt: at };
+    await writeEntries(userId, snap, keys);
+  } catch {
+    /* الفشل هنا ما يمنعش التشغيل: النسخة تفضل زي ما هي والكويري بيسأل السيرفر برضه */
+  }
 }
 
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
