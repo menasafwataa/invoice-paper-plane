@@ -744,6 +744,22 @@ export async function markAllOfflineStale(userId: string): Promise<void> {
   }
 }
 
+/**
+ * القايمة كاملة زي ما التطبيق بيقراها في كل مكان (نفس قارئ التخزين، مش تنسيق تاني): بس النسخة
+ * المحفوظة تحت اسم القايمة نفسه. نسخة «invoices_page» نافذة ناقصة، فما ينفعش تتحسب قايمة كاملة.
+ */
+export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
+  try {
+    const userId = storedUserId() ?? (await lastUser());
+    const snap = await read(userId);
+    const entry = snap[key];
+    if (!entry || !Array.isArray(entry.data)) return undefined;
+    return entry.data as T[];
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
 /** The user the device last saved data for. Answers with no connection, unlike the auth API. */
 export async function lastUserId(): Promise<string | null> {

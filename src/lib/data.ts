@@ -16,6 +16,7 @@ import {
   readLinesMirror,
   linesToken,
   readOfflineEntry,
+  readSavedList,
   saveLinesFromQuery,
   withOfflineFallback,
   writeLinesMirror,
@@ -364,10 +365,10 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
 async function copyMatchesServerBalances(): Promise<boolean> {
   try {
     const [invoices, payments, customers, suppliers] = await Promise.all([
-      readOfflineEntry<Invoice[]>("invoices"),
-      readOfflineEntry<Payment[]>("payments"),
-      readOfflineEntry<Party[]>("customers"),
-      readOfflineEntry<Party[]>("suppliers"),
+      readSavedList<Invoice>("invoices"),
+      readSavedList<Payment>("payments"),
+      readSavedList<Party>("customers"),
+      readSavedList<Party>("suppliers"),
     ]);
     if (!invoices || !payments || !customers || !suppliers) return false;
     const { data, error } = await supabase.rpc("party_balances" as never);
@@ -447,8 +448,8 @@ export async function reconcileListMarks(): Promise<void> {
     // النسخة المحفوظة ممكن تكون لسه بتتحمّل من التخزين في أول لحظة: بنحاول كام مرة بدل ما نسيبها.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        const copy = await readOfflineEntry<unknown[]>(list);
-        const rows = Array.isArray(copy) ? copy.length : 0;
+        const copy = await readSavedList<unknown>(list);
+        const rows = copy ? copy.length : 0;
         if (rows > 0) {
           await confirmStoredCopy(list, rows);
           break;
