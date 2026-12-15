@@ -30,6 +30,7 @@ import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
+import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -71,7 +72,6 @@ function formatSize(bytes: number): string {
 function BackupPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
-  const autoKey = `auto-backup:${user.id}`;
   const driveKey = `last-drive-backup:${user.id}`;
   const paid = isPaid();
   const [auto, setAuto] = useState(false);
@@ -223,43 +223,31 @@ function BackupPage() {
     if (!isPaid()) return;
     setBusy("auto");
     try {
-      const mine = await listLocalBackups();
-      const newest = mine[0]?.createdTime;
-      const needLocal = !newest || Date.now() - new Date(newest).getTime() > DAY;
+      // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
+      // الوقت المسجّل، فمافيش نسختين في يوم واحد ولا نسخة ناقصة بتدخل ليستة الاسترجاع.
+      const local = await runAutoBackup(user.id);
       const st = await driveStatus();
       const lastAt = localStorage.getItem(driveKey);
       const needDrive =
         DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
-      if (!needLocal && !needDrive) return;
-      // The daily copy comes off the phone: he is on the street with no signal most of the day, and
-      // an automatic copy that only exists when the net happens to be there is no copy at all.
-      let file: File;
-      let complete: boolean;
-      const device = await deviceBackupFile();
-      if (device.complete) {
-        file = device.file;
-        complete = true;
-      } else {
-        // The phone has not downloaded everything yet. With a signal, the server copy is the whole
-        // paper and it is the one worth keeping; with none, the short device copy is skipped below.
-        try {
-          const full = await backupFile();
-          file = full.file;
-          complete = full.complete;
-        } catch {
-          file = device.file;
-          complete = false;
-        }
-      }
-      // A short copy never goes into the list the customer restores from, and never pushes a complete
-      // one out; the quiet daily job has no way to explain itself, so it simply does nothing.
-      if (!complete) return;
-      if (needLocal) await saveLocalBackup(file);
+      if (!local.ran && !needDrive) return;
       if (needDrive) {
-        await uploadToDrive(file);
-        const now = new Date().toISOString();
-        localStorage.setItem(driveKey, now);
-        setLastDrive(now);
+        // درايف بياخد ملف كامل بس: لو نسخة الجهاز ناقصة، بنجيب نسخة السيرفر للرفع.
+        const device = await deviceBackupFile();
+        let file: File | null = device.complete ? device.file : null;
+        if (!file) {
+          try {
+            file = (await backupFile()).file;
+          } catch {
+            file = null;
+          }
+        }
+        if (file) {
+          await uploadToDrive(file);
+          const now = new Date().toISOString();
+          localStorage.setItem(driveKey, now);
+          setLastDrive(now);
+        }
       }
       await refresh(true);
     } catch {
@@ -267,7 +255,7 @@ function BackupPage() {
     } finally {
       setBusy(null);
     }
-  }, [driveKey, refresh]);
+  }, [driveKey, refresh, user.id]);
 
   const measureLines = useCallback(async () => {
     // Never leave the block unknown: a read that throws must not hide the button that fixes it.
@@ -320,7 +308,7 @@ function BackupPage() {
   }, [measureLines]);
 
   useEffect(() => {
-    const isAuto = isPaid() && localStorage.getItem(autoKey) === "1";
+    const isAuto = isPaid() && autoBackupEnabled(user.id);
     setAuto(isAuto);
     setLastDrive(localStorage.getItem(driveKey));
     void refresh(true);
@@ -329,11 +317,11 @@ function BackupPage() {
       autoRan.current = true;
       void runDaily();
     }
-  }, [autoKey, driveKey, refresh, runDaily]);
+  }, [driveKey, refresh, runDaily, user.id]);
 
   const toggleAuto = (v: boolean) => {
     setAuto(v);
-    localStorage.setItem(autoKey, v ? "1" : "0");
+    setAutoBackupEnabled(user.id, v);
     if (v) {
       toast.success(t("هتتحفظ نسخة على الجهاز كل يوم لما تفتح الشاشة"));
       void runDaily();

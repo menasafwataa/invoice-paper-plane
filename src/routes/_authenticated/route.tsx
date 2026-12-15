@@ -40,6 +40,7 @@ import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
+import { useAutoBackup } from "@/lib/auto-backup";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -139,6 +140,8 @@ const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();
+  // النسخة الاحتياطية التلقائية على الموبايل: بتشتغل أول ما البرنامج يفتح، مش لما حد يفتح شاشتها.
+  useAutoBackup(user?.id);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
   const documentsOnDevice = useInvoicesWithPending().length;
