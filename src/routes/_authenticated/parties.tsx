@@ -64,7 +64,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
@@ -191,6 +191,9 @@ function PartiesPage() {
   // المحلية مش موثوقة. مش كشف حركة ولا إجمالي أوفلاين: اسمه بيقول هو إيه.
   const { data: serverBalances } = useQuery(partyBalancesQuery());
   const queue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  // السند اللي اتعمل أوفلاين بيتخزن في طابور الكتابة مش في طابور الفواتير: العدد لازم يجمع الاتنين.
+  const pendingDocs = countPendingDocuments(queue, pendingWrites);
   const role = team?.me?.role ?? null;
   const showServerSummary =
     serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
@@ -663,9 +666,9 @@ function PartiesPage() {
               </div>
             </div>
           )}
-      {queue.length > 0 && (
+      {pendingDocs > 0 && (
             <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(queue.length) })}
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
             </div>
           )}
       {!notLoaded && (
