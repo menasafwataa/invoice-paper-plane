@@ -27,7 +27,15 @@ export function DownloadNowButton({ what }: { what?: string }) {
       </span>
     );
   }
+  const failed = warm.failedLabels.length > 0 && !warm.running;
   return (
+    <span className="mt-1 inline-flex flex-col items-stretch">
+      {failed && (
+        <span className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive">
+          {t("ما نزلش: {list}", { list: warm.failedLabels.join("، ") })}
+          {warm.lastError ? ` — ${warm.lastError.slice(0, 90)}` : ""}
+        </span>
+      )}
     <Button
       size="sm"
       variant="outline"
@@ -38,5 +46,6 @@ export function DownloadNowButton({ what }: { what?: string }) {
       <CloudDownload className="size-3.5" />
       {what ? t("نزّل {what} دلوقتي", { what }) : t("نزّل دلوقتي")}
     </Button>
+    </span>
   );
 }

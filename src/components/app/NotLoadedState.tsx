@@ -36,7 +36,17 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
     setBusy(true);
     setReason(null);
     try {
-      await qc.invalidateQueries(queryKey ? { queryKey } : undefined);
+      // ممنوع نسكت: المحاولة ممكن تفضل شغالة دقايق على شبكة بطيئة (قوايم من غير مهلة)، فبنقول
+      // «بيحاول» على طول، وبنستنى ٢٠ ثانية بالكتير وبعدها بنقول الشبكة بطيئة والمحاولة مكمّلة.
+      const attempt = qc.invalidateQueries(queryKey ? { queryKey } : undefined);
+      const capped = await Promise.race([
+        attempt.then(() => "done" as const),
+        new Promise<"slow">((r) => setTimeout(() => r("slow"), 20000)),
+      ]);
+      if (capped === "slow") {
+        setReason(t("الشبكة بطيئة — المحاولة لسه شغالة في الخلفية"));
+        return;
+      }
       // النتيجة بتتقري من الكاش بعد المحاولة: invalidation مش بترجّع الأخطاء في النسخة دي.
       // القراءة اللي بترجع فاضية من غير خطأ بتسجّل القايمة «مش متحمّلة»: ده الفشل اللي المستخدم
       // لازم يشوف سببه، مش نفس الرسالة تاني.
@@ -70,6 +80,11 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
       <p className="mt-1 text-xs text-muted-foreground">
         {t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
       </p>
+      {busy && (
+        <p className="mt-2 text-[11px] font-semibold text-primary">
+          {t("بيحاول ينزّل {what}…", { what })}
+        </p>
+      )}
       {reason && (
         <p className="mt-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-[11px] font-semibold text-destructive">
           {t("آخر محاولة فشلت: {reason}", { reason })}

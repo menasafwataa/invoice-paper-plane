@@ -197,6 +197,8 @@ export interface WarmState {
    * that the download had quietly lost it (Mena, 14 December 2026).
    */
   failedLabels: string[];
+  /** آخر سبب فشل بالحرف، عشان الشاشة تقوله بدل ما تسكت. */
+  lastError?: string | undefined;
   /**
    * The lists a day's work needs are on the phone: settings, items, customers, suppliers, balances.
    * From here the app can make an invoice and print it with no connection, so the card stops saying
@@ -434,6 +436,7 @@ export async function startWarmUp(
   setState({ ...IDLE, running: true });
   let failed = 0;
   const failedLabels: string[] = [];
+  let lastError: string | undefined;
   const traces: StepTrace[] = [];
   const finishedLabels: string[] = [];
   let deferred = 0;
@@ -503,10 +506,11 @@ export async function startWarmUp(
         failedLabels.push(step.label);
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
-    } catch {
+    } catch (e) {
       failed += 1;
       stepFailed = true;
       failedLabels.push(step.label);
+      lastError = e instanceof Error ? e.message : String(e ?? "unknown");
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     traces.push({
@@ -553,7 +557,7 @@ export async function startWarmUp(
   // Which list was slow, and how many reads it fired: kept on the device for the next look.
   saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
   setLeftUndone(userId, failed > 0 || deferred > 0);
-  setState({ ...state, running: false, label: "", failed, failedLabels, finishedLabels, deferred, finishedAt: Date.now() });
+  setState({ ...state, running: false, label: "", failed, failedLabels, lastError, finishedLabels, deferred, finishedAt: Date.now() });
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
