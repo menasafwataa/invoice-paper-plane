@@ -625,21 +625,23 @@ function PartiesPage() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
             <span className="font-semibold">
-              {Math.abs(totals.net) < 0.004
+              {noBalanceFigure
+                ? t("الصافي")
+                : Math.abs(totals.net) < 0.004
                 ? t("الصافي")
                 : totals.net < 0
                   ? t("الصافي (لنا)")
                   : t("الصافي (علينا)")}
             </span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.net)} settings={settings} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.net)} settings={settings} />}</span>
           </div>
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
