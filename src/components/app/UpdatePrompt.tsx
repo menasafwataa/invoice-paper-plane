@@ -141,7 +141,11 @@ export function UpdatePrompt() {
     let alive = true;
     const look = async () => {
       if (isNativeApp() && (await fromStore())) return;
-      const found = await (isNativeApp() ? checkForUpdate() : checkWebBuild());
+      // النسخة المركّبة: أي إصدار على صفحة التنزيل أقدم منها مش تحديث، ومش بنعرض زرار تنزيله.
+      const installed = isNativeApp()
+        ? await updateNative<{ versionCode?: number }>("appVersion").then((v) => (typeof v?.versionCode === "number" ? v.versionCode : null)).catch(() => null)
+        : null;
+      const found = await (isNativeApp() ? checkForUpdate(installed) : checkWebBuild());
       if (!alive || !found || shown.current === found.build) return;
       shown.current = found.build;
       setUpdate(found);

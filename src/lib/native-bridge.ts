@@ -56,6 +56,7 @@ export async function nativeCallJson<T>(
 export type UpdateMethod =
   | "installApk"
   | "installerSource"
+  | "appVersion"
   | "openInstallSettings"
   | "openStorePage"
   | "openAppSettings"
