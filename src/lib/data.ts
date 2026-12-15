@@ -27,6 +27,7 @@ import {
   isNetworkFailure,
   withDeadline,
 } from "./offline-errors";
+import { balanceDisagreements, devicePartyBalances } from "./party-balances";
 import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
@@ -353,6 +354,36 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
  * من «الرصيد غير متاح» في كل صف. العدّاد سؤال واحد رخيص، والنسخة لازم تكون من نفس نسخة البيانات،
  * فأي تغيير في البيانات بيرجّع الشك ويمنع العلامة.
  */
+/**
+ * هل المستندات اللي على الجهاز بتطلّع نفس أرصدة السيرفر لكل طرف؟
+ *
+ * ده الفحص اللي بيمنع اعتماد محتوى قديم لما العدد يبقى زي ما هو: لو فاتورة اتعدّلت أو سند اتشال
+ * واتحط غيره، العدّاد ما بيتغيّرش، لكن رصيد الطرف بيتغيّر — والفرق ده هو الدليل إن النسخة قديمة.
+ * بيرجع false لو أي حاجة مش مقروءة: ما فيش دليل، ما فيش رقم.
+ */
+async function copyMatchesServerBalances(): Promise<boolean> {
+  try {
+    const [invoices, payments, customers, suppliers] = await Promise.all([
+      readOfflineEntry<Invoice[]>("invoices"),
+      readOfflineEntry<Payment[]>("payments"),
+      readOfflineEntry<Party[]>("customers"),
+      readOfflineEntry<Party[]>("suppliers"),
+    ]);
+    if (!invoices || !payments || !customers || !suppliers) return false;
+    const { data, error } = await supabase.rpc("party_balances" as never);
+    if (error || !Array.isArray(data)) return false;
+    const serverRows = (data as Array<{ party_type: string; party_id: string; balance: number }>).map((r) => ({
+      party_type: r.party_type === "supplier" ? "supplier" : "customer",
+      party_id: r.party_id,
+      balance: Number(r.balance) || 0,
+    }));
+    const device = devicePartyBalances({ customers, suppliers, invoices, payments });
+    return balanceDisagreements(device, serverRows).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** نسخة البيانات اللي التطبيق شايفها، أو فاضي لو السيرفر ما ردّش في الوقت ده. */
 async function waitForDataVersion(waitMs: number): Promise<string> {
   const until = Date.now() + waitMs;
@@ -388,6 +419,13 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
       .select("id", { count: "exact", head: true });
     if (error) return;
     if (!countProvesCopyComplete({ rows, serverCount: count ?? null, dataVersion: scope.dataVersion, scopeMatches: !copyIsFromAnotherEpoch(userId, scope.dataVersion), windowed: false })) {
+      clearCompleteMark(userId, list);
+      return;
+    }
+    // العدّاد لوحده ما يكفيش: تعديل فاتورة أو سند بيسيب العدد زي ما هو والمحتوى مختلف. الحكم
+    // الأخير أرصدة السيرفر لكل طرف مقابل أرصدة نفس المستندات اللي على الجهاز — أي فرق معناه إن
+    // اللي على الجهاز مش نفس البيانات، والرقم يفضل «غير متاح».
+    if (!(await copyMatchesServerBalances())) {
       clearCompleteMark(userId, list);
       return;
     }
