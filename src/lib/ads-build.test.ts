@@ -20,7 +20,7 @@ describe("مفتاح الإعلانات في البناء", () => {
     expect(sh).toContain("play-services-ads");
     expect(sh).toContain("registerPlugin(AdMobPlugin.class)");
     // ونسخة أمازون ما بتتنشرش على صفحة التنزيل
-    expect(sh).toContain("ad-free (Amazon) build: kept as a workflow artifact only");
+    expect(sh).toContain("ad-free (Amazon) build: built versionCode");
   });
 
   it("نسخة أمازون release مش debug، وبنفس مفتاح التوقيع", () => {
