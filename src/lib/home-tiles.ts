@@ -11,6 +11,18 @@
  */
 export type TileState = { value: number | "—"; /** The list behind the figure is missing here. */ missing: boolean };
 
+/**
+ * هل قوايم الفواتير على الجهاز ناقصة؟
+ *
+ * قايمة فاضية مش صفر: أول ما يفتح البرنامج على جهاز جديد، الفواتير لسه ما نزلتش، فالمجموع بيطلع
+ * صفر وده مش رقم حقيقي. الفرق بيتعرف من خطوة التنزيل: لو خطوة «كل الفواتير» خلصت والقايمة فاضية،
+ * الشركة فعلاً مفيهاش فواتير والصفر صح. لو ما خلصتش والقايمة فاضية، الرقم «غير متاح».
+ */
+export function invoicesUnknown(input: { missing: boolean; count: number; stepDone: boolean }): boolean {
+  if (input.missing) return true;
+  return input.count === 0 && !input.stepDone;
+}
+
 export function salesTile(amount: number, invoicesMissing: boolean): TileState {
   return invoicesMissing ? { value: "—", missing: true } : { value: amount, missing: false };
 }

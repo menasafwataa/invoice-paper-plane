@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { balanceTile, homeMissing, salesTile } from "./home-tiles";
+import { balanceTile, homeMissing, invoicesUnknown, salesTile } from "./home-tiles";
 
 /**
  * The rep opened the app to four dashes and a line saying the home numbers were not on the phone,
@@ -28,5 +28,23 @@ describe("the home tiles", () => {
     expect(homeMissing({ invoicesMissing: false, partiesMissing: false })).toBe(false);
     expect(homeMissing({ invoicesMissing: true, partiesMissing: false })).toBe(true);
     expect(homeMissing({ invoicesMissing: false, partiesMissing: true })).toBe(true);
+  });
+});
+
+describe("قايمة فاضية مش صفر", () => {
+  it("جهاز لسه بينزّل: الرقم غير متاح مش صفر", () => {
+    expect(invoicesUnknown({ missing: false, count: 0, stepDone: false })).toBe(true);
+  });
+
+  it("خطوة الفواتير خلصت والشركة مفيهاش فواتير: الصفر حقيقي", () => {
+    expect(invoicesUnknown({ missing: false, count: 0, stepDone: true })).toBe(false);
+  });
+
+  it("فيه فواتير على الجهاز: الرقم محسوب", () => {
+    expect(invoicesUnknown({ missing: false, count: 12, stepDone: false })).toBe(false);
+  });
+
+  it("القايمة نفسها مش على الجهاز: غير متاح", () => {
+    expect(invoicesUnknown({ missing: true, count: 0, stepDone: true })).toBe(true);
   });
 });

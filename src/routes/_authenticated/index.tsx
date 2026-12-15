@@ -45,7 +45,7 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
-import { balanceTile, homeMissing, salesTile } from "@/lib/home-tiles";
+import { balanceTile, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
@@ -57,6 +57,7 @@ import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } fr
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { useWarmState } from "@/lib/warmup";
 import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
@@ -259,6 +260,11 @@ function Home() {
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
   // call the screen does not even read failed to answer.
   const invoicesMissing = useNotLoaded("invoices");
+  // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
+  // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
+  const warm = useWarmState();
+  const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
+  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone });
   // Both called, always: a hook on the right of || is skipped when the left one answers, and the
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");
@@ -382,14 +388,14 @@ function Home() {
           search={{ types: saleTypes, from: todayKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("بيع اليوم")} value={salesTile(today, invoicesMissing).value} />
+          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
         </Link>
         <Link
           to="/invoices"
           search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("بيع الشهر")} value={salesTile(month, invoicesMissing).value} />
+          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
         </Link>
         <Link
           to="/parties"

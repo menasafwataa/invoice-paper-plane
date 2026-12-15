@@ -8,6 +8,8 @@ import { emptyRankText, profitRanking } from "@/lib/profit-rank";
 import { ProfitMoney, moneyTone } from "@/components/app/Money";
 import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
+import { BranchLine } from "@/components/app/BranchScope";
+import { useBranchView } from "@/lib/branch-view";
 
 import { t } from "@/lib/i18n";
 
@@ -47,6 +49,7 @@ export const Route = createFileRoute("/_authenticated/profit-rank")({
 });
 
 function ProfitRankPage() {
+  const branchView = useBranchView();
   const { kind, range, from, to } = Route.useSearch();
   const which = kind ?? "item";
   const rangeKey: ReportRange = range ?? "month";
@@ -70,6 +73,7 @@ function ProfitRankPage() {
   return (
     <div>
       <PageHeader back title={t(which === "item" ? "المنتج الأكثر ربحاً" : "الفاتورة الأكثر ربحاً")} />
+      <BranchLine view={branchView} />
       <p className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-muted-foreground">
         <Trophy className="size-4 shrink-0 text-success" />
         <span>{t("مرتبة من الأعلى ربحاً — {p} ({n})", { p: rangeLabel, n: String(rows.length) })}</span>

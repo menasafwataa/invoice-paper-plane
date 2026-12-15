@@ -18,6 +18,8 @@ import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
+import { BranchLine } from "@/components/app/BranchScope";
+import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
@@ -54,6 +56,7 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 });
 
 function Inventory() {
+  const branchView = useBranchView();
   const { data: savedProducts } = useSuspenseQuery(productsQuery());
   // A count approved on the device is the number that counts, until the server has it too.
   const counted = usePendingStockCounts();
@@ -147,6 +150,7 @@ function Inventory() {
   return (
     <div>
       <PageHeader title={t("المخزون")} />
+      <BranchLine view={branchView} />
       <div className="grid grid-cols-3 gap-2">
         <Link to="/products" className="block">
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />

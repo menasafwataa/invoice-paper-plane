@@ -14,6 +14,8 @@ import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadCsv } from "@/lib/csv";
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
+import { BranchLine } from "@/components/app/BranchScope";
+import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -56,6 +58,7 @@ const BUCKETS: Array<[BucketKey, string, string]> = [
 ];
 
 function CollectionsLoaded() {
+  const branchView = useBranchView();
   const [kind, setKind] = useState<PartyKind>("customers");
   const [search, setSearch] = useState("");
   const [bucket, setBucket] = useState<BucketKey | null>(null);
@@ -225,6 +228,7 @@ function CollectionsLoaded() {
   return (
     <div>
       <PageHeader back title={t("التحصيلات وأعمار الديون")} />
+      <BranchLine view={branchView} />
       <div className="flex min-w-0 gap-1.5">
         <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("customers"); setBucket(null); }}>
           {t("العملاء")}

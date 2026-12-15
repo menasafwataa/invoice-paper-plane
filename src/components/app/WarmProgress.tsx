@@ -11,11 +11,13 @@ import { t } from "@/lib/i18n";
 export function WarmProgress() {
   const warm = useWarmState();
   if (!warm.running) return null;
-  const step = Math.min(warm.done + 1, warm.total);
+  // نفس الرقم اللي الكارت بيعرضه. قبل كده الشريط كان بيعد الخطوة اللي شغّالة (done + 1) والكارت
+  // بيعد اللي خلص (done)، فالاتنين كانوا يظهروا 26 و25 في نفس اللحظة — وده اللي مينا شافه.
+  const step = Math.min(warm.done, warm.total);
   return (
     <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-secondary px-3 py-1.5 text-[11px] text-muted-foreground">
       <RefreshCw className="size-3 shrink-0 animate-spin" />
-      <span className="font-semibold">{t("بينزّل بيانات الموبايل {n} من {m}", { n: step, m: warm.total })}</span>
+      <span className="font-semibold">{t("بيانات الموبايل: {n} من {m}", { n: step, m: warm.total })}</span>
       {warm.label ? <span className="truncate">— {t(warm.label)}</span> : null}
     </div>
   );
