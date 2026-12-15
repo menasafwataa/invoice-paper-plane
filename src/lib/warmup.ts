@@ -153,7 +153,9 @@ export const WARM_STEPS: WarmStep[] = [
   // Lines last: a year of them is the heaviest thing the phone keeps, and everything above works
   // without them.
   { key: "invoices", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
-    const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS);
+    const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS, false, (rows, total) => {
+      setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
+    });
     if (!saved) throw new Error("lines mirror not saved");
   }, covers: [] },
 ];
@@ -199,6 +201,8 @@ export interface WarmState {
   failedLabels: string[];
   /** آخر سبب فشل بالحرف، عشان الشاشة تقوله بدل ما تسكت. */
   lastError?: string | undefined;
+  /** سطر تفصيلي للخطوة اللي شغالة (مثلًا: بنود الفواتير — ١٢٠٠٠ من ٦٧٩٥٤). */
+  detail?: string;
   /**
    * The lists a day's work needs are on the phone: settings, items, customers, suppliers, balances.
    * From here the app can make an invoice and print it with no connection, so the card stops saying
@@ -250,6 +254,13 @@ const listeners = new Set<() => void>();
 
 function setState(next: WarmState): void {
   state = next;
+  for (const listener of listeners) listener();
+}
+
+/** سطر تفصيلي تحت شريط التنزيل، بيتحدّث من الخطوة اللي شغالة. */
+export function setWarmDetail(detail: string): void {
+  if (!state.running) return;
+  state = { ...state, detail };
   for (const listener of listeners) listener();
 }
 
@@ -523,7 +534,7 @@ export async function startWarmUp(
     if (!stepFailed) finishedLabels.push(step.label);
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
     const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
-    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow, finishedLabels: [...finishedLabels] });
+    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow, detail: "", finishedLabels: [...finishedLabels] });
   };
   try {
     // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is

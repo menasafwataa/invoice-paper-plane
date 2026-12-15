@@ -24,6 +24,7 @@ export function DownloadNowButton({ what }: { what?: string }) {
     return (
       <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
         {t("بينزل")} {warm.label ? `— ${t(warm.label)}` : ""} ({pct}%)
+        {warm.detail ? <span className="ms-1 font-normal text-muted-foreground">{warm.detail}</span> : null}
       </span>
     );
   }

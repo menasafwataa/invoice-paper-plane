@@ -587,6 +587,12 @@ async function fetchAllRowsResumable<T>(
   return out;
 }
 
+async function countOfTable(table: string): Promise<number> {
+  const { count, error } = await fromAny(table).select("id", { count: "exact", head: true });
+  if (error) return 0;
+  return count ?? 0;
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
@@ -1248,6 +1254,7 @@ export async function warmLinesMirror(
   userId: string,
   days = LINES_MIRROR_DAYS,
   force = false,
+  onProgress?: (rows: number, total: number) => void,
 ): Promise<boolean> {
   if (!userId || isOfflineNow()) return false;
   const token = linesToken(userId);
@@ -1280,9 +1287,14 @@ export async function warmLinesMirror(
         oldestSaved && Date.parse(oldestSaved.created_at) >= Date.parse(from)
           ? { at: oldestSaved.created_at, id: oldestSaved.id }
           : null;
+      const totalLines = await countOfTable("invoice_items").catch(() => 0);
+      let savedRows = existing?.rows.length ?? 0;
       const savePage = async (page: Invoice[]) => {
         const oldestPage = page[page.length - 1]?.created_at ?? from;
         await saveLinesFromQuery(page, oldestPage, userId, token);
+        // تقدّم مقروء: البنود كتير (٦٧٬٩٥٤ عند مينا) والواحد لازم يشوف إنه بيمشي مش واقف.
+        savedRows += page.reduce((n, inv) => n + (inv.invoice_items?.length ?? 0), 0);
+        onProgress?.(savedRows, totalLines);
       };
       const rows = await fetchInvoicesWithLines(from, savePage, resumeBefore);
       // An empty answer is not a window. Widening the saved copy to a year on nothing would make
