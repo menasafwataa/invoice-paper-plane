@@ -463,6 +463,11 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
  * النداء ده بيشغّل نفس السؤال الصغير (عدّاد) للقايمتين على اللي محفوظ على الجهاز.
  */
 export async function reconcileListMarks(): Promise<void> {
+  // النسخة على الجهاز مربوطة بالشركة في مفتاح التخزين. القراءة قبل ما الشركة تتحمّل بترجع فاضي،
+  // وده اللي كان بيخلّي علامة الفواتير ما تتكتبش بينما السندات (بتتقرا بعدها) بتتكتب.
+  for (let i = 0; i < 30 && !activeCompanyId(); i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
   for (const list of ["invoices", "payments"] as const) {
     // النسخة المحفوظة ممكن تكون لسه بتتحمّل من التخزين في أول لحظة: بنحاول كام مرة بدل ما نسيبها.
     for (let attempt = 0; attempt < 3; attempt += 1) {
