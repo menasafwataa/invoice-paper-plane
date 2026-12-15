@@ -353,15 +353,30 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
  * من «الرصيد غير متاح» في كل صف. العدّاد سؤال واحد رخيص، والنسخة لازم تكون من نفس نسخة البيانات،
  * فأي تغيير في البيانات بيرجّع الشك ويمنع العلامة.
  */
+/** نسخة البيانات اللي التطبيق شايفها، أو فاضي لو السيرفر ما ردّش في الوقت ده. */
+async function waitForDataVersion(waitMs: number): Promise<string> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const v = getCurrentDataVersion();
+    if (v) return v;
+    if (Date.now() >= until) return "";
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 async function confirmStoredCopy(list: "invoices" | "payments", rows: number): Promise<void> {
   try {
     const userId = storedUserId();
     if (!userId) return;
+    // نسخة البيانات بتوصل من السيرفر بعد الكويري بمظة: العدّاد من غيرها مش دليل، فبنستناها
+    // شوية بدل ما نكتب علامة بلا نسخة ونحرق فرصة الأرقام تظهر.
+    const dataVersion = await waitForDataVersion(3000);
+    if (!dataVersion) return;
     const scope = {
       list,
       companyId: activeCompanyId() ?? "",
       branchId: activeBranchId(),
-      dataVersion: getCurrentDataVersion(),
+      dataVersion,
       rows,
     };
     if (markCovers(readCompleteMark(userId, list), scope)) return;
@@ -379,6 +394,32 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     saveCompleteMark(userId, { ...scope, windowed: false, at: Date.now() });
   } catch {
     /* السؤال الصغير فشل: الشاشة تفضل «غير متاح» زي ما هي */
+  }
+}
+
+/**
+ * مطابقة العلامات مع اللي على الجهاز بعد ما الكاش يتحمّل، من غير ما نستنى كويري يقرر ينزّل تاني.
+ *
+ * كويري محفوظ لسه «طازج» ما بينزّلش تاني، فمكانش بيجيله دور يكتب العلامة — وجهاز اتحدّث من نسخة
+ * قديمة كان يفضل «غير متاح» في كل صف رغم إن القوايم اللي عليه كاملة ومطابقة لعدّاد السيرفر.
+ * النداء ده بيشغّل نفس السؤال الصغير (عدّاد) للقايمتين على اللي محفوظ على الجهاز.
+ */
+export async function reconcileListMarks(): Promise<void> {
+  for (const list of ["invoices", "payments"] as const) {
+    // النسخة المحفوظة ممكن تكون لسه بتتحمّل من التخزين في أول لحظة: بنحاول كام مرة بدل ما نسيبها.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const copy = await readOfflineEntry<unknown[]>(list);
+        const rows = Array.isArray(copy) ? copy.length : 0;
+        if (rows > 0) {
+          await confirmStoredCopy(list, rows);
+          break;
+        }
+      } catch {
+        /* قايمة مش محفوظة أو مش مقروءة: تفضل «غير متاح» زي ما هي */
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
   }
 }
 

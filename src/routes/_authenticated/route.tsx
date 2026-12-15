@@ -18,7 +18,7 @@ import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery } from "@/lib/data";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -115,6 +115,9 @@ export const Route = createFileRoute("/_authenticated")({
       } else {
         // The copy on the screen is the right one: only the stamp it is judged by next start changes.
         stampCopyEpoch(user.id, epoch);
+        // العلامات بتطابق اللي على الجهاز بعد ما نسخة البيانات تبقى معروفة: كويري محفوظ طازج
+        // ما بينزّلش تاني، فمكانش بيجيله دور يكتب علامة الاكتمال.
+        void reconcileListMarks();
       }
       // What is on the device now was either just checked against the epoch or not: record which, so
       // a screen showing a saved figure knows whether it can print it or has to show «—».
