@@ -528,7 +528,8 @@ export async function startWarmUp(
       stepFailed = true;
       failedLabels.push(step.label);
       failedSteps.push({ n: i + 1, label: step.label });
-      lastError = e instanceof Error ? e.message : String(e ?? "unknown");
+      const msg = e instanceof Error ? e.message : String(e ?? "unknown");
+      lastError = /cancel|abort/i.test(msg) ? `${msg} (اتلغى من جوه التطبيق)` : msg;
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     traces.push({

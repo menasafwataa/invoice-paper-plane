@@ -1538,7 +1538,9 @@ export async function withOfflineFallback<T>(
   // كانت ٤.٩ ثانية وأونلاين ٠.٩).
   const copyFirstBudget = earlyCopy ? Math.min(waitMs === 0 ? COPY_FIRST_WAIT_MS : waitMs, COPY_FIRST_WAIT_MS) : waitMs;
   const controller = new AbortController();
-  liveAttempts.get(key)?.abort();
+  // أثناء التنزيل ممنوع نلغي المحاولة الشغالة: شاشة بتفتح أو كويري بيتعمل له refetch كان بيبعت
+  // قراءة تانية لنفس القايمة فيلغي التنزيل — وده اللي كان بيرجّع CancelledError في نص الخطوات.
+  if (!downloadMode) liveAttempts.get(key)?.abort();
   liveAttempts.set(key, controller);
   // One line per read the download starts, so a step that fires ten of them is visible.
   noteDownloadRequest();

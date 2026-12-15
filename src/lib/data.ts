@@ -11,6 +11,7 @@ import {
   NO_DEADLINE,
   copyIsFromAnotherEpoch,
   copyWasStaleAtStart,
+  downloadModeOn,
   storedDataEpoch,
   isOfflineNow,
   markServedFromDevice,
@@ -135,14 +136,15 @@ async function fetchAllRows<T>(
   let shortTries = 0;
   for (let from = 0; ; from += pageSize) {
     // The screen gave up on this read, so the pages it has not asked for yet are not asked for.
-    if (signal?.aborted) throw new NeedsConnectionError();
+    // أثناء التنزيل ممنوع نلغي القراءة لأن الشاشة اتغيّرت.
+    if (signal?.aborted && !downloadModeOn()) throw new NeedsConnectionError();
     let page = supabase
       .from(table)
       .select(select)
       .order(order, { ascending })
       .order("id", { ascending: true })
       .range(from, from + pageSize - 1);
-    if (signal) page = page.abortSignal(signal);
+    if (signal && !downloadModeOn()) page = page.abortSignal(signal);
     const { data, error } = await page;
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
@@ -530,13 +532,14 @@ async function fetchRangeWithRetry<T>(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       if (signal?.aborted) throw new NeedsConnectionError();
-      let q = supabase
+      // بلا إشارة إلغاء من الشاشة: قفل التطبيق أو انتقال بين الشاشات ما يلغيش الجزء. كل جزء له
+      // مهلته وإعادة محاولته، والتنزيل كله بيوقف بس لما صاحبه يطلب كده.
+      const q = supabase
         .from(table)
         .select(select)
         .order(order, { ascending })
         .order("id", { ascending: true })
         .range(from, from + size - 1);
-      if (signal) q = q.abortSignal(signal);
       const { data, error } = await q;
       if (error) throw error;
       const rows = (data ?? []) as unknown as T[];
@@ -544,7 +547,9 @@ async function fetchRangeWithRetry<T>(
       return rows;
     } catch (e) {
       lastError = e;
-      if (isNetworkFailure(e)) throw e;
+      // CancelledError/AbortError = الطلب اتلغى من جوه التطبيق، مش من السيرفر: بيتعاد تاني.
+      const cancelled = /cancel|abort/i.test(String((e as { message?: string } | null)?.message ?? e));
+      if (isNetworkFailure(e) && !cancelled) throw e;
       await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
     }
   }
