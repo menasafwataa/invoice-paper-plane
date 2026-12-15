@@ -7,6 +7,15 @@
  */
 export type CompletenessList = "invoices" | "payments";
 
+/**
+ * نطاق البيانات اللي القوايم دي بتتنزّل عليه: الشركة كلها.
+ *
+ * الفواتير والسندات بتتنزّل للشركة كلها (مفيش فلتر فرع في الكويري)، فالعلامة لازم تتكتب بنفس
+ * النطاق ده. كانت بتتكتب بفرع الشاشة وقت التنزيل، والفحص بيطلب تطابق تام مع الفرع الحالي — فأي
+ * تغيير في الفرع المختار كان بيبطّل الدليل ويخلّي كل الأرصدة «غير متاح» على بيانات مظبوطة.
+ */
+export const COMPANY_WIDE_BRANCH: string | null = null;
+
 export interface CompleteMark {
   list: CompletenessList;
   companyId: string;
@@ -110,7 +119,29 @@ export function noteFetchResult(userId: string, mark: CompleteMark | null, compl
  * القايمتين كاملين وبنفس نسخة البيانات، من غير ما الشاشة تعرف الـepoch الحالي بنفسها:
  * العلامتين لازم يتفقوا على نسخة واحدة، وعلى نفس الشركة والفرع، وعلى عدد الصفوف اللي على الجهاز.
  */
-export function bothListsCompleteSameVersion(input: {
+export type GateCode =
+  | "ok"
+  | "missing-mark"
+  | "no-version"
+  | "version-mismatch"
+  | "session-version"
+  | "company"
+  | "branch"
+  | "windowed"
+  | "rows";
+
+/** أي شرط فشل بالظبط، وبأي أرقام — عشان الشاشة تقول السبب بدل كلمة «غير متاح». */
+export interface GateReason {
+  code: GateCode;
+  /** الجملة اللي تتقال على الشاشة، بالأرقام. */
+  detail: string;
+}
+
+const LIST_WORD: Record<CompletenessList, string> = { invoices: "فواتير", payments: "سندات" };
+
+const num = (n: number) => new Intl.NumberFormat("en-US").format(n);
+
+export function figuresGateReason(input: {
   userId: string;
   companyId: string;
   branchId: string | null;
@@ -118,21 +149,118 @@ export function bothListsCompleteSameVersion(input: {
   paymentsRows: number;
   /** نسخة البيانات اللي التطبيق شايفها في الجلسة دي. لو معروفة، العلامة لازم تكون عليها. */
   dataVersion?: string;
-}): boolean {
-  const inv = readCompleteMark(input.userId, "invoices");
-  const pay = readCompleteMark(input.userId, "payments");
-  if (!inv || !pay) return false;
+}): GateReason {
+  const marks = {
+    invoices: readCompleteMark(input.userId, "invoices"),
+    payments: readCompleteMark(input.userId, "payments"),
+  } as const;
+  const missing = (Object.keys(marks) as CompletenessList[]).filter((list) => !marks[list]);
+  if (missing.length) {
+    return {
+      code: "missing-mark",
+      detail: `التنزيل ما سجّلش اكتمال ${missing.map((l) => LIST_WORD[l]).join(" و")} على الجهاز`,
+    };
+  }
+  const inv = marks.invoices!;
+  const pay = marks.payments!;
   // علامة من غير نسخة بيانات (اتكتبت والسيرفر لسه ما اتقراش) مش دليل على حاجة.
-  if (!inv.dataVersion) return false;
-  if (inv.dataVersion !== pay.dataVersion) return false;
-  // نسخة البيانات اللي في الجلسة معروفة؟ يبقى العلامة لازم تكون على نفس النسخة. علامة من نسخة
-  // تانية (استيراد حصل بعدها) مش دليل، حتى لو العدّاد طابق.
-  if (input.dataVersion && inv.dataVersion !== input.dataVersion) return false;
-  const scope = { companyId: input.companyId, branchId: input.branchId, dataVersion: inv.dataVersion };
-  return (
-    markCovers(inv, { ...scope, list: "invoices", rows: input.invoicesRows }) &&
-    markCovers(pay, { ...scope, list: "payments", rows: input.paymentsRows })
-  );
+  if (!inv.dataVersion || !pay.dataVersion) {
+    return { code: "no-version", detail: "علامة الاكتمال اتكتبت من غير نسخة بيانات" };
+  }
+  if (inv.dataVersion !== pay.dataVersion) {
+    return {
+      code: "version-mismatch",
+      detail: `الفواتير والسندات من نسختين مختلفتين (${inv.dataVersion} / ${pay.dataVersion})`,
+    };
+  }
+  if (input.dataVersion && inv.dataVersion !== input.dataVersion) {
+    return {
+      code: "session-version",
+      detail: `العلامة على نسخة ${inv.dataVersion} والتطبيق على نسخة ${input.dataVersion}`,
+    };
+  }
+  for (const [list, m] of [["invoices", inv], ["payments", pay]] as const) {
+    const want = list === "invoices" ? input.invoicesRows : input.paymentsRows;
+    if (m.companyId !== input.companyId) {
+      return { code: "company", detail: `${LIST_WORD[list]}: العلامة لشركة تانية` };
+    }
+    if ((m.branchId ?? null) !== (input.branchId ?? null)) {
+      return {
+        code: "branch",
+        detail: `${LIST_WORD[list]}: العلامة على نطاق ${m.branchId ?? "كل الفروع"} والشاشة على ${input.branchId ?? "كل الفروع"}`,
+      };
+    }
+    if (m.windowed) {
+      return { code: "windowed", detail: `${LIST_WORD[list]}: نزلت بنافذة جزئية` };
+    }
+    if (m.rows !== want) {
+      return {
+        code: "rows",
+        detail: `${LIST_WORD[list]}: على الجهاز ${num(want)} صف، والعلامة على ${num(m.rows)}`,
+      };
+    }
+  }
+  return { code: "ok", detail: "" };
+}
+
+/**
+ * القايمتين كاملين وبنفس نسخة البيانات، من غير ما الشاشة تعرف الـepoch الحالي بنفسها:
+ * العلامتين لازم يتفقوا على نسخة واحدة، وعلى نفس الشركة والفرع، وعلى عدد الصفوف اللي على الجهاز.
+ */
+export function bothListsCompleteSameVersion(input: {
+  userId: string;
+  companyId: string;
+  branchId: string | null;
+  invoicesRows: number;
+  paymentsRows: number;
+  dataVersion?: string;
+}): boolean {
+  return figuresGateReason(input).code === "ok";
+}
+
+/**
+ * حكم مقارنة أرصدة الجهاز بأرصدة السيرفر: تلات حالات، مش اتنين.
+ *
+ * «مش عارف» (الشبكة قطعت، النداء أخد أكتر من مهلة، الرد مش قايمة) مش دليل على إن الجهاز غلط.
+ * لما الحالتين كانوا واحد، كل بطء شبكة كان بيمسح علامة الاكتمال ويقفل الشاشة على بيانات مظبوطة.
+ */
+export type ProofOutcome = "match" | "mismatch" | "unknown";
+
+export function proofOutcome(input: {
+  error: { message?: string } | null | undefined;
+  data: unknown;
+  disagreements: number;
+}): ProofOutcome {
+  if (input.error) return "unknown";
+  if (!Array.isArray(input.data)) return "unknown";
+  return input.disagreements > 0 ? "mismatch" : "match";
+}
+
+const noteKey = (userId: string) => `list-gate-note-v1:${userId}`;
+
+/** آخر سبب مسجّل لرفض الأرصدة، بيتعرض على الشاشة عشان السبب يبان على الموبايل نفسه. */
+export function saveGateNote(userId: string, note: string): void {
+  try {
+    localStorage.setItem(noteKey(userId), note);
+  } catch {
+    /* مفيش تخزين: السبب يفضل في اللوج بدل الشاشة */
+  }
+}
+
+export function readGateNote(userId: string): string {
+  try {
+    return localStorage.getItem(noteKey(userId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function clearGateNote(userId: string): void {
+  try {
+    localStorage.removeItem(noteKey(userId));
+  } catch {
+    /* تجاهل */
+  }
 }
 
 /** نسخة بيانات الشركة الحالية كما عرفها التطبيق في هذه الجلسة (epoch). */

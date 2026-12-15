@@ -43,7 +43,7 @@ import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
-import { bothListsCompleteSameVersion, getCurrentDataVersion, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
+import { COMPANY_WIDE_BRANCH, figuresGateReason, getCurrentDataVersion, readGateNote, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
 import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -172,16 +172,25 @@ function PartiesPage() {
     ...paymentsQuery(),
     select: (rows) => rows.length,
   });
-  const figuresTrusted = bothListsCompleteSameVersion({
+  // نطاق القوايم هو الشركة كلها (مفيش فلتر فرع في التنزيل)، فالعلامة بتتقارن بنفس النطاق.
+  const gateReason = figuresGateReason({
     userId: storedUserId() ?? "",
     companyId: activeCompanyId() ?? "",
-    branchId: activeBranchId(),
+    branchId: COMPANY_WIDE_BRANCH,
     invoicesRows: serverInvoiceRows,
     paymentsRows: serverPaymentRows,
     dataVersion: getCurrentDataVersion(),
   });
+  const figuresTrusted = gateReason.code === "ok";
   /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
   const noBalanceFigure = balancesMissing || !figuresTrusted;
+  // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
+  const gateNote = readGateNote(storedUserId() ?? "");
+  const gateWhy = balancesMissing
+    ? t("أرصدة السيرفر مش على الجهاز")
+    : gateReason.code === "ok"
+      ? gateNote
+      : gateReason.detail;
 
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -671,6 +680,11 @@ function PartiesPage() {
               {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
             </div>
           )}
+      {noBalanceFigure && gateWhy ? (
+        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
+          {t("الرصيد مش متاح: {why}", { why: gateWhy })}
+        </p>
+      ) : null}
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
           {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم

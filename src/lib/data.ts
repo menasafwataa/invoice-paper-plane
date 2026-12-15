@@ -31,13 +31,14 @@ import {
   isNetworkFailure,
   withDeadline,
 } from "./offline-errors";
-import { balanceDisagreements, devicePartyBalances } from "./party-balances";
+import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
 import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
 import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
-import { clearCompleteMark, countProvesCopyComplete, getCurrentDataVersion, markCovers, readCompleteMark, saveCompleteMark, setCurrentDataVersion } from "./list-completeness";
+import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyComplete, getCurrentDataVersion, markCovers, proofOutcome, readCompleteMark, saveCompleteMark, saveGateNote, setCurrentDataVersion } from "./list-completeness";
+import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
 import { t } from "./i18n";
@@ -381,7 +382,8 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
     saveCompleteMark(userId, {
       list,
       companyId: activeCompanyId() ?? "",
-      branchId: activeBranchId(),
+      // القوايم بتتنزّل للشركة كلها، فالعلامة بتتكتب بنفس النطاق — مش بفرع الشاشة.
+      branchId: COMPANY_WIDE_BRANCH,
       dataVersion: getCurrentDataVersion(),
       rows,
       windowed: false,
@@ -407,7 +409,7 @@ function markListComplete(list: "invoices" | "payments", rows: number): void {
  * واتحط غيره، العدّاد ما بيتغيّرش، لكن رصيد الطرف بيتغيّر — والفرق ده هو الدليل إن النسخة قديمة.
  * بيرجع false لو أي حاجة مش مقروءة: ما فيش دليل، ما فيش رقم.
  */
-async function copyMatchesServerBalances(): Promise<boolean> {
+async function copyMatchesServerBalances(): Promise<{ outcome: ProofOutcome; note: string }> {
   try {
     const [invoices, payments, customers, suppliers] = await Promise.all([
       readSavedList<Invoice>("invoices"),
@@ -415,26 +417,51 @@ async function copyMatchesServerBalances(): Promise<boolean> {
       readSavedList<Party>("customers"),
       readSavedList<Party>("suppliers"),
     ]);
-    if (!invoices || !payments || !customers || !suppliers) return false;
-    // نداء من غير سقف زمني على شبكة الموبايل ممكن يعلّق للأبد؛ التحقق بيرجع «مفيش دليل» بدل ما يعلّق.
-    const rpc = supabase.rpc("party_balances" as never);
-    const timed = await Promise.race([
-      rpc,
-      new Promise<{ data: null; error: { message: string } }>((r) =>
-        setTimeout(() => r({ data: null, error: { message: "timeout" } }), 8000),
-      ),
-    ]);
-    const { data, error } = timed as { data: unknown; error: { message: string } | null };
-    if (error || !Array.isArray(data)) return false;
-    const serverRows = (data as Array<{ party_type: string; party_id: string; balance: number }>).map((r) => ({
+    if (!invoices || !payments || !customers || !suppliers) {
+      return { outcome: "unknown", note: "القوايم المحفوظة على الجهاز مش مقروءة" };
+    }
+    // نداء من غير سقف زمني على شبكة الموبايل ممكن يعلّق للأبد؛ التحقق بيرجع «مش عارف» بدل ما يعلّق
+    // وبدل ما يمسح دليل التنزيل. المهلة مش حكم على البيانات.
+    const ask = async (fn: string) => {
+      const call = supabase.rpc(fn as never);
+      const timed = await Promise.race([
+        call,
+        new Promise<{ data: null; error: { message: string } }>((r) =>
+          setTimeout(() => r({ data: null, error: { message: "timeout" } }), 8000),
+        ),
+      ]);
+      return timed as { data: unknown; error: { message: string; code?: string | null } | null };
+    };
+    // نفس مصدر الشاشة: `party_balances_full` بتحسب الرصيد الافتتاحي زي ما الجهاز بيحسبه. الدالة
+    // القديمة `party_balances` من غير الافتتاحي، فمقارنتها بالجهاز كانت بتفشل لأي طرف عنده افتتاحي.
+    let answer = await ask("party_balances_full");
+    let serverIncludesOpening = true;
+    if (answer.error && missingFunction(answer.error)) {
+      answer = await ask("party_balances");
+      serverIncludesOpening = false;
+    }
+    const { data, error } = answer;
+    const rows = (Array.isArray(data) ? data : []) as Array<{ party_type: string; party_id: string; balance: number }>;
+    const serverRows = rows.map((r) => ({
       party_type: r.party_type === "supplier" ? "supplier" : "customer",
       party_id: r.party_id,
       balance: Number(r.balance) || 0,
     }));
-    const device = devicePartyBalances({ customers, suppliers, invoices, payments });
-    return balanceDisagreements(device, serverRows).length === 0;
+    const device = devicePartyBalancesForServer({ customers, suppliers, invoices, payments, serverIncludesOpening });
+    const diffs = Array.isArray(data) ? balanceDisagreements(device, serverRows) : [];
+    const outcome = proofOutcome({ error, data, disagreements: diffs.length });
+    const first = diffs[0];
+    return {
+      outcome,
+      note:
+        outcome === "mismatch" && first
+          ? `أرصدة الجهاز مش زي السيرفر: أول فرق ${first.partyType === "supplier" ? "مورد" : "عميل"} ${first.partyId} — الجهاز ${first.device} والسيرفر ${first.server}`
+          : outcome === "unknown"
+            ? "السيرفر ما ردّش على مقارنة الأرصدة (مهلة أو شبكة)"
+            : "",
+    };
   } catch {
-    return false;
+    return { outcome: "unknown", note: "مقارنة الأرصدة ما اتعملتش (خطأ غير متوقع)" };
   }
 }
 
@@ -462,7 +489,8 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     const scope = {
       list,
       companyId: activeCompanyId() ?? "",
-      branchId: activeBranchId(),
+      // نفس نطاق البيانات اللي القايمتين اتنزّلوا عليه: الشركة كلها.
+      branchId: COMPANY_WIDE_BRANCH,
       dataVersion,
       rows,
     };
@@ -481,10 +509,18 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     // العدّاد لوحده ما يكفيش: تعديل فاتورة أو سند بيسيب العدد زي ما هو والمحتوى مختلف. الحكم
     // الأخير أرصدة السيرفر لكل طرف مقابل أرصدة نفس المستندات اللي على الجهاز — أي فرق معناه إن
     // اللي على الجهاز مش نفس البيانات، والرقم يفضل «غير متاح».
-    if (!(await copyMatchesServerBalances())) {
+    const proof = await copyMatchesServerBalances();
+    if (proof.outcome === "mismatch") {
+      // حكم مؤكد بس هو اللي يمسح الدليل. «مش عارف» (مهلة/شبكة) ما بيمسحش حاجة.
       clearCompleteMark(userId, list);
+      saveGateNote(userId, proof.note);
       return;
     }
+    if (proof.outcome === "unknown") {
+      saveGateNote(userId, proof.note);
+      return;
+    }
+    clearGateNote(userId);
     // الدليل هنا أرصدة كل طرف، مش عدّاد: بيتحفظ مرة واحدة، والفتح بعد كده بيقراه من التخزين
     // فورًا. بيتعاد التحقق لما البيانات تتغيّر أو لما يقدم (reconcileListMarks).
     saveCompleteMark(userId, { ...scope, windowed: false, proof: "balances", at: Date.now() });

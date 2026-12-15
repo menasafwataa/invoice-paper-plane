@@ -13,7 +13,7 @@ const SRC = readFileSync("src/routes/_authenticated/parties.tsx", "utf8");
 
 describe("عدد الصفوف اللي بتقيس اكتمال التنزيل", () => {
   it("بييجي من السيرفر مش من القايمة اللي فيها الطابور", () => {
-    const start = SRC.indexOf("bothListsCompleteSameVersion({");
+    const start = SRC.indexOf("figuresGateReason({");
     expect(start).toBeGreaterThan(-1);
     const block = SRC.slice(start, SRC.indexOf("});", start));
     expect(block).not.toContain("allInvoices.length");
