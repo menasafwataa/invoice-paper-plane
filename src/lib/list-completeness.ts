@@ -164,3 +164,39 @@ export function countProvesCopyComplete(input: {
   if (input.rows <= 0) return false;
   return input.rows === input.serverCount;
 }
+
+/**
+ * ملخص الأرصدة المؤكد من السيرفر (نداء واحد، مش تنزيل تاريخ) بيتعرض إمتى؟
+ *
+ * - مالك أو مدير بس: المندوب شغله مستنداته، والدالة نفسها بتخفي عنه الافتتاحي.
+ * - النطاق لازم يكون «كل الفروع»: مفيش مصدر أرصدة بنطاق فرع، فملخص الشركة ما ينفعش يتسمّى فرع.
+ * - ولو الأرقام المحلية موثوقة، مش محتاجينه: الشاشة بتعرض الرقم الحقيقي أصلًا.
+ */
+export function serverSummaryAllowed(input: {
+  role: string | null | undefined;
+  branchId: string | null;
+  localTrusted: boolean;
+}): boolean {
+  if (input.localTrusted) return false;
+  if (input.role !== "owner" && input.role !== "manager") return false;
+  if (input.branchId !== null) return false;
+  return true;
+}
+
+/** إجماليات ملخص السيرفر: لكل ناحية، والصافي = موردين − عملاء (موجب = لنا). */
+export function serverSummaryTotals(rows: Array<{ party_type: string; balance: number }>): {
+  customers: number;
+  suppliers: number;
+  net: number;
+  parties: number;
+} {
+  let customers = 0;
+  let suppliers = 0;
+  for (const r of rows) {
+    const v = Number(r.balance) || 0;
+    if (r.party_type === "supplier") suppliers += v;
+    else customers += v;
+  }
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  return { customers: round2(customers), suppliers: round2(suppliers), net: round2(suppliers - customers), parties: rows.length };
+}

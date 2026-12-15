@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { bothListsComplete, bothListsCompleteSameVersion, markCovers, noteFetchResult, readCompleteMark, saveCompleteMark, type CompleteMark, countProvesCopyComplete } from "./list-completeness";
+import { bothListsComplete, bothListsCompleteSameVersion, markCovers, noteFetchResult, readCompleteMark, saveCompleteMark, type CompleteMark, countProvesCopyComplete, serverSummaryAllowed, serverSummaryTotals } from "./list-completeness";
 
 const base = { companyId: "co", branchId: "br", dataVersion: "e1" };
 const mark = (over: Partial<CompleteMark> = {}): CompleteMark => ({ list: "invoices", ...base, rows: 10, windowed: false, at: 1, ...over });
@@ -95,5 +95,26 @@ describe("علامة من نسخة بيانات قديمة ما بتمنحش ث�
       userId: "u1", companyId: "c1", branchId: null, invoicesRows: 2, paymentsRows: 1,
       dataVersion: "2026-12-15T01:36:20.000Z",
     })).toBe(false);
+  });
+});
+
+describe("ملخص السيرفر لمين", () => {
+  const base = { role: "owner", branchId: null as string | null, localTrusted: false };
+  it("مالك على كل الفروع: يتعرض", () => expect(serverSummaryAllowed(base)).toBe(true));
+  it("مدير على كل الفروع: يتعرض", () => expect(serverSummaryAllowed({ ...base, role: "manager" })).toBe(true));
+  it("مندوب: ما يتعرضش", () => expect(serverSummaryAllowed({ ...base, role: "rep" })).toBe(false));
+  it("فرع محدد: ما يتعرضش (مفيش مصدر بنطاق فرع)", () => expect(serverSummaryAllowed({ ...base, branchId: "br-1" })).toBe(false));
+  it("نطاق مجهول: ما يتعرضش", () => expect(serverSummaryAllowed({ ...base, role: null })).toBe(false));
+  it("الأرقام المحلية موثوقة: ما يتعرضش", () => expect(serverSummaryAllowed({ ...base, localTrusted: true })).toBe(false));
+});
+
+describe("إجماليات ملخص السيرفر", () => {
+  it("الصافي = موردين − عملاء", () => {
+    const t = serverSummaryTotals([
+      { party_type: "customer", balance: 100 },
+      { party_type: "customer", balance: 50.5 },
+      { party_type: "supplier", balance: 30 },
+    ]);
+    expect(t).toEqual({ customers: 150.5, suppliers: 30, net: -120.5, parties: 3 });
   });
 });

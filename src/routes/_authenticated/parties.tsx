@@ -43,7 +43,7 @@ import type { Party, PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
-import { bothListsCompleteSameVersion, getCurrentDataVersion } from "@/lib/list-completeness";
+import { bothListsCompleteSameVersion, getCurrentDataVersion, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
 import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -64,7 +64,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, type PendingParty } from "@/lib/pending";
+import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
@@ -187,6 +187,19 @@ function PartiesPage() {
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  // ملخص أرصدة مؤكد من السيرفر بنداء واحد — بيتعرض بس للمالك/المدير على «كل الفروع» ولما الأرقام
+  // المحلية مش موثوقة. مش كشف حركة ولا إجمالي أوفلاين: اسمه بيقول هو إيه.
+  const { data: serverBalances } = useQuery(partyBalancesQuery());
+  const queue = usePendingQueue();
+  const role = team?.me?.role ?? null;
+  const showServerSummary =
+    serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
+    (serverBalances?.rows.length ?? 0) > 0;
+  const serverTotals = useMemo(
+    () => serverSummaryTotals(serverBalances?.rows ?? []),
+    [serverBalances],
+  );
+
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
   const [search, setSearch] = useState("");
@@ -655,6 +668,42 @@ function PartiesPage() {
             </span>
             <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.net)} settings={settings} />}</span>
           </div>
+          {showServerSummary && (
+            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
+              <div className="font-semibold">
+                {t("ملخص أرصدة من السيرفر")}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between">
+                <span>{t("إجمالي حساب العملاء")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{t("إجمالي حساب الموردين")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
+                </span>
+              </div>
+              <div className="mt-1 text-muted-foreground">
+                {t("الأرقام دي محسوبة على السيرفر من كل المستندات، ومستندات الموبايل لسه ناقصة — عشان كده الأرقام اللي فوق «غير متاح».")}
+              </div>
+            </div>
+          )}
+          {queue.length > 0 && (
+            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(queue.length) })}
+            </div>
+          )}
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
               <DialogContent className="max-w-sm">
