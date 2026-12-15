@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, partyAgingQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
-import { rowsWithQueue, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
@@ -69,12 +69,18 @@ function Reports() {
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
-  const pending = usePendingInvoices();
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
   // The queue is part of the report, the same way it is part of the profits screen.
   // An owner or manager in one branch sees that branch's report: invoices, vouchers and expenses are
   // narrowed the same way, so the figures on the screen cannot be about two different scopes.
   const branchView = useBranchView();
-  const allInvoices = useMemo(() => filterByBranch(rowsWithQueue(savedInvoices, pending), branchView), [savedInvoices, pending, branchView]);
+  // التعديل اللي على الجهاز بيدخل التقرير زي الفاتورة الجديدة: الرقم اللي على الشاشة هو اللي
+  // هيتطبع واللي هيتحاسب عليه.
+  const allInvoices = useMemo(
+    () => filterByBranch(applyQueuedInvoiceWrites(savedInvoices, queue, writes), branchView),
+    [savedInvoices, queue, writes, branchView],
+  );
   const scopeLine = branchScopeText(branchView);
   const isPurchaseReport = reportKind === "purchases";
   // Each report sees only its own side of the ledger, so no figure on it is mixed with the other.
@@ -114,12 +120,12 @@ function Reports() {
       owedTotal({
         parties: customers,
         rows: aging.rows,
-        invoices: [...pending, ...(owedInvoices.data ?? [])],
+        invoices: applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes),
         payments: [...pendingPayments, ...(owedPayments.data ?? [])],
         partyType: "customer",
         serverAvailable: !agingUnavailable,
       }),
-    [agingUnavailable, customers, pending, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
+    [agingUnavailable, customers, queue, writes, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
   );
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");

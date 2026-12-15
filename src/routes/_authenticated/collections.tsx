@@ -20,7 +20,7 @@ import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-s
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { usePartyBalanceMap, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, usePartyBalanceMap, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
@@ -111,11 +111,12 @@ function CollectionsLoaded() {
       invoicesData: invoicesRead.data,
       paymentsData: paymentsRead.data,
     });
-  const pendingInvoices = usePendingInvoices();
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
   const pendingPayments = usePendingPayments();
   const invoices = useMemo(
-    () => (localAging ? [...pendingInvoices, ...(invoicesRead.data ?? [])] : []),
-    [localAging, pendingInvoices, invoicesRead.data],
+    () => (localAging ? applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes) : []),
+    [localAging, queue, writes, invoicesRead.data],
   );
   const payments = useMemo(
     () => (localAging ? [...pendingPayments, ...(paymentsRead.data ?? [])] : []),
