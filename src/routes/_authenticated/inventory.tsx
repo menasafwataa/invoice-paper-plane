@@ -5,13 +5,14 @@ import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { usePendingStockCounts } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
+import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
 import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
@@ -80,6 +81,28 @@ function Inventory() {
   // a difference against it, so a sale that lands before the count reaches the server is kept.
   const [bases, setBases] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  // مسودة الجرد بتترجع لما الشاشة تفتح تاني: اللي كتبه ما يضيعش لو خرج يجيب حاجة ورجع.
+  const [draftUser, setDraftUser] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (!alive || !id) return;
+      setDraftUser(id);
+      const d = readStocktakeDraft(id);
+      if (d && Object.keys(d.counts).length > 0) {
+        setCounts(d.counts);
+        setBases(d.bases);
+        setStocktake(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!draftUser || !stocktake) return;
+    saveStocktakeDraft(draftUser, counts, bases);
+  }, [draftUser, stocktake, counts, bases]);
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) { setStocktake(false); return; }
@@ -107,6 +130,7 @@ function Inventory() {
     setCounts({});
     setBases({});
     setStocktake(false);
+    if (draftUser) clearStocktakeDraft(draftUser);
     if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
     else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
