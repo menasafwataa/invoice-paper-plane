@@ -52,8 +52,19 @@ vi.mock("./backup", async (importOriginal) => {
 
 vi.mock("@/lib/license", () => ({ isPaid: () => true }));
 
+const drive = { connected: false, uploads: [] as string[], lastAt: null as number | null };
+vi.mock("./drive", () => ({
+  driveStatus: vi.fn(async () => ({ connected: drive.connected, email: drive.connected ? "mena@example.com" : "" })),
+  uploadToDrive: vi.fn(async (file: File) => {
+    drive.uploads.push(file.name);
+    return { id: "f1", name: file.name, size: file.size };
+  }),
+}));
+
 import {
   AUTO_BACKUP_INTERVAL_MS,
+  lastDriveUploadAt,
+  shouldUploadToDrive,
   autoBackupEnabled,
   lastAutoBackupAt,
   runAutoBackup,
@@ -83,6 +94,8 @@ beforeEach(() => {
   localStorage.clear();
   serverCalls.length = 0;
   saved.length = 0;
+  drive.connected = false;
+  drive.uploads.length = 0;
   fillMirror();
 });
 
@@ -138,5 +151,35 @@ describe("التشغيل والملف", () => {
     expect(info.tables.find((t) => t.table === "payments")?.rows).toBe(1);
     expect(info.complete).toBe(true);
     expect(r.bytes).toBeGreaterThan(0);
+  });
+});
+
+describe("النسخة اللي تطلع بره الموبايل (درايف)", () => {
+  const base = { connected: true, lastAt: null as number | null, now: 2_000_000_000, running: false };
+
+  it("مش متصل: ما بترفعش. متصل وأول مرة: بترفع. وقبل ٢٤ ساعة: لأ", () => {
+    expect(shouldUploadToDrive({ ...base, connected: false })).toBe(false);
+    expect(shouldUploadToDrive(base)).toBe(true);
+    expect(shouldUploadToDrive({ ...base, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS + 60_000 })).toBe(false);
+    expect(shouldUploadToDrive({ ...base, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS - 60_000 })).toBe(true);
+  });
+
+  it("لما درايف متصل: النسخة اليومية بتترفع مرة واحدة ووقتها بيتسجّل", async () => {
+    drive.connected = true;
+    const r = await runAutoBackup("u1");
+    expect(r.ran).toBe(true);
+    expect(r.drive?.uploaded).toBe(true);
+    expect(drive.uploads).toHaveLength(1);
+    expect(lastDriveUploadAt("u1")).toBeGreaterThan(0);
+    // ومحاولة تانية في نفس اليوم ما بترفعش تاني.
+    await runAutoBackup("u1");
+    expect(drive.uploads).toHaveLength(1);
+  });
+
+  it("ودرايف مش متصل: النسخة على الجهاز بتتعمل، والرفع ما بيحصلش", async () => {
+    const r = await runAutoBackup("u1");
+    expect(r.ran).toBe(true);
+    expect(r.drive?.uploaded).toBe(false);
+    expect(drive.uploads).toHaveLength(0);
   });
 });

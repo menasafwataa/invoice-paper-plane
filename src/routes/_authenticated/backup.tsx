@@ -46,7 +46,10 @@ import { formatDateTime } from "@/lib/format";
  * red error the customer cannot do anything about. So the card and the button stay hidden, and the
  * manual copy - which never needed Drive - carries the screen on its own.
  */
-const DRIVE_READY = false;
+// درايف مفعّل: النسخة اللي على نفس الموبايل مش حماية من ضياع الموبايل. الإضافة الأصلية
+// (`driveStatus`/`driveConnect`/`driveUpload` في NativePrintPlugin) موجودة، وبتستخدم حساب جوجل
+// بتاع صاحب الجهاز نفسه.
+const DRIVE_READY = true;
 
 export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
@@ -228,37 +231,17 @@ function BackupPage() {
     try {
       // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
       // الوقت المسجّل، فمافيش نسختين في يوم واحد ولا نسخة ناقصة بتدخل ليستة الاسترجاع.
+      // نسخة الجهاز ونسخة درايف بقوا في مسار واحد (`runAutoBackup`): نفس القرار، ونفس منع التكرار.
       const local = await runAutoBackup(user.id);
-      const st = await driveStatus();
-      const lastAt = localStorage.getItem(driveKey);
-      const needDrive =
-        DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
-      if (!local.ran && !needDrive) return;
-      if (needDrive) {
-        // درايف بياخد ملف كامل بس: لو نسخة الجهاز ناقصة، بنجيب نسخة السيرفر للرفع.
-        const device = await deviceBackupFile();
-        let file: File | null = device.complete ? device.file : null;
-        if (!file) {
-          try {
-            file = (await backupFile()).file;
-          } catch {
-            file = null;
-          }
-        }
-        if (file) {
-          await uploadToDrive(file);
-          const now = new Date().toISOString();
-          localStorage.setItem(driveKey, now);
-          setLastDrive(now);
-        }
-      }
+      if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
+      if (!local.ran && !local.drive?.uploaded) return;
       await refresh(true);
     } catch {
       // Quiet: a failed automatic copy must not nag; the buttons are still there.
     } finally {
       setBusy(null);
     }
-  }, [driveKey, refresh, user.id]);
+  }, [refresh, user.id]);
 
   const measureLines = useCallback(async () => {
     // Never leave the block unknown: a read that throws must not hide the button that fixes it.
