@@ -13,8 +13,14 @@ const SRC = readFileSync("src/routes/_authenticated/parties.tsx", "utf8");
 
 describe("إجماليات الشاشة مع قوائم ناقصة", () => {
   it("كل سطور الإجماليات بتتحرس بـ noBalanceFigure", () => {
-    const start = SRC.indexOf('إجمالي حساب العملاء');
+    // فيه بلوكين في الشاشة فيهم «إجمالي حساب العملاء»: بلوك أرقام السيرفر (فوق) وبلوك أرقام
+    // الجهاز (تحت). اللي بيتحرس بـ noBalanceFigure هو بلوك الجهاز، فبنقصد آخر ظهور.
+    const start = SRC.lastIndexOf('إجمالي حساب العملاء');
     const end = SRC.indexOf("showDisagreements", start);
+    // وبلوك السيرفر بيقول عن نفسه إنه من السيرفر ومش إجمالي مستندات الموبايل، عشان ما يتلبّسش
+    // على حد برقم تاني لنفس الحساب.
+    expect(SRC).toContain("ملخص أرصدة من السيرفر");
+    expect(SRC).toContain("الأرقام دي محسوبة على السيرفر من كل المستندات");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const block = SRC.slice(start, end);
