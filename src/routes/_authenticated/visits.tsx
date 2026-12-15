@@ -19,6 +19,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { visitsCount } from "@/lib/visits-count";
 
 export const Route = createFileRoute("/_authenticated/visits")({
   head: () => ({
@@ -156,7 +157,7 @@ function Visits() {
           className={`rounded-xl border p-3 text-center shadow-card ${view === "visited" ? "border-success bg-success/10" : "border-border bg-card"}`}
         >
           <p className="text-[11px] text-muted-foreground">{t("تمت زيارتهم")}</p>
-          <p className="mt-1 text-xl font-bold text-success">{visitedTotal}</p>
+          <p className="mt-1 text-xl font-bold text-success">{visitsCount(visitedTotal, windowInvoicesMissing)}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
         <button
@@ -166,7 +167,7 @@ function Visits() {
           className={`rounded-xl border p-3 text-center shadow-card ${view === "remaining" ? "border-warning bg-warning/10" : "border-border bg-card"}`}
         >
           <p className="text-[11px] text-muted-foreground">{t("الباقي")}</p>
-          <p className="mt-1 text-xl font-bold text-warning">{remaining.length}</p>
+          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing)}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
