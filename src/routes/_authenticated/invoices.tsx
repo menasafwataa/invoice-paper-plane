@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { discardPending, usePendingInvoices, type PendingInvoice } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, discardPending, usePendingInvoices, usePendingWrites, type PendingInvoice } from "@/lib/pending";
 import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
@@ -110,6 +110,8 @@ function InvoicesPage() {
   // The newest 300 are fetched on every visit; the full history streams in behind them. Take both,
   // newest first and once each, so an invoice saved a moment ago cannot be hidden by a list that is
   // still sitting in the cache from an earlier visit.
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
   const invoices = useMemo(() => {
     const seen = new Set<string>();
     const merged: Invoice[] = [];
@@ -129,8 +131,10 @@ function InvoicesPage() {
       merged.push(row);
     }
     merged.sort(compareNewest);
-    return pendingInvoices.length ? [...pendingInvoices, ...merged] : merged;
-  }, [allInvoices, firstPage, pendingInvoices]);
+    // التعديل اللي على الجهاز هو الرقم الصح: القايمة كانت بتعرض قيمة السيرفر (1,000) والفاتورة
+    // نفسها بتعرض التعديل (900) — رقمين لنفس الفاتورة (مني، 15 ديسمبر 2026).
+    return applyQueuedInvoiceWrites(merged, queue, writes);
+  }, [allInvoices, firstPage, queue, writes]);
   // Owners and managers: the branch on screen by default, or another one, or all of them.
   const branchView = useBranchView();
   const [branchChoice, setBranchChoice] = useState<BranchChoice>("active");
@@ -191,7 +195,6 @@ function InvoicesPage() {
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
   // is on the device (localStorage), so reading it costs nothing and never holds the list.
-  const queue = usePendingQueue();
   const pendingEdits = useMemo(() => queuedEditIds(queue), [queue]);
 
   // The order he picked. Newest first is how the list arrives, so it needs no sort.
