@@ -182,11 +182,12 @@ NOADS
 ! grep -q "play-services-ads" android/app/build.gradle || { echo "::error::the ads sdk is still in build.gradle in an ad-free build"; exit 1; }
 ! grep -q "com.google.android.gms.ads.APPLICATION_ID" android/app/src/main/AndroidManifest.xml || { echo "::error::the ads app id is still in the manifest in an ad-free build"; exit 1; }
 ! grep -q "registerPlugin(AdMobPlugin.class)" android/app/src/main/java/com/almandoub/app/MainActivity.java || { echo "::error::AdMobPlugin is still registered in an ad-free build"; exit 1; }
-test ! -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java || { echo "::error::AdMobPlugin.java is still in the app sources in an ad-free build"; exit 1; }
-test ! -f android/app/src/main/java/com/almandoub/app/AdMobIds.java || { echo "::error::AdMobIds.java is still in the app sources in an ad-free build"; exit 1; }
 # نسخة الـplugin كانت بتتنسخ لمصادر Java قبل المسار ده، فبتفضل موجودة وبتفشل البناء (Build لـ3b30365).
 rm -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java \
       android/app/src/main/java/com/almandoub/app/AdMobIds.java
+
+test ! -f android/app/src/main/java/com/almandoub/app/AdMobPlugin.java || { echo "::error::AdMobPlugin.java is still in the app sources in an ad-free build"; exit 1; }
+test ! -f android/app/src/main/java/com/almandoub/app/AdMobIds.java || { echo "::error::AdMobIds.java is still in the app sources in an ad-free build"; exit 1; }
 else
 echo "== ads =="
 # Every ad id lives in android-apk/native/AdMobIds.java, and nowhere else. The manifest also has to
@@ -277,9 +278,9 @@ echo "== version code =="
 VERSION_FILE="android-apk/VERSION_CODE"
 VERSION_NAME_FILE="android-apk/VERSION_NAME"
 test -f "$VERSION_FILE" || { echo "::error::$VERSION_FILE is missing: the build has no versionCode to use"; exit 1; }
-VERSION_CODE=57
+VERSION_CODE=58
 test -n "$VERSION_CODE" || { echo "::error::$VERSION_FILE holds no number"; exit 1; }
-VERSION_NAME=1.6.47
+VERSION_NAME=1.6.48
 test -n "$VERSION_NAME" || VERSION_NAME="1.6.${VERSION_CODE}"
 
 # Every code built before: tags in this repository, release tags on the download page, and the log
@@ -346,6 +347,16 @@ REPO_SLUG="${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}"
 RELEASE_KEYSTORE_TAG="keystore-release-v1"
 RELEASE_KEYSTORE_ASSET="almandoub-keystore.zip"
 EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
+
+# نسخة أمازون بتتوقّع شهادة الرفع التاريخية (CN=Almandoub): آخر ملف أمازون اتقبل كان موقّعاً بيها،
+# وكل التحديثات لازم تكون بنفس المفتاح. المفتاح موجود في إصدار keystore-release-v1 وصالح حتى 2054.
+# النسخة العادية (المسار المباشر) تفضل على المفتاح المثبّت زي ما هو — ما بيتغيّرش.
+AMAZON_CERT_SHA256="${AMAZON_CERT_SHA256:-CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE:19:DE:76:27:80:AB:BD:55:F6:12:8C:43:72:23:97:92}"
+if [ "$ADS_MODE" = "off" ]; then
+  EXPECTED_CERT_SHA256="$AMAZON_CERT_SHA256"
+  USE_RELEASE_KEYSTORE="${USE_RELEASE_KEYSTORE:-1}"
+  echo "== Amazon build: expected certificate $EXPECTED_CERT_SHA256 (the release key every accepted upload carries) =="
+fi
 
 if [ "${USE_RELEASE_KEYSTORE:-0}" != "1" ]; then
   echo "##########################################################################"
@@ -461,7 +472,7 @@ set -e
 if [ "$ADS_MODE" = "off" ]; then
   # نسخة المتجر بتتبني release (debuggable=false) بنفس المفتاح: نوع البناء بيتغيّر، التوقيع لأ.
   python3 - <<'REL'
-gradle = "android/app/build.gradle"
+gradle = "app/build.gradle"  # السكربت جوه android/ هنا
 s = open(gradle, encoding="utf-8").read()
 if "signingConfigs.release" not in s:
     s = s.replace(
@@ -512,9 +523,30 @@ if [ "$APK_SHA" != "$EXPECTED_CERT_SHA256" ]; then
 fi
 echo "APK certificate matches the pin: $APK_SHA"
 
+# The build ran inside android/ (gradle needs that). Every path from here on is written against the
+# repository root: a relative path here resolved to android/android-apk/... and ended the run with an
+# error after a perfectly good APK had already been built.
+cd "$REPO_ROOT" || { echo "::error::could not go back to $REPO_ROOT after the gradle step"; exit 1; }
+
+# Ad-free (Amazon) build: an artifact only. It carries the same versionCode as the normal build of the
+# same commit, so it must not move the counter — the counter is what the download page and the update
+# check read.
+if [ "$ADS_MODE" = "off" ]; then
+  echo "::notice::ad-free (Amazon) build: built versionCode $VERSION_CODE ($VERSION_NAME), kept as a workflow artifact only — not published to any release, and the version counter is left untouched so both builds of this commit carry the same versionCode"
+  exit 0
+fi
+
+# A run that proves the whole path end to end without side effects: no version-history line, no
+# counter bump, no publish. It is how a build that finished is told apart from a script that failed
+# after the APK was written.
+if [ "${BUILD_DRY_RUN:-0}" = "1" ]; then
+  echo "::notice::dry run: built versionCode $VERSION_CODE ($VERSION_NAME) and reached the end of the script — android-apk/version-history.txt and android-apk/VERSION_CODE were not written, and nothing was published"
+  exit 0
+fi
+
 # Record the code that was built and move the counter on, so the next build cannot reuse it.
-printf '%s %s %s\n' "$VERSION_CODE" "${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> android-apk/version-history.txt
-printf '%s\n' "$((VERSION_CODE + 1))" > "$VERSION_FILE"
+printf '%s %s %s\n' "$VERSION_CODE" "${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$REPO_ROOT/android-apk/version-history.txt"
+printf '%s\n' "$((VERSION_CODE + 1))" > "$REPO_ROOT/$VERSION_FILE"
 echo "::notice::built versionCode $VERSION_CODE ($VERSION_NAME); the next build will use $((VERSION_CODE + 1))"
 if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${COMMIT_VERSION_BUMP:-0}" = "1" ]; then
   git add android-apk/VERSION_CODE android-apk/version-history.txt
@@ -525,13 +557,7 @@ fi
 
 # Publishing. The workflow calls this script and nothing else, so the APK goes up from here: a
 # build that stays in an artifact nobody can download leaves the phone on the old copy.
-if [ "$ADS_MODE" = "off" ]; then
-  echo "::notice::ad-free (Amazon) build: kept as a workflow artifact only — not published to any release, and the version counter is left untouched so both builds of this commit carry the same versionCode"
-  exit 0
-fi
-
 echo "== publishing =="
-cd "$REPO_ROOT"
 # A copy in this repository first. Actions logs and artifacts cannot be read from outside, so this
 # copy is how a build gets checked. GitHub hands the workflow a token for this repository, and it
 # arrives in the checkout's git config; LOCAL_RELEASE_TOKEN overrides it when it is set.

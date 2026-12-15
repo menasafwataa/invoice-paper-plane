@@ -31,6 +31,33 @@ describe("مفتاح الإعلانات في البناء", () => {
     expect(sh).toContain('PINNED_KEYSTORE');
   });
 
+  it("السكربت بيرجع لجذر الريبو قبل كتابة سجل الإصدار", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    const afterGradle = sh.indexOf("./gradlew assemble");
+    const back = sh.indexOf('cd "$REPO_ROOT" || { echo "::error::could not go back', afterGradle);
+    const history = sh.indexOf("version-history.txt", afterGradle);
+    expect(back).toBeGreaterThan(afterGradle);
+    expect(history).toBeGreaterThan(back);
+  });
+
+  it("وضع التجربة الجاف ما بيكتبش سجل ولا عدّاد وما بينشرش", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    const dry = sh.indexOf("BUILD_DRY_RUN");
+    expect(dry).toBeGreaterThan(0);
+    expect(sh.indexOf("version-history.txt", dry)).toBeGreaterThan(dry);
+    // نسخة أمازون ما بتزوّدش العدّاد
+    const amazonExit = sh.indexOf("ad-free (Amazon) build: built versionCode");
+    expect(amazonExit).toBeGreaterThan(0);
+    expect(amazonExit).toBeLessThan(sh.indexOf("version-history.txt", dry));
+  });
+
+  it("نسخة أمازون بتستهدف شهادة الرفع التاريخية CB:29:EE:45", () => {
+    const sh = readFileSync("android-apk/build.sh", "utf8");
+    expect(sh).toContain("AMAZON_CERT_SHA256");
+    expect(sh).toContain("CB:29:EE:45:E4:A4:2C:52:D8:D4:59:3E:BE:A4:43:EE");
+    expect(sh).toContain('USE_RELEASE_KEYSTORE="${USE_RELEASE_KEYSTORE:-1}"');
+  });
+
   it("ملفات الـplugin بتتشال من مصادر التطبيق في وضع أمازون", () => {
     const sh = readFileSync("android-apk/build.sh", "utf8");
     expect(sh).toContain("android/app/src/main/java/com/almandoub/app/AdMobPlugin.java");
