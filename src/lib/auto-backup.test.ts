@@ -35,6 +35,7 @@ vi.mock("@/lib/offline-cache", () => ({
   // الجداول اللي مش في المثال موجودة على الجهاز وفاضية: الفرق بين «الجدول مش موجود» و«الجدول فاضي».
   readOfflineEntry: vi.fn(async (key: string) => (key in mirror ? mirror[key] : [])),
   readLinesMirror: vi.fn(async () => undefined),
+  lastUserId: vi.fn(async () => "u1"),
 }));
 
 const saved: File[] = [];
