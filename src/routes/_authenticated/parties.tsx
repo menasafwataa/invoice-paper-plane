@@ -522,16 +522,22 @@ function PartiesPage() {
                   </p>
                 )}
                 <p
-                  className={`mt-0.5 text-sm font-semibold ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
+                  className={`mt-0.5 text-sm font-semibold ${noBalanceFigure ? "text-muted-foreground" : partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
                 >
-                  {isSupplier
-                    ? bal < -0.004
-                      ? t("رصيد لنا عند المورد")
-                      : t("المستحق للمورد")
-                    : bal < -0.004
-                      ? t("رصيد للعميل (له)")
-                      : t("المستحق على العميل")}
-                  : {noBalanceFigure ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
+                  {noBalanceFigure ? (
+                    t("الرصيد غير متاح")
+                  ) : (
+                    <>
+                      {isSupplier
+                        ? bal < -0.004
+                          ? t("رصيد لنا عند المورد")
+                          : t("المستحق للمورد")
+                        : bal < -0.004
+                          ? t("رصيد للعميل (له)")
+                          : t("المستحق على العميل")}
+                      : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                    </>
+                  )}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
                     : ""}
