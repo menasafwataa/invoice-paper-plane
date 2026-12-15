@@ -261,9 +261,11 @@ export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
     // A name list does not change between two invoices: a rep opens ten invoices in a minute and the
-    // list was re-downloaded for every one of them. Five minutes keeps the names instant and still
-    // picks up a customer added on another phone soon after.
-    staleTime: 5 * 60_000,
+    // list was re-downloaded for every one of them. لكن خمس دقايق خلّت العميل الجديد اللي اتعمل جوه
+    // `save_invoice` غايب عن «العملاء» لحد ما المدة تخلص — وحتى reload ما بيساعدش، لأن وقت الحفظ
+    // بيسافر مع النسخة. القاعدة: أونلاين السيرفر الأول (٣٠ ثانية زي باقي البرنامج)، والنسخة
+    // المحفوظة للقراءة الأوفلاين بس (مني، 15 ديسمبر 2026).
+    staleTime: 30_000,
     queryFn: () =>
       withOfflineFallback(
         kind,

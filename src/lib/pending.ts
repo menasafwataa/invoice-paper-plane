@@ -237,11 +237,58 @@ export function applyQueuedPartyWrites(server: Party[], writes: QueuedWrite[], k
   return [...created, ...rows];
 }
 
+/**
+ * العملاء اللي لسه في الطابور: فاتورة مستنية باسم عميل مش في القايمة، فالاسم ده عميل على الجهاز.
+ *
+ * العميل الجديد بيتعمل في القاعدة **وقت ما الفاتورة توصل** (جوه `save_invoice`)، فأوفلاين هو مش
+ * موجود كصف لحد المزامنة — وكان بيغيب عن «العملاء» تمامًا، فاللي بيكتب عميل بيفتكر إن البرنامج
+ * ضيّعه (مني، 15 ديسمبر 2026). الصف هنا مبني من الفاتورة نفسها ومعلّم `pending` عشان الشاشة تقول
+ * «لسه ما اترفعش».
+ */
+export function pendingInvoiceParties(
+  queue: QueuedInvoice[],
+  parties: Party[],
+  kind: PartyKind,
+): PendingParty[] {
+  const supplierSide = kind === "suppliers";
+  const known = new Set(parties.map((p) => String(p.name ?? "").trim().toLowerCase()));
+  const out: PendingParty[] = [];
+  const seen = new Set<string>();
+  for (const q of queue) {
+    if (q.kind === "update" || q.invoiceSent) continue;
+    const type = q.invoice.invoice_type;
+    const isSupplier = type === "purchase" || type === "purchase_return";
+    if (isSupplier !== supplierSide) continue;
+    const name = String(q.invoice.party_name ?? "").trim();
+    if (!name || q.invoice.party_id) continue;
+    const key = name.toLowerCase();
+    if (known.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: `pending-party:${q.localId}`,
+      name,
+      phone: null,
+      address: null,
+      code: null,
+      opening_balance: 0,
+      credit_limit: 0,
+      price_list_id: null,
+      created_at: new Date(q.createdAt).toISOString(),
+      pending: true,
+    } as PendingParty);
+  }
+  return out;
+}
+
 /** Every account, including the ones still on the device. What the accounts screen reads. */
 export function usePartiesWithPending(kind: PartyKind): Party[] {
   const { data } = useSuspenseQuery(partiesQuery(kind));
   const writes = usePendingWrites();
-  return useMemo(() => applyQueuedPartyWrites(data, writes, kind), [data, writes, kind]);
+  const queue = usePendingQueue();
+  return useMemo(
+    () => [...pendingInvoiceParties(queue, data, kind), ...applyQueuedPartyWrites(data, writes, kind)],
+    [data, writes, queue, kind],
+  );
 }
 
 /** Expenses with the queued edits applied and the queued deletes taken out. */
