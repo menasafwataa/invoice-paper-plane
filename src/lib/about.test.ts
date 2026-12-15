@@ -3,9 +3,15 @@ import { describe, expect, it } from "vitest";
 import { APP_VERSION_NAME, FACEBOOK_PAGE_URL, SOCIAL_LINKS } from "./about";
 
 describe("about", () => {
-  it("shows the same version the APK is built with", () => {
-    const gradle = readFileSync("android/app/build.gradle", "utf8");
-    expect(gradle).toContain(`versionName "${APP_VERSION_NAME}"`);
+  it("بيقرا النسخة من نفس الملف اللي البناء بيكتب منه — مش رقم ثابت", () => {
+    // مصدر واحد: android-apk/VERSION_NAME (وبناء الـAPK بيكتبه في gradle).
+    const file = readFileSync("android-apk/VERSION_NAME", "utf8").trim();
+    expect(APP_VERSION_NAME).toBe(file);
+    expect(APP_VERSION_NAME).toMatch(/^\d+\.\d+\.\d+$/);
+    const build = readFileSync("android-apk/build.sh", "utf8");
+    expect(build).toContain('VERSION_NAME_FILE="android-apk/VERSION_NAME"');
+    // والرقم القديم ما يرجعش في الكود.
+    expect(readFileSync("src/lib/about.ts", "utf8")).not.toMatch(/APP_VERSION_NAME\s*=\s*"/);
   });
   it("has the three account pages, https, no post links", () => {
     expect(SOCIAL_LINKS.map((l) => l.key)).toEqual(["tiktok", "facebook", "instagram"]);

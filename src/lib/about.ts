@@ -1,5 +1,13 @@
-/** رقم نسخة البرنامج اللي بيظهر في «عن البرنامج». لازم يطابق versionName في android/app/build.gradle (فيه اختبار). */
-export const APP_VERSION_NAME = "1.6.11";
+import versionName from "../../android-apk/VERSION_NAME?raw";
+
+/**
+ * رقم نسخة البرنامج اللي بيظهر في «عن البرنامج».
+ *
+ * مصدر واحد: `android-apk/VERSION_NAME` — نفس الملف اللي `android-apk/build.sh` بيكتب منه
+ * `versionName` في `android/app/build.gradle` وقت البناء. كان مكتوب هنا ثابت `1.6.11`، فالشاشة
+ * كانت بتقول 1.6.11 والبرنامج 1.6.40 (مني، 15 ديسمبر 2026).
+ */
+export const APP_VERSION_NAME = versionName.trim();
 
 /** صفحة المندوب على فيسبوك: وجهة واحدة للبرنامج كله (شاشة «عن البرنامج» والدعم). */
 export const FACEBOOK_PAGE_URL = "https://www.facebook.com/profile.php?id=1459765480562116";
