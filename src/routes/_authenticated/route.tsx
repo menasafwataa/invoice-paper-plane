@@ -476,7 +476,7 @@ function AppLayout() {
           const savedId = [...savedByLocalId.values()][0]!;
           toast.success(t("اتبعتت الفاتورة"), {
             duration: 15_000,
-            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId } }) },
+            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId }, replace: true }) },
           });
         } else if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));

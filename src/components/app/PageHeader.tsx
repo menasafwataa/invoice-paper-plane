@@ -6,12 +6,21 @@ import { t } from "@/lib/i18n";
 export function PageHeader({
   title,
   back,
+  backTo,
   actions,
   subtitle,
   stackActions,
 }: {
   title: string;
   back?: boolean;
+  /**
+   * الوجهة اللي زرار الرجوع بيروحها.
+   *
+   * `history.back()` بترجع خطوة واحدة في السجل — ولو السجل فيه خطوات زيادة (فاتورة اتفتحت من
+   * توست بعد الحفظ، أو شاشة اتنقلت لنفسها بمعامل بحث) الضغطة بترجع لنفس المكان أو لشاشة قديمة،
+   * فمينا يدوس كذا مرة (16 ديسمبر 2026). الشاشة اللي بتعرف وجهتها بتقولها هنا، وضغطة واحدة تكفي.
+   */
+  backTo?: string;
   actions?: ReactNode;
   subtitle?: ReactNode;
   /**
@@ -27,7 +36,14 @@ export function PageHeader({
         <button
           type="button"
           aria-label={t("رجوع")}
-          onClick={() => (window.history.length > 1 ? router.history.back() : router.navigate({ to: "/" }))}
+          onClick={() => {
+            if (backTo) {
+              void router.navigate({ to: backTo });
+              return;
+            }
+            if (window.history.length > 1) router.history.back();
+            else void router.navigate({ to: "/" });
+          }}
           className="-ms-1 grid size-9 place-items-center rounded-full text-foreground hover:bg-secondary"
         >
           <ChevronRight className="size-5 ltr:rotate-180" />

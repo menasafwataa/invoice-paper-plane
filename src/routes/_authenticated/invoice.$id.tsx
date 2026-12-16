@@ -287,7 +287,7 @@ function InvoiceDetail() {
   if (!isLocal && invoiceRead.isPending) {
     return (
       <div>
-        <PageHeader back title={t("فاتورة")} />
+        <PageHeader back backTo="/invoices" title={t("فاتورة")} />
         <div className="space-y-2" aria-busy="true">
           <div className="h-20 animate-pulse rounded-xl border border-border bg-card" />
           <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
@@ -304,7 +304,7 @@ function InvoiceDetail() {
     if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} />;
     return (
       <div>
-        <PageHeader back title={t("فاتورة")} />
+        <PageHeader back backTo="/invoices" title={t("فاتورة")} />
         <EmptyState>{t("لم يتم العثور على الفاتورة")}</EmptyState>
         <div className="text-center"><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
       </div>
@@ -576,7 +576,7 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      <PageHeader back backTo="/invoices" title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
       {/* The paper already left with the old number: the sheet in the customer's hand and this
           invoice now disagree, and he is the only one who can put it right. */}
       {numberNotice && (

@@ -10,7 +10,7 @@ import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
-import { usePendingStockCounts } from "@/lib/pending";
+import { usePendingStockCounts, useProductsWithPending } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -57,7 +57,13 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 
 function Inventory() {
   const branchView = useBranchView();
-  const { data: savedProducts } = useSuspenseQuery(productsQuery());
+  /**
+   * الأصناف من نفس المصدر اللي الرئيسية وشاشات البيع بتقرا منه: الكمية على الجهاز شاملة الفواتير
+   * والتحويلات اللي لسه في الطابور (useProductsWithPending). قبل كده الشاشة كانت بتقرا رقم السيرفر
+   * الخام، فصنف اتباع أوفلاين كان يبان في المخزون بكمية أكبر من الحقيقة لحد ما الفاتورة تترفع —
+   * رقمين لنفس الصنف في شاشتين (مراجعة حركة المخزون، 16 ديسمبر 2026).
+   */
+  const savedProducts = useProductsWithPending();
   // A count approved on the device is the number that counts, until the server has it too.
   const counted = usePendingStockCounts();
   const products = useMemo(

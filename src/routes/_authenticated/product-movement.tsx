@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { useStockMovementsWithPending } from "@/lib/pending";
+import { useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
 import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -60,7 +60,8 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
 function ProductMovement() {
   const { id } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { data: products } = useSuspenseQuery(productsQuery());
+  // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.
+  const products = useProductsWithPending();
   const productsMissing = useNotLoaded("products");
   const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
@@ -224,7 +225,7 @@ function ProductMovement() {
       <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id } })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
+          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id }, replace: true })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
               <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatQty(p.qty)} {p.unit}</p>
