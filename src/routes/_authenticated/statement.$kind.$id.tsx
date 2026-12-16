@@ -4,12 +4,12 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { RouteError } from "@/components/app/RouteError";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
-import { chequesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
@@ -17,6 +17,7 @@ import { directionOf, normalDirection, statementInRange, statementRows, voucherE
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
+import { statementInvoicesFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -31,6 +32,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {applyQueuedInvoiceWrites,
   applyQueuedPaymentWrites,
   mergePayments,
+  pendingAsInvoices,
+  pendingAsPayments,
   usePendingQueue,
   usePendingWrites,
   usePartiesWithPending,
@@ -123,12 +126,25 @@ function Statement() {
   // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
   const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
   const ownPayments = useSuspenseQuery(partyPaymentsQuery(params.id));
+  const qc = useQueryClient();
+  /**
+   * نفس مستندات القايمة، مش صفوف السيرفر لوحدها.
+   *
+   * القايمة بتحسب رصيد الطرف من مستندات الجهاز (القايمة الكبيرة + الطابور)، والكشف كان بيقرا
+   * `partyInvoicesQuery` — صفوف السيرفر بس. فأي مستند موجود على الجهاز ولسه ما اترفعش كان بيتحسب في
+   * القايمة وما بيتحسبش في الكشف: عميل واحد طلع «رصيد للعميل (له): 105» في القايمة و«0» في كشفه
+   * (مينا، 16 ديسمبر 2026). الاتنين بقوا على نفس المستندات دلوقتي.
+   */
+  const { data: companyInvoices = null } = useQuery({ ...invoicesQuery(), enabled: false });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   // Queued creates, edits and deletes count here at once: the statement moves with the phone.
   const invoices = useMemo(
-    () => applyQueuedInvoiceWrites(ownInvoices.data ?? [], queue, writes).filter((i) => i.party_id === params.id),
-    [ownInvoices.data, queue, writes, params.id],
+    () =>
+      applyQueuedInvoiceWrites(statementInvoicesFor(ownInvoices.data, companyInvoices, params.id), queue, writes).filter(
+        (i) => i.party_id === params.id,
+      ),
+    [ownInvoices.data, companyInvoices, queue, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
@@ -137,7 +153,6 @@ function Statement() {
   const paymentsNotLoaded = useNotLoaded("payments");
   const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const qc = useQueryClient();
   /**
    * سندات الحساب: اللي على الجهاز منه هو، وإلا القايمة الكبيرة اللي التنزيل بيملاها، وإلا `null`.
    *
@@ -219,6 +234,25 @@ function Statement() {
     );
   }
   const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to);
+  /**
+   * المستندات اللي لسه على الجهاز: الرقم بيشملها (زي القايمة بالظبط)، والسطر بيقول كده صريح.
+   *
+   * العلامة على الشاشة بس — ورقة العميل تطلع بأسماء الحركات زي ما هي.
+   */
+  const pendingHere = useMemo(() => {
+    const ids = new Set<string>();
+    for (const i of pendingAsInvoices(queue)) if (i.id && i.party_id === params.id) ids.add(i.id);
+    for (const p of pendingAsPayments(writes)) if (p.id && p.party_id === params.id) ids.add(p.id);
+    return ids;
+  }, [queue, writes, params.id]);
+  const screenRows = useMemo(
+    () =>
+      rows.map((r) => {
+        const id = r.invoiceId ?? r.paymentId;
+        return id && pendingHere.has(id) ? { ...r, label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}` } : r;
+      }),
+    [rows, pendingHere],
+  );
   // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
   const balance: number | null = paymentsUnknown ? null : (rows.at(-1)?.balance ?? 0);
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
@@ -537,6 +571,11 @@ function Statement() {
         <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
         {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
       </div>
+      {pendingHere.size > 0 && (
+        <p className="mt-3 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning">
+          {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-1 gap-2">
         {voucherButtons(partyType).map((choice) => (
           <Button
@@ -582,7 +621,7 @@ function Statement() {
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
-        {rows.map((r, i) => {
+        {screenRows.map((r, i) => {
           const body = (
             <>
               <div className="min-w-0">
