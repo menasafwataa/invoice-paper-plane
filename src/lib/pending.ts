@@ -491,7 +491,10 @@ export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
       branch_id: w.branchId ?? null,
       id: w.clientId,
       created_at: new Date(w.createdAt).toISOString(),
-    })) as Expense[];
+      // سبب آخر محاولة، و«مش بتتبعت» لما تبقى محتاجة تدخّل — عشان الشاشة تقوله بدل ما تسكت.
+      lastError: w.lastError ?? null,
+      stuck: !!w.stuck,
+    })) as unknown as Expense[];
 }
 
 export function usePendingPayments(): Payment[] {
@@ -1177,4 +1180,20 @@ export function useProductsWithPending(): Product[] {
 export async function discardPending(localId: string) {
   const uid = await currentUserId();
   if (uid) removeQueued(uid, localId);
+}
+
+/**
+ * عدد المستندات اللي لسه على الجهاز وما اترفعتش.
+ *
+ * السطر في شاشة العملاء والموردين كان بيعدّ سندات الفواتير بس، فسند قبض اتعمل أوفلاين ما كانش
+ * بيتحسب خالص — الشاشة تقول مفيش حاجة معلقة والمستند موجود. العدّ دلوقتي بيجمع طابور الفواتير
+ * مع اللي في طابور الكتابة من المستندات الجديدة (سند، مصروف، عرض سعر، عهدة).
+ */
+const DOCUMENT_WRITE_OPS = new Set(["payment", "expense", "quotation", "advance"]);
+
+export function countPendingDocuments(
+  queue: Array<unknown>,
+  writes: Array<{ op: string }>,
+): number {
+  return queue.length + writes.filter((w) => DOCUMENT_WRITE_OPS.has(w.op)).length;
 }

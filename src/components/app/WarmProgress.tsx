@@ -19,6 +19,7 @@ export function WarmProgress() {
       <RefreshCw className="size-3 shrink-0 animate-spin" />
       <span className="font-semibold">{t("بيانات الموبايل: {n} من {m}", { n: step, m: warm.total })}</span>
       {warm.label ? <span className="truncate">— {t(warm.label)}</span> : null}
+      {warm.detail ? <span className="truncate text-muted-foreground">· {warm.detail}</span> : null}
     </div>
   );
 }

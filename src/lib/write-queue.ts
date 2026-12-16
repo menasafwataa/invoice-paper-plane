@@ -17,7 +17,7 @@ import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
-import { isNetworkFailure, withDeadline } from "./offline-errors";
+import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, withDeadline } from "./offline-errors";
 import type { StockMovement } from "./local-ledger";
 import type { Cheque, Payment } from "./types";
 import { runSheetImport } from "./sheet/run";
@@ -122,7 +122,36 @@ export type WriteOp =
       args: { companyId: string; userId: string; month: string; target: number; pct: number; salary: number };
     };
 
-export type QueuedWrite = WriteOp & { qid: string; clientId: string; createdAt: number; attempts: number; lastError?: string; /** The branch it was made in; sent in this branch whichever is active by then. */ branchId?: string };
+export type QueuedWrite = WriteOp & {
+  qid: string;
+  clientId: string;
+  createdAt: number;
+  attempts: number;
+  lastError?: string;
+  /**
+   * When this document may be tried again.
+   *
+   * The movement queue had no wait at all: a refused write was retried every 15 seconds for ever,
+   * which is a phone that keeps asking the same question and never writes anything down. The wait
+   * grows with every refusal, like the invoice queue (offline-queue.ts retryDelayMs).
+   */
+  nextAttemptAt?: number;
+  /** It has been refused `WRITE_MAX_ATTEMPTS` times: it stops hiding and asks for him, with its reason. */
+  stuck?: boolean;
+  /** The branch it was made in; sent in this branch whichever is active by then. */
+  branchId?: string;
+};
+
+/** The first wait after a refusal, and the longest it grows to. Same rhythm as the invoice queue. */
+export const WRITE_RETRY_BASE_MS = 30_000;
+export const WRITE_RETRY_MAX_MS = 10 * 60_000;
+/** How many refusals make a movement ask for him. It keeps trying after that. */
+export const WRITE_MAX_ATTEMPTS = 5;
+
+export function writeRetryDelayMs(attempts: number): number {
+  const n = Math.max(Number(attempts) || 1, 1);
+  return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
+}
 
 function stampBranch(): { branchId?: string } {
   const b = activeBranchId();
@@ -189,29 +218,33 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       return row;
     }
     case "expense": {
-      // The photo was taken with no connection: upload it now, then save the expense with its path.
-      let receiptPath = w.args.receipt_path ?? null;
-      if (w.receiptKey) {
-        const file = await getPendingReceipt(w.receiptKey);
-        if (file) {
-          if (!userId) throw new Error("not signed in");
-          receiptPath = await uploadReceipt(userId, file);
-          await dropPendingReceipt(w.receiptKey);
+      // الصورة بترتفع قبل الدورة (uploadQueuedReceipts) وبمسارها هنا. لو ما رفعتش بعد، المصروف بيتبعت
+      // من غيرها وحركة تعديل بترجع ترفعها لوحدها — المصروف نفسه ما يتعلّقش بصورة.
+      const saved = await saveExpense({ ...w.args, receipt_path: w.args.receipt_path ?? null, id: clientId });
+      const queued = w as QueuedWrite & { receiptKey?: string };
+      if (queued.receiptKey && !w.args.receipt_path && userId) {
+        const savedId = (saved as { id?: string } | null | undefined)?.id;
+        if (savedId) {
+          writeAll(userId, [
+            ...readWrites(userId),
+            {
+              op: "expense_update",
+              args: { id: savedId, patch: {} },
+              receiptKey: queued.receiptKey,
+              qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`,
+              clientId,
+              createdAt: Date.now(),
+              attempts: 0,
+              branchId: queued.branchId,
+            } as QueuedWrite,
+          ]);
         }
       }
-      return saveExpense({ ...w.args, receipt_path: receiptPath, id: clientId });
+      return saved;
     }
     case "expense_update": {
-      let patch = w.args.patch;
-      if (w.receiptKey) {
-        const file = await getPendingReceipt(w.receiptKey);
-        if (file) {
-          if (!userId) throw new Error("not signed in");
-          patch = { ...patch, receipt_path: await uploadReceipt(userId, file) };
-          await dropPendingReceipt(w.receiptKey);
-        }
-      }
-      return updateExpense(w.args.id, patch);
+      // المسار جاي من الرفع اللي قبل الدورة.
+      return updateExpense(w.args.id, w.args.patch);
     }
     case "expense_delete":
     case "product_delete":
@@ -588,6 +621,47 @@ export function flushWrites(userId: string, isOnline: () => boolean = () => (typ
   return pass;
 }
 
+/** How long one receipt photo may take before it waits for the next pass. */
+export const RECEIPT_WAIT_MS = 120_000;
+
+/**
+ * The photos first, on their own, before any document is sent.
+ *
+ * A receipt photo was uploaded **inside** the queue pass: on a weak link the upload alone outlasted
+ * the 60-second document deadline, the pass read that as a dead connection and stopped, and the six
+ * documents behind it were never tried — a queue that never empties while the phone is online
+ * (Mena, 16 December 2026). The upload has its own deadline and its own failure: it writes the path
+ * onto the queued document and the document goes out as usual, with or without the photo.
+ */
+async function uploadQueuedReceipts(userId: string, isOnline: () => boolean): Promise<void> {
+  for (const entry of readWrites(userId)) {
+    if (!isOnline()) return;
+    const key = "receiptKey" in entry ? entry.receiptKey : undefined;
+    if (!key) continue;
+    const already = "receipt_path" in entry.args ? (entry.args as { receipt_path?: string | null }).receipt_path : undefined;
+    const patched = "patch" in entry.args ? (entry.args.patch as { receipt_path?: string | null }).receipt_path : undefined;
+    if (already || patched) continue;
+    try {
+      const file = await getPendingReceipt(key);
+      if (!file) continue;
+      const path = await withDeadline(uploadReceipt(userId, file), RECEIPT_WAIT_MS);
+      if (path === null) continue;
+      writeAll(
+        userId,
+        readWrites(userId).map((x) => {
+          if (x.qid !== entry.qid) return x;
+          if ("receipt_path" in x.args) return { ...x, args: { ...x.args, receipt_path: path } } as QueuedWrite;
+          if ("patch" in x.args) return { ...x, args: { ...x.args, patch: { ...x.args.patch, receipt_path: path } } } as QueuedWrite;
+          return x;
+        }),
+      );
+      await dropPendingReceipt(key).catch(() => undefined);
+    } catch {
+      // الصورة تستنى الدورة الجاية. المصروف نفسه ما يتعلّقش بصورة.
+    }
+  }
+}
+
 async function runWritePass(userId: string, isOnline: () => boolean): Promise<WriteFlushResult> {
   const start = readWrites(userId);
   let sent = 0;
@@ -597,11 +671,15 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
   // pass that wrote its own stale list back would take that entry with it, and the number he just
   // typed would go back to what it was with nothing on the screen to say so.
   const change = (edit: (list: QueuedWrite[]) => QueuedWrite[]) => writeAll(userId, edit(readWrites(userId)));
+  // الصور الأول، بره الدورة: صورة واحدة تقيلة ما تمنعش أي مستند تاني إنه يتبعت.
+  await uploadQueuedReceipts(userId, isOnline);
   for (const entry of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
+    // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
+    if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
     try {
       const landed = await withDeadline(withServerBranch(entry.branchId, () => runWrite(entry, entry.clientId, true, userId)), FLUSH_ENTRY_WAIT_MS);
-      if (landed === null) throw new Error("timeout: the write did not reach the server");
+      if (landed === null) throw new DocumentDeadlineError("المستند عدّى مهلته في الطابور — هيتبعت في الدورة الجاية");
       // A voucher that has just landed goes to the screens and to the copy on the device before the
       // entry that carried it is cleared: the phone may lose the signal in that moment, and the
       // account statement then has to work out the balance with the receipt already in it.
@@ -617,9 +695,22 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
         continue;
       }
       failed++;
+      const attempts = entry.attempts + 1;
       change((list) =>
-        list.map((x) => (x.qid === entry.qid ? { ...x, attempts: x.attempts + 1, lastError: String((e as Error)?.message ?? e).slice(0, 200) } : x)),
+        list.map((x) =>
+          x.qid === entry.qid
+            ? {
+                ...x,
+                attempts,
+                lastError: String((e as Error)?.message ?? e).slice(0, 200),
+                nextAttemptAt: Date.now() + writeRetryDelayMs(attempts),
+                stuck: attempts >= WRITE_MAX_ATTEMPTS,
+              }
+            : x,
+        ),
       );
+      // مهلة المستند نفسه مش شبكة فاصلة: اللي بعده بيتجرب في نفس الدورة.
+      if (isDocumentDeadline(e)) continue;
       if (isNetworkFailure(e)) break;
     }
   }

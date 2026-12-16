@@ -1,5 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { invoiceSendProblem, isNetworkFailure, isSessionProblem, rawProblem, withDeadline } from "./offline-errors";
+import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline } from "./offline-errors";
 import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
@@ -459,7 +459,7 @@ export async function flushQueue(
           sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts),
           FLUSH_ENTRY_WAIT_MS,
         );
-        if (edited === null) throw new Error("timeout: the edit did not reach the server");
+        if (edited === null) throw new DocumentDeadlineError("التعديل عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
         // An edit sends one thing: the invoice, with the whole paid amount on it. Money paid above
         // the total is not a second document — the invoice carries it and the party's balance holds
         // the excess as credit, so there is nothing else to send and nothing that can be recorded
@@ -470,7 +470,7 @@ export async function flushQueue(
             withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)),
             FLUSH_ENTRY_WAIT_MS,
           );
-          if (paid === null) throw new Error("timeout: the payment did not reach the server");
+          if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
         }
         change((list) => list.filter((q) => q.localId !== entry.localId));
         updated++;
@@ -492,6 +492,8 @@ export async function flushQueue(
         const after = refused(entry, e);
         if (after.stuck) stuck++;
         change((list) => list.map((q) => (q.localId === entry.localId ? after : q)));
+        // مهلة المستند نفسه ما توقفش الطابور: اللي بعده بيتجرب.
+        if (isDocumentDeadline(e)) continue;
         if (!isOnline()) break;
       }
       continue;
@@ -511,7 +513,7 @@ export async function flushQueue(
           withServerBranch(entry.branchId, () => send(invoice, entry.items, entry.localId, entry.extraPayment)),
           FLUSH_ENTRY_WAIT_MS,
         );
-        if (landed === null) throw new Error("timeout: the invoice did not reach the server");
+        if (landed === null) throw new DocumentDeadlineError("الفاتورة عدّت مهلتها في الطابور — هتتعاد في الدورة الجاية");
         if (paperNumber) {
           const to = String((landed as { number?: string } | null | undefined)?.number ?? invoice.number ?? "");
           recordNumberChange(userId, paperNumber, to);
@@ -520,7 +522,7 @@ export async function flushQueue(
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
         const paid = await withDeadline(withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)), FLUSH_ENTRY_WAIT_MS);
-        if (paid === null) throw new Error("timeout: the payment did not reach the server");
+        if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
       }
       change((list) => list.filter((q) => q.localId !== entry.localId));
       // الفاتورة وصلت: العميل الجديد اللي في اسمها بقى موجود في القاعدة، والقوايم على الجهاز
@@ -573,6 +575,8 @@ export async function flushQueue(
       const after = refused(entry, e);
       if (after.stuck) stuck++;
       change((list) => list.map((q) => (q.localId === entry.localId ? after : q)));
+      // مهلة المستند نفسه مش شبكة فاصلة: الفاتورة اللي بعدها بتتجرب في نفس الدورة.
+      if (isDocumentDeadline(e)) break attempts;
       if (!isOnline()) break entries;
       break attempts;
     }

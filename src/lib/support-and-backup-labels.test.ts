@@ -26,7 +26,8 @@ describe("what the backup and support screens tell the user", () => {
 
   it("keeps the Drive card and its red error off the screen until Drive is wired up", async () => {
     const source = await read("src/routes/_authenticated/backup.tsx");
-    expect(source).toContain("const DRIVE_READY = false;");
+    // درايف اتفعّل: النسخة على نفس الموبايل مش حماية من ضياع الموبايل.
+    expect(source).toContain("const DRIVE_READY = true;");
     const flag = source.indexOf("{DRIVE_READY ? (");
     const connect = source.indexOf('{t("اربط درايف")}');
     expect(flag).toBeGreaterThan(-1);

@@ -3,6 +3,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { isOnline } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { deviceWorkedBefore } from "@/lib/device-history";
 
 /**
  * الشاشة اللي بتظهر والصفحة لسه بتحمّل.
@@ -26,6 +27,25 @@ export function PendingScreen() {
     const timer = setTimeout(() => setWaited(true), 7000);
     return () => clearTimeout(timer);
   }, [pathname]);
+
+  /**
+   * الجهاز اللي اشتغل قبل كده ما بيتقفلش على شاشة انتظار.
+   *
+   * السبينر الكامل «بنجيب البيانات…» كان بيظهر مع أي لودر بيستنى، على جهاز فيه البيانات كلها —
+   * وده اللي مينا شافه وقفة (16 ديسمبر). دلوقتي السبينر الكامل لأول تثبيت بس (مفيش أي بيانات
+   * على الموبايل)؛ غير كده الشاشة بتفضل شغالة والتحميل بيكمّل في الخلفية، والسطر الصغير اللي
+   * بيقول إن فيه حاجة لسه بتنزل مكانه شريط WarmProgress فوق الشاشة.
+   */
+  if (deviceWorkedBefore()) {
+    return (
+      <div aria-busy="true" className="space-y-2 px-4 py-4">
+        <div className="h-6 w-40 animate-pulse rounded-md bg-muted" />
+        <div className="h-24 animate-pulse rounded-xl bg-muted" />
+        <div className="h-10 animate-pulse rounded-lg bg-muted" />
+        <div className="h-10 animate-pulse rounded-lg bg-muted" />
+      </div>
+    );
+  }
 
   return (
     <div className="grid min-h-[50vh] place-items-center px-4 text-center">

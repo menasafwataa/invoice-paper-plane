@@ -30,6 +30,8 @@ import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
+import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
+import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,10 @@ import { formatDateTime } from "@/lib/format";
  * red error the customer cannot do anything about. So the card and the button stay hidden, and the
  * manual copy - which never needed Drive - carries the screen on its own.
  */
-const DRIVE_READY = false;
+// درايف مفعّل: النسخة اللي على نفس الموبايل مش حماية من ضياع الموبايل. الإضافة الأصلية
+// (`driveStatus`/`driveConnect`/`driveUpload` في NativePrintPlugin) موجودة، وبتستخدم حساب جوجل
+// بتاع صاحب الجهاز نفسه.
+const DRIVE_READY = true;
 
 export const Route = createFileRoute("/_authenticated/backup")({
   head: () => ({
@@ -71,7 +76,6 @@ function formatSize(bytes: number): string {
 function BackupPage() {
   const { user } = Route.useRouteContext();
   const qc = useQueryClient();
-  const autoKey = `auto-backup:${user.id}`;
   const driveKey = `last-drive-backup:${user.id}`;
   const paid = isPaid();
   const [auto, setAuto] = useState(false);
@@ -82,6 +86,8 @@ function BackupPage() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "server" | "lines" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
+  const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
@@ -89,7 +95,7 @@ function BackupPage() {
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
   const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
-  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean } | null>(null);
+  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
   const [counts, setCounts] = useState<{
     incoming: Record<string, number>;
     current: Record<string, number>;
@@ -223,51 +229,19 @@ function BackupPage() {
     if (!isPaid()) return;
     setBusy("auto");
     try {
-      const mine = await listLocalBackups();
-      const newest = mine[0]?.createdTime;
-      const needLocal = !newest || Date.now() - new Date(newest).getTime() > DAY;
-      const st = await driveStatus();
-      const lastAt = localStorage.getItem(driveKey);
-      const needDrive =
-        DRIVE_READY && st.connected && (!lastAt || Date.now() - new Date(lastAt).getTime() > DAY);
-      if (!needLocal && !needDrive) return;
-      // The daily copy comes off the phone: he is on the street with no signal most of the day, and
-      // an automatic copy that only exists when the net happens to be there is no copy at all.
-      let file: File;
-      let complete: boolean;
-      const device = await deviceBackupFile();
-      if (device.complete) {
-        file = device.file;
-        complete = true;
-      } else {
-        // The phone has not downloaded everything yet. With a signal, the server copy is the whole
-        // paper and it is the one worth keeping; with none, the short device copy is skipped below.
-        try {
-          const full = await backupFile();
-          file = full.file;
-          complete = full.complete;
-        } catch {
-          file = device.file;
-          complete = false;
-        }
-      }
-      // A short copy never goes into the list the customer restores from, and never pushes a complete
-      // one out; the quiet daily job has no way to explain itself, so it simply does nothing.
-      if (!complete) return;
-      if (needLocal) await saveLocalBackup(file);
-      if (needDrive) {
-        await uploadToDrive(file);
-        const now = new Date().toISOString();
-        localStorage.setItem(driveKey, now);
-        setLastDrive(now);
-      }
+      // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
+      // الوقت المسجّل، فمافيش نسختين في يوم واحد ولا نسخة ناقصة بتدخل ليستة الاسترجاع.
+      // نسخة الجهاز ونسخة درايف بقوا في مسار واحد (`runAutoBackup`): نفس القرار، ونفس منع التكرار.
+      const local = await runAutoBackup(user.id);
+      if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
+      if (!local.ran && !local.drive?.uploaded) return;
       await refresh(true);
     } catch {
       // Quiet: a failed automatic copy must not nag; the buttons are still there.
     } finally {
       setBusy(null);
     }
-  }, [driveKey, refresh]);
+  }, [refresh, user.id]);
 
   const measureLines = useCallback(async () => {
     // Never leave the block unknown: a read that throws must not hide the button that fixes it.
@@ -320,7 +294,7 @@ function BackupPage() {
   }, [measureLines]);
 
   useEffect(() => {
-    const isAuto = isPaid() && localStorage.getItem(autoKey) === "1";
+    const isAuto = isPaid() && autoBackupEnabled(user.id);
     setAuto(isAuto);
     setLastDrive(localStorage.getItem(driveKey));
     void refresh(true);
@@ -329,11 +303,11 @@ function BackupPage() {
       autoRan.current = true;
       void runDaily();
     }
-  }, [autoKey, driveKey, refresh, runDaily]);
+  }, [driveKey, refresh, runDaily, user.id]);
 
   const toggleAuto = (v: boolean) => {
     setAuto(v);
-    localStorage.setItem(autoKey, v ? "1" : "0");
+    setAutoBackupEnabled(user.id, v);
     if (v) {
       toast.success(t("هتتحفظ نسخة على الجهاز كل يوم لما تفتح الشاشة"));
       void runDaily();
@@ -391,7 +365,7 @@ function BackupPage() {
       const parsed = await read();
       // What the file holds is read here, on the phone, before anything asks the server.
       const offline = isOfflineNow();
-      setFileInfo({ label, info: inspectBackup(parsed), offline });
+      setFileInfo({ label, info: inspectBackup(parsed), offline, parsed });
       if (offline) {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
@@ -408,6 +382,38 @@ function BackupPage() {
     }
   };
 
+  /**
+   * الاسترجاع على الموبايل: بيكتب في مرايا الجهاز بس، من غير ولا صف على السيرفر.
+   *
+   * ده اللي بيخلي «البيانات ترجع على الموبايل» حقيقة: الملف هو المصدر، والشاشات بتقرا من المرايا
+   * اللي اتكتبت هنا. الاسترجاع على السيرفر فضل زرار منفصل، مش الطريق الافتراضي.
+   */
+  const restoreOnPhone = async () => {
+    if (!fileInfo?.parsed) return;
+    setRestoring("phone");
+    try {
+      const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
+      setLocalRestore(r);
+      await qc.invalidateQueries();
+      await refresh(true);
+      if (r.complete) {
+        toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
+      } else {
+        toast.warning(
+          t("رجعت {n} سجل، والملف مش شايل: {list}", {
+            n: String(r.totalRows),
+            list: r.missing.map((m) => backupTableLabel(m)).join("، "),
+          }),
+          { duration: 14_000 },
+        );
+      }
+    } catch (e) {
+      toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(e)}`, { duration: 14_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -417,7 +423,7 @@ function BackupPage() {
       const parsed = await readBackupFile(file);
       // The file he picked is on the phone: its tables and counts are read with no network at all.
       const offline = isOfflineNow();
-      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline });
+      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline, parsed });
       if (offline) {
         toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
         return;
@@ -825,10 +831,29 @@ function BackupPage() {
           {fileInfo.info.warning && (
             <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">{fileInfo.info.warning}</p>
           )}
-          {fileInfo.offline && (
-            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">
-              {t("الاسترجاع محتاج نت — الملف على الموبايل زي ما هو، ومفيش أي حاجة اتغيرت في بياناتك.")}
-            </p>
+          <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
+            {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
+            {t("رجّع النسخة على الموبايل")}
+          </Button>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {t("من غير سيرفر: الملف بيتكتب على الجهاز، والشاشات بتقرا منه.")}
+          </p>
+          {localRestore && (
+            <div className="mt-2 rounded-lg bg-muted p-2 text-[11px] leading-relaxed">
+              <p className="font-bold">
+                {t("رجعت {n} سجل على الموبايل", { n: String(localRestore.totalRows) })}
+              </p>
+              {localRestore.missing.length > 0 && (
+                <p className="font-semibold text-warning">
+                  {t("ناقص في الملف: {list}", { list: localRestore.missing.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+              {localRestore.skipped.length > 0 && (
+                <p className="text-muted-foreground">
+                  {t("اتخطى (مالوش مكان على الجهاز): {list}", { list: localRestore.skipped.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}

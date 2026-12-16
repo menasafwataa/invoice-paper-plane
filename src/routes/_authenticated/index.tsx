@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { settleWithin } from "@/lib/prefetch";
 import { useOrdersSeen } from "@/lib/orders-seen";
 import {
   AlertTriangle,
@@ -45,7 +46,7 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
-import { balanceTile, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
+import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
@@ -53,7 +54,7 @@ import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
-import { useInvoicesWithPending, usePartyBalanceMap, useProductsWithPending } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMap, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -79,20 +80,32 @@ export const Route = createFileRoute("/_authenticated/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  /**
+   * التحميل المسبق مالهوش سلطة على فتح الشاشة.
+   *
+   * كان `Promise.all` على ١١ قايمة، والراوتر بيعرض شاشة «بنجيب البيانات…» طول ما اللودر شغال: على
+   * نت بطيء أو فاشل، أبطأ قايمة منهم كانت بتحدد مدة السبنر الكامل — على جهاز فيه البيانات أصلاً
+   * (Mena، 16 ديسمبر: «أول ما بيفتح بياخد وقت طويل في التحميل، عاوزين نلغيها»). دلوقتي اللودر
+   * بيدي القوايم ١٥٠ مللي وبعدها الشاشة تفتح؛ اللي ما خلصش بيكمّل في الخلفية وبيوصل الكاش لما يوصل.
+   * الشاشة نفسها بتقرا من نسخة الجهاز (copy-first) زي ما هي.
+   */
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
-      qc.ensureQueryData(homeSummaryQuery()),
-      qc.ensureQueryData(recentInvoicesQuery()),
-      qc.ensureQueryData(partiesQuery("customers")),
-      qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(partyBalancesQuery()),
-      qc.ensureQueryData(productsQuery()),
-      qc.ensureQueryData(settingsQuery()),
-      qc.ensureQueryData(teamQuery()).catch(() => null),
-      qc.ensureQueryData(warehousesQuery()).catch(() => []),
-      qc.ensureQueryData(notificationsQuery()).catch(() => []),
-      qc.ensureQueryData(chequesQuery()).catch(() => []),
-    ]),
+    settleWithin(
+      [
+        qc.ensureQueryData(homeSummaryQuery()),
+        qc.ensureQueryData(recentInvoicesQuery()),
+        qc.ensureQueryData(partiesQuery("customers")),
+        qc.ensureQueryData(partiesQuery("suppliers")),
+        qc.ensureQueryData(partyBalancesQuery()),
+        qc.ensureQueryData(productsQuery()),
+        qc.ensureQueryData(settingsQuery()),
+        qc.ensureQueryData(teamQuery()).catch(() => null),
+        qc.ensureQueryData(warehousesQuery()).catch(() => []),
+        qc.ensureQueryData(notificationsQuery()).catch(() => []),
+        qc.ensureQueryData(chequesQuery()).catch(() => []),
+      ],
+      150,
+    ),
   component: Home,
 });
 
@@ -331,6 +344,14 @@ function Home() {
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
+  // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
+  const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
+  const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
+  // الأرقام دي شاملة المستندات اللي لسه على الجهاز. من غير السطر ده الرقم بيختلف عن السيرفر من غير
+  // ما يقول ليه، واللي بيشوفه بيحسبه غلط (مني، 16 ديسمبر 2026).
+  const pendingQueue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  const pendingDocs = countPendingDocuments(pendingQueue, pendingWrites);
 
   const invoices = useMemo(
     () =>
@@ -345,7 +366,7 @@ function Home() {
   // Every tile opens the list its number was built from, on the same days.
   const todayKey = cairoDay(new Date());
   const monthStartKey = firstOfMonth(cairoMonth(new Date()));
-  const saleTypes = "cash_sale,credit_sale";
+
 
   return (
     <div className="pt-5">
@@ -385,14 +406,14 @@ function Home() {
       <div className="grid grid-cols-2 gap-2.5">
         <Link
           to="/invoices"
-          search={{ types: saleTypes, from: todayKey, to: todayKey }}
+          search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
           <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
         </Link>
         <Link
           to="/invoices"
-          search={{ types: saleTypes, from: monthStartKey, to: todayKey }}
+          search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
           <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
@@ -404,7 +425,8 @@ function Home() {
         >
           <Tile
             label={t("مستحقات العملاء")}
-            value={balanceTile(customerSide.net, partiesMissing).value}
+            value={customerTile.value}
+            after={customerTile.after}
             note={
               balancesMissing
                 ? ""
@@ -421,7 +443,8 @@ function Home() {
         >
           <Tile
             label={t("مستحقات الموردين")}
-            value={balanceTile(supplierSide.net, partiesMissing).value}
+            value={supplierTile.value}
+            after={supplierTile.after}
             note={
               balancesMissing
                 ? ""
@@ -433,6 +456,11 @@ function Home() {
         </Link>
       </div>
 
+      {pendingDocs > 0 ? (
+        <p className="mt-2 rounded-xl bg-muted p-2.5 text-[11px] font-semibold leading-relaxed text-muted-foreground">
+          {t("شامل {n} مستند لسه ما اترفعش — الرقم بيتغيّر لما يطلع", { n: String(pendingDocs) })}
+        </p>
+      ) : null}
       {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
@@ -580,12 +608,25 @@ function Home() {
 }
 
 /** One home figure. The tile around it carries the link. */
-function Tile({ label, value, note, settings }: { label: string; value: number | string; note?: string; settings?: { currency?: string | null } | null }) {
+function Tile({
+  label,
+  value,
+  note,
+  after,
+  settings,
+}: {
+  label: string;
+  value: number | string;
+  note?: string;
+  /** كلمة الاتجاه بعد الرقم: «لنا» / «علينا» / «لهم». */
+  after?: string;
+  settings?: { currency?: string | null } | null;
+}) {
   return (
     <>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-bold">
-        {typeof value === "string" ? value : <Money value={value} settings={settings} />}
+        {typeof value === "string" ? value : <Money value={value} settings={settings} after={after || undefined} />}
       </p>
       {note ? (
         <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>

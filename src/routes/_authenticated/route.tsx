@@ -18,7 +18,7 @@ import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery } from "@/lib/data";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -40,6 +40,7 @@ import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
+import { useAutoBackup } from "@/lib/auto-backup";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -88,7 +89,9 @@ export const Route = createFileRoute("/_authenticated")({
     const knownScope = cacheScope(user.id) !== "none";
     if (knownScope) {
       markCopyCheckPending(true);
-      await withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
+      // ممنوع نستنى تحميل الكاش قبل أول رسم: ده كان بيأخّر كل شاشة ثواني على جهاز فيه نسخة محفوظة.
+      // بنبدأ التحميل في الخلفية، والشاشات بترسم، والكويري بيتحدّث لما النسخة توصل.
+      void withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
       // Not proven yet: a figure that needs the epoch still reads «—» until the check lands.
       recordCopyFreshness(user.id, null);
     }
@@ -115,6 +118,9 @@ export const Route = createFileRoute("/_authenticated")({
       } else {
         // The copy on the screen is the right one: only the stamp it is judged by next start changes.
         stampCopyEpoch(user.id, epoch);
+        // العلامات بتطابق اللي على الجهاز بعد ما نسخة البيانات تبقى معروفة: كويري محفوظ طازج
+        // ما بينزّلش تاني، فمكانش بيجيله دور يكتب علامة الاكتمال.
+        void reconcileListMarks();
       }
       // What is on the device now was either just checked against the epoch or not: record which, so
       // a screen showing a saved figure knows whether it can print it or has to show «—».
@@ -134,6 +140,8 @@ const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();
+  // النسخة الاحتياطية التلقائية على الموبايل: بتشتغل أول ما البرنامج يفتح، مش لما حد يفتح شاشتها.
+  useAutoBackup(user?.id);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
   const documentsOnDevice = useInvoicesWithPending().length;

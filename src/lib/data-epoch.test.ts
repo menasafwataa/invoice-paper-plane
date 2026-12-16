@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   copyIsFromAnotherEpoch,
+  copyWasStaleAtStart,
   hydrateOfflineCache,
   offlineStorageKey,
   serializeSnapshot,
@@ -44,9 +45,11 @@ describe("a copy written against data the company no longer has", () => {
 
     const second = qc();
     await hydrateOfflineCache(second.client, "u1", "2026-12-06T00:00:00Z");
-    // Nothing was painted from it, and it is gone from the device.
+    // Nothing was painted from it as current, but the rows stay on the device: a phone that lost
+    // its copy had no suppliers and no invoices at all and asked for a 10,695-invoice download.
     expect(second.seen).toHaveLength(0);
-    expect(localStorage.getItem(offlineStorageKey("u1"))).toBeNull();
+    expect(localStorage.getItem(offlineStorageKey("u1"))).not.toBeNull();
+    expect(copyWasStaleAtStart()).toBe(true);
   });
 
   it("is thrown away when it carries no stamp at all, if the epoch can be read", async () => {
@@ -57,7 +60,9 @@ describe("a copy written against data the company no longer has", () => {
     await hydrateOfflineCache(seen.client, "u1", "2026-12-06T00:00:00Z");
 
     expect(seen.seen).toHaveLength(0);
-    expect(localStorage.getItem(offlineStorageKey("u1"))).toBeNull();
+    // still there, marked stale, and no figure may be printed from it
+    expect(localStorage.getItem(offlineStorageKey("u1"))).not.toBeNull();
+    expect(copyWasStaleAtStart()).toBe(true);
     // and the device now records which epoch it is on
     expect(storedDataEpoch("u1")).toBe("2026-12-06T00:00:00Z");
   });

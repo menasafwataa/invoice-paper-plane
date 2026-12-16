@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
+import { noteAbort } from "./offline-errors";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
@@ -319,6 +320,70 @@ async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnap
   return any ? out : null;
 }
 
+/**
+ * One entry by its own name, without reading the rest of the copy.
+ *
+ * Every list read used to walk the whole snapshot: opening «العملاء» deserialized the invoice
+ * history, the lines and every other list on the phone (5.7 MB on his account) to get 204 rows.
+ * That is what kept a screen at two seconds after the copy was already on the device (Mena,
+ * 16 December 2026). The records are stored one per list, so one list is one read.
+ */
+async function entryGet(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
+  return new Promise<OfflineEntry | null>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).get(key);
+      req.onsuccess = () => resolve((req.result as OfflineEntry | undefined) ?? null);
+      req.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** The newest entry whose name starts with `prefix` (the `key:param` copies). */
+async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<OfflineEntry | null> {
+  return new Promise<OfflineEntry | null>((resolve) => {
+    let best: OfflineEntry | null = null;
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const entry = cursor.value as OfflineEntry;
+        if (entry && (!best || Number(entry.savedAt) > Number(best.savedAt))) best = entry;
+        cursor.continue();
+      };
+      req.onerror = () => resolve(best);
+      tx.oncomplete = () => resolve(best);
+      tx.onerror = () => resolve(best);
+      tx.onabort = () => resolve(best);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * The saved copy of one name, read on its own. Falls back to the whole snapshot only when the phone
+ * keeps its copy in one record (the older localStorage path).
+ */
+async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: number } | undefined> {
+  const userId = storedUserId() ?? (await lastUser());
+  if (!userId) return undefined;
+  if (wiping) await wiping;
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const entry = snap[name];
+    return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  }
+  const entry = await entryGet(db, entryPrefix(userId) + name);
+  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+}
+
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
 async function entriesPut(
   db: IDBDatabase,
@@ -634,6 +699,18 @@ export function stampCopyEpoch(userId: string, epoch: string | null): void {
   stampEpoch(userId, epoch);
 }
 
+/**
+ * هل نسخة الجهاز كانت من نسخة بيانات تانية في أول التشغيل ده؟
+ *
+ * الصفوف بتفضل على الجهاز (عشان الشاشة تفتح أوفلاين)، بس عدّاد السيرفر لوحده ما يبقاش دليل كفاية
+ * إنها هي نفس البيانات: صف اتمسح وصف تاني اتضاف بيخلّي العدّاد زي ما هو. في الحالة دي الأرقام
+ * بتفضل «غير متاح» لحد ما التنزيل الجديد يخلص.
+ */
+let staleFromOtherEpoch = false;
+export function copyWasStaleAtStart(): boolean {
+  return staleFromOtherEpoch;
+}
+
 export async function hydrateOfflineCache(
   qc: QueryClient,
   userId: string,
@@ -641,31 +718,82 @@ export async function hydrateOfflineCache(
   epoch: string | null = null,
 ): Promise<void> {
   if (copyIsFromAnotherEpoch(userId, epoch)) {
-    clearOfflineMirror(userId);
-    // The device is on the current epoch from now on. Without this the old stamp stays behind and
-    // the copy this session writes from the server is thrown away on the next start - and the one
-    // after that - so a device that discards once keeps discarding good data every time it opens.
+    // البيانات اتغيّرت (استيراد أو مسح)، فالنسخة اللي على الجهاز مش نسخة الشركة الحالية. بنسيبها
+    // على الجهاز ومابنمسحهاش: صفوفها بتفضل تتقرا أوفلاين، والأرقام منها ممنوعة أصلاً (علامة
+    // الاكتمال مربوطة بنسخة البيانات، فأي نسخة قديمة ما بتمررش). اللي بيتمسح هو الثقة مش البيانات.
+    //
+    // قبل كده كانت بتتمسح كلها: جهاز مينا بعد ما الـepoch اتغيّر الساعة 01:36 بقى مفيهوش لا
+    // موردين ولا فواتير، وطلب تنزيل 10,695 فاتورة على شبكة الموبايل — وده اللي كان بيخلّي كل
+    // الأرصدة «غير متاح» والقوايم «لسه مش متحمّلة».
+    staleFromOtherEpoch = true;
+    await markAllOfflineStale(userId);
     stampEpoch(userId, epoch);
     return;
   }
+  staleFromOtherEpoch = false;
   await hydrateSnapshot(qc, userId);
   stampEpoch(userId, epoch);
 }
 
+/** Every entry name this user has on the device, without reading any of their values. */
+async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
+  return new Promise<string[]>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => resolve(((req.result ?? []) as IDBValidKey[]).map((k) => String(k)));
+      req.onerror = () => resolve([]);
+      tx.onabort = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+/** One saved entry into the cache, under the key its screen asks for. */
+function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void {
+  // A list keyed with a parameter is restored under the key the screen asks for, not the name
+  // it is stored under.
+  // A copy a change already outran is restored as old, whatever the clock says: the row on it is
+  // the row from before the receipt, and a screen that believed it was fresh showed that number
+  // as if nothing had happened.
+  const updatedAt = entry.staleAt ? 0 : entry.savedAt;
+  if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
+  else if ((OFFLINE_KEYS as readonly string[]).includes(name)) qc.setQueryData([name], entry.data, { updatedAt });
+}
+
+/**
+ * The saved copy into the cache, one record at a time, handing the screen the floor between them.
+ *
+ * Reading the whole copy in one go deserialized every list on the phone in a single task — the
+ * invoice history, the lines, the receipts — before the first screen could draw. That was the
+ * ~1.4 seconds every screen paid before it started its own work (Mena, 16 December 2026: «البرنامج
+ * تقيل وهو شغال بيه»). The same records are read now, one at a time, with a turn for the browser
+ * between each: the first paint happens while the rest of the copy is still coming in.
+ */
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
-  const snap = await read(userId);
-  for (const [key, entry] of Object.entries(snap)) {
-    if (!entry) continue;
-    // A list keyed with a parameter is restored under the key the screen asks for, not the name
-    // it is stored under.
-    // A copy a change already outran is restored as old, whatever the clock says: the row on it is
-    // the row from before the receipt, and a screen that believed it was fresh showed that number
-    // as if nothing had happened.
-    const updatedAt = entry.staleAt ? 0 : entry.savedAt;
-    if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
-    else if ((OFFLINE_KEYS as readonly string[]).includes(key))
-      qc.setQueryData([key], entry.data, { updatedAt });
+  const db = await openDb();
+  if (!db) {
+    // The older single-record copy: one parse, and nothing to interleave it with.
+    const snap = await read(userId);
+    for (const [key, entry] of Object.entries(snap)) if (entry) hydrateEntry(qc, key, entry);
+    return;
   }
+  const prefix = entryPrefix(userId);
+  const keys = await entryKeys(db, prefix);
+  if (keys.length === 0) return;
+  const snap: OfflineSnapshot = {};
+  for (const key of keys) {
+    const entry = await entryGet(db, key);
+    if (!entry) continue;
+    snap[key.slice(prefix.length)] = entry;
+    hydrateEntry(qc, key.slice(prefix.length), entry);
+    // نفس المهمة لكل السجلات هي اللي كانت بتقفل الشاشة؛ دور للرسم بينهم.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+  snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
 }
 
 /**
@@ -709,6 +837,39 @@ export async function markOfflineStale(names: string[], userId: string | null = 
   await writeEntries(uid, snap, touched);
 }
 
+/**
+ * كل نسخة الجهاز بقت قديمة من غير ما تتمسح: الصفوف تفضل (الشاشة تفتح أوفلاين)، والكويري بيسأل
+ * السيرفر من أول لحظة، والعلامات القديمة ما بتمنحش ثقة لأنها مربوطة بنسخة بيانات تانية.
+ */
+export async function markAllOfflineStale(userId: string): Promise<void> {
+  try {
+    const snap = await currentSnapshot(userId);
+    const keys = Object.keys(snap);
+    if (keys.length === 0) return;
+    const at = Date.now();
+    for (const key of keys) snap[key] = { ...snap[key]!, staleAt: at };
+    await writeEntries(userId, snap, keys);
+  } catch {
+    /* الفشل هنا ما يمنعش التشغيل: النسخة تفضل زي ما هي والكويري بيسأل السيرفر برضه */
+  }
+}
+
+/**
+ * القايمة كاملة زي ما التطبيق بيقراها في كل مكان (نفس قارئ التخزين، مش تنسيق تاني): بس النسخة
+ * المحفوظة تحت اسم القايمة نفسه. نسخة «invoices_page» نافذة ناقصة، فما ينفعش تتحسب قايمة كاملة.
+ */
+export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
+  try {
+    const userId = storedUserId() ?? (await lastUser());
+    const snap = await read(userId);
+    const entry = snap[key];
+    if (!entry || !Array.isArray(entry.data)) return undefined;
+    return entry.data as T[];
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads one mirrored entry. Defaults to the last signed-in user (the fetch fallback path). */
 /** The user the device last saved data for. Answers with no connection, unlike the auth API. */
 export async function lastUserId(): Promise<string | null> {
@@ -725,6 +886,9 @@ export async function readOfflineEntry<T = unknown>(
 ): Promise<T | undefined> {
   // The signed-in user first: «last user» is whoever used the phone before, and a second user on the
   // same phone must not read the first one's saved lists.
+  // سجل واحد بالاسم، من غير ما تتقرا النسخة كلها عشان قايمة واحدة.
+  const entry = await readEntryNamed<T>(key).catch(() => undefined);
+  if (entry) return entry.data;
   const uid = userId ?? storedUserId() ?? (await lastUser());
   return (await read(uid))[key]?.data as T | undefined;
 }
@@ -1306,25 +1470,24 @@ function markLive(): void {
 
 /** The saved copy for key with the time it was saved. */
 async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data: T; savedAt: number } | undefined> {
-  // The session on the device is who is signed in now. The last-user stamp is only the fallback:
-  // with two accounts on one phone it handed the second user the first user's saved lists.
-  const userId = storedUserId() ?? (await lastUser());
-  const snap = await read(userId);
   // One party's own rows are saved under their own name. They are read by that name first: the
   // company-wide list is the wrong answer for a party whose rows the phone has never downloaded.
+  // Each name is one record on the device, so each of these is one read — the rest of the copy is
+  // never deserialized to answer for one list.
   if (exactName) {
-    const exact = snap[exactName];
-    if (exact) return { data: exact.data as T, savedAt: exact.savedAt };
+    const exact = await readEntryNamed<T>(exactName).catch(() => undefined);
+    if (exact) return exact;
   }
-  const own = snap[key];
-  if (own) return { data: own.data as T, savedAt: own.savedAt };
+  const own = await readEntryNamed<T>(key).catch(() => undefined);
+  if (own) return own;
   // A list keyed with a parameter is stored as `invoices_page:300`: any saved copy of it will do.
-  let best: OfflineEntry | undefined;
-  for (const [name, entry] of Object.entries(snap)) {
-    if (!entry || !name.startsWith(`${key}:`)) continue;
-    if (!best || entry.savedAt > best.savedAt) best = entry;
+  const userId = storedUserId() ?? (await lastUser());
+  const db = userId ? await openDb() : null;
+  if (db && userId) {
+    const best = await newestEntryWithPrefix(db, entryPrefix(userId) + `${key}:`);
+    if (best) return { data: best.data as T, savedAt: best.savedAt };
   }
-  return best ? { data: best.data as T, savedAt: best.savedAt } : undefined;
+  return undefined;
 }
 
 /**
@@ -1335,6 +1498,17 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
  * before the previous one could finish, and the abandoned ones kept asking for pages nobody wanted.
  */
 const liveAttempts = new Map<string, AbortController>();
+
+/**
+ * قد إيه بنستنى السيرفر لما النسخة المحفوظة موجودة قبل ما نرسم منها.
+ *
+ * كان ٨٠٠ مللي، وده كان أطول حاجة في فتح أي شاشة: القياس أوفلاين على الرئيسية (شاشة خفيفة)
+ * ١٢٠١ مللي، منها ~٨٠٠ انتظار والطلب نفسه فاشل في أول ١٠٠ مللي. الطلب اللي مش بيرد في ٢٠٠ مللي
+ * على شبكة الموبايل مش هيرد في ٨٠٠ كمان، والنسخة المحفوظة هي الأصل في البرنامج ده (كل شاشة
+ * بتقرا منها الأول والسيرفر بيصحّح بعدها) — فالانتظار الطويل كان بيدفع تمنه كل مرة من غير فايدة
+ * (Mena، 16 ديسمبر 2026). اللي بعده بياخد ٨٠٠ مللي، والمهلة الكاملة للقراءات اللي مالهاش نسخة.
+ */
+const COPY_FIRST_WAIT_MS = 200;
 
 /**
  * Whether the link itself is down, as opposed to the phone believing it is online.
@@ -1388,8 +1562,11 @@ function linkDown(except?: AbortController): void {
   for (const fire of [...linkDownListeners]) fire();
   for (const [key, controller] of [...liveAttempts]) {
     if (controller === except) continue;
+    // أثناء التنزيل ممنوع نلغي قراءات تانية: رابط بيسقط مرة كان بياخد معاه كل الخطوات الشغالة.
+    if (downloadMode) continue;
     liveAttempts.delete(key);
     try {
+      noteAbort("link-down");
       controller.abort();
     } catch {
       /* the request already finished */
@@ -1475,8 +1652,18 @@ export async function withOfflineFallback<T>(
       return empty;
     }
   }
+  // النسخة المحفوظة موجودة؟ يبقى الشاشة ما تستناش السيرفر دقايق قبل أول رسم: بنستنى ٨٠٠ مللي
+  // وبعدها بنرسم من النسخة، والقراءة بتكمّل في الخلفية. من غير كده، على شبكة ميتة أو بطيئة، كل
+  // شاشة كانت بتقعد ~٤ ثواني (الفواتير أوفلاين كانت ٤.٨ ثانية) قبل ما تعرض أي حاجة.
+  const earlyCopy = await readCopy<T>(key, exactName).catch(() => undefined);
+  // النسخة موجودة: سقف الانتظار ٨٠٠ مللي لكل قراءة، مش بس اللي من غير مهلة. من غير كده أي قراءة
+  // بمهلة ٤ ثواني كانت بتقعد تستنى السيرفر على شبكة ميتة قبل ما ترسم من النسخة (الفواتير أوفلاين
+  // كانت ٤.٩ ثانية وأونلاين ٠.٩).
+  const copyFirstBudget = earlyCopy ? Math.min(waitMs === 0 ? COPY_FIRST_WAIT_MS : waitMs, COPY_FIRST_WAIT_MS) : waitMs;
   const controller = new AbortController();
-  liveAttempts.get(key)?.abort();
+  // أثناء التنزيل ممنوع نلغي المحاولة الشغالة: شاشة بتفتح أو كويري بيتعمل له refetch كان بيبعت
+  // قراءة تانية لنفس القايمة فيلغي التنزيل — وده اللي كان بيرجّع CancelledError في نص الخطوات.
+  if (!downloadMode) liveAttempts.get(key)?.abort();
   liveAttempts.set(key, controller);
   // One line per read the download starts, so a step that fires ten of them is visible.
   noteDownloadRequest();
@@ -1487,13 +1674,16 @@ export async function withOfflineFallback<T>(
     const down = linkDownSignal();
     // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
     // deadline to find out the same thing.
-    const budget = downloadMode ? Math.max(waitMs, DOWNLOAD_WAIT_MS) : waitMs;
+    const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;
     const deadline = linkIsDown() ? Math.min(budget, LINK_RETRY_WAIT_MS) : budget;
     let live: T | null;
     try {
       live =
-        waitMs > 0
-          ? await Promise.race([withDeadlineAbort(fn, deadline, controller), down.promise])
+        copyFirstBudget > 0
+          ? await Promise.race([
+              withDeadlineAbort(fn, deadline, controller, !earlyCopy && !downloadMode),
+              down.promise,
+            ])
           : // No deadline: wait for the whole answer. Only a proven-dead link ends it early.
             await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);
     } finally {

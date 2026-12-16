@@ -69,6 +69,38 @@ export function devicePartyBalances(input: {
   return map;
 }
 
+/**
+ * أرصدة الجهاز بنفس تعريف السيرفر بالظبط — عشان المقارنة تبقى على نفس الطرفين.
+ *
+ * الجهاز بيضيف الرصيد الافتتاحي من صف الطرف (`party_balances_full` بيعمله على السيرفر). الدالة
+ * القديمة `party_balances` مابتضيفهوش. المقارنة بين رقم فيه الافتتاحي ورقم من غيره بتفشل لأي طرف
+ * عنده افتتاحي — وده اللي كان بيخلّي كل رصيد على الشاشة «غير متاح».
+ */
+export function devicePartyBalancesForServer(input: {
+  customers: BalanceParty[];
+  suppliers: BalanceParty[];
+  invoices: BalanceInvoice[];
+  payments: BalancePayment[];
+  /** هل الدالة اللي سألناها على السيرفر بتحسب الرصيد الافتتاحي؟ */
+  serverIncludesOpening: boolean;
+}): Map<string, number> {
+  if (input.serverIncludesOpening) {
+    return devicePartyBalances({
+      customers: input.customers,
+      suppliers: input.suppliers,
+      invoices: input.invoices,
+      payments: input.payments,
+    });
+  }
+  const noOpening = (list: BalanceParty[]): BalanceParty[] => list.map((p) => ({ ...p, opening_balance: 0 }));
+  return devicePartyBalances({
+    customers: noOpening(input.customers),
+    suppliers: noOpening(input.suppliers),
+    invoices: input.invoices,
+    payments: input.payments,
+  });
+}
+
 /** One party the device and the server disagree about, with both numbers and the gap. */
 export interface BalanceDisagreement {
   partyType: "customer" | "supplier";

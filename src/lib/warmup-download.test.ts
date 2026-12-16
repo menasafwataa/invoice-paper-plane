@@ -37,7 +37,9 @@ describe("التنزيل على نت بطيء", () => {
     setDownloadMode(false);
     expect(downloadModeOn()).toBe(false);
     const src = readFileSync(resolve(process.cwd(), "src/lib/offline-cache.ts"), "utf8");
-    expect(src).toMatch(/const budget = downloadMode \? Math\.max\(waitMs, DOWNLOAD_WAIT_MS\) : waitMs;/);
+    // المهلة بقت بتحسب مع «النسخة المحفوظة الأول» (copyFirstBudget) بدل waitMs، والمهم ما اتغيّرش:
+    // أثناء التنزيل مفيش قراءة بتخلص قبل ١٢٠ ثانية.
+    expect(src).toMatch(/const budget = downloadMode \? Math\.max\(copyFirstBudget, DOWNLOAD_WAIT_MS\) : copyFirstBudget;/);
   });
 });
 

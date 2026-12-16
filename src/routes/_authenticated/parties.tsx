@@ -4,7 +4,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   FileSpreadsheet,
@@ -19,6 +19,7 @@ import {
 import {
   DuplicateNameError,
   NotAllowedError,
+  docCountsQuery,
   invoicesQuery,
   partiesQuery,
   partyBalancesQuery,
@@ -32,16 +33,19 @@ import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
+import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
 import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
-import type { Party, PartyKind } from "@/lib/types";
+import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
+import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { COMPANY_WIDE_BRANCH, figuresGateReason, getCurrentDataVersion, readGateNote, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
+import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -61,7 +65,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
@@ -151,12 +155,92 @@ function PartiesPage() {
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
+  /**
+   * الرقم المؤكد بس هو اللي بيتعرض. الرصيد بيتحسب من مستندات الجهاز (فواتير + سندات + افتتاحي)،
+   * فلو سند ناقص عميل متقفل بيبان مديون. التحذير لوحده مش كفاية: المديونية دي هي اللي بيتطالب بيها.
+   * مؤكد = نفس نسخة البيانات + العدّاد معروف + خطوتين التنزيل خلصوا + الأعداد مطابقة.
+   */
+  // الرقم المؤكد بس هو اللي بيتعرض: الفواتير والسندات كاملين لنفس الشركة والفرع ونفس نسخة
+  // البيانات، بعدد صفوف مطابق للي على الجهاز. معرّف المستخدم من التخزين (مش من الشبكة).
+  // عدد الصفوف اللي جت من السيرفر بس: السند اللي لسه في الطابور على الجهاز مش صف على السيرفر،
+  // فلو اتحسب هنا العلامة عمرها ما هتطابق — وجهاز شغال أوفلاين كانت كل أرصدته تبقى «غير متاح»
+  // وهو ماسك كل مستنداته. الرصيد نفسه بيتحسب من الطابور فوق، اللي بيتقاس هنا هو اكتمال التنزيل.
+  const { data: serverInvoiceRows = 0 } = useQuery({
+    ...invoicesQuery(),
+    select: (rows) => rows.length,
+  });
+  const { data: serverPaymentRows = 0 } = useQuery({
+    ...paymentsQuery(),
+    select: (rows) => rows.length,
+  });
+  // نطاق القوايم هو الشركة كلها (مفيش فلتر فرع في التنزيل)، فالعلامة بتتقارن بنفس النطاق.
+  /**
+   * عدد الصفوف المحفوظة على الجهاز — ده اللي بيتحاكم، مش طول القايمة اللي على الشاشة.
+   *
+   * أونلاين الشاشة ممكن تكون بتعرض صفحة أو نسخة جزئية في نص تنزيل، والباقي محفوظ وكامل — وكان
+   * الفحص بيقارن طول الشاشة بالعلامة، فالأرقام تبقى «غير متاح» أونلاين وتشتغل أوفلاين (Mena،
+   * 16 ديسمبر). المستندات اللي في الطابور مش داخلة في العدد ده أصلاً: دي مش صفوف منزّلة.
+   */
+  const savedRowCounts = useQuery({
+    queryKey: ["saved-row-counts"],
+    queryFn: async () => ({
+      invoices: (await readSavedList<Invoice>("invoices"))?.length ?? 0,
+      payments: (await readSavedList<Payment>("payments"))?.length ?? 0,
+    }),
+    enabled: !isOfflineNow(),
+    staleTime: 5_000,
+  });
+  const gateReason = figuresGateReason({
+    userId: storedUserId() ?? "",
+    companyId: activeCompanyId() ?? "",
+    branchId: COMPANY_WIDE_BRANCH,
+    invoicesRows: serverInvoiceRows,
+    paymentsRows: serverPaymentRows,
+    savedRows: savedRowCounts.data,
+    dataVersion: getCurrentDataVersion(),
+  });
+  const figuresTrusted = gateReason.code === "ok" || gateReason.code === "ok-device";
+  /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
+  const noBalanceFigure = balancesMissing || !figuresTrusted;
+  // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
+  const gateNote = readGateNote(storedUserId() ?? "");
+  const gateWhy = balancesMissing
+    ? t("أرصدة السيرفر مش على الجهاز")
+    : gateReason.code === "ok"
+      ? gateNote
+      : gateReason.detail;
+
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  // ملخص أرصدة مؤكد من السيرفر بنداء واحد — بيتعرض بس للمالك/المدير على «كل الفروع» ولما الأرقام
+  // المحلية مش موثوقة. مش كشف حركة ولا إجمالي أوفلاين: اسمه بيقول هو إيه.
+  const { data: serverBalances } = useQuery(partyBalancesQuery());
+  const queue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  // السند اللي اتعمل أوفلاين بيتخزن في طابور الكتابة مش في طابور الفواتير: العدد لازم يجمع الاتنين.
+  const pendingDocs = countPendingDocuments(queue, pendingWrites);
+  const role = team?.me?.role ?? null;
+  const showServerSummary =
+    serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
+    (serverBalances?.rows.length ?? 0) > 0;
+  const serverTotals = useMemo(
+    () => serverSummaryTotals(serverBalances?.rows ?? []),
+    [serverBalances],
+  );
+
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
+  /**
+   * الصفوف اللي بتترسم مرة واحدة.
+   *
+   * الشاشة كانت بترسم كل الأطراف (٢٠٤ عميل) في أول رسم، وده كان أطول حاجة في فتح الشاشة —
+   * أطول من قراءة النسخة نفسها (Mena، 16 ديسمبر: «البرنامج تقيل وهو شغال بيه»). أول ٥٠ صف
+   * بيرسموا فورًا، والباقي بينزل مع التمرير — كل الأرقام زي ما هي، الرسم بس اللي اتقسّم.
+   */
+  const [shownRows, setShownRows] = useState(50);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<PartySort>("name");
   const [open, setOpen] = useState(false);
@@ -321,6 +405,20 @@ function PartiesPage() {
   const list = sorted(
     parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)),
   );
+  // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
+  // بيتعمل على `list` نفسها.
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShownRows((n) => n + 50);
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shownRows, list.length]);
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),
@@ -404,7 +502,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("طباعة كشف الحسابات")}
               onClick={printSummary}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <Printer className="size-5" />
             </Button>
@@ -414,7 +512,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("مشاركة")}
               onClick={shareSummary}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <MessageCircle className="size-5" />
             </Button>
@@ -424,7 +522,7 @@ function PartiesPage() {
               className="shrink-0 rounded-xl"
               aria-label={t("تصدير CSV")}
               onClick={exportCsv}
-              disabled={list.length === 0 || balancesMissing}
+              disabled={list.length === 0 || noBalanceFigure}
             >
               <FileSpreadsheet className="size-5" />
             </Button>
@@ -475,7 +573,7 @@ function PartiesPage() {
         </p>
       )}
       <div className="mt-2 space-y-2">
-        {list.map((p) => {
+        {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance);
           return (
             <div
@@ -502,16 +600,22 @@ function PartiesPage() {
                   </p>
                 )}
                 <p
-                  className={`mt-0.5 text-sm font-semibold ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
+                  className={`mt-0.5 text-sm font-semibold ${noBalanceFigure ? "text-muted-foreground" : partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
                 >
-                  {isSupplier
-                    ? bal < -0.004
-                      ? t("رصيد لنا عند المورد")
-                      : t("المستحق للمورد")
-                    : bal < -0.004
-                      ? t("رصيد للعميل (له)")
-                      : t("المستحق على العميل")}
-                  : {balancesMissing ? "—" : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />}
+                  {noBalanceFigure ? (
+                    t("الرصيد غير متاح")
+                  ) : (
+                    <>
+                      {isSupplier
+                        ? bal < -0.004
+                          ? t("رصيد لنا عند المورد")
+                          : t("المستحق للمورد")
+                        : bal < -0.004
+                          ? t("رصيد للعميل (له)")
+                          : t("المستحق على العميل")}
+                      : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                    </>
+                  )}
                   {!isSupplier && Number(p.credit_limit) > 0
                     ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
                     : ""}
@@ -579,8 +683,65 @@ function PartiesPage() {
               {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
             </EmptyState>
           ))}
+        {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}
+        {list.length > shownRows && (
+          <div
+            ref={moreRef}
+            className="py-2 text-center text-xs text-muted-foreground"
+            data-testid="parties-more"
+          >
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", {
+              a: String(Math.min(shownRows, list.length)),
+              b: String(list.length),
+            })}
+          </div>
+        )}
       </div>
 
+      {showServerSummary && (
+            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
+              <div className="font-semibold">
+                {t("ملخص أرصدة من السيرفر")}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between">
+                <span>{t("إجمالي حساب العملاء")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{t("إجمالي حساب الموردين")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
+                </span>
+              </div>
+              <div className="mt-1 text-muted-foreground">
+                {t("الأرقام دي محسوبة على السيرفر من كل المستندات، ومستندات الموبايل لسه ناقصة — عشان كده الأرقام اللي فوق «غير متاح».")}
+              </div>
+            </div>
+          )}
+      {pendingDocs > 0 && (
+            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
+            </div>
+          )}
+      {gateReason.code === "ok-device" && !noBalanceFigure ? (
+        <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
+      ) : null}
+      {noBalanceFigure && gateWhy ? (
+        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
+          {t("الرصيد مش متاح: {why}", { why: gateWhy })}
+        </p>
+      ) : null}
       {!notLoaded && (
         <div className="mt-3 rounded-xl border border-border shadow-card">
           {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم
@@ -599,21 +760,23 @@ function PartiesPage() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
             <span className="font-semibold">
-              {Math.abs(totals.net) < 0.004
+              {noBalanceFigure
+                ? t("الصافي")
+                : Math.abs(totals.net) < 0.004
                 ? t("الصافي")
                 : totals.net < 0
                   ? t("الصافي (لنا)")
                   : t("الصافي (علينا)")}
             </span>
-            <span className="w-[9rem] text-start font-bold tabular-nums"><Money value={Math.abs(totals.net)} settings={settings} /></span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.net)} settings={settings} />}</span>
           </div>
           {balMap.disagreements.length > 0 && (
             <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>

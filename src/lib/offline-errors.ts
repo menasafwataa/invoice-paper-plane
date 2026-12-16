@@ -98,6 +98,11 @@ export async function withDeadlineAbort<T>(
   start: (signal: AbortSignal) => Promise<T>,
   ms = NETWORK_WAIT_MS,
   controller: AbortController = new AbortController(),
+  /**
+   * هل الإلغاء عند انتهاء المهلة؟ لما النسخة المحفوظة موجودة أو إحنا في تنزيل، لأ: بنبطّل نستنى
+   * بس، والطلب بيكمل في الخلفية. الإلغاء في الحالة دي كان بيرجّع CancelledError ويوقف التنزيل.
+   */
+  abortOnDeadline = true,
 ): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -105,7 +110,10 @@ export async function withDeadlineAbort<T>(
       start(controller.signal),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
-          controller.abort();
+          if (abortOnDeadline) {
+            noteAbort("deadline");
+            controller.abort();
+          }
           resolve(null);
         }, ms);
       }),
@@ -113,6 +121,19 @@ export async function withDeadlineAbort<T>(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * سجل مين ألغى الطلب. الإلغاء في التطبيق كان مجهول المصدر، والرسالة كانت تقول «اتلغى من جوه
+ * التطبيق» من غير اسم. التسجيل ده بيخلّي السبب مكتوب.
+ */
+const abortReasons: string[] = [];
+export function noteAbort(reason: string): void {
+  abortReasons.push(`${new Date().toISOString()} ${reason}`);
+  if (abortReasons.length > 20) abortReasons.shift();
+}
+export function lastAbortReason(): string | null {
+  return abortReasons.length ? abortReasons[abortReasons.length - 1]!.split(" ")[1] ?? null : null;
 }
 
 /**
@@ -178,6 +199,25 @@ export function isThenable(e: unknown): boolean {
 export function alreadyRecorded(e: unknown): boolean {
   const err = e as { code?: string; message?: string } | null | undefined;
   return String(err?.code ?? "") === "23505" && /payments/i.test(String(err?.message ?? ""));
+}
+
+/**
+ * A document that used up its own deadline in the queue.
+ *
+ * A deadline is about **one** document, not the link: the request took longer than we are willing to
+ * hold the queue for it. It used to be read as a network failure, and a network failure stops the
+ * whole pass — so one heavy document (a receipt photo on a weak link) kept every other document
+ * behind it forever, every 15 seconds, with nothing written down (Mena, 16 December 2026).
+ */
+export class DocumentDeadlineError extends Error {
+  constructor(what: string) {
+    super(what);
+    this.name = "DocumentDeadlineError";
+  }
+}
+
+export function isDocumentDeadline(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "DocumentDeadlineError";
 }
 
 export function isSessionProblem(e: unknown): boolean {

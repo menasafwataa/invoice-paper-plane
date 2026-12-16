@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
@@ -103,7 +103,20 @@ function InvoicesPage() {
   // it. A loader that waited on this request is what left a bare spinner on the whole screen.
   const firstPageRead = useQuery(invoicesFirstPageQuery());
   const firstPage = firstPageRead.data;
-  const { data: allInvoices } = useQuery(invoicesQuery());
+  /**
+   * The full history waits for the first paint.
+   *
+   * It is the biggest list on the phone, and reading it deserializes every invoice row — doing that
+   * while the screen is drawing held the first content back by more than a second even though the
+   * newest page was already here (Mena, 16 December 2026). The screen paints the page it has, then
+   * this read starts and the rest of the history joins the same list.
+   */
+  const [fullReady, setFullReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setFullReady(true), 0);
+    return () => clearTimeout(t);
+  }, []);
+  const { data: allInvoices } = useQuery({ ...invoicesQuery(), enabled: fullReady });
   const pendingInvoices = usePendingInvoices();
   // Nothing saved on the device and no answer from the server: an empty list here is not "none".
   const notLoaded = useNotLoaded("invoices_page");
@@ -226,7 +239,9 @@ function InvoicesPage() {
   }, [sorted]);
 
   const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
-  const shown = expanded.key === listKey ? expanded.n : 100;
+  // أول ٥٠ صف بس في أول رسم، والباقي بزرار «عرض المزيد» — رسم ١٠٠ صف مرة واحدة كان بياخد
+  // جزء من الوقت اللي الشاشة بتفتح فيه (Mena، 16 ديسمبر).
+  const shown = expanded.key === listKey ? expanded.n : 50;
 
   const exportCsv = () =>
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [

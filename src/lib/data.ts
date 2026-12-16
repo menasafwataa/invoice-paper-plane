@@ -9,11 +9,17 @@ import { cairoDay } from "./cairo-time";
 import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
+  copyIsFromAnotherEpoch,
+  copyWasStaleAtStart,
+  downloadModeOn,
+  storedDataEpoch,
   isOfflineNow,
   markServedFromDevice,
   readLinesMirror,
   linesToken,
   readOfflineEntry,
+  readSavedList,
+  writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
   writeLinesMirror,
@@ -25,11 +31,15 @@ import {
   isNetworkFailure,
   withDeadline,
 } from "./offline-errors";
+import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
 import { belowCostLines } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
-import { activeCompanyId } from "./scope";
+import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
+import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyComplete, getCurrentDataVersion, markCovers, proofOutcome, readCompleteMark, saveCompleteMark, saveGateNote, setCurrentDataVersion } from "./list-completeness";
+import type { ProofOutcome } from "./list-completeness";
+import { activeBranchId, activeCompanyId } from "./scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
 import { t } from "./i18n";
 import type {
@@ -127,14 +137,15 @@ async function fetchAllRows<T>(
   let shortTries = 0;
   for (let from = 0; ; from += pageSize) {
     // The screen gave up on this read, so the pages it has not asked for yet are not asked for.
-    if (signal?.aborted) throw new NeedsConnectionError();
+    // أثناء التنزيل ممنوع نلغي القراءة لأن الشاشة اتغيّرت.
+    if (signal?.aborted && !downloadModeOn()) throw new NeedsConnectionError();
     let page = supabase
       .from(table)
       .select(select)
       .order(order, { ascending })
       .order("id", { ascending: true })
       .range(from, from + pageSize - 1);
-    if (signal) page = page.abortSignal(signal);
+    if (signal && !downloadModeOn()) page = page.abortSignal(signal);
     const { data, error } = await page;
     if (error) throw error;
     const rows = (data ?? []) as unknown as T[];
@@ -257,6 +268,19 @@ export function resetRoleCache(): void {
 export const PARTY_DOWNLOAD_COLS =
   "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,created_at";
 
+/** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
+export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
+
+/** خطأ عمود مش موجود (PostgREST): الجدول مش عليه العمود ده، مش الشبكة. */
+function isMissingColumn(e: unknown): boolean {
+  const err = e as { code?: string; message?: string } | null;
+  return (
+    err?.code === "42703" ||
+    err?.code === "PGRST204" ||
+    /column .* does not exist|could not find the .* column/i.test(String(err?.message ?? e ?? ""))
+  );
+}
+
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
@@ -270,9 +294,36 @@ export const partiesQuery = (kind: PartyKind) =>
       withOfflineFallback(
         kind,
         async (signal) => {
+          // القايمة دي صغيرة (٢٠٥ عميل و١٠ موردين في حساب مينا) وبتفتح في الشارع: لو التنزيل
+          // الكامل بطيء، بنجيبها بقراءة واحدة خفيفة بدل ما الشاشة تفضل «لسه مش متحمّلة» ورا
+          // تنزيل الفواتير. اللي بييجي بالقراءة دي بيتحفظ كنسخة ناقصة (windowed) فما بيمنحش
+          // ثقة في الأرصدة — بيخلي الشاشة تفتح بس.
+          const light = async (): Promise<Party[] | null> => {
+            for (const cols of [PARTY_DOWNLOAD_COLS, PARTY_BASE_COLS]) {
+              const { data, error } = await supabase
+                .from(kind)
+                .select(cols)
+                .order("name", { ascending: true })
+                .limit(1000);
+              if (!error) return (data ?? []) as unknown as Party[];
+              if (!isMissingColumn(error)) return null;
+            }
+            return null;
+          };
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal),
+            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal)
+              .catch(async (e) => {
+                // عمود مش موجود في الجدول ده (الموردين مش زي العملاء): بنقرا الأساسيات بدل ما
+                // الخطوة تفشل كلها. ده اللي كان بيخلّي «الموردين» هي الخطوة الوحيدة الفاشلة.
+                if (!isMissingColumn(e)) throw e;
+                return await fetchAllRows<Party>(kind, PARTY_BASE_COLS, "name", true, signal);
+              })
+              .catch(async (e) => {
+              const quick = await light().catch(() => null);
+              if (quick && quick.length > 0) return quick;
+              throw e;
+            }),
             myRole().catch(() => null),
           ]);
           // A rep's balances come from his own invoices and vouchers only, so the company-wide
@@ -319,19 +370,321 @@ export async function searchInvoicesByNumber(q: string, isPurchase: boolean): Pr
   return (data ?? []) as unknown as InvoiceLookupRow[];
 }
 
+
+/**
+ * علامة «القايمة كاملة» من نفس محاولة التحميل اللي عدّت شرط عدد صفوف السيرفر.
+ * بتتحفظ مع القايمة والشركة والفرع ونسخة البيانات، فأي نقص بعدها بيمسحها (noteFetchResult).
+ */
+function markListComplete(list: "invoices" | "payments", rows: number): void {
+  try {
+    const userId = storedUserId();
+    if (!userId) return;
+    saveCompleteMark(userId, {
+      list,
+      companyId: activeCompanyId() ?? "",
+      // القوايم بتتنزّل للشركة كلها، فالعلامة بتتكتب بنفس النطاق — مش بفرع الشاشة.
+      branchId: COMPANY_WIDE_BRANCH,
+      dataVersion: getCurrentDataVersion(),
+      rows,
+      windowed: false,
+      at: Date.now(),
+    });
+  } catch {
+    /* العلامة للعرض؛ فشل كتابتها ما يوقفش تحميل */
+  }
+}
+
+/**
+ * القايمة اللي على الجهاز كاملة، والدليل سؤال صغير للسيرفر: عدّاده بيطابق عدد الصفوف المحفوظة.
+ *
+ * الجهاز اللي اتحدّث من نسخة قديمة عنده القوايم كاملة بس مفيش علامة (النسخة القديمة ما كانتش
+ * بتكتبها). من غير السؤال ده كان لازم ينزّل القوايم كلها تاني — على شبكة الموبايل ده يعني دقايق
+ * من «الرصيد غير متاح» في كل صف. العدّاد سؤال واحد رخيص، والنسخة لازم تكون من نفس نسخة البيانات،
+ * فأي تغيير في البيانات بيرجّع الشك ويمنع العلامة.
+ */
+/**
+ * هل المستندات اللي على الجهاز بتطلّع نفس أرصدة السيرفر لكل طرف؟
+ *
+ * ده الفحص اللي بيمنع اعتماد محتوى قديم لما العدد يبقى زي ما هو: لو فاتورة اتعدّلت أو سند اتشال
+ * واتحط غيره، العدّاد ما بيتغيّرش، لكن رصيد الطرف بيتغيّر — والفرق ده هو الدليل إن النسخة قديمة.
+ * بيرجع false لو أي حاجة مش مقروءة: ما فيش دليل، ما فيش رقم.
+ */
+async function copyMatchesServerBalances(): Promise<{ outcome: ProofOutcome; note: string }> {
+  try {
+    const [invoices, payments, customers, suppliers] = await Promise.all([
+      readSavedList<Invoice>("invoices"),
+      readSavedList<Payment>("payments"),
+      readSavedList<Party>("customers"),
+      readSavedList<Party>("suppliers"),
+    ]);
+    if (!invoices || !payments || !customers || !suppliers) {
+      return { outcome: "unknown", note: "القوايم المحفوظة على الجهاز مش مقروءة" };
+    }
+    // نداء من غير سقف زمني على شبكة الموبايل ممكن يعلّق للأبد؛ التحقق بيرجع «مش عارف» بدل ما يعلّق
+    // وبدل ما يمسح دليل التنزيل. المهلة مش حكم على البيانات.
+    const ask = async (fn: string) => {
+      const call = supabase.rpc(fn as never);
+      const timed = await Promise.race([
+        call,
+        new Promise<{ data: null; error: { message: string } }>((r) =>
+          setTimeout(() => r({ data: null, error: { message: "timeout" } }), 8000),
+        ),
+      ]);
+      return timed as { data: unknown; error: { message: string; code?: string | null } | null };
+    };
+    // نفس مصدر الشاشة: `party_balances_full` بتحسب الرصيد الافتتاحي زي ما الجهاز بيحسبه. الدالة
+    // القديمة `party_balances` من غير الافتتاحي، فمقارنتها بالجهاز كانت بتفشل لأي طرف عنده افتتاحي.
+    let answer = await ask("party_balances_full");
+    let serverIncludesOpening = true;
+    if (answer.error && missingFunction(answer.error)) {
+      answer = await ask("party_balances");
+      serverIncludesOpening = false;
+    }
+    const { data, error } = answer;
+    const rows = (Array.isArray(data) ? data : []) as Array<{ party_type: string; party_id: string; balance: number }>;
+    const serverRows = rows.map((r) => ({
+      party_type: r.party_type === "supplier" ? "supplier" : "customer",
+      party_id: r.party_id,
+      balance: Number(r.balance) || 0,
+    }));
+    const device = devicePartyBalancesForServer({ customers, suppliers, invoices, payments, serverIncludesOpening });
+    const diffs = Array.isArray(data) ? balanceDisagreements(device, serverRows) : [];
+    const outcome = proofOutcome({ error, data, disagreements: diffs.length });
+    const first = diffs[0];
+    return {
+      outcome,
+      note:
+        outcome === "mismatch" && first
+          ? `أرصدة الجهاز مش زي السيرفر: أول فرق ${first.partyType === "supplier" ? "مورد" : "عميل"} ${first.partyId} — الجهاز ${first.device} والسيرفر ${first.server}`
+          : outcome === "unknown"
+            ? "السيرفر ما ردّش على مقارنة الأرصدة (مهلة أو شبكة)"
+            : "",
+    };
+  } catch {
+    return { outcome: "unknown", note: "مقارنة الأرصدة ما اتعملتش (خطأ غير متوقع)" };
+  }
+}
+
+/** نسخة البيانات اللي التطبيق شايفها، أو فاضي لو السيرفر ما ردّش في الوقت ده. */
+async function waitForDataVersion(waitMs: number): Promise<string> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const v = getCurrentDataVersion();
+    if (v) return v;
+    if (Date.now() >= until) return "";
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+async function confirmStoredCopy(list: "invoices" | "payments", rows: number): Promise<void> {
+  try {
+    const userId = storedUserId();
+    if (!userId) return;
+    // نسخة البيانات بتوصل من السيرفر بعد الكويري بمظة: العدّاد من غيرها مش دليل، فبنستناها
+    // شوية بدل ما نكتب علامة بلا نسخة ونحرق فرصة الأرقام تظهر.
+    // كويري نسخة البيانات ممكن يكون محفوظ وطازج فما بيشتغلش، والقيمة في الجلسة تفضل فاضية.
+    // في الحالة دي بنستخدم البصمة المحفوظة على الجهاز — نفس اللي اتحقق منها في أول التشغيل.
+    const dataVersion = (await waitForDataVersion(3000)) || (storedDataEpoch(userId) ?? "");
+    if (!dataVersion) return;
+    const scope = {
+      list,
+      companyId: activeCompanyId() ?? "",
+      // نفس نطاق البيانات اللي القايمتين اتنزّلوا عليه: الشركة كلها.
+      branchId: COMPANY_WIDE_BRANCH,
+      dataVersion,
+      rows,
+    };
+    if (markCovers(readCompleteMark(userId, list), scope)) return;
+    if (copyIsFromAnotherEpoch(userId, scope.dataVersion)) return;
+    // النسخة دي كانت من نسخة بيانات تانية في أول التشغيل: العدّاد لوحده مش دليل.
+    if (copyWasStaleAtStart()) return;
+    const { count, error } = await supabase
+      .from(list)
+      .select("id", { count: "exact", head: true });
+    if (error) return;
+    if (!countProvesCopyComplete({ rows, serverCount: count ?? null, dataVersion: scope.dataVersion, scopeMatches: !copyIsFromAnotherEpoch(userId, scope.dataVersion), windowed: false })) {
+      clearCompleteMark(userId, list);
+      return;
+    }
+    // العدّاد لوحده ما يكفيش: تعديل فاتورة أو سند بيسيب العدد زي ما هو والمحتوى مختلف. الحكم
+    // الأخير أرصدة السيرفر لكل طرف مقابل أرصدة نفس المستندات اللي على الجهاز — أي فرق معناه إن
+    // اللي على الجهاز مش نفس البيانات، والرقم يفضل «غير متاح».
+    const proof = await copyMatchesServerBalances();
+    if (proof.outcome === "mismatch") {
+      // حكم مؤكد بس هو اللي يمسح الدليل. «مش عارف» (مهلة/شبكة) ما بيمسحش حاجة.
+      clearCompleteMark(userId, list);
+      saveGateNote(userId, proof.note);
+      return;
+    }
+    if (proof.outcome === "unknown") {
+      saveGateNote(userId, proof.note);
+      return;
+    }
+    clearGateNote(userId);
+    // الدليل هنا أرصدة كل طرف، مش عدّاد: بيتحفظ مرة واحدة، والفتح بعد كده بيقراه من التخزين
+    // فورًا. بيتعاد التحقق لما البيانات تتغيّر أو لما يقدم (reconcileListMarks).
+    saveCompleteMark(userId, { ...scope, windowed: false, proof: "balances", at: Date.now() });
+  } catch {
+    /* السؤال الصغير فشل: الشاشة تفضل «غير متاح» زي ما هي */
+  }
+}
+
+/**
+ * مطابقة العلامات مع اللي على الجهاز بعد ما الكاش يتحمّل، من غير ما نستنى كويري يقرر ينزّل تاني.
+ *
+ * كويري محفوظ لسه «طازج» ما بينزّلش تاني، فمكانش بيجيله دور يكتب العلامة — وجهاز اتحدّث من نسخة
+ * قديمة كان يفضل «غير متاح» في كل صف رغم إن القوايم اللي عليه كاملة ومطابقة لعدّاد السيرفر.
+ * النداء ده بيشغّل نفس السؤال الصغير (عدّاد) للقايمتين على اللي محفوظ على الجهاز.
+ */
+export async function reconcileListMarks(): Promise<void> {
+  // النسخة على الجهاز مربوطة بالشركة في مفتاح التخزين. القراءة قبل ما الشركة تتحمّل بترجع فاضي،
+  // وده اللي كان بيخلّي علامة الفواتير ما تتكتبش بينما السندات (بتتقرا بعدها) بتتكتب.
+  for (let i = 0; i < 30 && !activeCompanyId(); i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  for (const list of ["invoices", "payments"] as const) {
+    // النسخة المحفوظة ممكن تكون لسه بتتحمّل من التخزين في أول لحظة: بنحاول كام مرة بدل ما نسيبها.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const copy = await readSavedList<unknown>(list);
+        const rows = copy ? copy.length : 0;
+        if (rows > 0) {
+          await confirmStoredCopy(list, rows);
+          break;
+        }
+      } catch {
+        /* قايمة مش محفوظة أو مش مقروءة: تفضل «غير متاح» زي ما هي */
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+}
+
+/**
+ * تنزيل قايمة كبيرة جزء جزء، بيكمّل من حيث وقف.
+ *
+ * على شبكة الموبايل طلب واحد لـ10,695 فاتورة بيفشل، وكل محاولة كانت بتبدأ من الصفر. هنا: أجزاء
+ * 500 صف، كل جزء بيتحفظ على الجهاز مع علامة «واصل لحد فين»، والمحاولة الجاية بتكمّل من هناك.
+ */
+const RESUME_PAGE = 500;
+
+async function countRows(table: "invoices" | "payments"): Promise<number | null> {
+  try {
+    const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true });
+    if (error) return null;
+    return count ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRangeWithRetry<T>(
+  table: TableName,
+  select: string,
+  order: string,
+  ascending: boolean,
+  from: number,
+  size: number,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      if (signal?.aborted) throw new NeedsConnectionError();
+      // بلا إشارة إلغاء من الشاشة: قفل التطبيق أو انتقال بين الشاشات ما يلغيش الجزء. كل جزء له
+      // مهلته وإعادة محاولته، والتنزيل كله بيوقف بس لما صاحبه يطلب كده.
+      const q = supabase
+        .from(table)
+        .select(select)
+        .order(order, { ascending })
+        .order("id", { ascending: true })
+        .range(from, from + size - 1);
+      const { data, error } = await q;
+      if (error) throw error;
+      const rows = (data ?? []) as unknown as T[];
+      noteDownloadBytes(JSON.stringify(rows).length);
+      return rows;
+    } catch (e) {
+      lastError = e;
+      // CancelledError/AbortError = الطلب اتلغى من جوه التطبيق، مش من السيرفر: بيتعاد تاني.
+      const cancelled = /cancel|abort/i.test(String((e as { message?: string } | null)?.message ?? e));
+      if (isNetworkFailure(e) && !cancelled) throw e;
+      await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("page failed");
+}
+
+export async function savePartialList<T>(userId: string, list: "invoices" | "payments", rows: T[], expected: number | null): Promise<void> {
+  if (!userId) return;
+  try {
+    // الجزئي ما بيصغّرش النسخة اللي على الجهاز: محاولة تنزيل اتقطعت عند ٢٠٠٠ صف كانت بتمسح نسخة
+    // كاملة من ٣٨٩٧، والشاشة تقول «ناقص 1897 مستند» على جهاز كان كامل (مينا، 16 ديسمبر). التقدّم
+    // بيتسجّل في علامة الاستكمال، والبيانات الكاملة تفضل للقراءة لحد ما التنزيل يعدّيها.
+    const current = await readOfflineEntry<T[]>(list).catch(() => undefined);
+    const kept = Array.isArray(current) ? current.length : 0;
+    if (rows.length >= kept) {
+      // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
+      await writeOfflineEntry(userId, list, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+    }
+    writeResumeMarker(userId, list, { rows: rows.length, expected, at: Date.now() });
+  } catch {
+    /* الحفظ فشل: التنزيل بيكمل، والمحاولة الجاية هتبدأ من آخر حفظ ناجح */
+  }
+}
+
+async function fetchAllRowsResumable<T>(
+  list: "invoices" | "payments",
+  select: string,
+  order: string,
+  ascending: boolean,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const userId = storedUserId() ?? "";
+  const expected = await countRows(list);
+  const saved = (await readSavedList<T>(list)) ?? [];
+  const start = resumeFrom(readResumeMarker(userId, list), saved.length, expected);
+  const out: T[] = start > 0 ? saved.slice(0, start) : [];
+  let pages = 0;
+  for (let from = start; ; from += RESUME_PAGE) {
+    const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal);
+    out.push(...rows);
+    pages += 1;
+    if (pages % 4 === 0 || rows.length < RESUME_PAGE) await savePartialList(userId, list, out, expected);
+    if (rows.length < RESUME_PAGE) break;
+    if (expected !== null && out.length >= expected) break;
+  }
+  if (userId) clearResumeMarker(userId, list);
+  return out;
+}
+
+async function countOfTable(table: string): Promise<number> {
+  const { count, error } = await fromAny(table).select("id", { count: "exact", head: true });
+  if (error) return 0;
+  return count ?? 0;
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "invoices",
-        (signal) =>
-          fetchAllRows<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal, true),
+        async (signal) => {
+          const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal);
+          markListComplete("invoices", rows.length);
+          return rows;
+        },
         [] as Invoice[],
         // Every party balance is built from this list. It gets no deadline at all and it insists on
         // the server's own row count, because a list that stops short is a balance that is wrong.
         NO_DEADLINE,
-      ),
+      );
+      // ممنوع الانتظار هنا: الشاشات اللي بتقرا القايمة دي بتعلّق على الكويري (suspense)، وأي
+      // انتظار جوه الدالة دي بيبقى شاشة فاضية على جهاز حقيقي. التحقق بيمشي في الخلفية.
+      void confirmStoredCopy("invoices", rows.length);
+      return rows;
+    },
   });
 
 /**
@@ -476,7 +829,9 @@ export const dataEpochQuery = () =>
         if (missingFunction(error)) return null;
         throw error;
       }
-      return typeof data === "string" ? data : null;
+      const epoch = typeof data === "string" ? data : null;
+      setCurrentDataVersion(epoch);
+      return epoch;
     },
     staleTime: 60_000,
   });
@@ -970,6 +1325,7 @@ export async function warmLinesMirror(
   userId: string,
   days = LINES_MIRROR_DAYS,
   force = false,
+  onProgress?: (rows: number, total: number) => void,
 ): Promise<boolean> {
   if (!userId || isOfflineNow()) return false;
   const token = linesToken(userId);
@@ -1002,9 +1358,17 @@ export async function warmLinesMirror(
         oldestSaved && Date.parse(oldestSaved.created_at) >= Date.parse(from)
           ? { at: oldestSaved.created_at, id: oldestSaved.id }
           : null;
+      // عدّاد للعرض بس (بنود الفواتير — X / Y)، ومالوش لازمة يعلّق الخطوة: من غير مهلة كان
+      // نداء واحد معلّق بيوقف تنزيل البنود كله (وكان كمان بيعلّق اختبار offline.test.ts لخمس
+      // ثواني على شبكة مش موجودة). صفر = «مش عارفين»، والتنزيل بيكمّل.
+      const totalLines = (await withDeadline(countOfTable("invoice_items"), 3000).catch(() => null)) ?? 0;
+      let savedRows = existing?.rows.length ?? 0;
       const savePage = async (page: Invoice[]) => {
         const oldestPage = page[page.length - 1]?.created_at ?? from;
         await saveLinesFromQuery(page, oldestPage, userId, token);
+        // تقدّم مقروء: البنود كتير (٦٧٬٩٥٤ عند مينا) والواحد لازم يشوف إنه بيمشي مش واقف.
+        savedRows += page.reduce((n, inv) => n + (inv.invoice_items?.length ?? 0), 0);
+        onProgress?.(savedRows, totalLines);
       };
       const rows = await fetchInvoicesWithLines(from, savePage, resumeBefore);
       // An empty answer is not a window. Widening the saved copy to a year on nothing would make
@@ -1182,13 +1546,20 @@ export const purchasePriceItemsQuery = (name: string) =>
 export const paymentsQuery = () =>
   queryOptions({
     queryKey: ["payments"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "payments",
-        (signal) => fetchAllRows<Payment>("payments", "*", "created_at", false, signal, true),
+        async (signal) => {
+          const rows = await fetchAllRowsResumable<Payment>("payments", "*", "created_at", false, signal);
+          markListComplete("payments", rows.length);
+          return rows;
+        },
         [] as Payment[],
         NO_DEADLINE,
-      ),
+      );
+      void confirmStoredCopy("payments", rows.length);
+      return rows;
+    },
   });
 
 /**

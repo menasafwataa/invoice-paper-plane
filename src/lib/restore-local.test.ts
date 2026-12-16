@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * الاسترجاع على الموبايل — من غير سيرفر.
+ *
+ * الاسترجاع كان بيكتب على القاعدة، فملف النسخة الاحتياطية ما كانش بيرجّع حاجة على الموبايل نفسه،
+ * وأي استرجاع بيعدّل بيانات الشركة على السيرفر. والبرنامج رايح يبقى محلي بالكامل: الاسترجاع لازم
+ * يكتب في مرايا الجهاز اللي الشاشات بتقرا منها، وما يلمسش السيرفر ولا صف.
+ */
+
+const serverCalls: string[] = [];
+vi.mock("@/integrations/supabase/client", () => {
+  const handler: ProxyHandler<object> = {
+    get(_t, prop) {
+      serverCalls.push(String(prop));
+      throw new Error(`الاسترجاع المحلي ممنوع ينادي السيرفر (${String(prop)})`);
+    },
+  };
+  return { supabase: new Proxy({}, handler) };
+});
+
+const written: Array<{ userId: string; key: string; rows: unknown[]; savedAt: number }> = [];
+vi.mock("@/lib/offline-cache", () => ({
+  writeOfflineEntry: vi.fn(async (userId: string, key: string, entry: { data: unknown; savedAt: number }) => {
+    written.push({ userId, key, rows: Array.isArray(entry.data) ? entry.data : [entry.data], savedAt: entry.savedAt });
+  }),
+}));
+
+import { DEVICE_COPIES } from "./backup";
+import { restoreToDevice } from "./restore-local";
+
+const file = () => ({
+  // كل جدول ليه مرايا على الجهاز موجود في الملف — الفاضي فاضي، مش ناقص.
+  ...Object.fromEntries(Object.keys(DEVICE_COPIES).map((t) => [t, [] as unknown[]])),
+  products: [{ id: "p1", name: "صنف" }],
+  customers: [{ id: "c1", name: "عميل", opening_balance: 500 }],
+  suppliers: [{ id: "s1", name: "مورد" }],
+  invoices: [{ id: "i1", number: "CS-1", total: 300, paid_amount: 100 }],
+  invoice_items: [{ id: "l1", invoice_id: "i1", product_name: "صنف", qty: 3 }],
+  payments: [{ id: "pay1", amount: 100, party_type: "customer" }],
+  app_settings: [{ store_name: "المندوب" }],
+  companies: [{ id: "co1", name: "شركة" }],
+  _meta: { version: 4, complete: true },
+});
+
+beforeEach(() => {
+  written.length = 0;
+  serverCalls.length = 0;
+});
+
+describe("الاسترجاع المحلي", () => {
+  it("بيكتب كل جدول في مرايا الجهاز تحت مفتاحه الصح", async () => {
+    const r = await restoreToDevice(file(), { userId: "u1" });
+    const byKey = Object.fromEntries(written.map((w) => [w.key, w.rows]));
+    expect(byKey["products"]).toEqual(file().products);
+    expect(byKey["customers"]).toEqual(file().customers);
+    expect(byKey["invoices"]).toEqual(file().invoices);
+    expect(byKey["payments"]).toEqual(file().payments);
+    expect(byKey["invoice_items"]).toEqual(file().invoice_items);
+    expect(byKey["settings"]).toEqual([{ store_name: "المندوب" }]);
+    expect(r.complete).toBe(true);
+    expect(r.totalRows).toBe(7);
+    expect(serverCalls).toEqual([]);
+  });
+
+  it("الملف ناقص جدول: بيقول اسمه، وما بيكتبش نسخة نص-نص", async () => {
+    const partial = file();
+    delete (partial as Record<string, unknown>)["payments"];
+    const r = await restoreToDevice(partial, { userId: "u1" });
+    expect(r.complete).toBe(false);
+    expect(r.missing).toContain("payments");
+    expect(written.some((w) => w.key === "payments")).toBe(false);
+  });
+
+  it("بيحسب الجداول اللي مالهاش مكان على الجهاز بدل ما يسيبها في الهوا", async () => {
+    const r = await restoreToDevice(file(), { userId: "u1" });
+    expect(r.skipped).toContain("companies");
+    expect(r.skipped).not.toContain("invoices");
+  });
+
+  it("من غير مستخدم معروف ما بيكتبش حاجة", async () => {
+    await expect(restoreToDevice(file(), { userId: "" })).rejects.toThrow();
+    expect(written).toHaveLength(0);
+  });
+
+  it("الوقت اللي بيتكتب مع النسخة هو وقت الاسترجاع، عشان الشاشة تعرف إن ده ملف رجّعه بنفسه", async () => {
+    const now = 1_700_000_000_000;
+    await restoreToDevice(file(), { userId: "u1", now });
+    expect(written.every((w) => w.savedAt === now)).toBe(true);
+  });
+});
