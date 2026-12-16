@@ -163,4 +163,45 @@ describe("فحص الأرصدة", () => {
     expect(r.summary).toContain("1 فاتورة");
     expect(r.text).toContain("فحص الأرصدة");
   });
+
+  // قسم «الأرصدة الافتتاحية»: الكمية اللي في الصنف من غير ما الفواتير والسجل يفسّروها.
+  it("رصيد افتتاحي مسجّل في السجل: بيتعرض بكميته وتاريخه ومن غير حركات تانية", () => {
+    const r = auditBooks({
+      products: [p("p1", "شاي", 50)],
+      invoices: [],
+      log: [{ product_id: "p1", qty_before: 0, qty_after: 50, kind: "opening", created_at: "2026-12-01T09:00:00Z" }],
+    });
+    expect(r.openings).toHaveLength(1);
+    expect(r.openings[0]!.productId).toBe("p1");
+    expect(r.openings[0]!.qty).toBe(50);
+    expect(r.openings[0]!.at).toBe("2026-12-01T09:00:00Z");
+    expect(r.openings[0]!.noOtherMovements).toBe(true);
+    expect(r.openingTotals).toEqual({ count: 1, qty: 50 });
+  });
+
+  it("من غير سطر افتتاحي: الفرق بين الرصيد وحركات الفواتير بيتعرض كرصيد افتتاحي", () => {
+    const r = auditBooks({
+      products: [p("p1", "شاي", 30)],
+      invoices: [inv("i1", "purchase", 100, "2026-12-10T10:00:00Z", [{ qty: 10, price: 10 }])],
+    });
+    expect(r.openings).toHaveLength(1);
+    expect(r.openings[0]!.qty).toBe(20);
+    expect(r.openings[0]!.at).toBeNull();
+    expect(r.openings[0]!.noOtherMovements).toBe(false);
+  });
+
+  it("افتتاحي تاريخه بعد أول فاتورة على الصنف: بيتعلّم كده", () => {
+    const r = auditBooks({
+      products: [p("p1", "شاي", 50)],
+      invoices: [inv("i1", "purchase", 100, "2026-12-01T10:00:00Z", [{ qty: 10, price: 10 }])],
+      log: [{ product_id: "p1", qty_before: 0, qty_after: 50, kind: "opening", created_at: "2026-12-05T09:00:00Z" }],
+    });
+    expect(r.openings[0]!.afterFirstInvoice).toBe(true);
+  });
+
+  it("المجموع فوق والترتيب بالأثر: الأكبر أثرًا الأول (والرصيد الصفر مش بيتعرض)", () => {
+    const r = auditBooks({ products: [p("p1", "أ", 5), p("p2", "ب", 10), p("p3", "ج", 0)], invoices: [] });
+    expect(r.openings.map((o) => o.productId)).toEqual(["p2", "p1"]);
+    expect(r.openingTotals).toEqual({ count: 2, qty: 15 });
+  });
 });
