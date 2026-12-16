@@ -1,0 +1,186 @@
+import { stockSign } from "./accounting";
+import { formatQty } from "./format";
+import type { Invoice, Product } from "./types";
+
+/**
+ * «فحص الأرصدة»: قراءة بس، على بيانات الجهاز بالكامل، من غير نت.
+ *
+ * مينا (١٧ ديسمبر ٢٠٢٦): «ترجع كل الفواتير وتريح حركه الأصناف عشان لو في حاجة غلط تانية غير
+ * الاستربس تتظبط». الشاشة بتعرض مشاكل مصنّفة، وكل رقم بيقول وحدته، ومفيش أي إصلاح تلقائي ولا كتابة.
+ */
+export type AuditKind =
+  | "stock-mismatch"
+  | "negative-stock"
+  | "no-movements"
+  | "invoice-no-lines"
+  | "invoice-total-mismatch"
+  | "duplicate-suspect"
+  | "zero-line";
+
+export const AUDIT_LABELS: Record<AuditKind, string> = {
+  "stock-mismatch": "رصيد ≠ مجموع الحركات",
+  "negative-stock": "رصيد بالسالب",
+  "no-movements": "رصيد بلا أي حركة",
+  "invoice-no-lines": "فاتورة من غير بنود",
+  "invoice-total-mismatch": "إجمالي الفاتورة ≠ مجموع بنودها",
+  "duplicate-suspect": "فواتير مشتبهة",
+  "zero-line": "بند بكمية أو سعر صفر",
+};
+
+export interface AuditIssue {
+  kind: AuditKind;
+  title: string;
+  detail: string;
+  productId?: string;
+  invoiceId?: string;
+}
+
+export interface AuditInput {
+  products: Product[];
+  invoices: Invoice[];
+}
+
+export interface AuditResult {
+  counts: { products: number; invoices: number };
+  issues: AuditIssue[];
+  byKind: Record<AuditKind, number>;
+  summary: string;
+  text: string;
+}
+
+const r3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
+const signed = (n: number, unit: string) => `${n < 0 ? "\u2212" : ""}${formatQty(Math.abs(n))} ${unit}`;
+const dayOf = (iso: string) => String(iso ?? "").slice(0, 10);
+
+/** الأثر الصافي لكل صنف من الفواتير، بالوحدة الأساسية (نفس قاعدة `invoiceStockMovements`). */
+function movementsByProduct(invoices: Invoice[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const inv of invoices) {
+    if (inv.stock_applied === false) continue;
+    const sign = stockSign(inv.invoice_type);
+    if (!sign) continue;
+    for (const it of inv.invoice_items ?? []) {
+      const id = it.product_id;
+      if (!id) continue;
+      const effect = sign * (Number(it.qty) || 0) * (Number(it.unit_factor) || 1);
+      out.set(id, r3((out.get(id) ?? 0) + effect));
+    }
+  }
+  return out;
+}
+
+export function auditBooks({ products, invoices }: AuditInput): AuditResult {
+  const issues: AuditIssue[] = [];
+  const moved = movementsByProduct(invoices);
+  const lineCount = new Map<string, number>();
+  for (const inv of invoices) for (const it of inv.invoice_items ?? []) if (it.product_id) lineCount.set(it.product_id, (lineCount.get(it.product_id) ?? 0) + 1);
+
+  for (const p of products) {
+    const qty = r3(Number(p.qty) || 0);
+    const sum = r3(moved.get(p.id) ?? 0);
+    const hasLines = (lineCount.get(p.id) ?? 0) > 0;
+    if (qty < 0) {
+      issues.push({
+        kind: "negative-stock",
+        title: p.name,
+        detail: `الرصيد ${signed(qty, p.unit)} — اتباع أكتر من الموجود.`,
+        productId: p.id,
+      });
+    }
+    if (!hasLines && qty !== 0) {
+      issues.push({
+        kind: "no-movements",
+        title: p.name,
+        detail: `الرصيد ${signed(qty, p.unit)} ومفيش أي فاتورة مسجّلة عليه — غالباً رصيد افتتاحي أو استيراد.`,
+        productId: p.id,
+      });
+      continue;
+    }
+    if (hasLines && Math.abs(r3(qty - sum)) > 0.0005) {
+      issues.push({
+        kind: "stock-mismatch",
+        title: p.name,
+        detail: `الرصيد ${signed(qty, p.unit)} · مجموع حركات الفواتير ${signed(sum, p.unit)} · الفرق ${signed(r3(qty - sum), p.unit)} — الفرق ممكن يكون رصيد افتتاحي أو حركة مش مسجّلة.`,
+        productId: p.id,
+      });
+    }
+  }
+
+  const dupKey = new Map<string, Invoice[]>();
+  for (const inv of invoices) {
+    const lines = inv.invoice_items ?? [];
+    if (lines.length === 0) {
+      issues.push({
+        kind: "invoice-no-lines",
+        title: `فاتورة ${inv.number ?? inv.id}`,
+        detail: `إجماليها ${formatQty(Number(inv.total) || 0)} ومفيش بنود — غالباً فاتورة مستوردة أو بند اتمسح.`,
+        invoiceId: inv.id,
+      });
+    }
+    const linesTotal = r3(lines.reduce((s, it) => s + (Number(it.total) || 0), 0));
+    const expected = r3(linesTotal + (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0));
+    if (lines.length > 0 && Math.abs(r3((Number(inv.total) || 0) - expected)) > 0.01) {
+      issues.push({
+        kind: "invoice-total-mismatch",
+        title: `فاتورة ${inv.number ?? inv.id}`,
+        detail: `الإجمالي ${formatQty(Number(inv.total) || 0)} · مجموع البنود ${formatQty(expected)} · الفرق ${formatQty(r3((Number(inv.total) || 0) - expected))}.`,
+        invoiceId: inv.id,
+      });
+    }
+    for (const it of lines) {
+      if (it.promo_kind === "bonus") continue; // بند هدية سعره صفر بطبيعته
+      const qty = Number(it.qty) || 0;
+      const price = Number(it.price) || 0;
+      if (qty === 0 || price === 0) {
+        issues.push({
+          kind: "zero-line",
+          title: `فاتورة ${inv.number ?? inv.id} — ${it.product_name ?? ""}`,
+          detail: `بند بكمية ${formatQty(qty)} ${it.unit ?? ""} وسعر ${formatQty(price)}.`,
+          invoiceId: inv.id,
+          ...(it.product_id ? { productId: it.product_id } : {}),
+        });
+      }
+    }
+    const key = `${(inv.party_name ?? "").trim()}|${r3(Number(inv.total) || 0)}|${dayOf(inv.created_at)}`;
+    const list = dupKey.get(key);
+    if (list) list.push(inv);
+    else dupKey.set(key, [inv]);
+  }
+  for (const [, list] of dupKey) {
+    if (list.length < 2) continue;
+    const first = list[0]!;
+    for (const inv of list) {
+      const others = list.filter((x) => x.id !== inv.id).map((x) => x.number ?? x.id);
+      issues.push({
+        kind: "duplicate-suspect",
+        title: `فاتورة ${inv.number ?? inv.id}`,
+        detail: `مشتبهة: نفس الطرف (${first.party_name ?? "—"}) ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) في نفس اليوم (${dayOf(inv.created_at)}) مع ${others.join("، ")} — للمراجعة، مش حكم بالتكرار.`,
+        invoiceId: inv.id,
+      });
+    }
+  }
+
+  const byKind = Object.fromEntries(Object.keys(AUDIT_LABELS).map((k) => [k, 0])) as Record<AuditKind, number>;
+  for (const i of issues) byKind[i.kind] += 1;
+
+  const summary =
+    `${products.length} صنف · ${invoices.length} فاتورة · ` +
+    (issues.length === 0 ? "مفيش مشاكل" : `${issues.length} ملاحظة`) +
+    " — " +
+    Object.entries(byKind)
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${AUDIT_LABELS[k as AuditKind]}: ${n}`)
+      .join(" · ");
+
+  const text =
+    `فحص الأرصدة\n${summary}\n` +
+    Object.entries(byKind)
+      .filter(([, n]) => n > 0)
+      .map(([k]) => {
+        const rows = issues.filter((i) => i.kind === k);
+        return `\n== ${AUDIT_LABELS[k as AuditKind]} (${rows.length})\n` + rows.map((r) => `- ${r.title}: ${r.detail}`).join("\n");
+      })
+      .join("\n");
+
+  return { counts: { products: products.length, invoices: invoices.length }, issues, byKind, summary, text };
+}

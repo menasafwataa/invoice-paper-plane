@@ -1250,6 +1250,9 @@ function SettingsPage() {
               <Link to="/import-sheet" className="block text-sm font-semibold text-primary">
                 {t("استيراد عملاء وأصناف من Excel")}
               </Link>
+              <Link to="/balance-audit" className="block text-sm font-semibold text-primary">
+                {t("فحص الأرصدة (كل الأصناف والفواتير)")}
+              </Link>
               <Button
                 variant="outline"
                 className="w-full"

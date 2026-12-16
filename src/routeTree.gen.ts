@@ -19,6 +19,7 @@ import { Route as AuthenticatedAccountsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedActivationRequestsRouteImport } from './routes/_authenticated/activation-requests'
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedBackupRouteImport } from './routes/_authenticated/backup'
+import { Route as AuthenticatedBalanceAuditRouteImport } from './routes/_authenticated/balance-audit'
 import { Route as AuthenticatedChequesRouteImport } from './routes/_authenticated/cheques'
 import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenticated/collections'
 import { Route as AuthenticatedCompaniesRouteImport } from './routes/_authenticated/companies'
@@ -103,6 +104,12 @@ const AuthenticatedBackupRoute = AuthenticatedBackupRouteImport.update({
   path: '/backup',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedBalanceAuditRoute =
+  AuthenticatedBalanceAuditRouteImport.update({
+    id: '/balance-audit',
+    path: '/balance-audit',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChequesRoute = AuthenticatedChequesRouteImport.update({
   id: '/cheques',
   path: '/cheques',
@@ -286,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
+  '/balance-audit': typeof AuthenticatedBalanceAuditRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/companies': typeof AuthenticatedCompaniesRoute
@@ -329,6 +337,7 @@ export interface FileRoutesByTo {
   '/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
+  '/balance-audit': typeof AuthenticatedBalanceAuditRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/companies': typeof AuthenticatedCompaniesRoute
@@ -375,6 +384,7 @@ export interface FileRoutesById {
   '/_authenticated/activation-requests': typeof AuthenticatedActivationRequestsRoute
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/backup': typeof AuthenticatedBackupRoute
+  '/_authenticated/balance-audit': typeof AuthenticatedBalanceAuditRoute
   '/_authenticated/cheques': typeof AuthenticatedChequesRoute
   '/_authenticated/collections': typeof AuthenticatedCollectionsRoute
   '/_authenticated/companies': typeof AuthenticatedCompaniesRoute
@@ -422,6 +432,7 @@ export interface FileRouteTypes {
     | '/activation-requests'
     | '/activity'
     | '/backup'
+    | '/balance-audit'
     | '/cheques'
     | '/collections'
     | '/companies'
@@ -465,6 +476,7 @@ export interface FileRouteTypes {
     | '/activation-requests'
     | '/activity'
     | '/backup'
+    | '/balance-audit'
     | '/cheques'
     | '/collections'
     | '/companies'
@@ -510,6 +522,7 @@ export interface FileRouteTypes {
     | '/_authenticated/activation-requests'
     | '/_authenticated/activity'
     | '/_authenticated/backup'
+    | '/_authenticated/balance-audit'
     | '/_authenticated/cheques'
     | '/_authenticated/collections'
     | '/_authenticated/companies'
@@ -624,6 +637,13 @@ declare module '@tanstack/react-router' {
       path: '/backup'
       fullPath: '/backup'
       preLoaderRoute: typeof AuthenticatedBackupRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/balance-audit': {
+      id: '/_authenticated/balance-audit'
+      path: '/balance-audit'
+      fullPath: '/balance-audit'
+      preLoaderRoute: typeof AuthenticatedBalanceAuditRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/cheques': {
@@ -866,6 +886,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedActivationRequestsRoute: typeof AuthenticatedActivationRequestsRoute
   AuthenticatedActivityRoute: typeof AuthenticatedActivityRoute
   AuthenticatedBackupRoute: typeof AuthenticatedBackupRoute
+  AuthenticatedBalanceAuditRoute: typeof AuthenticatedBalanceAuditRoute
   AuthenticatedChequesRoute: typeof AuthenticatedChequesRoute
   AuthenticatedCollectionsRoute: typeof AuthenticatedCollectionsRoute
   AuthenticatedCompaniesRoute: typeof AuthenticatedCompaniesRoute
@@ -907,6 +928,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedActivationRequestsRoute: AuthenticatedActivationRequestsRoute,
   AuthenticatedActivityRoute: AuthenticatedActivityRoute,
   AuthenticatedBackupRoute: AuthenticatedBackupRoute,
+  AuthenticatedBalanceAuditRoute: AuthenticatedBalanceAuditRoute,
   AuthenticatedChequesRoute: AuthenticatedChequesRoute,
   AuthenticatedCollectionsRoute: AuthenticatedCollectionsRoute,
   AuthenticatedCompaniesRoute: AuthenticatedCompaniesRoute,
