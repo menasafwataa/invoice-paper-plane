@@ -27,6 +27,11 @@ vi.mock("./data", () => ({
   upsertProduct: (_i: unknown, _p: unknown, c?: string) => act("product", {}, c),
   setProductStopped: (id: string) => act("product_stop", { id }),
   setProductQty: (id: string) => act("stock_count", { id }),
+  // الحركة الافتتاحية بتتكتب عن طريق نفس المسار اللي بيكتب سجل الحركات.
+  saveStockMovement: async (m: { kind?: string; qty_after?: number }) => {
+    calls.push({ fn: `stock_movement:${m.kind}:${m.qty_after}` });
+    return undefined;
+  },
   updatePayment: (id: string) => act("payment_update", { id }),
   deleteRow: (_t: string, id: string) => act("payment_delete", { id }),
   NotAllowedError: class NotAllowedError extends Error {},
@@ -130,6 +135,22 @@ describe("write queue", () => {
     expect(r.sent).toBe(1);
   });
 
+  it("صنف جديد بكمية بيكتب حركة افتتاحية معاه (مش رصيد صامت)", async () => {
+    calls.length = 0;
+    expect(await writeOrQueue({ op: "product", args: { id: null, payload: { name: "جديد", qty: 7 } as never, qtyBefore: null } })).toBe("queued");
+    const r = await flushWrites("u1", () => true);
+    expect(r.sent).toBe(1);
+    expect(calls.some((c) => c.fn === "stock_movement:opening:7")).toBe(true);
+  });
+
+  it("تعديل صنف موجود ما بيكتبش حركة كمية (الرصيد ما بيتغيّرش من شاشة الأصناف)", async () => {
+    calls.length = 0;
+    expect(await writeOrQueue({ op: "product", args: { id: "prod-9", payload: { name: "قديم", qty: 99 } as never, qtyBefore: 3 } })).toBe("queued");
+    const r = await flushWrites("u1", () => true);
+    expect(r.sent).toBe(1);
+    expect(calls.some((c) => c.fn.startsWith("stock_movement"))).toBe(false);
+  });
+
   it("a count typed while the pass before it is still in the air stays on the device", async () => {
     let open: () => void = () => {};
     slowGate = new Promise<void>((r) => { open = r; });
@@ -220,7 +241,8 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
     // Replayed under the id it was queued with, so the row the list showed is the row that lands.
-    expect(calls[calls.length - 1]!.id).toBe(q[0]!.clientId);
+    // (البحث بالاسم لأن بعد حفظ الصنف بقى بيتسجل معاه سطر حركة افتتاحية، فمش آخر نداء.)
+    expect(calls.find((c) => c.fn === "product")!.id).toBe(q[0]!.clientId);
   });
 
   it("corrects a queued item in place instead of queueing a change to a row the server has not got", async () => {

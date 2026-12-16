@@ -595,6 +595,14 @@ function ProductsPage() {
                       <ScanLine className="size-5" />
                     </Button>
                   </div>
+                ) : key === "qty" && editing ? (
+                  // الرصيد ما بيتكتبش من هنا: بيتغيّر بجرد مسجّل (سطر في سجل الحركات) أو بفاتورة.
+                  <div className="space-y-1">
+                    <Input inputMode="decimal" value={form[key]} readOnly disabled className="bg-muted" />
+                    <Link to="/inventory" className="block text-[11px] font-bold text-primary underline underline-offset-4">
+                      {t("الرصيد بيتغيّر من الجرد — اضغط تعديل الرصيد")}
+                    </Link>
+                  </div>
                 ) : (
                   <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                 )}
@@ -614,6 +622,9 @@ function ProductsPage() {
               <div key={key} className={key === "code" || key === "unit2_name" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">
                   {t(label)}
+                  {key === "qty" && !editing && (
+                    <span className="ms-1 font-normal text-muted-foreground">({t("بتتسجل كرصيد افتتاحي بحركة في السجل")})</span>
+                  )}
                   {key === "code" && <span className="ms-1 font-normal text-muted-foreground">({t("تلقائي — تقدر تغيّره")})</span>}
                 </Label>
                 {key === "code" ? (

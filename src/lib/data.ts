@@ -73,6 +73,8 @@ import type {
 } from "./types";
 import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
+import { movementRow } from "./stock-movements";
+import { writeOrQueue } from "./write-queue";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -2637,16 +2639,34 @@ export async function upsertProduct(
   id: string | null,
   payload: Omit<Product, "id" | "created_at">,
   clientId?: string,
-) {
+): Promise<string | null> {
+  // الرصيد مش بيتكتب من شاشة الأصناف. التعديل ما بيمسّش `qty` خالص (الرصيد بيتغيّر بحركة مسجّلة:
+  // جرد أو فاتورة)، والصنف الجديد بيبدأ بالكمية اللي اتكتبت **وبيتسجل معاها حركة افتتاحية**
+  // عن طريق `recordOpeningStock`. (مين، ١٧ ديسمبر ٢٠٢٦)
+  const { qty, ...rest } = payload as Omit<Product, "id" | "created_at"> & { qty?: number };
   // fromAny: the multi-unit columns are newer than the generated Database types.
   // select("id") so a row the database refused (no permission, already deleted) is not reported as saved.
   const { data, error } = id
-    ? await fromAny("products").update(payload).eq("id", id).select("id")
+    ? await fromAny("products").update(rest).eq("id", id).select("id")
     : await fromAny("products")
         .insert(clientId ? { id: clientId, ...payload } : payload)
         .select("id");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+  const row = (data as Array<{ id?: string }>)[0];
+  return row?.id ?? clientId ?? null;
+}
+
+/**
+ * الرصيد الافتتاحي لصنف جديد: بيتكتب معاه **حركة افتتاحية** في سجل الحركات، فالرقم عنده سبب
+ * وتاريخ بدل ما يبقى `qty` صامت (اللي كان بيسيب «رصيد افتتاحي غير مفسّر» — مين، ١٧ ديسمبر ٢٠٢٦).
+ */
+export async function recordOpeningStock(productId: string, qty: number): Promise<void> {
+  const amount = Math.round((Number(qty) || 0) * 1000) / 1000;
+  if (!(amount > 0)) return;
+  const row = movementRow({ productId, before: 0, after: amount, kind: "opening" });
+  if (!row) return;
+  await writeOrQueue({ op: "stock_movement", args: row }).catch(() => undefined);
 }
 
 /** Creates products typed directly in an invoice; returns their ids by name. */

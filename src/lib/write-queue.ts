@@ -407,14 +407,17 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "advance": return addAdvance({ ...w.args, id: clientId });
     case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
     case "product": {
-      const before = w.args.qtyBefore;
       const saved = await upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
-      // A hand-typed quantity leaves a line, like a count does: without it the item's movement
-      // screen shows a difference between the opening balance and reality with nothing to explain it.
-      const after = Number((w.args.payload as { qty?: number }).qty);
-      if (typeof before === "number" && Number.isFinite(after)) {
-        const row = movementRow({ productId: (saved as { id?: string } | undefined)?.id ?? w.args.id ?? "", before, after, kind: "manual", reference: null });
-        if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+      // **الرصيد ما بيتكتبش من شاشة الأصناف.** صنف جديد بكمية: بتتسجل معاه حركة **افتتاحية** بسبب
+      // وتاريخ. تعديل صنف موجود: الكمية ما بتتغيّرش خالص (الرصيد بيتغيّر بجرد أو بفاتورة) — وكان
+      // هنا سطر `manual` بيقول إن الكمية اتغيّرت وهي ما اتغيّرتش. (مين، ١٧ ديسمبر ٢٠٢٦)
+      if (!w.args.id) {
+        const id = (typeof saved === "string" ? saved : null) ?? clientId ?? "";
+        const opening = Number((w.args.payload as { qty?: number }).qty) || 0;
+        if (id && opening > 0) {
+          const row = movementRow({ productId: id, before: 0, after: opening, kind: "opening", reference: null });
+          if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+        }
       }
       return saved;
     }
