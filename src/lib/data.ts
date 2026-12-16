@@ -1084,6 +1084,15 @@ export const returnInvoicesQuery = (sourceId: string) =>
   queryOptions({
     queryKey: ["returns_of", sourceId],
     queryFn: async (): Promise<Invoice[]> => {
+      // أوفلاين: مرتجعات الفاتورة دي بتتجاب من نسخة الجهاز — شاشة الإرجاع ما تقفش عشان قايمة
+      // مساعدة، والسقف الحقيقي للكمية جاي من سطور الفاتورة الأصلية نفسها.
+      if (isOfflineNow()) {
+        const [headers, items] = await Promise.all([readSavedList<Invoice>("invoices"), readSavedList<InvoiceItem>("invoice_items")]);
+        const mine = (headers ?? []).filter((i) => (i as { ref_invoice_id?: string | null }).ref_invoice_id === sourceId);
+        return mine
+          .map((i) => ({ ...i, invoice_items: (items ?? []).filter((it) => it.invoice_id === i.id) }))
+          .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+      }
       // ref_invoice_id is newer than the generated types (see fromAny).
       const { data, error } = await fromAny("invoices")
         .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
@@ -3170,6 +3179,8 @@ export const installStatsQuery = () =>
   queryOptions({
     queryKey: ["install_stats"],
     queryFn: async (): Promise<InstallRow[]> => {
+      // شاشة تشخيص للمدير: أوفلاين مفيش نسخة محلية ليها، والقايمة الفاضية أهون من شاشة واقفة.
+      if (isOfflineNow()) return [];
       const { data, error } = await fromAny("install_pings")
         .select("*")
         .order("last_seen_at", { ascending: false })

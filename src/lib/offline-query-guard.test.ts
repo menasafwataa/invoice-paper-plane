@@ -15,14 +15,12 @@ import { join, relative } from "node:path";
  * (القيمة الافتراضية، مهلة الانتظار، اسم القائمة) وقراءة النص مش بتفرّق بينهم بثقة.
  */
 const KNOWN_WITHOUT_LOCAL = new Set([
-  "dataEpochQuery", // route.tsx — بيتقرا من الجهاز في مكان تاني، محتاج تأكيد
-  "docCountsQuery", // parties.tsx
-  "installStatsQuery", // install-stats.tsx, settings.tsx
-  "invoiceReturnsQuery", // invoice.$id.tsx
-  "returnInvoicesQuery", // new-invoice.tsx
+  "dataEpochQuery", // route.tsx — قشرة البرنامج
 ]);
 
-const LOCAL_TOKENS = ["withOfflineFallback(", "readSavedList(", "readOfflineEntry(", "readLinesMirror(", "isOfflineNow("];
+// تعبيرات نمطية مش نصوص: الاستدعاء ممكن يكون withOfflineFallback<T>(...) بنوع عام، والنص الحرفي
+// كان بيفوّته ويطلع false positive (اتصلح بعد ما ظهر في docCountsQuery وinvoiceReturnsQuery).
+const LOCAL_TOKENS = [/withOfflineFallback[<(]/, /readSavedList\(/, /readOfflineEntry\(/, /readLinesMirror\(/, /isOfflineNow\(/];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
@@ -77,9 +75,16 @@ describe("كل استعلام في شاشة له مسار محلي", () => {
         offenders.push(`${name} (مش لاقي تعريفه في data.ts) — ${[...files].join(", ")}`);
         continue;
       }
-      if (!LOCAL_TOKENS.some((t) => body.includes(t))) offenders.push(`${name} — ${[...files].join(", ")}`);
+      if (!LOCAL_TOKENS.some((t) => t.test(body))) offenders.push(`${name} — ${[...files].join(", ")}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("dataEpochQuery بيقرا البصمة من الجهاز أوفلاين (من غيرها نسخة السطور ما بتتقراش)", () => {
+    const body = definitionOf("dataEpochQuery")!;
+    expect(body).toContain("isOfflineNow(");
+    expect(body).toContain("storedDataEpoch(");
+    expect(body).toContain("setCurrentDataVersion(");
   });
 
   it("القايمة المسموح بيها مكتوبة ومراجعة (مش سايبة الباب مفتوح)", () => {
