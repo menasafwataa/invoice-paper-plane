@@ -130,6 +130,31 @@ describe("فحص الأرصدة", () => {
     expect(diffQty.byKind["duplicate-suspect"]).toBe(0);
   });
 
+  it("تشابه عبر الأيام: نفس المورد والمبلغ والكميات في يومين مختلفين = «للمراجعة» مع فرق الأيام", () => {
+    const r = auditBooks({
+      products: [],
+      invoices: [
+        inv("i1", "purchase", 1580, "2026-12-10T12:00:00Z", [{ qty: 10, price: 158 }], "مورد أ"),
+        inv("i2", "purchase", 1580, "2026-12-15T12:00:00Z", [{ qty: 10, price: 158 }], "مورد أ"),
+      ],
+    });
+    expect(r.byKind["duplicate-suspect"]).toBe(2);
+    const d = r.issues.find((i) => i.kind === "duplicate-suspect")!;
+    expect(d.detail).toContain("للمراجعة");
+    expect(d.detail).toContain("فرق 5 يوم");
+  });
+
+  it("نفس اليوم بيفضل «مشتبهة»", () => {
+    const r = auditBooks({
+      products: [],
+      invoices: [
+        inv("i1", "purchase", 200, "2026-12-10T10:00:00Z", [{ qty: 2, price: 100 }], "مورد أ"),
+        inv("i2", "purchase", 200, "2026-12-10T15:00:00Z", [{ qty: 2, price: 100 }], "مورد أ"),
+      ],
+    });
+    expect(r.issues.find((i) => i.kind === "duplicate-suspect")!.detail).toContain("مشتبهة");
+  });
+
   it("ملخص فوق: عدد الأصناف والفواتير وكل نوع", () => {
     const r = auditBooks({ products: [p("p1", "صنف", -5)], invoices: [inv("i1", "cash_sale", 0, "2026-12-10T10:00:00Z", [])] });
     expect(r.counts.products).toBe(1);

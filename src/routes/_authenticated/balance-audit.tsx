@@ -112,7 +112,8 @@ function BalanceAudit() {
                 <div className="space-y-1.5">
                   {result.issues
                     .filter((i) => i.kind === kind)
-                    .slice(0, 200)
+                    // التشابه عبر الأيام ممكن يطول: بنعرض ٢٠ ونقول إن فيه غيرهم (النص المنسوخ فيه الكل).
+                    .slice(0, kind === "duplicate-suspect" ? 20 : 200)
                     .map((i: AuditIssue, idx) => {
                       const body = (
                         <div className="flex items-start gap-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
@@ -139,6 +140,13 @@ function BalanceAudit() {
                       }
                       return <div key={`${kind}-${idx}`}>{body}</div>;
                     })}
+                  {result.issues.filter((i) => i.kind === kind).length > (kind === "duplicate-suspect" ? 20 : 200) && (
+                    <p className="text-[11px] font-semibold text-muted-foreground">
+                      {t("وفيه {n} كمان — «انسخ النتيجة» بيجيبهم كلهم.", {
+                        n: String(result.issues.filter((i) => i.kind === kind).length - (kind === "duplicate-suspect" ? 20 : 200)),
+                      })}
+                    </p>
+                  )}
                 </div>
               </section>
             ))

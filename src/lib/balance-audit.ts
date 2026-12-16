@@ -159,29 +159,39 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
         });
       }
     }
-    // المفتاح: نفس الطرف + نفس النوع + نفس الإجمالي + **نفس الكميات** + نفس اليوم. الكميات كانت
-    // ناقصة: فاتورتين بنفس المبلغ لكن بكميات مختلفة مش نفس الحاجة.
+    // المفتاح: نفس الطرف + نفس النوع + نفس الإجمالي + **نفس الكميات** — **من غير اليوم**.
+    // الفاتورتين اللي مينا واقف عندهما (نفس المورد، ١٠ قطع، ١٥٨٠) بتاريخ ١٠/١٢ و١٥/١٢، فشرط
+    // «نفس اليوم» كان هيفوّتهم. اليوم بيدخل في الوصف (فرق الأيام) مش في المفتاح.
     const qtySig = lines
       .map((it) => r3((Number(it.qty) || 0) * (Number(it.unit_factor) || 1)))
       .sort((a, b) => a - b)
       .join(",");
-    const key = `${(inv.party_name ?? "").trim()}|${inv.invoice_type}|${r3(Number(inv.total) || 0)}|${qtySig}|${dayOf(inv.created_at)}`;
+    const key = `${(inv.party_name ?? "").trim()}|${inv.invoice_type}|${r3(Number(inv.total) || 0)}|${qtySig}`;
     const list = dupKey.get(key);
     if (list) list.push(inv);
     else dupKey.set(key, [inv]);
   }
   for (const [, list] of dupKey) {
     if (list.length < 2) continue;
-    const first = list[0]!;
-    for (const inv of list) {
-      const others = list.filter((x) => x.id !== inv.id).map((x) => x.number ?? x.id);
+    const sorted = [...list].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+    const first = sorted[0]!;
+    for (const inv of sorted) {
+      const others = sorted.filter((x) => x.id !== inv.id);
+      const sameDay = others.filter((x) => dayOf(x.created_at) === dayOf(inv.created_at));
+      const near = sameDay.length > 0 ? sameDay : others;
+      const gapDays = near.map((x) => Math.round(Math.abs(new Date(inv.created_at).getTime() - new Date(x.created_at).getTime()) / 86_400_000));
+      const names = near.map((x) => x.number ?? x.id).join("، ");
+      const when =
+        sameDay.length > 0
+          ? `في نفس اليوم (${dayOf(inv.created_at)})`
+          : `في ${near.length === 1 ? "يوم مختلف" : "أيام مختلفة"} (${dayOf(inv.created_at)} ↔ ${near.map((x) => dayOf(x.created_at)).join("، ")} — فرق ${Math.min(...gapDays)} يوم)`;
       issues.push({
         kind: "duplicate-suspect",
         title: `فاتورة ${inv.number ?? inv.id}`,
         detail:
-          `مشتبهة: نفس الطرف (${first.party_name ?? "—"}) ونفس النوع (${inv.invoice_type}) ` +
+          `${sameDay.length > 0 ? "مشتبهة" : "للمراجعة (مش نفس اليوم)"}: نفس الطرف (${first.party_name ?? "—"}) ونفس النوع (${inv.invoice_type}) ` +
           `ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) ونفس الكميات (${(inv.invoice_items ?? []).map((it) => formatQty(Number(it.qty) || 0)).join("، ")}) ` +
-          `في نفس اليوم (${dayOf(inv.created_at)}) مع ${others.join("، ")} — للمراجعة، مش حكم بالتكرار.`,
+          `${when} مع ${names} — للمراجعة، مش حكم بالتكرار.`,
         invoiceId: inv.id,
       });
     }
