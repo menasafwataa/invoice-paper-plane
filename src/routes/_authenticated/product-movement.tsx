@@ -11,6 +11,7 @@ import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
+import { negativeStockNote, openingNote } from "@/lib/movement-notes";
 import { baseQtyOf, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
@@ -145,6 +146,22 @@ function ProductMovement() {
           <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive" />
           <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
+        {(() => {
+          // الرقم بالسالب أو الافتتاحي بالسالب مش خطأ عرض: بنفسّره ونقول يعمل إيه، من غير تغيير الحساب.
+          const notes = [negativeStockNote(Number(selected.qty), selected.unit), openingNote(chain.opening, selected.unit)].filter(
+            (n): n is string => !!n,
+          );
+          if (notes.length === 0) return null;
+          return (
+            <div className="mt-2 space-y-1 rounded-xl border border-warning/60 bg-warning/10 p-2.5">
+              {notes.map((n) => (
+                <p key={n} className="text-[11px] font-semibold text-warning">
+                  {n}
+                </p>
+              ))}
+            </div>
+          );
+        })()}
         <div className="mt-2 flex gap-2">
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(moveDoc())}><Printer className="size-4" /> {t("طباعة")}</Button>
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
