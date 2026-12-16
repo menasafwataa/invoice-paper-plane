@@ -251,13 +251,28 @@ function Statement() {
     for (const p of pendingAsPayments(writes)) if (p.id && p.party_id === params.id) ids.add(p.id);
     return ids;
   }, [queue, writes, params.id]);
+  /** سبب آخر محاولة لكل مستند لسه على الجهاز: الخطأ مكتوب على المستند نفسه في الطابور. */
+  const pendingProblem = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of writes) {
+      const id =
+        w.op === "payment" ? (w.args as { id?: string }).id : w.op === "cheque_collect" ? (w.args as { paymentId?: string }).paymentId : undefined;
+      if (id && w.lastError) map.set(id, String(w.lastError).slice(0, 120));
+    }
+    return map;
+  }, [writes]);
   const screenRows = useMemo(
     () =>
       rows.map((r) => {
         const id = r.invoiceId ?? r.paymentId;
-        return id && pendingHere.has(id) ? { ...r, label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}` } : r;
+        if (!id || !pendingHere.has(id)) return r;
+        const why = pendingProblem.get(id);
+        return {
+          ...r,
+          label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}${why ? ` — ${t("آخر محاولة")}: ${why}` : ""}`,
+        };
       }),
-    [rows, pendingHere],
+    [rows, pendingHere, pendingProblem],
   );
   // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
   const balance: number | null = paymentsUnknown ? null : (rows.at(-1)?.balance ?? 0);

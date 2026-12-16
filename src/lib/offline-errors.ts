@@ -201,6 +201,25 @@ export function alreadyRecorded(e: unknown): boolean {
   return String(err?.code ?? "") === "23505" && /payments/i.test(String(err?.message ?? ""));
 }
 
+/**
+ * A document that used up its own deadline in the queue.
+ *
+ * A deadline is about **one** document, not the link: the request took longer than we are willing to
+ * hold the queue for it. It used to be read as a network failure, and a network failure stops the
+ * whole pass — so one heavy document (a receipt photo on a weak link) kept every other document
+ * behind it forever, every 15 seconds, with nothing written down (Mena, 16 December 2026).
+ */
+export class DocumentDeadlineError extends Error {
+  constructor(what: string) {
+    super(what);
+    this.name = "DocumentDeadlineError";
+  }
+}
+
+export function isDocumentDeadline(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "DocumentDeadlineError";
+}
+
 export function isSessionProblem(e: unknown): boolean {
   const err = e as { message?: unknown; code?: unknown } | null;
   const text = `${String(err?.message ?? (typeof e === "string" ? e : ""))} ${String(err?.code ?? "")}`;

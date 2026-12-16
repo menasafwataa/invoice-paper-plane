@@ -491,7 +491,10 @@ export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
       branch_id: w.branchId ?? null,
       id: w.clientId,
       created_at: new Date(w.createdAt).toISOString(),
-    })) as Expense[];
+      // سبب آخر محاولة، و«مش بتتبعت» لما تبقى محتاجة تدخّل — عشان الشاشة تقوله بدل ما تسكت.
+      lastError: w.lastError ?? null,
+      stuck: !!w.stuck,
+    })) as unknown as Expense[];
 }
 
 export function usePendingPayments(): Payment[] {
