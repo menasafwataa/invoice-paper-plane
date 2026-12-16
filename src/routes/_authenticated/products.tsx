@@ -18,6 +18,7 @@ import { downloadCsv } from "@/lib/csv";
 import type { Product } from "@/lib/types";
 import { formatStockQty, hasUnit2, isStopped, stockAlert } from "@/lib/types";
 import { stockAlertLabel } from "@/lib/stock-alert";
+import { stockInSecondUnitText, unitPreviewText, unitPreviewWarning } from "@/lib/unit-preview";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -629,6 +630,21 @@ function ProductsPage() {
             ))}
           </div>
           )}
+          {more && (() => {
+            // اللي هيتسجل بالكلام قبل الحفظ: المعامل، تحذير لو الوحدة التانية أصغر، والرصيد بوحدتها.
+            const preview = { baseUnit: form.unit, secondName: form.unit2_name, factor: parseNumber(form.unit2_factor) };
+            const line = unitPreviewText(preview);
+            const warn = unitPreviewWarning(preview.factor);
+            const stock = stockInSecondUnitText({ ...preview, qty: parseNumber(form.qty) });
+            if (!line && !warn && !stock) return null;
+            return (
+              <div className="mt-2.5 space-y-1 rounded-lg border border-border bg-muted/40 p-2.5">
+                {line && <p className="text-xs font-bold">{line}</p>}
+                {stock && <p className="text-xs text-muted-foreground">{stock}</p>}
+                {warn && <p className="text-xs font-bold text-warning">{warn}</p>}
+              </div>
+            );
+          })()}
           {more && (
           <div className="mt-2.5 space-y-1">
             <Label className="text-xs">{t("القسم")}</Label>
