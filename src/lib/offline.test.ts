@@ -124,7 +124,8 @@ describe("offline queue", () => {
     // Same window, same rows: nothing was claimed on an empty answer.
     expect(after?.fromIso).toBe(before?.fromIso);
     expect(after?.rows.length).toBe(1);
-  });
+    // النداء اللي مش بيرد في بيئة الاختبار بياخد مهلته (٣ ثواني) وخلاص، مش ٥ ثواني مهلة الاختبار.
+  }, 10_000);
 
   it("an invoice the server keeps refusing stops trying and waits for him", async () => {
     enqueueInvoice("u1", inv(1), [], 1000);

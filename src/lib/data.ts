@@ -1358,7 +1358,10 @@ export async function warmLinesMirror(
         oldestSaved && Date.parse(oldestSaved.created_at) >= Date.parse(from)
           ? { at: oldestSaved.created_at, id: oldestSaved.id }
           : null;
-      const totalLines = await countOfTable("invoice_items").catch(() => 0);
+      // عدّاد للعرض بس (بنود الفواتير — X / Y)، ومالوش لازمة يعلّق الخطوة: من غير مهلة كان
+      // نداء واحد معلّق بيوقف تنزيل البنود كله (وكان كمان بيعلّق اختبار offline.test.ts لخمس
+      // ثواني على شبكة مش موجودة). صفر = «مش عارفين»، والتنزيل بيكمّل.
+      const totalLines = (await withDeadline(countOfTable("invoice_items"), 3000).catch(() => null)) ?? 0;
       let savedRows = existing?.rows.length ?? 0;
       const savePage = async (page: Invoice[]) => {
         const oldestPage = page[page.length - 1]?.created_at ?? from;
