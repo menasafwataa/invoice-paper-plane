@@ -39,6 +39,8 @@ export interface AuditLogRow {
   product_id: string;
   qty_before: number;
   qty_after: number;
+  kind?: string | null;
+  created_at?: string | null;
 }
 
 export interface AuditInput {
@@ -48,10 +50,28 @@ export interface AuditInput {
   log?: AuditLogRow[];
 }
 
+/** رصيد افتتاحي: كمية موجودة في الصنف قبل/بره حركات الفواتير والسجل. */
+export interface OpeningRow {
+  productId: string;
+  name: string;
+  unit: string;
+  qty: number;
+  /** تاريخ الحركة الافتتاحية (من السجل)، أو null لو مش مسجّل. */
+  at: string | null;
+  /** الأثر المالي لو سعر الشراء معروف، وإلا الكمية. */
+  impact: number;
+  /** الافتتاحي تاريخه بعد أول فاتورة على الصنف. */
+  afterFirstInvoice: boolean;
+  /** الصنف مالوش أي حركة تانية خالص. */
+  noOtherMovements: boolean;
+}
+
 export interface AuditResult {
   counts: { products: number; invoices: number };
   issues: AuditIssue[];
   byKind: Record<AuditKind, number>;
+  openings: OpeningRow[];
+  openingTotals: { count: number; qty: number };
   summary: string;
   text: string;
 }
@@ -197,6 +217,44 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
     }
   }
 
+  // الأرصدة الافتتاحية: من سطر «opening» في السجل لو موجود، وإلا الباقي اللي الفواتير والسجل
+  // ما بيفسّروهوش (الرصيد − صافي الحركات). ده بيغطي خانة «الكمية» في شاشة الصنف واستيراد Excel.
+  const openings: OpeningRow[] = [];
+  for (const p of products) {
+    const myLog = log.filter((r) => r?.product_id === p.id);
+    const openingRows = myLog.filter((r) => r.kind === "opening");
+    const otherLog = myLog.filter((r) => r.kind !== "opening");
+    const qty = r3(Number(p.qty) || 0);
+    let openingQty: number;
+    let at: string | null = null;
+    if (openingRows.length > 0) {
+      const last = openingRows[openingRows.length - 1]!;
+      openingQty = r3(Number(last.qty_after) || 0);
+      at = last.created_at ?? null;
+    } else {
+      openingQty = r3(qty - (r3(moved.get(p.id) ?? 0) + r3(otherLog.reduce((t, r) => t + (Number(r.qty_after) || 0) - (Number(r.qty_before) || 0), 0))));
+    }
+    if (Math.abs(openingQty) < 0.0005) continue;
+    const invDates = invoices
+      .filter((inv) => (inv.invoice_items ?? []).some((it) => it.product_id === p.id))
+      .map((inv) => inv.created_at)
+      .sort();
+    const firstInvoiceAt = invDates[0] ?? null;
+    const cost = Number(p.cost_price) || 0;
+    openings.push({
+      productId: p.id,
+      name: p.name,
+      unit: p.unit,
+      qty: openingQty,
+      at,
+      impact: r3(cost > 0 ? openingQty * cost : openingQty),
+      afterFirstInvoice: !!at && !!firstInvoiceAt && at > firstInvoiceAt,
+      noOtherMovements: invDates.length === 0 && otherLog.length === 0,
+    });
+  }
+  openings.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+  const openingTotals = { count: openings.length, qty: r3(openings.reduce((t, o) => t + o.qty, 0)) };
+
   const byKind = Object.fromEntries(Object.keys(AUDIT_LABELS).map((k) => [k, 0])) as Record<AuditKind, number>;
   for (const i of issues) byKind[i.kind] += 1;
 
@@ -209,6 +267,18 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
       .map(([k, n]) => `${AUDIT_LABELS[k as AuditKind]}: ${n}`)
       .join(" · ");
 
+  const openingText =
+    openingTotals.count === 0
+      ? ""
+      : `\n== الأرصدة الافتتاحية (${openingTotals.count}) — مجموع الكميات ${formatQty(openingTotals.qty)}\n` +
+        openings
+          .map(
+            (o) =>
+              `- ${o.name}: ${formatQty(o.qty)} ${o.unit}${o.at ? ` (${o.at.slice(0, 10)})` : " (مش مسجّل التاريخ)"}` +
+              `${o.afterFirstInvoice ? " — تاريخه بعد أول فاتورة" : ""}${o.noOtherMovements ? " — مالوش أي حركة تانية" : ""}`,
+          )
+          .join("\n");
+
   const text =
     `فحص الأرصدة\n${summary}\n` +
     Object.entries(byKind)
@@ -217,7 +287,8 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
         const rows = issues.filter((i) => i.kind === k);
         return `\n== ${AUDIT_LABELS[k as AuditKind]} (${rows.length})\n` + rows.map((r) => `- ${r.title}: ${r.detail}`).join("\n");
       })
-      .join("\n");
+      .join("\n") +
+    openingText;
 
-  return { counts: { products: products.length, invoices: invoices.length }, issues, byKind, summary, text };
+  return { counts: { products: products.length, invoices: invoices.length }, issues, byKind, openings, openingTotals, summary, text };
 }

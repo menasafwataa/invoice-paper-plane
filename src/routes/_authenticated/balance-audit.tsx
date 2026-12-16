@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, invoicesWithLinesSinceQuery } from "@/lib/data";
+import { formatQty } from "@/lib/format";
 import { useProductsWithPending } from "@/lib/pending";
 import { AUDIT_LABELS, auditBooks, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
 import { readSavedList } from "@/lib/offline-cache";
@@ -100,6 +101,49 @@ function BalanceAudit() {
               <Copy className="size-4" /> {copied ? t("اتنسخت") : t("انسخ النتيجة")}
             </Button>
           </div>
+
+          {result.openings.length > 0 && (
+            <section className="mt-3">
+              <h2 className="mb-1 text-sm font-bold">
+                {t("الأرصدة الافتتاحية")}{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({result.openingTotals.count} — {t("مجموع الكميات")} {formatQty(result.openingTotals.qty)})
+                </span>
+              </h2>
+              <p className="mb-1 text-[11px] text-muted-foreground">
+                {t("كمية موجودة في الصنف مش جاية من فاتورة ولا من سجل حركات — غالباً مكتوبة في خانة «الكمية» أو مستوردة. راجعها واحدة واحدة.")}
+              </p>
+              <div className="space-y-1.5">
+                {result.openings.slice(0, 100).map((o) => (
+                  <Link key={o.productId} to="/product-movement" search={{ id: o.productId }}>
+                    <div className="rounded-xl border border-border bg-card p-2.5 shadow-card">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="truncate text-xs font-bold">{o.name}</p>
+                        <p className="whitespace-nowrap text-xs font-bold">
+                          {formatQty(o.qty)} <span className="text-[10px] font-normal">{o.unit}</span>
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {o.at ? `${t("تاريخ الحركة")}: ${o.at.slice(0, 10)}` : t("مفيش تاريخ مسجّل")}
+                        {o.impact !== o.qty ? ` · ${t("القيمة")}: ${formatQty(o.impact)}` : ""}
+                      </p>
+                      {o.afterFirstInvoice && (
+                        <p className="text-[11px] font-bold text-warning">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
+                      )}
+                      {o.noOtherMovements && (
+                        <p className="text-[11px] font-bold text-warning">{t("الصنف ده مالوش أي حركة تانية — الافتتاحي هو رصيده كله.")}</p>
+                      )}
+                    </div>
+                  </Link>
+                ))}
+                {result.openings.length > 100 && (
+                  <p className="text-[11px] font-semibold text-muted-foreground">
+                    {t("وفيه {n} كمان — «انسخ النتيجة» بيجيبهم كلهم.", { n: String(result.openings.length - 100) })}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
 
           {result.issues.length === 0 ? (
             <EmptyState>{t("مفيش مشاكل — الأرصدة والفواتير مطابقة.")}</EmptyState>
