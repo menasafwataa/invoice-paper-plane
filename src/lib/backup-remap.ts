@@ -38,6 +38,9 @@ const REFS: Ref[] = [
   { table: "quotations", column: "invoice_id", targets: ["invoices"] },
   { table: "price_list_prices", column: "list_id", targets: ["price_lists"] },
   { table: "price_list_prices", column: "product_id", targets: ["products"] },
+  // سجل المخزون: السطر بيشاور على الصنف والمخزن، والاتنين بيتغيّروا في أي استرجاع على حساب جديد.
+  { table: "stock_movements", column: "product_id", targets: ["products"] },
+  { table: "stock_movements", column: "warehouse_id", targets: ["warehouses"] },
   { table: "product_stock", column: "product_id", targets: ["products"] },
   { table: "product_stock", column: "warehouse_id", targets: ["warehouses"] },
   { table: "promotions", column: "product_id", targets: ["products"] },

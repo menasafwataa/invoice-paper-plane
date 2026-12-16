@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
@@ -25,6 +25,7 @@ import {
   type BackupInspection,
   type RestoreLoss,
 } from "@/lib/backup";
+import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
 import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
@@ -102,6 +103,12 @@ function BackupPage() {
     conflicts?: Record<string, number>;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  /**
+   * أرقام آخر نسخة على الموبايل (صفوف + مجاميع فلوس لكل جدول). «شكلها تمام» مش تحقق: الرقم اللي
+   * بيتقارن هو عدد الصفوف ومجموع كل عمود فلوس (م١ من خطة «محلي بالكامل»).
+   */
+  const [newestNumbers, setNewestNumbers] = useState<Record<string, number> | null>(null);
+  const [newestRows, setNewestRows] = useState<number | null>(null);
   // How far the copy has got. Without this the button was a spinner with no end and no message, on
   // ten thousand invoices that is minutes of not knowing whether anything is happening.
   const [progress, setProgress] = useState<{ table: string; rows: number; done: number; total: number } | null>(null);
@@ -510,6 +517,36 @@ function BackupPage() {
   ];
 
   const newest = local[0];
+  // أرقام الملف اللي في إيده: بتتعرض جنب عدد صفوف كل جدول قبل أي استرجاع.
+  const fileNumbers = useMemo(() => (fileInfo?.parsed ? backupNumbers(fileInfo.parsed) : null), [fileInfo?.parsed]);
+
+  // أرقام آخر نسخة على الموبايل، من غير ما يفتحها: بتقرا الملف مرة واحدة وتتحسب.
+  useEffect(() => {
+    let alive = true;
+    if (!newest) {
+      setNewestNumbers(null);
+      setNewestRows(null);
+      return undefined;
+    }
+    void (async () => {
+      try {
+        const parsed = await readBackupFile(await readLocalBackup(newest.id));
+        const n = backupNumbers(parsed);
+        if (alive) {
+          setNewestNumbers(n.money);
+          setNewestRows(n.totalRows);
+        }
+      } catch {
+        if (alive) {
+          setNewestNumbers(null);
+          setNewestRows(null);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [newest?.id]);
   const driveOn = !!drive?.connected;
 
   return (
@@ -643,6 +680,19 @@ function BackupPage() {
           {newest && (
             <p className="mt-2 text-xs text-muted-foreground">
               {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
+            </p>
+          )}
+          {newest && newestRows !== null && (
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {t("أرقام النسخة:")} {t("{n} سجل", { n: String(newestRows) })}
+              {newestNumbers && Object.keys(newestNumbers).length > 0 && (
+                <span dir="ltr" className="tabular-nums">
+                  {" · "}
+                  {Object.entries(newestNumbers)
+                    .map(([key, value]) => `${key}: ${value}`)
+                    .join(" · ")}
+                </span>
+              )}
             </p>
           )}
         </div>
@@ -824,6 +874,12 @@ function BackupPage() {
                 <tr key={row.table}>
                   <td className="py-0.5 text-start">{backupTableLabel(row.table)}</td>
                   <td className="py-0.5 text-center font-bold">{row.rows}</td>
+                  <td className="py-0.5 text-end tabular-nums" dir="ltr">
+                    {Object.entries(fileNumbers?.money ?? {})
+                      .filter(([key]) => key.startsWith(`${row.table}.`))
+                      .map(([key, value]) => `${key.slice(row.table.length + 1)}: ${value}`)
+                      .join(" · ")}
+                  </td>
                 </tr>
               ))}
             </tbody>

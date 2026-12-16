@@ -35,6 +35,11 @@ const EXTRA_TABLES = [
   "warehouses",
   "product_stock",
   "stock_transfers",
+  // سجل المخزون: الحركة اللي بتشرح كل كمية. البرنامج رايح يبقى محلي بالكامل، ومن غير السجل ده
+  // تاريخ المخزون بيضيع في أول استرجاع (كان ناقص من التصدير — مراجعة ١٦ ديسمبر ٢٠٢٦).
+  "stock_movements",
+  // إشعارات الشركة على الجهاز (تنبيهات المخزون والسعر).
+  "notifications",
   // Everything else he would hate to lose: orders taken through the public link, the shortage list,
   // the team targets, who did what, memberships, and his own activation requests.
   "orders",
@@ -56,6 +61,19 @@ const EXTRA_TABLES = [
  * app; the members are managed by the join flow.
  */
 const REFERENCE_TABLES = ["companies", "company_members"] as const;
+
+/**
+ * كل الجداول اللي بتتصدّر. مصدّرة عشان حارس واحد يضمن إن أي جدول جديد في البرنامج بيتحفظ أو بيتكتب
+ * في قايمة الاستثناءات بسبب — النسخة دي هي الأمان الوحيد بعد ما يبقى البرنامج محلي.
+ */
+export const BACKUP_TABLES: readonly string[] = [...TABLES, ...EXTRA_TABLES];
+
+/**
+ * كل جدول بيدخل الملف بأي طريقة: القوايم فوق، والمراجع (شركة/عضوية)، و`app_settings` اللي بتتصدّر
+ * بفرعها الخاص (سطر ٢٢٦) من غير أي أسرار. الحارس بيسأل: أي جدول البرنامج بيستخدمه لازم يكون هنا أو
+ * في استثناء مكتوب السبب.
+ */
+export const BACKUP_COVERAGE: readonly string[] = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, "app_settings"];
 
 /** Copies kept on the device. Small enough to never crowd the phone. */
 export const KEEP_LOCAL = 2;
@@ -100,6 +118,8 @@ export const DEVICE_COPIES: Record<string, string> = {
   warehouses: "warehouses",
   product_stock: "product_stock",
   stock_transfers: "stock_transfers",
+  stock_movements: "stock_movements",
+  notifications: "notifications",
   orders: "orders",
   wanted_items: "wanted",
 };
