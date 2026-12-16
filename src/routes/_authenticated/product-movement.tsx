@@ -11,7 +11,7 @@ import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
-import { movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
+import { baseQtyOf, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -105,7 +105,15 @@ function ProductMovement() {
     // unexplained five.
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
-    const moveQty = (m: (typeof moves)[number]) => (m.kind === "transfer" ? "0" : `${m.inQty > 0 ? "+" : "-"}${formatQty(m.inQty > 0 ? m.inQty : m.outQty)}`);
+    // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
+    const moveQty = (m: (typeof moves)[number]) => {
+      if (m.kind === "transfer") return `0 ${selected.unit}`;
+      const qty = m.inQty > 0 ? m.inQty : m.outQty;
+      const factor = Number(m.unitFactor) || 1;
+      const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${m.unit ?? selected.unit}`;
+      if (factor === 1) return own;
+      return `${own} × ${formatQty(factor)} = ${formatQty(baseQtyOf(m, qty))} ${selected.unit}`;
+    };
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
@@ -184,7 +192,9 @@ function ProductMovement() {
                 <p className="truncate text-xs text-muted-foreground">{row.move.transferNote} • {formatDateTime(row.move.date)}</p>
               </div>
               <div className="text-end">
-                <p className="font-bold text-muted-foreground">{formatQty(row.move.transferQty ?? 0)}</p>
+                <p className="font-bold text-muted-foreground">
+                  {formatQty(row.move.transferQty ?? 0)} {selected.unit}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
                 </p>
@@ -198,8 +208,23 @@ function ProductMovement() {
                 <p className="text-xs text-muted-foreground">{formatDateTime(row.move.date)}</p>
               </div>
               <div className="text-end">
-                {row.move.inQty > 0 && <p className="font-bold text-success"><SignedQty value={Number(row.move.inQty)} /></p>}
-                {row.move.outQty > 0 && <p className="font-bold text-destructive"><SignedQty value={-Number(row.move.outQty)} /></p>}
+                {row.move.inQty > 0 && (
+                  <p className="font-bold text-success">
+                    <SignedQty value={Number(row.move.inQty)} />{" "}
+                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                  </p>
+                )}
+                {row.move.outQty > 0 && (
+                  <p className="font-bold text-destructive">
+                    <SignedQty value={-Number(row.move.outQty)} />{" "}
+                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                  </p>
+                )}
+                {(Number(row.move.unitFactor) || 1) !== 1 && (
+                  <p className="text-[10px] text-muted-foreground" style={{ direction: "rtl" }}>
+                    × {formatQty(Number(row.move.unitFactor))} = {formatQty(baseQtyOf(row.move, row.move.inQty > 0 ? row.move.inQty : row.move.outQty))} {selected.unit}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground"><Money value={row.move.total} settings={settings} /></p>
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}

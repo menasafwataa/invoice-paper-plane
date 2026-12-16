@@ -947,6 +947,16 @@ export const productMovementsQuery = (productId: string) =>
               invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId),
             }));
         }
+        // مفيش مرايا بنود: بنجمّع حركة الصنف من اللي على الجهاز (فواتير + بنود) — نفس قاعدة شاشة
+        // التقارير. قبل كده كانت الشاشة تقول «محتاجة نت» والصنف ورصيده على الجهاز.
+        const onDevice = await invoicesWithLinesFromDevice(null);
+        const mine = onDevice.filter((r) => (r.invoice_items ?? []).some((it) => it.product_id === productId));
+        if (mine.length > 0) {
+          return mine.map((r) => ({
+            ...r,
+            invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId),
+          }));
+        }
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       }
       const pageSize = 1000;

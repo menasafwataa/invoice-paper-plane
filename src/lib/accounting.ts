@@ -448,6 +448,20 @@ export interface MovementLike {
   date: string;
   inQty: number;
   outQty: number;
+  /** كم وحدة أساسية في الوحدة اللي اتباعت بيها (١ لو الوحدة الأساسية). */
+  unitFactor?: number;
+}
+
+/**
+ * الكمية بوحدة الأساس: الكمية × معامل الوحدة.
+ *
+ * الحركة بتتسجل بالوحدة اللي اتباعت بيها (٦ كراتين)، والرصيد بيتسجل بالوحدة الأساسية (٧٢ قطعة).
+ * كل جمع أو طرح في شاشة الحركة لازم يعدي من هنا، وإلا «الرصيد بعد» بيجمع ٦ على ١٠٠ ويطلع رقم
+ * مالوش معنى (مينا، ١٦ ديسمبر ٢٠٢٦: «صنف كان فيه ١٠، بعت منه ٦، هلاقي ٧»).
+ */
+export function baseQtyOf(move: { unitFactor?: number | null } | object | null | undefined, qty: number): number {
+  const factor = Number((move as { unitFactor?: number | null } | null | undefined)?.unitFactor) || 1;
+  return (Number(qty) || 0) * factor;
 }
 
 /**
@@ -467,10 +481,16 @@ export function movementWindow<T extends MovementLike>(moves: T[], currentQty: n
   };
   const shown = moves.filter(inside);
   const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
-  const net = (list: T[]) => list.reduce((s, m) => s + m.inQty - m.outQty, 0);
+  const net = (list: T[]) => list.reduce((s, m) => s + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
   const closing = currentQty - net(after);
   const opening = closing - net(shown);
-  return { moves: shown, opening, closing, totalIn: shown.reduce((s, m) => s + m.inQty, 0), totalOut: shown.reduce((s, m) => s + m.outQty, 0) };
+  return {
+    moves: shown,
+    opening,
+    closing,
+    totalIn: shown.reduce((s, m) => s + baseQtyOf(m, m.inQty), 0),
+    totalOut: shown.reduce((s, m) => s + baseQtyOf(m, m.outQty), 0),
+  };
 }
 
 export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
@@ -805,6 +825,9 @@ export interface Movement {
   total: number;
   inQty: number;
   outQty: number;
+  /** معامل الوحدة اللي اتباعت بيها، واسمها — عشان السطر يقول ٦ كرتونة × ١٢ = ٧٢. */
+  unitFactor: number;
+  unit?: string | null;
 }
 
 export function productMovements(productId: string, invoices: Invoice[]): Movement[] {
@@ -826,6 +849,8 @@ export function productMovements(productId: string, invoices: Invoice[]): Moveme
         total: Number(it.total),
         inQty: incoming ? qty : 0,
         outQty: incoming ? 0 : qty,
+        unitFactor: Number(it.unit_factor) || 1,
+        unit: it.unit ?? null,
       });
     }
   }
@@ -854,7 +879,8 @@ export function movementChain<
 >(currentQty: number, log: L[], moves: M[]): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
-  const effect = (m: M) => (Number(m.inQty) || 0) - (Number(m.outQty) || 0);
+  // كل الأثر بوحدة الأساس: الرصيد اللي السلسلة بتمشي عليه بالوحدة الأساسية.
+  const effect = (m: M) => baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty);
   const total =
     log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
     moves.reduce((sum, m) => sum + effect(m), 0);
@@ -898,7 +924,7 @@ export function movementChain<
  * period's opening balance. Zero when the lines add up to the quantity.
  */
 export function unexplainedStock(currentQty: number, moves: MovementLike[]): number {
-  const net = moves.reduce((sum, m) => sum + m.inQty - m.outQty, 0);
+  const net = moves.reduce((sum, m) => sum + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
   const diff = Math.round((currentQty - net) * 1000) / 1000;
   return Math.abs(diff) < 0.0005 ? 0 : diff;
 }
@@ -916,6 +942,9 @@ export function transferMovements(productId: string, transfers: Array<{ id: stri
       date: tr.created_at,
       type: "cash_sale" as InvoiceType,
       party: null,
+      // التحويل بين المخازن ما بيغيّرش رصيد الصنف الكلي، فمعامله ١ وأثره صفر.
+      unitFactor: 1,
+      unit: null,
       price: 0,
       total: 0,
       inQty: 0,
@@ -938,7 +967,7 @@ export function pendingMovementRows(
     invoice_type: InvoiceType;
     created_at: string;
     party_name?: string | null;
-    invoice_items?: Array<{ product_id?: string | null; qty: number; price?: number | null; total?: number | null }> | null;
+    invoice_items?: Array<{ product_id?: string | null; qty: number; price?: number | null; total?: number | null; unit_factor?: number | null; unit?: string | null }> | null;
   }>,
   transfers: Array<{ qid: string; from: string; to: string; qty: number; createdAt: number }>,
   warehouseName: (id: string) => string,
@@ -959,6 +988,8 @@ export function pendingMovementRows(
         total: Number(it.total) || 0,
         inQty: incoming ? qty : 0,
         outQty: incoming ? 0 : qty,
+        unitFactor: Number(it.unit_factor) || 1,
+        unit: it.unit ?? null,
       });
     }
   }
@@ -972,6 +1003,8 @@ export function pendingMovementRows(
       date: new Date(tr.createdAt).toISOString(),
       type: "cash_sale",
       party: null,
+      unitFactor: 1,
+      unit: null,
       price: 0,
       total: 0,
       inQty: 0,
