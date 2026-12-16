@@ -239,7 +239,9 @@ function InvoicesPage() {
   }, [sorted]);
 
   const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
-  const shown = expanded.key === listKey ? expanded.n : 100;
+  // أول ٥٠ صف بس في أول رسم، والباقي بزرار «عرض المزيد» — رسم ١٠٠ صف مرة واحدة كان بياخد
+  // جزء من الوقت اللي الشاشة بتفتح فيه (Mena، 16 ديسمبر).
+  const shown = expanded.key === listKey ? expanded.n : 50;
 
   const exportCsv = () =>
     downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [

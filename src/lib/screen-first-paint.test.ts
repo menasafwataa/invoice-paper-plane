@@ -43,4 +43,30 @@ describe("أول رسم من النسخة المحفوظة", () => {
     expect(src).toMatch(/useQuery\(\{ \.\.\.invoicesQuery\(\), enabled: fullReady \}\)/);
     expect(src).toMatch(/setTimeout\(\(\) => setFullReady\(true\), 0\)/);
   });
+
+  it("تحميل الكاش عند الإقلاع بيسلّم الرسم بين السجلات، مش كله في مهمة واحدة", () => {
+    const src = read("src/lib/offline-cache.ts");
+    const hydrate = src.slice(src.indexOf("async function hydrateSnapshot"));
+    const body = hydrate.slice(0, hydrate.indexOf("\n}"));
+    // سجل سجل، ومع كل سجل دور للرسم
+    expect(body).toMatch(/entryKeys\(/);
+    expect(body).toMatch(/await entryGet\(db, key\)/);
+    expect(body).toMatch(/setTimeout\(resolve, 0\)/);
+    // والقراءة الكاملة (read) فضلت للحالة القديمة بس: سجل واحد في localStorage، مش مسار الموبايل
+    expect(body).toMatch(/if \(!db\) \{/);
+    expect(body.indexOf("if (!db)")).toBeLessThan(body.indexOf("await read(userId)"));
+  });
+
+  it("انتظار السيرفر قبل الرسم من النسخة ≤ ٢٥٠ مللي", () => {
+    const src = read("src/lib/offline-cache.ts");
+    const m = /const COPY_FIRST_WAIT_MS = (\d+);/.exec(src);
+    expect(m).not.toBeNull();
+    // كان ٨٠٠ مللي، وكان أطول حاجة في فتح أي شاشة (الرئيسية ١٢٠١ مللي أوفلاين).
+    expect(Number(m![1])).toBeLessThanOrEqual(250);
+  });
+
+  it("الفواتير بترسم ٥٠ صف الأول", () => {
+    const src = read("src/routes/_authenticated/invoices.tsx");
+    expect(src).toMatch(/const shown = expanded\.key === listKey \? expanded\.n : 50;/);
+  });
 });

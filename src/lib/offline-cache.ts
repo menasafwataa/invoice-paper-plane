@@ -735,20 +735,65 @@ export async function hydrateOfflineCache(
   stampEpoch(userId, epoch);
 }
 
+/** Every entry name this user has on the device, without reading any of their values. */
+async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
+  return new Promise<string[]>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => resolve(((req.result ?? []) as IDBValidKey[]).map((k) => String(k)));
+      req.onerror = () => resolve([]);
+      tx.onabort = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+/** One saved entry into the cache, under the key its screen asks for. */
+function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void {
+  // A list keyed with a parameter is restored under the key the screen asks for, not the name
+  // it is stored under.
+  // A copy a change already outran is restored as old, whatever the clock says: the row on it is
+  // the row from before the receipt, and a screen that believed it was fresh showed that number
+  // as if nothing had happened.
+  const updatedAt = entry.staleAt ? 0 : entry.savedAt;
+  if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
+  else if ((OFFLINE_KEYS as readonly string[]).includes(name)) qc.setQueryData([name], entry.data, { updatedAt });
+}
+
+/**
+ * The saved copy into the cache, one record at a time, handing the screen the floor between them.
+ *
+ * Reading the whole copy in one go deserialized every list on the phone in a single task — the
+ * invoice history, the lines, the receipts — before the first screen could draw. That was the
+ * ~1.4 seconds every screen paid before it started its own work (Mena, 16 December 2026: «البرنامج
+ * تقيل وهو شغال بيه»). The same records are read now, one at a time, with a turn for the browser
+ * between each: the first paint happens while the rest of the copy is still coming in.
+ */
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
-  const snap = await read(userId);
-  for (const [key, entry] of Object.entries(snap)) {
-    if (!entry) continue;
-    // A list keyed with a parameter is restored under the key the screen asks for, not the name
-    // it is stored under.
-    // A copy a change already outran is restored as old, whatever the clock says: the row on it is
-    // the row from before the receipt, and a screen that believed it was fresh showed that number
-    // as if nothing had happened.
-    const updatedAt = entry.staleAt ? 0 : entry.savedAt;
-    if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
-    else if ((OFFLINE_KEYS as readonly string[]).includes(key))
-      qc.setQueryData([key], entry.data, { updatedAt });
+  const db = await openDb();
+  if (!db) {
+    // The older single-record copy: one parse, and nothing to interleave it with.
+    const snap = await read(userId);
+    for (const [key, entry] of Object.entries(snap)) if (entry) hydrateEntry(qc, key, entry);
+    return;
   }
+  const prefix = entryPrefix(userId);
+  const keys = await entryKeys(db, prefix);
+  if (keys.length === 0) return;
+  const snap: OfflineSnapshot = {};
+  for (const key of keys) {
+    const entry = await entryGet(db, key);
+    if (!entry) continue;
+    snap[key.slice(prefix.length)] = entry;
+    hydrateEntry(qc, key.slice(prefix.length), entry);
+    // نفس المهمة لكل السجلات هي اللي كانت بتقفل الشاشة؛ دور للرسم بينهم.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+  snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
 }
 
 /**
@@ -1454,8 +1499,16 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
  */
 const liveAttempts = new Map<string, AbortController>();
 
-/** قد إيه بنستنى السيرفر لما النسخة المحفوظة موجودة قبل ما نرسم منها. */
-const COPY_FIRST_WAIT_MS = 800;
+/**
+ * قد إيه بنستنى السيرفر لما النسخة المحفوظة موجودة قبل ما نرسم منها.
+ *
+ * كان ٨٠٠ مللي، وده كان أطول حاجة في فتح أي شاشة: القياس أوفلاين على الرئيسية (شاشة خفيفة)
+ * ١٢٠١ مللي، منها ~٨٠٠ انتظار والطلب نفسه فاشل في أول ١٠٠ مللي. الطلب اللي مش بيرد في ٢٠٠ مللي
+ * على شبكة الموبايل مش هيرد في ٨٠٠ كمان، والنسخة المحفوظة هي الأصل في البرنامج ده (كل شاشة
+ * بتقرا منها الأول والسيرفر بيصحّح بعدها) — فالانتظار الطويل كان بيدفع تمنه كل مرة من غير فايدة
+ * (Mena، 16 ديسمبر 2026). اللي بعده بياخد ٨٠٠ مللي، والمهلة الكاملة للقراءات اللي مالهاش نسخة.
+ */
+const COPY_FIRST_WAIT_MS = 200;
 
 /**
  * Whether the link itself is down, as opposed to the phone believing it is online.
