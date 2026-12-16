@@ -1228,6 +1228,40 @@ async function fetchInvoicesWithLines(
  * They used to download every line ever written (67k rows, 68 sequential pages) to display one
  * month, and then filtered it on the phone.
  */
+/**
+ * الفواتير ببنودها من اللي على الجهاز — لما نسخة البنود (المرايا) مش موجودة أو مش مغطية الفترة.
+ *
+ * الشاشات بتحفظ الفواتير وبنودها في مخزنها أصلاً؛ الدالة دي بتجمّعهم بدل ما الشاشة المالية تقول
+ * «محتاجة نت» وهي حاملة البيانات (مينا، ١٦ ديسمبر ٢٠٢٦). فاتورة من غير بنود في المخزن ما بتتضافش:
+ * صفر مكان الحقيقة أسوأ من الاعتراف بالنقص.
+ */
+export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], fromIso: string | null): Invoice[] {
+  if (headers.length === 0 || items.length === 0) return [];
+  const byInvoice = new Map<string, InvoiceItem[]>();
+  for (const it of items) {
+    const key = it.invoice_id;
+    if (!key) continue;
+    const rows = byInvoice.get(key);
+    if (rows) rows.push(it);
+    else byInvoice.set(key, [it]);
+  }
+  const out: Invoice[] = [];
+  for (const head of headers) {
+    if (fromIso && head.created_at < fromIso) continue;
+    const lines = byInvoice.get(head.id);
+    if (!lines || lines.length === 0) continue;
+    out.push({ ...head, invoice_items: lines });
+  }
+  return out;
+}
+
+/** الفواتير ببنودها من مخزن الشاشات على الجهاز. فاضية لما الجهاز مش حامل حاجة. */
+async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invoice[]> {
+  // بنقرا بنفس الطريقة اللي شاشة الفواتير بتقرا بيها قايمتها — نفس المخزن، نفس المفتاح.
+  const [headers, items] = await Promise.all([readSavedList<Invoice>("invoices"), readSavedList<InvoiceItem>("invoice_items")]);
+  return attachLinesToInvoices(headers ?? [], items ?? [], fromIso);
+}
+
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
   queryOptions({
     queryKey: ["invoices_lines_since", fromIso ?? "all"],
@@ -1243,8 +1277,19 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
       };
       // With no connection, answer from the device at once: the request cannot finish, and the
       // screen used to sit on its spinner waiting for it.
+      // نسخة البنود (المرايا) مش موجودة أو مش مغطية الفترة: بنجمّع من مخزن الشاشات (فواتير + بنود)
+      // قبل ما نقول «محتاجة نت». الشاشات بتحفظ الفواتير وبنودها أصلاً، والصورة اللي مينا بعتها
+      // (١٦ ديسمبر ٦:٥٣) كانت شاشة تقارير واقفة على رسالة نت والجهاز حامل الأرقام.
+      const fromDevice = async (): Promise<Invoice[] | undefined> => {
+        const mirrorRows = await saved();
+        if (mirrorRows) return mirrorRows;
+        const onDevice = await invoicesWithLinesFromDevice(fromIso);
+        if (onDevice.length === 0) return undefined;
+        markServedFromDevice("invoices_lines_since", Date.now());
+        return onDevice;
+      };
       if (isOfflineNow()) {
-        const rows = await saved();
+        const rows = await fromDevice();
         if (rows) return rows;
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       }
@@ -1258,11 +1303,12 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
           return rows;
         }
         // The request is still hanging: the phone says it is online but nothing is going through.
-        const fallback = await saved();
+        // نفس القاعدة: اللي على الجهاز أولى من رسالة «محتاجة نت».
+        const fallback = await fromDevice();
         if (fallback) return fallback;
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       } catch (e) {
-        const rows = await saved();
+        const rows = await fromDevice();
         if (rows) return rows;
         throw e;
       }
