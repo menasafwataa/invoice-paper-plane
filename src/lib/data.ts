@@ -71,6 +71,8 @@ import type {
   Warehouse,
   StockLog,
 } from "./types";
+import { EMPTY_SETTINGS } from "./types";
+import { rememberedLock, rememberLock } from "./settings-fallback";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -2136,8 +2138,17 @@ export const settingsQuery = () =>
   queryOptions({
     // Keyed by company: switching company must never hand a screen the other company's currency.
     queryKey: ["settings", activeCompanyId() ?? "none"],
-    queryFn: () =>
-      withOfflineFallback("settings", async (): Promise<AppSettings> => {
+    queryFn: () => {
+      // مفيش نسخة إعدادات على الجهاز؟ بنرجع القيمة الافتراضية بدل ما نرمي — بس بقفل الجهاز
+      // المتذكّر، عشان الافتراضي (بصمة PIN فاضية) ما يفتحش البرنامج على حد. (م٤، ١٧ ديسمبر ٢٠٢٦)
+      const lock = rememberedLock();
+      const fallback: AppSettings = {
+        ...EMPTY_SETTINGS,
+        app_pin_hash: lock.hash,
+        lock_timeout_minutes: lock.timeout,
+        pin_for_delete: lock.pinForDelete,
+      };
+      return withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;
         let mine = data as AppSettings | null;
@@ -2153,6 +2164,7 @@ export const settingsQuery = () =>
         const cid = activeCompanyId();
         if (!cid) {
           void warmLogo(mine.logo_path);
+          rememberLock({ hash: mine.app_pin_hash ?? null, timeout: mine.lock_timeout_minutes ?? -1, pinForDelete: !!mine.pin_for_delete });
           return mine;
         }
         const { data: co } = await fromAny("company_settings")
@@ -2188,8 +2200,11 @@ export const settingsQuery = () =>
         }
         // Keep the logo's bytes now, so a printed page carries the logo even if the network drops later.
         void warmLogo(merged.logo_path);
+        // والقفل: بصمة الـPIN والمهلة بيتذكروا على الجهاز، فالافتراضي بعد كده ما بيفتحش البرنامج.
+        rememberLock({ hash: merged.app_pin_hash ?? null, timeout: merged.lock_timeout_minutes ?? -1, pinForDelete: !!merged.pin_for_delete });
         return merged;
-      }),
+      }, fallback);
+    },
   });
 
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
