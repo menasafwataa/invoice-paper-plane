@@ -826,9 +826,20 @@ export const dataEpochQuery = () =>
   queryOptions({
     queryKey: ["data_epoch"],
     queryFn: async (): Promise<string | null> => {
+      const uid = storedUserId();
+      // البصمة اللي على الجهاز هي اللي بتخلي نسخة السطور تتقرا أوفلاين (`linesScopeKey`). من غير
+      // مسار محلي هنا، كانت الشاشة الأولى بترمي أوفلاين — وكل النسخ المحلية تبقى غير مقروءة.
+      const local = async (): Promise<string | null> => {
+        const known = uid ? storedDataEpoch(uid) : null;
+        if (known) setCurrentDataVersion(known);
+        return known;
+      };
+      if (isOfflineNow()) return local();
       const { data, error } = await supabase.rpc("data_epoch" as never);
       if (error) {
         if (missingFunction(error)) return null;
+        // شبكة وقعت أو السيرفر ما ردّش: البصمة المعروفة على الجهاز أحسن من شاشة واقفة.
+        if (isNetworkFailure(error)) return local();
         throw error;
       }
       const epoch = typeof data === "string" ? data : null;
