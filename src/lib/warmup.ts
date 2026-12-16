@@ -582,18 +582,24 @@ export async function startWarmUp(
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
   // and a fresh "last updated" line: the next start would never try again, and the copy on the
   // device sits at the hour of that run for good. Deferred counts, not only failed.
-  // The copy goes to disk before the phone is called filled: the debounce means a device taken out
-  // of coverage a second after this run would have said «downloaded» with nothing written yet, and
-  // the next open offline would find every list missing.
-  await flushOfflineCache(qc, userId).catch(() => undefined);
-  if (failed === 0 && deferred === 0) {
+  const complete = failed === 0 && deferred === 0;
+  // الشريط بيتقفل هنا — قبل الحفظ على القرص.
+  //
+  // كان بيتقفل بعده: الحفظ الجماعي (flushOfflineCache) كان مستنًى قبل running: false، وهو
+  // بتكتب نسخة الجهاز كلها في معاملة IndexedDB واحدة (عشرات الميجا على حساب مينا) ومفيش عليها مهلة.
+  // النتيجة: الشريط بيقف على «29 من 29 — أصناف فواتير آخر سنة» دقايق أو للأبد، وmarkWarmed ما
+  // بيتكتبش، والبرنامج بيفضل فاكر إنه محتاج تنزيل (مينا، 16 ديسمبر). كل قايمة بتتكتب على الجهاز
+  // وقت نزولها (savePartialList / markListComplete)، فالحفظ الجماعي ده أمان إضافي مش شرط للعرض.
+  setState({ ...state, running: false, label: "", failed, failedLabels, failedSteps, lastError, finishedLabels, deferred, finishedAt: Date.now() });
+  if (complete) {
     markWarmed(userId);
     resumeAt = 0;
   }
   // Which list was slow, and how many reads it fired: kept on the device for the next look.
   saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
-  setLeftUndone(userId, failed > 0 || deferred > 0);
-  setState({ ...state, running: false, label: "", failed, failedLabels, failedSteps, lastError, finishedLabels, deferred, finishedAt: Date.now() });
+  setLeftUndone(userId, !complete);
+  // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
+  void flushOfflineCache(qc, userId).catch(() => undefined);
   if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
