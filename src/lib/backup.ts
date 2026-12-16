@@ -103,6 +103,8 @@ export interface BackupCopy {
 /** جدول في الملف → مفتاح مراياه على الجهاز. */
 export const DEVICE_COPIES: Record<string, string> = {
   products: "products",
+  // الأقسام ليها مرايا على الجهاز بنفس الاسم (categoriesQuery)، ومن غيرها الأصناف بترجع بلا أقسام.
+  product_categories: "product_categories",
   customers: "customers",
   suppliers: "suppliers",
   invoices: "invoices",

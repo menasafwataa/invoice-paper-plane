@@ -909,6 +909,27 @@ function BackupPage() {
                   {t("اتخطى (مالوش مكان على الجهاز): {list}", { list: localRestore.skipped.map((m) => backupTableLabel(m)).join("، ") })}
                 </p>
               )}
+              {/*
+                الحكم بالأرقام: اللي على الجهاز بعد الاسترجاع مقابل اللي في الملف — أعداد صفوف ومجاميع
+                فلوس، مش «شكلها تمام». أي فرق بيتقال بالاسم والقيمتين.
+              */}
+              {localRestore.verified ? (
+                <p className="font-semibold text-success">
+                  {t("مطابق: {n} سجل و{cols} عمود فلوس — نفس أرقام الملف بالحرف", {
+                    n: String(localRestore.fileNumbers.totalRows),
+                    cols: String(Object.keys(localRestore.fileNumbers.money).length),
+                  })}
+                </p>
+              ) : (
+                <div className="font-semibold text-destructive">
+                  <p>{t("مش مطابق — دي الفروق بين الملف واللي على الجهاز:")}</p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {localRestore.diffs.slice(0, 12).map((line) => (
+                      <li key={line} dir="ltr" className="tabular-nums">{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </div>

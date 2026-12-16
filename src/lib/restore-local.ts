@@ -1,5 +1,6 @@
 import { DEVICE_COPIES } from "./backup";
-import { writeOfflineEntry } from "./offline-cache";
+import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
+import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 
 /**
  * الاسترجاع على الموبايل، من غير سيرفر.
@@ -20,6 +21,14 @@ export interface LocalRestoreResult {
   skipped: string[];
   totalRows: number;
   complete: boolean;
+  /** أرقام الملف (صفوف + مجاميع فلوس) للجداول اللي ليها مكان على الجهاز. */
+  fileNumbers: BackupNumbers;
+  /** نفس الأرقام، مقروءة من الجهاز بعد الكتابة — مش من الملف. */
+  deviceNumbers: BackupNumbers;
+  /** الفروق. فاضية يعني اللي على الجهاز هو اللي في الملف بالحرف. */
+  diffs: string[];
+  /** الحكم: النسخة كاملة ومطابقة. */
+  verified: boolean;
 }
 
 export async function restoreToDevice(
@@ -74,11 +83,36 @@ export async function restoreToDevice(
     skipped.push(table);
   }
 
+  // التقرير: بنقرا اللي اتكتب تاني من المخزن (مش من الملف) ونقارن الأعداد والمجاميع. لو فيه فرق،
+  // الاسترجاع مش مطابق — والحكم ده هو اللي بيظهر على الشاشة قبل ما حد يبني على النسخة دي.
+  const back: Record<string, unknown[]> = {};
+  for (const row of written) {
+    const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
+    const stored = await readOfflineEntry<unknown>(key, userId);
+    back[row.table] = Array.isArray(stored) ? stored : stored ? [stored] : [];
+  }
+  const writtenTables = new Set(written.map((w) => w.table));
+  const only = (n: BackupNumbers): BackupNumbers => {
+    const rows = Object.fromEntries(Object.entries(n.rows).filter(([table]) => writtenTables.has(table)));
+    return {
+      rows,
+      money: Object.fromEntries(Object.entries(n.money).filter(([key]) => writtenTables.has(key.split(".")[0] ?? ""))),
+      totalRows: Object.values(rows).reduce((sum, count) => sum + count, 0),
+    };
+  };
+  const fileNumbers = only(backupNumbers(data));
+  const deviceNumbers = only(backupNumbers(back));
+  const diffs = numbersDiff(fileNumbers, deviceNumbers);
+
   return {
     written,
     missing,
     skipped,
     totalRows: written.reduce((sum, w) => sum + w.rows, 0),
     complete: missing.length === 0,
+    fileNumbers,
+    deviceNumbers,
+    diffs,
+    verified: missing.length === 0 && diffs.length === 0,
   };
 }
