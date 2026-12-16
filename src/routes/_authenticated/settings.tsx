@@ -30,6 +30,7 @@ import {
   Link2,
   ChevronLeft,
   RefreshCw,
+  Gauge,
   Mail,
 } from "lucide-react";
 import {
@@ -77,6 +78,7 @@ import { clearOfflineMirror } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
+import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
 import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
@@ -168,6 +170,13 @@ const SECTIONS = [
   },
   { key: "security", title: "الأمان", sub: "قفل البرنامج برقم سري", icon: Lock, tile: "bg-tile-7" },
   {
+    key: "perf",
+    title: "قياسات التنقل",
+    sub: "زمن فتح كل شاشة على الموبايل ده",
+    icon: Gauge,
+    tile: "bg-tile-5",
+  },
+  {
     key: "support",
     title: "الدعم والخصوصية",
     sub: "الدعم الفني وبياناتك",
@@ -199,6 +208,69 @@ function Section({
       {hint && <p className="-mt-1.5 text-xs text-muted-foreground">{hint}</p>}
       {children}
     </section>
+  );
+}
+
+/**
+ * قياس التنقل على موبايله هو: آخر/متوسط/أسوأ زمن لكل شاشة من آخر ٥٠ تنقل.
+ *
+ * الأرقام دي بتتسجل في الخلفية (نداءين وقت لكل تنقل، وكتابة مؤجّلة واحدة) — مفيش أي عمل على مسار
+ * الرسم. النص بيتنسخ أو بيتشارك عشان يتبعت زي ما هو.
+ */
+function NavTimingPanel() {
+  const [rows, setRows] = useState<NavEntry[]>(() => readNavList());
+  const stats = navStats(rows);
+  const report = navReport(rows);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      toast.error(t("تعذر النسخ — اكتب الأرقام من الشاشة"));
+    }
+  };
+  return (
+    <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر ٥٠ تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
+      {stats.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}</p>
+      ) : (
+        <div className="space-y-2">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr>
+                <th className="py-1 text-start">{t("الشاشة")}</th>
+                <th className="py-1 text-center">{t("آخر")}</th>
+                <th className="py-1 text-center">{t("متوسط")}</th>
+                <th className="py-1 text-center">{t("أسوأ")}</th>
+                <th className="py-1 text-center">{t("مرات")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.map((s) => (
+                <tr key={s.screen} className="border-t border-border/60">
+                  <td className="py-1 text-start font-semibold" dir="ltr">{s.screen}</td>
+                  <td className="py-1 text-center tabular-nums">{s.last}</td>
+                  <td className="py-1 text-center font-bold tabular-nums">{s.avg}</td>
+                  <td className="py-1 text-center tabular-nums">{s.worst}</td>
+                  <td className="py-1 text-center tabular-nums">{s.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من ١٠٠٠ يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => setRows(readNavList())}>
+              <RefreshCw /> {t("تحديث")}
+            </Button>
+            <Button onClick={() => void copy()}>
+              {copied ? t("اتنسخت") : t("انسخ الأرقام")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -1112,6 +1184,8 @@ function SettingsPage() {
             </Section>
           </>
         )}
+        {sec === "perf" && <NavTimingPanel />}
+
         {sec === "support" && (
           <>
             <Link

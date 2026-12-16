@@ -3,6 +3,7 @@ import { createRouter } from "@tanstack/react-router";
 import { NeedsConnectionError } from "@/lib/offline-errors";
 import { routeTree } from "./routeTree.gen";
 import { PagePending } from "./components/app/PageHeader";
+import { watchNavigation } from "./lib/nav-timing";
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
@@ -29,6 +30,9 @@ export const getRouter = () => {
     defaultPendingComponent: PagePending,
     defaultPendingMs: 150,
   });
+
+  // عدّاد التنقل: رقم مينا على موبايله هو اللي يهم، مش قياسنا على متصفح. تكلفته نداءين وقت لكل تنقل.
+  watchNavigation(router);
 
   return router;
 };
