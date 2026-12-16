@@ -10,6 +10,7 @@ import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
+import { useNotLoaded } from "@/lib/offline-status";
 
 import { t } from "@/lib/i18n";
 
@@ -59,6 +60,8 @@ function ProfitRankPage() {
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
+  // الصفر مش قيمة افتراضية: من غير الأصناف الأرباح ناقصة، والسطر بيقول كده.
+  const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const currency = currencyOf(settings);
 
@@ -73,6 +76,11 @@ function ProfitRankPage() {
   return (
     <div>
       <PageHeader back title={t(which === "item" ? "المنتج الأكثر ربحاً" : "الفاتورة الأكثر ربحاً")} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
+        </p>
+      )}
       <BranchLine view={branchView} />
       <p className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-muted-foreground">
         <Trophy className="size-4 shrink-0 text-success" />

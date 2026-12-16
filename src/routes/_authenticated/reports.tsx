@@ -135,6 +135,8 @@ function Reports() {
   // screen: «التحصيلات» and «المصروفات» showed 0 in a busy month beside invoice figures that were
   // right. The two lists that feed those tiles say when they are missing.
   const expensesMissing = useNotLoaded("expenses");
+  // الأصناف كمان: من غيرها أرقام الأرباح والكميات ناقصة — والسطر بيقول كده بدل ما تبقى أصفار.
+  const productsMissing = useNotLoaded("products");
   const paymentsMissing = useNotLoaded("payments");
   // «آجل مستحق» بيتحسب على الجهاز لما السيرفر ما يغطيش كل الأطراف: لو الفواتير أو السندات نفسها
   // مش محمّلة، `owedTotal` بيجمع من [] ويطلع رقم أقل من الحقيقي. الرقم بيبقى «غير متاح».
@@ -147,7 +149,7 @@ function Reports() {
       invoicesData: owedInvoices.data,
       paymentsData: owedPayments.data,
     });
-  const figuresIncomplete = expensesMissing || paymentsMissing;
+  const figuresIncomplete = expensesMissing || paymentsMissing || productsMissing;
   const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(new Date());
