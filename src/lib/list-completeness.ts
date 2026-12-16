@@ -147,8 +147,18 @@ export function figuresGateReason(input: {
   userId: string;
   companyId: string;
   branchId: string | null;
+  /** طول القايمة اللي الشاشة شايفاها دلوقتي (ممكن تكون صفحة معروضة، مش النسخة كلها). */
   invoicesRows: number;
   paymentsRows: number;
+  /**
+   * عدد الصفوف **المحفوظة على الجهاز** لكل قايمة، لو معروف.
+   *
+   * الفحص بيسأل سؤال واحد: «هل النسخة المنزّلة كاملة؟» — مش «هل طول القايمة اللي على الشاشة
+   * يساوي العلامة؟». الاتنين كانوا واحد، فجهاز شايل النسخة كاملة واللي معروض منها صفحة (أو نسخة
+   * جزئية في نص تنزيل) كان بيطلع «غير متاح» أونلاين، وأوفلاين بيعدّي — وده اللي مينا شافه
+   * (16 ديسمبر 2026: «لو النت مفتوح البرنامج بيجيب رصيد غير متاح، من غير نت شغال كويس»).
+   */
+  savedRows?: { invoices: number; payments: number } | undefined;
   /** نسخة البيانات اللي التطبيق شايفها في الجلسة دي. لو معروفة، العلامة لازم تكون عليها. */
   dataVersion?: string;
 }): GateReason {
@@ -179,7 +189,10 @@ export function figuresGateReason(input: {
   const deviceOnly =
     !input.dataVersion || !inv.dataVersion || !pay.dataVersion || inv.dataVersion !== input.dataVersion;
   for (const [list, m] of [["invoices", inv], ["payments", pay]] as const) {
-    const want = list === "invoices" ? input.invoicesRows : input.paymentsRows;
+    const onScreen = list === "invoices" ? input.invoicesRows : input.paymentsRows;
+    // النسخة المحفوظة هي اللي بتتحاكم. لو مش معروفة، بنستخدم اللي على الشاشة — وأي حال من
+    // الأحوال القايمة الأقصر من العلامة مش دليل نقص: دي صفحة معروضة، مش تنزيل ناقص.
+    const want = input.savedRows ? (list === "invoices" ? input.savedRows.invoices : input.savedRows.payments) : Math.max(onScreen, m.rows);
     if (m.companyId !== input.companyId) {
       return { code: "company", detail: `${LIST_WORD[list]}: العلامة لشركة تانية` };
     }

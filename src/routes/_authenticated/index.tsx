@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { settleWithin } from "@/lib/prefetch";
 import { useOrdersSeen } from "@/lib/orders-seen";
 import {
   AlertTriangle,
@@ -79,20 +80,32 @@ export const Route = createFileRoute("/_authenticated/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  /**
+   * التحميل المسبق مالهوش سلطة على فتح الشاشة.
+   *
+   * كان `Promise.all` على ١١ قايمة، والراوتر بيعرض شاشة «بنجيب البيانات…» طول ما اللودر شغال: على
+   * نت بطيء أو فاشل، أبطأ قايمة منهم كانت بتحدد مدة السبنر الكامل — على جهاز فيه البيانات أصلاً
+   * (Mena، 16 ديسمبر: «أول ما بيفتح بياخد وقت طويل في التحميل، عاوزين نلغيها»). دلوقتي اللودر
+   * بيدي القوايم ١٥٠ مللي وبعدها الشاشة تفتح؛ اللي ما خلصش بيكمّل في الخلفية وبيوصل الكاش لما يوصل.
+   * الشاشة نفسها بتقرا من نسخة الجهاز (copy-first) زي ما هي.
+   */
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
-      qc.ensureQueryData(homeSummaryQuery()),
-      qc.ensureQueryData(recentInvoicesQuery()),
-      qc.ensureQueryData(partiesQuery("customers")),
-      qc.ensureQueryData(partiesQuery("suppliers")),
-      qc.ensureQueryData(partyBalancesQuery()),
-      qc.ensureQueryData(productsQuery()),
-      qc.ensureQueryData(settingsQuery()),
-      qc.ensureQueryData(teamQuery()).catch(() => null),
-      qc.ensureQueryData(warehousesQuery()).catch(() => []),
-      qc.ensureQueryData(notificationsQuery()).catch(() => []),
-      qc.ensureQueryData(chequesQuery()).catch(() => []),
-    ]),
+    settleWithin(
+      [
+        qc.ensureQueryData(homeSummaryQuery()),
+        qc.ensureQueryData(recentInvoicesQuery()),
+        qc.ensureQueryData(partiesQuery("customers")),
+        qc.ensureQueryData(partiesQuery("suppliers")),
+        qc.ensureQueryData(partyBalancesQuery()),
+        qc.ensureQueryData(productsQuery()),
+        qc.ensureQueryData(settingsQuery()),
+        qc.ensureQueryData(teamQuery()).catch(() => null),
+        qc.ensureQueryData(warehousesQuery()).catch(() => []),
+        qc.ensureQueryData(notificationsQuery()).catch(() => []),
+        qc.ensureQueryData(chequesQuery()).catch(() => []),
+      ],
+      150,
+    ),
   component: Home,
 });
 

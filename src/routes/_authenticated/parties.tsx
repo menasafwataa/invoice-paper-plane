@@ -39,7 +39,8 @@ import { NumberField } from "@/components/app/NumberField";
 import { downloadCsv } from "@/lib/csv";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
-import type { Party, PartyKind } from "@/lib/types";
+import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
+import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -173,12 +174,29 @@ function PartiesPage() {
     select: (rows) => rows.length,
   });
   // نطاق القوايم هو الشركة كلها (مفيش فلتر فرع في التنزيل)، فالعلامة بتتقارن بنفس النطاق.
+  /**
+   * عدد الصفوف المحفوظة على الجهاز — ده اللي بيتحاكم، مش طول القايمة اللي على الشاشة.
+   *
+   * أونلاين الشاشة ممكن تكون بتعرض صفحة أو نسخة جزئية في نص تنزيل، والباقي محفوظ وكامل — وكان
+   * الفحص بيقارن طول الشاشة بالعلامة، فالأرقام تبقى «غير متاح» أونلاين وتشتغل أوفلاين (Mena،
+   * 16 ديسمبر). المستندات اللي في الطابور مش داخلة في العدد ده أصلاً: دي مش صفوف منزّلة.
+   */
+  const savedRowCounts = useQuery({
+    queryKey: ["saved-row-counts"],
+    queryFn: async () => ({
+      invoices: (await readSavedList<Invoice>("invoices"))?.length ?? 0,
+      payments: (await readSavedList<Payment>("payments"))?.length ?? 0,
+    }),
+    enabled: !isOfflineNow(),
+    staleTime: 5_000,
+  });
   const gateReason = figuresGateReason({
     userId: storedUserId() ?? "",
     companyId: activeCompanyId() ?? "",
     branchId: COMPANY_WIDE_BRANCH,
     invoicesRows: serverInvoiceRows,
     paymentsRows: serverPaymentRows,
+    savedRows: savedRowCounts.data,
     dataVersion: getCurrentDataVersion(),
   });
   const figuresTrusted = gateReason.code === "ok" || gateReason.code === "ok-device";
