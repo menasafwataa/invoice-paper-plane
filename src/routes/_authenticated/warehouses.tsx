@@ -236,6 +236,7 @@ function WarehousesPage() {
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
                 {tr.product_name || "—"} — {formatQty(tr.qty)}
+                {tr.product_id ? ` ${products.find((p) => p.id === tr.product_id)?.unit ?? ""}` : ""}
                 {tr.pending ? (
                   <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                     {t("على الموبايل — هتتبعت")}

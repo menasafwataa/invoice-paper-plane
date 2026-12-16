@@ -166,7 +166,7 @@ function ProductMovement() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{logKind(row.log.kind)}</p>
                 <p className="text-xs text-muted-foreground">
-                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)}
+                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)} {selected.unit}
                   {row.log.note ? ` • ${row.log.note}` : ""}
                 </p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(row.date)}</p>

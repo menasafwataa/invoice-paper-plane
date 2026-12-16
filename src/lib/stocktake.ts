@@ -1,0 +1,92 @@
+import { formatQty } from "./format";
+
+/**
+ * الجرد بالوحدات.
+ *
+ * شاشة الجرد كانت بتسأل بالوحدة الأساسية بس، والرقم اللي بيتكتب بيتسجّل زي ما هو. صنف معامله ١٢
+ * عدّ منه ٣ كراتين كتب ٣ ⇒ الرصيد بقى ٣ قطع بدل ٣٦، والفرق يظهر عجز حقيقي (مينا، ١٦ ديسمبر ٢٠٢٦).
+ *
+ * القاعدة هنا: اللي بيتكتب بيتحوّل للوحدة الأساسية قبل أي مقارنة أو حفظ، والفرق بيتعرض قبل
+ * الاعتماد، ولو حصلت حركة على الصنف أثناء الجرد بتتقال بالكلام.
+ */
+export type CountUnit = "base" | "second";
+
+export interface UnitInfo {
+  baseUnit: string;
+  secondName?: string | null | undefined;
+  factor?: number | null | undefined;
+}
+
+const factorOf = (f?: number | null) => {
+  const n = Number(f);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+};
+
+/** اللي اتكتب في الخانة → وحدة أساسية. */
+export function typedToBase(typed: number, unit: CountUnit, factor?: number | null): number {
+  const qty = Number(typed) || 0;
+  const base = unit === "second" ? qty * factorOf(factor) : qty;
+  return Math.round(base * 1000) / 1000;
+}
+
+/** وحدة أساسية → الرقم اللي يتعرض في الخانة بنفس الوحدة اللي بيعد بيها. */
+export function baseToTyped(base: number, unit: CountUnit, factor?: number | null): number {
+  const qty = Number(base) || 0;
+  const typed = unit === "second" ? qty / factorOf(factor) : qty;
+  return Math.round(typed * 1000) / 1000;
+}
+
+export interface CountInput extends UnitInfo {
+  /** الكمية اللي النظام شايفها دلوقتي (وحدة أساسية). */
+  systemQty: number;
+  /** الكمية اللي كانت على الشاشة لما بدأ يكتب (وحدة أساسية) — بيها بنعرف إن حصلت حركة. */
+  baseQty?: number;
+  typed: number;
+  unit: CountUnit;
+}
+
+export interface CountResult {
+  countedBase: number;
+  /** الفرق بين اللي عدّه واللي النظام شايفه دلوقتي. */
+  diffBase: number;
+  /** النظام اتحرك أثناء الجرد (بيع أو شراء أو تحويل وقع في النص). */
+  movedDuringCount: boolean;
+  /** السطر اللي بيتعرض تحت الصنف قبل الاعتماد. */
+  text: string;
+}
+
+export function countLine(input: CountInput): CountResult {
+  const countedBase = typedToBase(input.typed, input.unit, input.factor);
+  const systemQty = Math.round((Number(input.systemQty) || 0) * 1000) / 1000;
+  const diffBase = Math.round((countedBase - systemQty) * 1000) / 1000;
+  const startedAt = input.baseQty === undefined ? systemQty : Math.round((Number(input.baseQty) || 0) * 1000) / 1000;
+  const movedDuringCount = Math.abs(startedAt - systemQty) > 0.0005;
+  const base = input.baseUnit;
+  const own =
+    input.unit === "second" && (input.secondName ?? "").trim()
+      ? `${formatQty(Number(input.typed) || 0)} ${input.secondName} = ${formatQty(countedBase)} ${base}`
+      : `${formatQty(countedBase)} ${base}`;
+  const diffText = diffBase === 0 ? "مطابق" : `${diffBase > 0 ? "+" : "\u2212"}${formatQty(Math.abs(diffBase))} ${base}`;
+  const moveText = movedDuringCount ? " · فيه حركة على الصنف أثناء الجرد" : "";
+  return {
+    countedBase,
+    diffBase,
+    movedDuringCount,
+    text: `بالنظام ${formatQty(systemQty)} ${base} · العدّ ${own} · الفرق ${diffText}${moveText}`,
+  };
+}
+
+export interface SummaryLine {
+  name: string;
+  result: CountResult;
+}
+
+/** ملخص قبل الاعتماد: الأصناف اللي هتتغير بس. */
+export function stocktakeSummary(lines: SummaryLine[]): string {
+  const changed = lines.filter((l) => Math.abs(l.result.diffBase) > 0.0005);
+  if (changed.length === 0) return "مفيش فرق في أي صنف — الاعتماد مش هيغيّر حاجة.";
+  const moved = changed.filter((l) => l.result.movedDuringCount).length;
+  const names = changed.slice(0, 3).map((l) => l.name).join("، ");
+  const more = changed.length > 3 ? ` وكمان ${changed.length - 3}` : "";
+  return `${changed.length} صنف هيتغير: ${names}${more}${moved ? ` · ${moved} فيهم حصلت عليهم حركة أثناء الجرد` : ""}`;
+}

@@ -46,8 +46,9 @@ function ItemSearch() {
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return [] as Array<{ key: string; name: string; qty: number; price: number; total: number; invoice: Invoice }>;
-    const out: Array<{ key: string; name: string; qty: number; price: number; total: number; invoice: Invoice }> = [];
+    type Row = { key: string; name: string; qty: number; unit: string; price: number; total: number; invoice: Invoice };
+    if (!q) return [] as Row[];
+    const out: Row[] = [];
     for (const inv of invoices) {
       const wanted = side === "customers" ? isSale(inv.invoice_type) : isPurchase(inv.invoice_type);
       if (!wanted) continue;
@@ -63,6 +64,8 @@ function ItemSearch() {
           key: `${inv.id}:${it.id ?? it.product_name}`,
           name: it.product_name ?? "",
           qty: sign * (Number(it.qty) || 0),
+          // الكمية بوحدة السطر نفسه — بيع بالكرتونة ما يختلطش ببيع بالقطعة.
+          unit: it.unit ?? "",
           price: Number(it.price) || 0,
           total: sign * (Number(it.total) || round2((Number(it.qty) || 0) * (Number(it.price) || 0))),
           invoice: inv,
@@ -72,13 +75,15 @@ function ItemSearch() {
     return out.sort((a, b) => (a.invoice.created_at < b.invoice.created_at ? 1 : -1));
   }, [invoices, query, side]);
 
-  const totals = useMemo(
-    () => ({
-      qty: round2(rows.reduce((s, r) => s + r.qty, 0)),
+  const totals = useMemo(() => {
+    // جمع كميات بوحدات مختلفة رقم مالوش معنى: بنجمعه بس لما كل السطور بنفس الوحدة.
+    const units = new Set(rows.map((r) => r.unit));
+    return {
+      qty: units.size === 1 ? round2(rows.reduce((s, r) => s + r.qty, 0)) : null,
+      unit: units.size === 1 ? [...units][0] : "",
       amount: round2(rows.reduce((s, r) => s + r.total, 0)),
-    }),
-    [rows],
-  );
+    };
+  }, [rows]);
 
   const run = () => {
     setQuery(typed);
@@ -114,7 +119,9 @@ function ItemSearch() {
 
       {searched && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("{a} بند — صافي الكمية {b} — صافي القيمة {c}", { a: String(rows.length), b: formatQty(totals.qty), c: moneyWithCurrency(totals.amount, settings) })}
+          {totals.qty === null
+            ? t("{a} بند — صافي القيمة {c}", { a: String(rows.length), c: moneyWithCurrency(totals.amount, settings) })
+            : t("{a} بند — صافي الكمية {b} {u} — صافي القيمة {c}", { a: String(rows.length), b: formatQty(totals.qty), u: totals.unit, c: moneyWithCurrency(totals.amount, settings) })}
         </p>
       )}
 
@@ -139,14 +146,18 @@ function ItemSearch() {
                   {r.invoice.party_name || t("نقدي")} • {formatDate(r.invoice.created_at)}
                 </span>
               </span>
-              <span className="whitespace-nowrap text-center">{formatQty(r.qty)}</span>
+              <span className="whitespace-nowrap text-center">
+                {formatQty(r.qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span>
+              </span>
               <span className="whitespace-nowrap text-center"><Money value={r.price} settings={settings} /></span>
               <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive" : "")}`}><Money value={r.total} settings={settings} /></span>
             </Link>
           ))}
           <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary">
             <span>{t("الإجمالي")}</span>
-            <span className="whitespace-nowrap text-center">{formatQty(totals.qty)}</span>
+            <span className="whitespace-nowrap text-center">
+              {totals.qty === null ? "—" : `${formatQty(totals.qty)} ${totals.unit}`}
+            </span>
             <span />
             <span className="whitespace-nowrap text-center"><Money value={totals.amount} settings={settings} /></span>
           </div>

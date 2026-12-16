@@ -28,6 +28,8 @@ import { isLowStock, type Product } from "@/lib/types";
 import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
+import { baseToTyped, countLine, stocktakeSummary, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -83,6 +85,9 @@ function Inventory() {
   const [lowOnly, setLowOnly] = useState(!!lowParam);
   const [stocktake, setStocktake] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  // الوحدة اللي بيعد بيها كل صنف. الرقم المخزّن في `counts` دايماً بالوحدة الأساسية، والتحويل
+  // بيحصل لحظة الكتابة — فالحفظ والطابور ما اتغيروش.
+  const [units, setUnits] = useState<Record<string, CountUnit>>({});
   // The quantity each item had on the screen when its count was first typed: the count is applied as
   // a difference against it, so a sale that lands before the count reaches the server is kept.
   const [bases, setBases] = useState<Record<string, number>>({});
@@ -135,6 +140,7 @@ function Inventory() {
     await settleStocktake(qc, await currentUserId()).catch(() => undefined);
     setCounts({});
     setBases({});
+    setUnits({});
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
     if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
@@ -199,6 +205,39 @@ function Inventory() {
           <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
         </button>
       </div>
+      {isAdmin && stocktake && (() => {
+        // ملخص قبل الاعتماد: الأصناف اللي هتتغير بس، بالفرق، ولو حصلت حركة على صنف أثناء الجرد بتتقال.
+        const lines = products
+          .filter((p) => counts[p.id] !== undefined)
+          .map((p) => ({
+            name: p.name,
+            result: countLine({
+              baseUnit: p.unit,
+              secondName: p.unit2_name,
+              factor: p.unit2_factor,
+              systemQty: Number(p.qty),
+              baseQty: bases[p.id] ?? Number(p.qty),
+              typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
+              unit: units[p.id] ?? "base",
+            }),
+          }));
+        if (lines.length === 0) return null;
+        return (
+          <div className="mt-3 rounded-xl border border-border bg-muted/40 p-2.5">
+            <p className="text-xs font-bold">{stocktakeSummary(lines)}</p>
+            <div className="mt-1 space-y-0.5">
+              {lines
+                .filter((l) => Math.abs(l.result.diffBase) > 0.0005)
+                .slice(0, 12)
+                .map((l) => (
+                  <p key={l.name} className="text-[11px] text-muted-foreground">
+                    {l.name}: {l.result.text}
+                  </p>
+                ))}
+            </div>
+          </div>
+        );
+      })()}
       {isAdmin && (
         <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={() => (stocktake ? applyStocktake() : setStocktake(true))} disabled={saving}>
           {saving ? t("جارٍ الحفظ...") : stocktake ? t("اعتماد الجرد") : t("بدء جرد المخزون")}
@@ -249,9 +288,57 @@ function Inventory() {
                 <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} <Money value={p.sale_price} settings={settings} /></p>
               </div>
               {stocktake ? (
-                <NumberField className="h-9 w-24 text-center" placeholder={formatQty(p.qty)} value={counts[p.id] ?? 0} onValue={(v) => { setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b)); setCounts((c) => ({ ...c, [p.id]: v })); }} onClick={(e) => e.preventDefault()} />
+                <div className="flex flex-col items-end gap-1">
+                  {hasUnit2(p) && (
+                    <div className="flex gap-1">
+                      {(["base", "second"] as CountUnit[]).map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setUnits((m) => ({ ...m, [p.id]: u }));
+                          }}
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                            (units[p.id] ?? "base") === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          {u === "base" ? p.unit : p.unit2_name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <NumberField
+                    className="h-9 w-24 text-center"
+                    placeholder={formatQty(baseToTyped(Number(p.qty), units[p.id] ?? "base", p.unit2_factor))}
+                    value={baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor)}
+                    onValue={(v) => {
+                      setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b));
+                      setCounts((c) => ({ ...c, [p.id]: typedToBase(v, units[p.id] ?? "base", p.unit2_factor) }));
+                    }}
+                    onClick={(e) => e.preventDefault()}
+                  />
+                  {hasUnit2(p) && (
+                    <p className="text-[10px] text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
+                  )}
+                  {counts[p.id] !== undefined && (
+                    <p className="max-w-[13rem] text-end text-[10px] font-semibold text-muted-foreground">
+                      {countLine({
+                        baseUnit: p.unit,
+                        secondName: p.unit2_name,
+                        factor: p.unit2_factor,
+                        systemQty: Number(p.qty),
+                        baseQty: bases[p.id] ?? Number(p.qty),
+                        typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
+                        unit: units[p.id] ?? "base",
+                      }).text}
+                    </p>
+                  )}
+                </div>
               ) : (
-                <span className={`text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>{formatQty(p.qty)}</span>
+                <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>
+                  {formatQty(p.qty)} <span className="text-xs font-normal">{p.unit}</span>
+                </span>
               )}
             </Link>
           );
