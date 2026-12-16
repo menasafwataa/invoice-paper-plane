@@ -32,6 +32,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
+import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
@@ -110,6 +111,14 @@ function ProductsPage() {
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const serverQty = new Map(serverProducts.map((x) => [x.id, Number(x.qty)]));
   const qc = useQueryClient();
+  /**
+   * الأصناف الجاية من البرنامج القديم بتوصل من غير سعر شراء، وأسعارها الحقيقية في فواتير الموردين
+   * المستوردة. التصليح ده مرة واحدة (بيعلّم نفسه)، وبيشتغل على الجهاز بجلسة المستخدم، وما بيلمسش
+   * صنف عنده سعر. بيوري ملخص قصير لما يخلص. تفاصيله في `lib/purchase-cost-backfill.ts`.
+   */
+  useEffect(() => {
+    void startPurchaseCostBackfill(qc);
+  }, [qc]);
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [search, setSearch] = useState("");
