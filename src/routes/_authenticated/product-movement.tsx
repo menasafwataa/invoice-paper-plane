@@ -3,10 +3,10 @@ import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
+import { usePendingMovementRows, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
 import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -77,6 +77,12 @@ function ProductMovement() {
   // All of the item's history until he picks a period, so nothing disappears on opening it.
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("all"));
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
+  const whName = useMemo(() => (wid: string) => warehouses?.find((w) => w.id === wid)?.name ?? "—", [warehouses]);
+  /**
+   * سطور الطابور (فاتورة أو تحويل لسه ما اترفعش): بتيجي جاهزة من `pending.ts` — الشاشة ما
+   * بتقراش هوكس الطابور بنفسها. من غيرها الكمية بتتغيّر والسطر اللي بيشرحها مش موجود.
+   */
+  const pendingRows = usePendingMovementRows(id ?? "", whName);
 
   if (selected) {
     // A request that failed leaves the list undefined forever; that is not a loading state.
@@ -84,10 +90,10 @@ function ProductMovement() {
     const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
     const { moves: invMoves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
-    const whName = (wid: string) => warehouses?.find((w) => w.id === wid)?.name ?? "—";
     const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
-    const moves = [...invMoves, ...transferRows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const pendingInWin = pendingRows.filter((m) => inWin(m.date));
+    const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
     const logRows = log.filter((r) => inWin(r.created_at));

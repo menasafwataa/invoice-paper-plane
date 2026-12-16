@@ -923,6 +923,65 @@ export function transferMovements(productId: string, transfers: Array<{ id: stri
     }));
 }
 
+/**
+ * حركات الصنف اللي لسه على الجهاز: فاتورة في الطابور أو تحويل ما اترفعش.
+ *
+ * شاشة «حركة الصنف» كانت بتجيب سطورها من السيرفر بس (`productMovementsQuery` و
+ * `productTransfersQuery`)، فالكمية بقت صح (من الطابور) والسطر اللي شرحها مش موجود — يعني رصيد
+ * اتغيّر من غير حركة تشرحه (مراجعة حركة المخزون، 16 ديسمبر 2026). السطور دي بتتضاف بنفس الشكل
+ * اللي السطور الجاية من السيرفر بيه، فالسلسلة والطباعة ما بيفرقوش.
+ */
+export function pendingMovementRows(
+  productId: string,
+  pending: Array<{
+    id: string;
+    invoice_type: InvoiceType;
+    created_at: string;
+    party_name?: string | null;
+    invoice_items?: Array<{ product_id?: string | null; qty: number; price?: number | null; total?: number | null }> | null;
+  }>,
+  transfers: Array<{ qid: string; from: string; to: string; qty: number; createdAt: number }>,
+  warehouseName: (id: string) => string,
+): Movement[] {
+  const rows: Movement[] = [];
+  for (const inv of pending) {
+    for (const it of inv.invoice_items ?? []) {
+      if (it.product_id !== productId) continue;
+      const qty = Number(it.qty) || 0;
+      const incoming = stockSign(inv.invoice_type) === 1;
+      rows.push({
+        invoiceId: inv.id,
+        number: null,
+        date: inv.created_at,
+        type: inv.invoice_type,
+        party: inv.party_name ?? null,
+        price: Number(it.price) || 0,
+        total: Number(it.total) || 0,
+        inQty: incoming ? qty : 0,
+        outQty: incoming ? 0 : qty,
+      });
+    }
+  }
+  for (const tr of transfers) {
+    rows.push({
+      kind: "transfer",
+      transferNote: `${warehouseName(tr.from)} ← ${warehouseName(tr.to)}`,
+      transferQty: Math.abs(Number(tr.qty) || 0),
+      invoiceId: tr.qid,
+      number: null,
+      date: new Date(tr.createdAt).toISOString(),
+      type: "cash_sale",
+      party: null,
+      price: 0,
+      total: 0,
+      inQty: 0,
+      outQty: 0,
+    });
+  }
+  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  return rows;
+}
+
 /** Last price each product was sold at to a given party (newest sale wins). */
 export function lastPartyPrices(
   partyId: string,

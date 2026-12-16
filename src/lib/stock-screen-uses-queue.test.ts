@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { invoiceStockMovements } from "./local-ledger";
 import { applyPendingStock } from "./pending";
-import { stockSign } from "./accounting";
+import { pendingMovementRows, stockSign } from "./accounting";
 import type { Product } from "./types";
 
 /**
@@ -54,5 +54,50 @@ describe("حركة المخزون: كل الشاشات من نفس المصدر"
     ] as never;
     const [after] = applyPendingStock([product("p1", 10)], pending as never, []);
     expect(after!.qty).toBe(12);
+  });
+});
+
+describe("سطور الطابور في حركة الصنف", () => {
+  const inv = (id: string, type: string, created: string, items: Array<{ product_id: string; qty: number }>) => ({
+    id,
+    invoice_type: type,
+    created_at: created,
+    party_name: "الحاج أحمد",
+    invoice_items: items,
+  });
+
+  it("فاتورة معلّقة بتظهر كسطر بحركتها", () => {
+    const rows = pendingMovementRows("p1", [inv("i-1", "credit_sale", "2026-12-16T09:00:00Z", [{ product_id: "p1", qty: 3 }])] as never, [], () => "المخزن");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.outQty).toBe(3);
+    expect(rows[0]!.inQty).toBe(0);
+    expect(rows[0]!.party).toBe("الحاج أحمد");
+  });
+
+  it("مرتجع معلّق داخل مش خارج", () => {
+    const rows = pendingMovementRows("p1", [inv("r-1", "sale_return", "2026-12-16T10:00:00Z", [{ product_id: "p1", qty: 2 }])] as never, [], () => "المخزن");
+    expect(rows[0]!.inQty).toBe(2);
+    expect(rows[0]!.outQty).toBe(0);
+  });
+
+  it("تحويل معلّق بيظهر كسطر تحويل بأسماء المخازن", () => {
+    const rows = pendingMovementRows("p1", [], [{ qid: "W-1", from: "w1", to: "w2", qty: 5, createdAt: Date.now() }], (w: string) => (w === "w1" ? "الرئيسي" : "الفرع"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.kind).toBe("transfer");
+    expect(rows[0]!.transferQty).toBe(5);
+    expect(String(rows[0]!.transferNote)).toContain("الرئيسي");
+  });
+
+  it("سطر صنف تاني ما بيتحسبش", () => {
+    const rows = pendingMovementRows("p1", [inv("i-1", "credit_sale", "2026-12-16T09:00:00Z", [{ product_id: "p2", qty: 3 }])] as never, [], () => "المخزن");
+    expect(rows).toHaveLength(0);
+  });
+
+  it("والشاشة بتاخد السطور من pending.ts مش من هوك الطابور", () => {
+    const src = read("src/routes/_authenticated/product-movement.tsx");
+    expect(src).toMatch(/usePendingMovementRows\(/);
+    expect(src).toMatch(/\.\.\.pendingInWin/);
+    // قواعد الفلوس: الشاشة ما بتقراش هوكس الطابور بنفسها — التجميع بيحصل في lib/pending.ts بس.
+    expect(src).not.toMatch(/usePendingInvoices\(|usePendingWrites\(|usePendingPayments\(|usePendingExpenses\(/);
   });
 });

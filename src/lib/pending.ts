@@ -15,7 +15,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { voucherEffect, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import { pendingMovementRows, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -890,6 +890,25 @@ export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
         : null,
     [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes],
   );
+}
+
+/**
+ * سطور حركة الصنف اللي لسه على الجهاز — من المكان الواحد اللي بيجمّع الطابور.
+ *
+ * الشاشة ما بتقراش هوكس الطابور بنفسها: القاعدة إن أي تجميع لكتابات الطابور بيحصل في الملف ده
+ * (money-sources.test.ts بيحرسها). الشاشة بتاخد السطور جاهزة.
+ */
+export function usePendingMovementRows(productId: string, warehouseName: (id: string) => string): Movement[] {
+  const pending = usePendingInvoices();
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    if (!productId) return [];
+    const transfers = writes
+      .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer" && w.args.productId === productId)
+      .map((w) => ({ qid: w.qid, from: w.args.from, to: w.args.to, qty: Number(w.args.qty) || 0, createdAt: w.createdAt }));
+    const mine = pending.filter((i) => (i.invoice_items ?? []).some((it) => it.product_id === productId));
+    return pendingMovementRows(productId, mine as never, transfers, warehouseName);
+  }, [productId, pending, writes, warehouseName]);
 }
 
 /** Products with queued invoices' stock effect applied. */
