@@ -35,7 +35,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { paidPartLabel } from "@/lib/paid-parts";
@@ -197,7 +197,14 @@ function InvoiceDetail() {
    */
   const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
-  const invoice: Invoice | undefined = (isLocal ? localInvoice : invoiceRead.data) ?? undefined;
+  /**
+   * التعديل المعلّق بيتطبق فوق اللي جاي من السيرفر كمان، مش على نسخة الجهاز بس. الجهاز ممكن ما يكونش
+   * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
+   * محلية — التعديل لسه ما اتبعتش»: تناقض في نفس الشاشة (مينا، ١٦ ديسمبر ٢٠٢٦).
+   */
+  const invoice: Invoice | undefined =
+    (isLocal ? localInvoice : invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data) ??
+    undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: products = [] } = useQuery(productsQuery());
   const { data: settings = null } = useQuery(settingsQuery());

@@ -76,6 +76,9 @@ describe("طابور التعديل ما بيسكتش أبدًا", () => {
     const sendUpdate = async (_id: string, payload: NewInvoice, items: InvoiceItem[]) => {
       if (down) throw new Error("timeout: the edit did not reach the server");
       sent.push({ items: items.length, total: Number(payload.total), paid: Number(payload.paid_amount) });
+      // النداء الحقيقي بيرجّع الفاتورة اللي السيرفر حفظها (`updateInvoice` في route.tsx)، والطابور بقى
+      // بيتأكد إن اللي رجع هو اللي اتبعت قبل ما يشيل السجل. الـstub القديم كان بيرجّع لا شيء.
+      return { id: "inv-1", invoice_type: "cash_sale", subtotal: 1380, discount: 0, total: 1380, paid_amount: 1380 };
     };
 
     // The connection is gone: the entry stays, and a lost answer is not a refusal.

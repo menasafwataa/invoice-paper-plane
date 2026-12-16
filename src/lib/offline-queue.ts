@@ -371,6 +371,41 @@ function refused(q: QueuedInvoice, e: unknown): QueuedInvoice {
   };
 }
 
+/** السيرفر رجّع الفاتورة زي ما كانت: النداء «نجح» والتعديل ما اتحفظش. */
+class EditNotAppliedError extends Error {
+  constructor() {
+    super("السيرفر رجّع الفاتورة القديمة — التعديل ما اتحفظش، هيتبعت تاني");
+    this.name = "EditNotAppliedError";
+  }
+}
+
+const moneyOf = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+};
+
+/**
+ * هل التعديل وصل فعلاً؟ بنقارن اللي رجع من السيرفر باللي اتبعت، مش بس إن النداء ما رجعش خطأ.
+ *
+ * كان الطابور بيشيل سجل التعديل بمجرد إن النداء رجع بلا خطأ. لو `update_invoice` رجّعت الفاتورة زي ما
+ * هي (RLS أو تريجر أو تعريف قديم على القاعدة)، مفيش خطأ → السجل يتشال → التعديل يضيع للأبد، والفاتورة
+ * تفضل على السيرفر بنسختها القديمة. ده اللي كان بيخلي مينا يقول «أعمل تعديل ويرجع زي ما هو» (١٦
+ * ديسمبر ٢٠٢٦). المقارنة على الإجمالي، وعدد البنود لو الرد جاي ببنوده.
+ */
+export function editReachedServer(
+  sent: { invoice: { total?: unknown; subtotal?: unknown }; items: Array<{ qty?: unknown }> },
+  returned: unknown,
+): boolean {
+  if (!returned || typeof returned !== "object") return false;
+  const back = returned as { total?: unknown; subtotal?: unknown; invoice_items?: unknown };
+  const sentTotal = moneyOf(sent.invoice.total);
+  const backTotal = moneyOf(back.total);
+  if (sentTotal === null || backTotal === null) return false;
+  if (Math.abs(sentTotal - backTotal) > 0.005) return false;
+  if (Array.isArray(back.invoice_items) && back.invoice_items.length !== sent.items.length) return false;
+  return true;
+}
+
 /** The entry without the device number it was given, so the server numbers it itself. */
 function withoutNumber(q: QueuedInvoice): QueuedInvoice {
   const { number: _n, ...invoice } = q.invoice;
@@ -460,6 +495,9 @@ export async function flushQueue(
           FLUSH_ENTRY_WAIT_MS,
         );
         if (edited === null) throw new DocumentDeadlineError("التعديل عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
+        // النداء رجع بلا خطأ مش معناه إن التعديل اتحفظ: لازم اللي رجع يطابق اللي اتبعت، وإلا السجل
+        // يفضل في الطابور بسبب واضح بدل ما التعديل يضيع في السكوت.
+        if (!editReachedServer({ invoice: entry.invoice, items: entry.items }, edited)) throw new EditNotAppliedError();
         // An edit sends one thing: the invoice, with the whole paid amount on it. Money paid above
         // the total is not a second document — the invoice carries it and the party's balance holds
         // the excess as credit, so there is nothing else to send and nothing that can be recorded
