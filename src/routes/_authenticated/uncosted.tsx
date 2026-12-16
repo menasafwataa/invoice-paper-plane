@@ -12,6 +12,7 @@ import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
 import { useCostBackfill } from "@/lib/cost-backfill";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -72,6 +73,8 @@ function UncostedPage() {
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
+  // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرقام تحت ناقصة ومش أصفار حقيقية.
+  const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<UncostedSort>("name");
@@ -86,6 +89,11 @@ function UncostedPage() {
   return (
     <div>
       <PageHeader back title={t("أصناف من غير تكلفة")} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
+        </p>
+      )}
       <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
         {t("{n} بند في {c} صنف ({p}) اتسابوا من الربح لأن مفيش تكلفة مسجّلة. اللي قدامه فاتورة شراء بتاريخ قبل البيع بيتصلّح لوحده؛ واللي مفيش قدامه فاتورة بياخد سعر شراء الصنف مرة واحدة وبيتجمّد بعدها.", {
           n: String(lines),

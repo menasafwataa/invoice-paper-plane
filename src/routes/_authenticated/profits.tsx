@@ -15,6 +15,7 @@ import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -73,6 +74,8 @@ function ProfitsLoaded() {
   const branchView = useBranchView();
   const invoices = useMemo(() => filterByBranch(rowsWithQueue(savedInvoices, pending), branchView), [savedInvoices, pending, branchView]);
   const { data: products } = useSuspenseQuery(productsQuery());
+  // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرباح تحت ناقصة ومش أصفار حقيقية.
+  const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
 
@@ -173,6 +176,11 @@ function ProfitsLoaded() {
   return (
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
+        </p>
+      )}
       <BranchLine view={branchView} />
       <PeriodPicker value={period} onChange={setPeriod} />
       <AllPeriodsNote shown={!win} />
