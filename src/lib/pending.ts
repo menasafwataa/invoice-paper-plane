@@ -22,7 +22,7 @@ import {
   missingDocumentCount,
   type BalanceDisagreement,
 } from "./party-balances";
-import type { Expense, Invoice, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
+import type { Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -328,15 +328,61 @@ export function applyDeletes<T extends { id: string }>(rows: T[], ids: Set<strin
   return ids.size === 0 ? rows : rows.filter((r) => !ids.has(r.id));
 }
 
+/**
+ * سعر الشراء اللي فواتير الشراء المعلّقة (اللي في الطابور) بتكتبه على كارت الصنف.
+ *
+ * نفس قاعدة السيرفر بالحرف (`_write_invoice_items`): نوع `purchase` وسعر بند فوق الصفر →
+ * `cost_price = price / unit_factor`، والمرتجع ما بيغيّرش التكلفة، وبند بسعر صفر ما بيمسحش السعر القديم.
+ * من غيرها الصنف بيفضل بسعره القديم بعد فاتورة الشراء لحد ما ليستة الأصناف تترجع من السيرفر — وده
+ * «سعر قديم مكتوب» اللي مينا شافه على «بطاطس فارم ٢.٥» (١٦ ديسمبر ٢٠٢٦).
+ */
+export function pendingPurchaseCosts(
+  pending: Array<{
+    invoice_type: InvoiceType;
+    created_at?: string | null;
+    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null }> | null;
+  }>,
+): Map<string, number> {
+  const newest = new Map<string, { at: string; cost: number }>();
+  for (const inv of pending) {
+    if (inv.invoice_type !== "purchase") continue;
+    const at = String(inv.created_at ?? "");
+    for (const it of inv.invoice_items ?? []) {
+      const id = it.product_id;
+      if (!id) continue;
+      const price = Number(it.price) || 0;
+      if (!(price > 0)) continue;
+      const factor = Number(it.unit_factor) || 1;
+      const cost = factor > 0 ? price / factor : price;
+      const prev = newest.get(id);
+      if (!prev || at >= prev.at) newest.set(id, { at, cost });
+    }
+  }
+  return new Map([...newest].map(([id, v]) => [id, v.cost]));
+}
+
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
 export function applyPendingStock(products: Product[], pending: PendingInvoice[], writes: QueuedWrite[] = []): Product[] {
   const movements = [
     ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ...queuedDeleteMovements(writes),
   ];
-  if (movements.length === 0) return products;
+  // فاتورة الشراء المعلّقة بتغيّر الكمية **وسعر الشراء** على الكارت: الاتنين في نفس اللحظة اللي
+  // الفاتورة بتتحفظ فيها، أوفلاين كمان. قبل كده كان الكمية بس، فالصنف يفضل بسعره القديم بعد فاتورة
+  // شراء لحد ما ليستة الأصناف تترجع من السيرفر (مينا، ١٦ ديسمبر ٢٠٢٦).
+  const costs = pendingPurchaseCosts(pending);
+  if (movements.length === 0 && costs.size === 0) return products;
   const delta = productDeltas(movements);
-  return products.map((p) => (delta.has(p.id) ? { ...p, qty: Number(p.qty) + (delta.get(p.id) ?? 0) } : p));
+  return products.map((p) => {
+    const change = delta.get(p.id);
+    const cost = costs.get(p.id);
+    if (change === undefined && cost === undefined) return p;
+    return {
+      ...p,
+      ...(change === undefined ? {} : { qty: Number(p.qty) + change }),
+      ...(cost === undefined ? {} : { cost_price: cost }),
+    };
+  });
 }
 
 /**
