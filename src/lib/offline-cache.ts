@@ -320,6 +320,70 @@ async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnap
   return any ? out : null;
 }
 
+/**
+ * One entry by its own name, without reading the rest of the copy.
+ *
+ * Every list read used to walk the whole snapshot: opening «العملاء» deserialized the invoice
+ * history, the lines and every other list on the phone (5.7 MB on his account) to get 204 rows.
+ * That is what kept a screen at two seconds after the copy was already on the device (Mena,
+ * 16 December 2026). The records are stored one per list, so one list is one read.
+ */
+async function entryGet(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
+  return new Promise<OfflineEntry | null>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).get(key);
+      req.onsuccess = () => resolve((req.result as OfflineEntry | undefined) ?? null);
+      req.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** The newest entry whose name starts with `prefix` (the `key:param` copies). */
+async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<OfflineEntry | null> {
+  return new Promise<OfflineEntry | null>((resolve) => {
+    let best: OfflineEntry | null = null;
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const entry = cursor.value as OfflineEntry;
+        if (entry && (!best || Number(entry.savedAt) > Number(best.savedAt))) best = entry;
+        cursor.continue();
+      };
+      req.onerror = () => resolve(best);
+      tx.oncomplete = () => resolve(best);
+      tx.onerror = () => resolve(best);
+      tx.onabort = () => resolve(best);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * The saved copy of one name, read on its own. Falls back to the whole snapshot only when the phone
+ * keeps its copy in one record (the older localStorage path).
+ */
+async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: number } | undefined> {
+  const userId = storedUserId() ?? (await lastUser());
+  if (!userId) return undefined;
+  if (wiping) await wiping;
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const entry = snap[name];
+    return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  }
+  const entry = await entryGet(db, entryPrefix(userId) + name);
+  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+}
+
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
 async function entriesPut(
   db: IDBDatabase,
@@ -777,6 +841,9 @@ export async function readOfflineEntry<T = unknown>(
 ): Promise<T | undefined> {
   // The signed-in user first: «last user» is whoever used the phone before, and a second user on the
   // same phone must not read the first one's saved lists.
+  // سجل واحد بالاسم، من غير ما تتقرا النسخة كلها عشان قايمة واحدة.
+  const entry = await readEntryNamed<T>(key).catch(() => undefined);
+  if (entry) return entry.data;
   const uid = userId ?? storedUserId() ?? (await lastUser());
   return (await read(uid))[key]?.data as T | undefined;
 }
@@ -1358,25 +1425,24 @@ function markLive(): void {
 
 /** The saved copy for key with the time it was saved. */
 async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data: T; savedAt: number } | undefined> {
-  // The session on the device is who is signed in now. The last-user stamp is only the fallback:
-  // with two accounts on one phone it handed the second user the first user's saved lists.
-  const userId = storedUserId() ?? (await lastUser());
-  const snap = await read(userId);
   // One party's own rows are saved under their own name. They are read by that name first: the
   // company-wide list is the wrong answer for a party whose rows the phone has never downloaded.
+  // Each name is one record on the device, so each of these is one read — the rest of the copy is
+  // never deserialized to answer for one list.
   if (exactName) {
-    const exact = snap[exactName];
-    if (exact) return { data: exact.data as T, savedAt: exact.savedAt };
+    const exact = await readEntryNamed<T>(exactName).catch(() => undefined);
+    if (exact) return exact;
   }
-  const own = snap[key];
-  if (own) return { data: own.data as T, savedAt: own.savedAt };
+  const own = await readEntryNamed<T>(key).catch(() => undefined);
+  if (own) return own;
   // A list keyed with a parameter is stored as `invoices_page:300`: any saved copy of it will do.
-  let best: OfflineEntry | undefined;
-  for (const [name, entry] of Object.entries(snap)) {
-    if (!entry || !name.startsWith(`${key}:`)) continue;
-    if (!best || entry.savedAt > best.savedAt) best = entry;
+  const userId = storedUserId() ?? (await lastUser());
+  const db = userId ? await openDb() : null;
+  if (db && userId) {
+    const best = await newestEntryWithPrefix(db, entryPrefix(userId) + `${key}:`);
+    if (best) return { data: best.data as T, savedAt: best.savedAt };
   }
-  return best ? { data: best.data as T, savedAt: best.savedAt } : undefined;
+  return undefined;
 }
 
 /**

@@ -4,7 +4,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   FileSpreadsheet,
@@ -214,6 +214,15 @@ function PartiesPage() {
 
   const qc = useQueryClient();
   const [onlyOwing, setOnlyOwing] = useState(false);
+  /**
+   * الصفوف اللي بتترسم مرة واحدة.
+   *
+   * الشاشة كانت بترسم كل الأطراف (٢٠٤ عميل) في أول رسم، وده كان أطول حاجة في فتح الشاشة —
+   * أطول من قراءة النسخة نفسها (Mena، 16 ديسمبر: «البرنامج تقيل وهو شغال بيه»). أول ٥٠ صف
+   * بيرسموا فورًا، والباقي بينزل مع التمرير — كل الأرقام زي ما هي، الرسم بس اللي اتقسّم.
+   */
+  const [shownRows, setShownRows] = useState(50);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<PartySort>("name");
   const [open, setOpen] = useState(false);
@@ -378,6 +387,20 @@ function PartiesPage() {
   const list = sorted(
     parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)),
   );
+  // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
+  // بيتعمل على `list` نفسها.
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShownRows((n) => n + 50);
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shownRows, list.length]);
 
   const summarySection = () => ({
     title: isSupplier ? t("الموردين") : t("العملاء"),
@@ -532,7 +555,7 @@ function PartiesPage() {
         </p>
       )}
       <div className="mt-2 space-y-2">
-        {list.map((p) => {
+        {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance);
           return (
             <div
@@ -642,6 +665,19 @@ function PartiesPage() {
               {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
             </EmptyState>
           ))}
+        {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}
+        {list.length > shownRows && (
+          <div
+            ref={moreRef}
+            className="py-2 text-center text-xs text-muted-foreground"
+            data-testid="parties-more"
+          >
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", {
+              a: String(Math.min(shownRows, list.length)),
+              b: String(list.length),
+            })}
+          </div>
+        )}
       </div>
 
       {showServerSummary && (
