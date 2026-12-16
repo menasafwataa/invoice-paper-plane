@@ -1,4 +1,4 @@
-import type { Invoice } from "./types";
+import type { Invoice, Payment } from "./types";
 
 /**
  * مستندات كشف الحساب = نفس المستندات اللي قايمة العملاء بتقراها.
@@ -24,6 +24,31 @@ export function statementInvoicesFor(
   }
   for (const row of ownRows ?? []) {
     if (!row || !row.id || row.party_id !== partyId) continue;
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
+
+/**
+ * نفس الحكاية للسندات: صفوف الطرف من السيرفر **واللي على الجهاز**، بنفس الـid مرة واحدة.
+ *
+ * `paperPaymentsFor` بترجّع صفوف الطرف لو موجودة، وبتسيب القايمة الكبيرة. فسند موجود على الجهاز ومش
+ * في صفوف الطرف كان بيغيب عن الكشف ويظهر في القايمة — نفس عيب الفواتير بالظبط. `null` معناها «مش
+ * عارفين» (السندات مش متحمّلة) وبتفضل null.
+ */
+export function statementPaymentsFor(
+  ownOrCompany: Payment[] | null,
+  companyRows: Payment[] | null | undefined,
+  partyId: string,
+): Payment[] | null {
+  if (ownOrCompany === null) return null;
+  const byId = new Map<string, Payment>();
+  for (const row of companyRows ?? []) {
+    if (!row || !row.id || row.party_id !== partyId) continue;
+    byId.set(row.id, row);
+  }
+  for (const row of ownOrCompany) {
+    if (!row || !row.id) continue;
     if (!byId.has(row.id)) byId.set(row.id, row);
   }
   return [...byId.values()];

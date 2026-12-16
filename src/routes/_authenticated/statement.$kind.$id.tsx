@@ -17,7 +17,7 @@ import { directionOf, normalDirection, statementInRange, statementRows, voucherE
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
-import { statementInvoicesFor } from "@/lib/statement-docs";
+import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -166,9 +166,15 @@ function Statement() {
     !paymentsNotLoaded,
   );
   const paymentsUnknown = statementPays === null;
+  // ونفس القاعدة للسندات: اللي على الجهاز بيتضاف لصفوف الطرف بدل ما يتساب بره الكشف.
+  const statementPaysAll = statementPaymentsFor(
+    statementPays,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    params.id,
+  );
   const payments = useMemo(
-    () => applyQueuedPaymentWrites(statementPays ?? [], writes).filter((p) => p.party_id === params.id),
-    [statementPays, writes, params.id],
+    () => applyQueuedPaymentWrites(statementPaysAll ?? [], writes).filter((p) => p.party_id === params.id),
+    [statementPaysAll, writes, params.id],
   );
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.

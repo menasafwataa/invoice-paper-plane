@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { statementRows } from "./accounting";
 import { devicePartyBalances } from "./party-balances";
-import { statementInvoicesFor } from "./statement-docs";
+import { statementInvoicesFor, statementPaymentsFor } from "./statement-docs";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -82,5 +82,20 @@ describe("كشف الحساب والقايمة بيقولوا نفس الرقم"
     expect(src).toMatch(/useQuery\(\{ \.\.\.invoicesQuery\(\), enabled: false \}\)/);
     // والمستند اللي على الجهاز بيتقال عليه صريح.
     expect(src).toMatch(/لسه ما اترفعش/);
+  });
+
+  it("وسند على الجهاز مش في صفوف الطرف بيتحسب برضه — نفس رقم القايمة", () => {
+    const invoice = cash({ paid_amount: 0 });
+    const ownPays: Payment[] = [];
+    const devicePays: Payment[] = [pay({ amount: 105 })];
+    const docs = statementInvoicesFor([invoice], [invoice], "p1");
+    const pays = statementPaymentsFor(ownPays, devicePays, "p1")!;
+    const statementBalance = statementRows("p1", 0, docs, pays, "customer").at(-1)!.balance;
+    const listBalance = devicePartyBalances({ customers: [party], suppliers: [], invoices: [invoice], payments: devicePays }).get("customer:p1")!;
+    expect(statementBalance).toBe(listBalance);
+  });
+
+  it("ولو السندات مش معروفة، الكشف بيفضل «غير متاح» ومش بيخترع رقم", () => {
+    expect(statementPaymentsFor(null, [], "p1")).toBeNull();
   });
 });
