@@ -99,6 +99,37 @@ describe("فحص الأرصدة", () => {
     expect(r.byKind["zero-line"]).toBe(2);
   });
 
+  it("سجل الحركات بيدخل في «مجموع الحركات»: جرد ١٠→٧ مع شراء ١٠ يفسّر رصيد ١٧", () => {
+    const r = auditBooks({
+      products: [p("p1", "صنف", 17)],
+      invoices: [inv("i1", "purchase", 100, "2026-12-10T10:00:00Z", [{ qty: 10, price: 10 }])],
+      log: [{ product_id: "p1", qty_before: 10, qty_after: 7 }],
+    });
+    expect(r.byKind["stock-mismatch"]).toBe(1); // 10 + (−3) = 7 والرصيد 17
+    expect(r.issues.find((i) => i.kind === "stock-mismatch")!.detail).toContain("سجل");
+  });
+
+  it("فاتورتين شراء بنفس المورد والمبلغ والكميات = مشتبهة (وبكميات مختلفة = لأ)", () => {
+    const same = auditBooks({
+      products: [],
+      invoices: [
+        inv("i1", "purchase", 200, "2026-12-10T10:00:00Z", [{ qty: 2, price: 100 }], "مورد أ"),
+        inv("i2", "purchase", 200, "2026-12-10T15:00:00Z", [{ qty: 2, price: 100 }], "مورد أ"),
+      ],
+    });
+    expect(same.byKind["duplicate-suspect"]).toBe(2);
+    expect(same.issues.find((i) => i.kind === "duplicate-suspect")!.detail).toContain("purchase");
+
+    const diffQty = auditBooks({
+      products: [],
+      invoices: [
+        inv("i1", "purchase", 200, "2026-12-10T10:00:00Z", [{ qty: 2, price: 100 }], "مورد أ"),
+        inv("i2", "purchase", 200, "2026-12-10T15:00:00Z", [{ qty: 1, price: 200 }], "مورد أ"),
+      ],
+    });
+    expect(diffQty.byKind["duplicate-suspect"]).toBe(0);
+  });
+
   it("ملخص فوق: عدد الأصناف والفواتير وكل نوع", () => {
     const r = auditBooks({ products: [p("p1", "صنف", -5)], invoices: [inv("i1", "cash_sale", 0, "2026-12-10T10:00:00Z", [])] });
     expect(r.counts.products).toBe(1);

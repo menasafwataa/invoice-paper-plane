@@ -35,9 +35,17 @@ export interface AuditIssue {
   invoiceId?: string;
 }
 
+export interface AuditLogRow {
+  product_id: string;
+  qty_before: number;
+  qty_after: number;
+}
+
 export interface AuditInput {
   products: Product[];
   invoices: Invoice[];
+  /** سجل حركات المخزون (جرد/تعديل يدوي) — بيدخل في «مجموع الحركات» مع الفواتير. */
+  log?: AuditLogRow[];
 }
 
 export interface AuditResult {
@@ -69,15 +77,22 @@ function movementsByProduct(invoices: Invoice[]): Map<string, number> {
   return out;
 }
 
-export function auditBooks({ products, invoices }: AuditInput): AuditResult {
+export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditResult {
   const issues: AuditIssue[] = [];
   const moved = movementsByProduct(invoices);
+  const logged = new Map<string, number>();
+  for (const row of log) {
+    if (!row?.product_id) continue;
+    logged.set(row.product_id, r3((logged.get(row.product_id) ?? 0) + (Number(row.qty_after) || 0) - (Number(row.qty_before) || 0)));
+  }
   const lineCount = new Map<string, number>();
   for (const inv of invoices) for (const it of inv.invoice_items ?? []) if (it.product_id) lineCount.set(it.product_id, (lineCount.get(it.product_id) ?? 0) + 1);
 
   for (const p of products) {
     const qty = r3(Number(p.qty) || 0);
-    const sum = r3(moved.get(p.id) ?? 0);
+    const invSum = r3(moved.get(p.id) ?? 0);
+    const logSum = r3(logged.get(p.id) ?? 0);
+    const sum = r3(invSum + logSum);
     const hasLines = (lineCount.get(p.id) ?? 0) > 0;
     if (qty < 0) {
       issues.push({
@@ -100,7 +115,10 @@ export function auditBooks({ products, invoices }: AuditInput): AuditResult {
       issues.push({
         kind: "stock-mismatch",
         title: p.name,
-        detail: `الرصيد ${signed(qty, p.unit)} · مجموع حركات الفواتير ${signed(sum, p.unit)} · الفرق ${signed(r3(qty - sum), p.unit)} — الفرق ممكن يكون رصيد افتتاحي أو حركة مش مسجّلة.`,
+        detail:
+          `الرصيد ${signed(qty, p.unit)} · مجموع الحركات ${signed(sum, p.unit)} ` +
+          `(فواتير ${signed(invSum, p.unit)}${logSum ? ` + سجل ${signed(logSum, p.unit)}` : ""}) · ` +
+          `الفرق ${signed(r3(qty - sum), p.unit)} — الفرق ممكن يكون رصيد افتتاحي أو حركة مش مسجّلة.`,
         productId: p.id,
       });
     }
@@ -141,7 +159,13 @@ export function auditBooks({ products, invoices }: AuditInput): AuditResult {
         });
       }
     }
-    const key = `${(inv.party_name ?? "").trim()}|${r3(Number(inv.total) || 0)}|${dayOf(inv.created_at)}`;
+    // المفتاح: نفس الطرف + نفس النوع + نفس الإجمالي + **نفس الكميات** + نفس اليوم. الكميات كانت
+    // ناقصة: فاتورتين بنفس المبلغ لكن بكميات مختلفة مش نفس الحاجة.
+    const qtySig = lines
+      .map((it) => r3((Number(it.qty) || 0) * (Number(it.unit_factor) || 1)))
+      .sort((a, b) => a - b)
+      .join(",");
+    const key = `${(inv.party_name ?? "").trim()}|${inv.invoice_type}|${r3(Number(inv.total) || 0)}|${qtySig}|${dayOf(inv.created_at)}`;
     const list = dupKey.get(key);
     if (list) list.push(inv);
     else dupKey.set(key, [inv]);
@@ -154,7 +178,10 @@ export function auditBooks({ products, invoices }: AuditInput): AuditResult {
       issues.push({
         kind: "duplicate-suspect",
         title: `فاتورة ${inv.number ?? inv.id}`,
-        detail: `مشتبهة: نفس الطرف (${first.party_name ?? "—"}) ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) في نفس اليوم (${dayOf(inv.created_at)}) مع ${others.join("، ")} — للمراجعة، مش حكم بالتكرار.`,
+        detail:
+          `مشتبهة: نفس الطرف (${first.party_name ?? "—"}) ونفس النوع (${inv.invoice_type}) ` +
+          `ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) ونفس الكميات (${(inv.invoice_items ?? []).map((it) => formatQty(Number(it.qty) || 0)).join("، ")}) ` +
+          `في نفس اليوم (${dayOf(inv.created_at)}) مع ${others.join("، ")} — للمراجعة، مش حكم بالتكرار.`,
         invoiceId: inv.id,
       });
     }

@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, invoicesWithLinesSinceQuery } from "@/lib/data";
 import { useProductsWithPending } from "@/lib/pending";
-import { AUDIT_LABELS, auditBooks, type AuditKind, type AuditIssue } from "@/lib/balance-audit";
+import { AUDIT_LABELS, auditBooks, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
+import { readSavedList } from "@/lib/offline-cache";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -50,13 +51,27 @@ function BalanceAudit() {
   const { data: allInvoices, isError } = useQuery(invoicesQuery());
   const { data: withLines } = useQuery(invoicesWithLinesSinceQuery(null));
   const [copied, setCopied] = useState(false);
+  // سجل حركات المخزون (جرد/تعديل يدوي) من نسخة الجهاز: بيدخل في «مجموع الحركات» جنب الفواتير،
+  // وإلا أي صنف اتعمله جرد كان هيطلع «رصيد ≠ حركاته» وهو سليم.
+  const [log, setLog] = useState<AuditLogRow[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void readSavedList<AuditLogRow>("stock_movements")
+      .then((rows) => {
+        if (alive) setLog(rows ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const invoices = useMemo(() => {
     const linesById = new Map((withLines ?? []).map((i) => [i.id, i.invoice_items ?? []]));
     return (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] }));
   }, [allInvoices, withLines]);
 
-  const result = useMemo(() => auditBooks({ products, invoices }), [products, invoices]);
+  const result = useMemo(() => auditBooks({ products, invoices, log }), [products, invoices, log]);
   const missing = !allInvoices && !isError;
 
   const copy = async () => {
