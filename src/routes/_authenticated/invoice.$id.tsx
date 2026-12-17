@@ -207,6 +207,9 @@ function InvoiceDetail() {
     undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: products = [] } = useQuery(productsQuery());
+  // بيانات الأصناف مش على الجهاز: الفاتورة نفسها (اسم/سعر/وحدة) جاية من سطورها، فالتنبيه للكاشير
+  // في الشاشة بس — ومش بيروح على الورق. (مين، ١٧ ديسمبر ٢٠٢٦)
+  const productsMissing = useNotLoaded("products");
   const { data: settings = null } = useQuery(settingsQuery());
   const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal });
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
@@ -589,6 +592,11 @@ function InvoiceDetail() {
   return (
     <div className="pb-24">
       <PageHeader back backTo="/invoices" title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
+        </p>
+      )}
       {/* The paper already left with the old number: the sheet in the customer's hand and this
           invoice now disagree, and he is the only one who can put it right. */}
       {numberNotice && (

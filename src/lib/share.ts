@@ -448,6 +448,11 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
   };
   const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // الخانة اللي مش موجودة على الورق تتطبع «—» مش فاضية ومش صفر: صفر معناها رقم حقيقي (بند هدية
+  // سعره صفر)، والخانة الفاضية بتقرا كخطأ في الطباعة. (مين، ١٧ ديسمبر ٢٠٢٦)
+  const blank = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
+  const qtyCell = (n: number | string | null | undefined) => (blank(n) ? "—" : qtyText(n));
+  const moneyCell = (n: number | string | null | undefined) => (blank(n) ? "—" : money(n));
   const p2 = (n: number) => String(n).padStart(2, "0");
   // نفس صيغة التاريخ اللي على الشاشة: 14/12/2026 04:55 ص
   const stamp = (d: Date) => formatDateTime(d.toISOString());
@@ -456,7 +461,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyText(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${Number(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyCell(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${moneyCell(it.price)}</td><td>${moneyCell(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
@@ -644,6 +649,8 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const money = (n: number | string | null | undefined) =>
     `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${unit}`;
   const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // نفس قاعدة الورق: خانة مش موجودة = «—»، مش صفر ومش فاضية.
+  const blankCell = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
   const p2 = (n: number) => String(n).padStart(2, "0");
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
@@ -662,7 +669,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const itemRows = items
     .map(
       (it, i) =>
-        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${cellMoney(it.price)}</td><td class="num money">${cellMoney(it.total)}</td></tr>`,
+        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${Number(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`,
     )
     .join("");
 
