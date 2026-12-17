@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { installStatsQuery, teamQuery } from "@/lib/data";
-import { installStats, installStatsView } from "@/lib/install-stats";
+import { canSeeInstallStats, installStats, installStatsView } from "@/lib/install-stats";
 import { formatDateLong } from "@/lib/format";
 import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { t } from "@/lib/i18n";
@@ -32,7 +32,8 @@ function InstallStatsPage() {
   // الشاشة دي بترجع [] أوفلاين بالتصميم: قايمة فاضية معناها «مش معروف»، مش «صفر أجهزة».
   const missingNow = useNotLoaded("install_stats");
   const role = team?.me?.role;
-  const allowed = role === "owner" || role === "manager";
+  // صاحب الحساب بس — المدير ما يشوفش الرقم (P38).
+  const allowed = canSeeInstallStats(role);
   // The database refuses the read to anyone else, so this only saves a pointless round trip.
   const { data: rows, isPending, isError } = useQuery({
     ...installStatsQuery(),

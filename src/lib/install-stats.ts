@@ -71,6 +71,17 @@ export function installStats(rows: PingRow[], now: number = Date.now()): Install
  */
 export type InstallStatsView = "not-owner" | "offline" | "loading" | "error" | "empty" | "ready";
 
+/**
+ * مين يشوف عدّاد الأجهزة؟ **صاحب الحساب بس.**
+ *
+ * مينا (١٧ ديسمبر ٢٠٢٦): «عدد التسطيبات يبان له هو بس». المدير بيدير الفريق، لكن عدد الأجهزة رقم
+ * بيتاع الشركة مش شغل إدارة الفريق — فالكود بيرفض المدير والموظف مع بعض. (السياسة على القاعدة
+ * نفسها لسه بتسمح للمدير يقرا الجدول؛ تضييقها محتاج SQL — الكود هنا بيمنع العرض.)
+ */
+export function canSeeInstallStats(role: string | null | undefined): boolean {
+  return role === "owner";
+}
+
 export function installStatsView(input: {
   allowed: boolean;
   online: boolean;

@@ -66,7 +66,7 @@ import {
   type SizeStep,
 } from "@/lib/print-settings";
 import { rawbtSupported } from "@/lib/rawbt";
-import { installStats } from "@/lib/install-stats";
+import { canSeeInstallStats, installStats } from "@/lib/install-stats";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { useNotLoaded } from "@/lib/offline-status";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -482,7 +482,8 @@ function SettingsPage() {
   // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
   // الحساب على device_id مختلف، مش على عدد الصفوف، عشان الجهاز اللي اتحدّث ما يتعدّش مرتين.
   // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
-  const canSeeDevices = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
+  // صاحب الحساب بس — نفس قاعدة شاشة الأجهزة (P38).
+  const canSeeDevices = canSeeInstallStats(adsTeam?.me?.role);
   const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
   // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
   // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.

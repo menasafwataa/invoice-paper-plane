@@ -3569,7 +3569,8 @@ export const teamQuery = () =>
                 join_manager: codes?.manager_code ?? null,
                 notify_invoice_over: row.notify_invoice_over ?? null,
                 notify_discount_pct: row.notify_discount_pct ?? null,
-                show_install_stats: row.show_install_stats === true || me.role === "owner" || me.role === "manager",
+                // العلم ما بيتفعّلش تلقائي للمدير: عدّاد الأجهزة لصاحب الحساب بس (P38).
+                show_install_stats: row.show_install_stats === true || me.role === "owner",
                 public_order_token: row.public_order_token ?? null,
               };
           }
