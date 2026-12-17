@@ -3809,7 +3809,6 @@ function NewInvoice() {
                     inputMode="decimal"
                     className="h-9 w-20 text-center"
                     value={taxRate ? String(taxRate) : ""}
-                    placeholder="0"
                     onChange={(e) => setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0))}
                     aria-label={t("نسبة الضريبة")}
                   />
