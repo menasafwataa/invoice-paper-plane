@@ -366,6 +366,19 @@ describe("a copy served from the device says so", () => {
   });
 });
 
+/**
+ * الرد اللي الطابور بيطلبه من إرسال التعديل: الصف اللي رجع من السيرفر.
+ *
+ * `flushQueue` ما بيعتبرش التعديل اتبعت لمجرد إن النداء رجع بلا خطأ — لازم اللي رجع يطابق اللي
+ * اتبعت (`editReachedServer`)، عشان تعديل «نجح» من غير ما يتكتب ما يختفيش من الطابور في السكوت.
+ * الاختبارات القديمة كانت بترجّع `undefined`، فبقت تفشل من غير ما يكون في البرنامج عيب.
+ */
+const echo = (invoice: { total?: unknown; subtotal?: unknown }, items: unknown[]) => ({
+  total: invoice.total,
+  subtotal: invoice.subtotal,
+  invoice_items: items,
+});
+
 describe("a queued edit carries the split of what was paid", () => {
   beforeEach(() => localStorage.clear());
 
@@ -380,7 +393,10 @@ describe("a queued edit carries the split of what was paid", () => {
       },
       () => true,
       undefined,
-      async (id, _i, _t, paid) => void calls.push({ id, paid }),
+      async (id, invoice, items, paid) => {
+        calls.push({ id, paid });
+        return echo(invoice, items);
+      },
     );
     expect(calls).toEqual([{ id: "inv-1", paid: parts }]);
     expect(r.updated).toBe(1);
@@ -509,7 +525,10 @@ describe("an edit that pays more than the invoice", () => {
       noCreates,
       () => true,
       async (p) => void payments.push(p),
-      async (id, invoice) => void updates.push({ id, paid: invoice.paid_amount }),
+      async (id, invoice, items) => {
+        updates.push({ id, paid: invoice.paid_amount });
+        return echo(invoice, items);
+      },
     );
     expect(updates).toEqual([{ id: "inv-10649", paid: 21000 }]);
     expect(payments).toEqual([]);
@@ -526,7 +545,10 @@ describe("an edit that pays more than the invoice", () => {
         noCreates,
         () => true,
         async (p) => void payments.push(p),
-        async (id) => void updates.push(id),
+        async (id, invoice, items) => {
+          updates.push(id);
+          return echo(invoice, items);
+        },
       );
     enqueueInvoiceUpdate("u1", "inv-10649", paidAbove(11821.5, 21000), [], 1000);
     await flush();
@@ -568,7 +590,10 @@ describe("an edit that pays more than the invoice", () => {
       noCreates,
       () => true,
       async (p) => void payments.push(p),
-      async (id) => void updates.push(id),
+      async (id, invoice, items) => {
+        updates.push(id);
+        return echo(invoice, items);
+      },
     );
     expect(updates).toEqual(["inv-10649"]);
     expect(payments).toEqual([excess]);
@@ -584,7 +609,7 @@ describe("an edit that pays more than the invoice", () => {
       async () => {
         throw new Error("invalid amount");
       },
-      async () => undefined,
+      async (_id, invoice, items) => echo(invoice, items),
     );
     expect(r.updated).toBe(0);
     expect(readQueue("u1")).toHaveLength(1);

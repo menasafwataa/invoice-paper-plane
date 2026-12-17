@@ -169,10 +169,36 @@ describe("القراءة المحلية: الشبكة مش شرط للعرض", (
     expect(figuresGateReason(scope).code).toBe("ok-device");
   });
 
-  it("لكن الصفوف المختلفة تفضل رفض: النسخة ناقصة فعلاً", () => {
+  /**
+   * الصفوف المختلفة تفضل رفض — بس المقارنة بقت على **المحفوظ على الجهاز** مش المعروض على الشاشة.
+   *
+   * البوابة اتغيّرت ١٦ ديسمبر بعد شكوى مينا («من غير نت شغال، ولو النت مفتوح بيقول رصيد غير متاح»):
+   * الشاشة ممكن تكون بتعرض صفحة من قايمة كاملة، فطول اللي على الشاشة مش دليل نقص. اللي بيتحاكم هو
+   * `savedRows` — عدد الصفوف المنزّلة على الجهاز.
+   */
+  it("الصفوف المحفوظة الأقل من العلامة ترفض: النسخة ناقصة فعلاً", () => {
     saveCompleteMark("u-1", mark("invoices", { dataVersion: "" }) as never);
     saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
-    expect(figuresGateReason({ ...scope, dataVersion: "", invoicesRows: 9_000 }).code).toBe("rows");
+    expect(
+      figuresGateReason({
+        ...scope,
+        dataVersion: "",
+        invoicesRows: 9_000,
+        savedRows: { invoices: 9_000, payments: 3_892 },
+      }).code,
+    ).toBe("rows");
+  });
+
+  it("وقايمة كاملة واللي معروض منها صفحة بتعدّي — دي مش نقص", () => {
+    saveCompleteMark("u-1", mark("invoices", { dataVersion: "" }) as never);
+    saveCompleteMark("u-1", mark("payments", { dataVersion: "" }) as never);
+    const reason = figuresGateReason({
+      ...scope,
+      dataVersion: "",
+      invoicesRows: 500,
+      savedRows: { invoices: 9_300, payments: 3_892 },
+    });
+    expect(reason.code).toBe("ok-device");
   });
 
   it("والشركة والفرع والنافذة الجزئية بتفضل ترفض", () => {
