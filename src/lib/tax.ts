@@ -1,0 +1,92 @@
+import { round2 } from "@/lib/format";
+
+/**
+ * الضريبة على الفاتورة: نسبة + مبلغ، بيتخزّنوا كسطر في `extra_charges` بتاع الفاتورة.
+ *
+ * ليه كده: `extra_charges` موجودة على السيرفر (jsonb جوه الفاتورة) وبتطبع في A4 و80 مم وبتشتغل
+ * أوفلاين، فمفيش migration ومفيش عمود جديد. لو حطينا `tax_rate` حقل على الفاتورة، أول حفظ بيرجّع
+ * صف السيرفر ويستبدل النسخة المحلية، فالحقل يتمسح (invoice-cache.ts بياخد `{ ...saved }`).
+ *
+ * النسبة الافتراضية بتتخزن **على الجهاز** (`localStorage`) وتتفتكر للفاتورة الجاية. مش على السيرفر:
+ * الإعدادات أعمدة عادية، وأي حقل جديد هناك محتاج migration.
+ */
+
+const RATE_KEY = "tax-rate";
+const NUMBER_KEY = "tax-number";
+
+/** اسم سطر الضريبة في الفاتورة والطباعة. */
+export function taxLineName(rate: number): string {
+  const clean = round2(Math.abs(Number(rate) || 0));
+  return `ضريبة ${clean}%`;
+}
+
+/** مبلغ الضريبة على أساس المبلغ قبل الضريبة. صفر نسبة = مفيش سطر خالص. */
+export function taxAmount(base: number, rate: number): number {
+  const r = Math.abs(Number(rate) || 0);
+  if (r <= 0) return 0;
+  return round2(Math.abs(Number(base) || 0) * (r / 100));
+}
+
+/** السطر اللي بيتضاف في `extra_charges`، أو null لو النسبة صفر. */
+export function taxCharge(base: number, rate: number): { name: string; amount: number } | null {
+  const amount = taxAmount(base, rate);
+  if (amount <= 0) return null;
+  return { name: taxLineName(rate), amount };
+}
+
+/**
+ * نسبة ضريبة سطر موجود، من اسمه. المرتجع بيرجع بنفس النسبة الأصلية لأن الاسم بيتنقل مع الفاتورة.
+ * `null` لما السطر مش ضريبة.
+ */
+export function rateOfTaxLine(name: string): number | null {
+  const m = /^ضريبة\s*([\d.]+)\s*%$/.exec(String(name ?? "").trim());
+  if (!m) return null;
+  const r = Number(m[1]);
+  return Number.isFinite(r) ? r : null;
+}
+
+/** هل السطر ده سطر ضريبة؟ */
+export function isTaxLine(name: string): boolean {
+  return rateOfTaxLine(name) !== null;
+}
+
+/** النسبة الافتراضية المحفوظة على الجهاز (صفر لو مفيش). */
+export function savedTaxRate(): number {
+  try {
+    const raw = localStorage.getItem(RATE_KEY);
+    const r = Number(raw);
+    return Number.isFinite(r) && r > 0 ? r : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** بتتفتكر للفاتورة الجاية. صفر بيمسحها. */
+export function rememberTaxRate(rate: number): void {
+  try {
+    const r = Math.abs(Number(rate) || 0);
+    if (r > 0) localStorage.setItem(RATE_KEY, String(r));
+    else localStorage.removeItem(RATE_KEY);
+  } catch {
+    /* مساحة مش متاحة: النسبة تفضل للجلسة دي بس */
+  }
+}
+
+/** الرقم الضريبي للشركة — على الجهاز بس (قرار مينا، ١٧ ديسمبر ٢٠٢٦). */
+export function savedTaxNumber(): string {
+  try {
+    return localStorage.getItem(NUMBER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function rememberTaxNumber(value: string): void {
+  try {
+    const v = String(value ?? "").trim();
+    if (v) localStorage.setItem(NUMBER_KEY, v);
+    else localStorage.removeItem(NUMBER_KEY);
+  } catch {
+    /* نفس الحكاية */
+  }
+}
