@@ -189,8 +189,8 @@ function AppLayout() {
   // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
-  /** عدد المستندات اللي السيرفر رفضها فعلًا (مش بس مستنية): الشريط بيبقى أحمر بيها. */
-  const [pendingFailed, setPendingFailed] = useState(0);
+  // المستندات المرفوضة: الشريط بتاعها ثابت مش بيختفي (مينا، ١٧ ديسمبر — كان بيدوس بعد ما اختفى).
+  const [refusedDocs, setRefusedDocs] = useState(0);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
@@ -372,13 +372,14 @@ function AppLayout() {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
     const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
     const waitingMoves = () => readWrites(user.id).length;
+    // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
+    const refused = () =>
+      readQueue(user.id).filter((q) => !!q.stuck || !!q.lastError).length +
+      readWrites(user.id).filter((w) => !!w.lastError).length;
     const count = () => {
       setPending(waitingInvoices());
       setPendingMoves(waitingMoves());
-      setPendingFailed(
-        readQueue(user.id).filter((q) => !!q.lastError || q.stuck).length +
-          readWrites(user.id).filter((w) => !!w.lastError).length,
-      );
+      setRefusedDocs(refused());
     };
     let flushing = false;
     let again = false;
@@ -529,7 +530,10 @@ function AppLayout() {
         // The queue is background work: waiting for the network, or a refusal it is still retrying,
         // is not news he should get in his face while he is selling. Only an invoice that has
         // stopped trying and needs him speaks, once, and its reason is written on the invoice.
-        if (r.stuck > 0) toast.error(t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — السبب مكتوب عليها", { n: r.stuck }));
+        // الشريط ده كان شكله زرار ومش بيفتح حاجة (مينا، ١٧ ديسمبر): بقى فيه زرار «افتح» بيفتح
+        // قايمة المستندات المعلّقة بالسبب الخام من السيرفر وزرار محاولة لكل واحد.
+        // مفيش toast هنا: التنبيه العابر اختفى قبل ما مينا يدوس عليه (الـGitHub agent قاسه:
+        // ظاهر عند ٠٫٤ ثانية ومختفي عند ٣٫٤). المستند المرفوض شريطه ثابت تحت في نفس الصفحة.
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
         // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
         // when the save came back, and now that saves are queued it starts when the queue has sent it.
@@ -582,6 +586,9 @@ function AppLayout() {
     window.addEventListener("oqueue-change", count);
     // A save just parked an invoice: send it now, not on the next beat.
     window.addEventListener("oqueue-flush", update);
+    // أي مكان في البرنامج يقدر يفتح قايمة اللي ما اترفعش (زرار «شامل N مستند» على الرئيسية).
+    const openPending = () => setShowPendingWrites(true);
+    window.addEventListener("open-pending-writes", openPending);
     // The phone does not always announce that the network is back (a WebView can miss it), so the
     // queue is also tried on a beat while anything is waiting, and whenever the app returns.
     // The beat is short because the queue itself decides when an entry is due: a refused entry waits
@@ -601,6 +608,7 @@ function AppLayout() {
       window.removeEventListener("offline", update);
       window.removeEventListener("oqueue-change", count);
       window.removeEventListener("oqueue-flush", update);
+      window.removeEventListener("open-pending-writes", openPending);
     };
   }, [qc, user.id]);
 
@@ -709,14 +717,10 @@ function AppLayout() {
           {!offlineNotice.shown && pendingNotice.shown && (
             <button
               type="button"
-              className={`pointer-events-auto w-full rounded-xl px-3 py-1.5 text-center text-xs font-bold shadow-card ${
-                pendingFailed > 0 ? "bg-destructive text-destructive-foreground" : "bg-info text-info-foreground"
-              }`}
+              className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
               onClick={() => setShowPendingWrites(true)}
             >
-              {pendingFailed > 0
-                ? t("{n} مستند السيرفر رفضه — اضغط تشوف الخطأ", { n: pendingFailed })
-                : pending > 0 && pendingMoves > 0
+              {pending > 0 && pendingMoves > 0
                 ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
                 : pending > 0
                   ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
@@ -735,6 +739,20 @@ function AppLayout() {
         hasDocuments={documentsOnDevice > 0}
       />
       <UpdatePrompt />
+        {/* شريط ثابت: بيفضل على الشاشة طول ما فيه مستند مرفوض، وزرار بيفتح قايمة الأسباب.
+            مكانه في الصفحة مش في ستاك التنبيهات العائم، عشان ما يختفيش وما يتغطاش. */}
+        {refusedDocs > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowPendingWrites(true)}
+            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
+          >
+            <span>
+              {t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+            </span>
+            <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
+          </button>
+        )}
         <Outlet />
       </main>
       {showTabs && <BottomNav />}

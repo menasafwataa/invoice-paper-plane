@@ -485,6 +485,19 @@ export async function flushQueue(
       waiting++;
       continue;
     }
+    // السيرفر رفض المستند خمس مرات: مفيش محاولة تلقائية تانية.
+    //
+    // المستند اللي السيرفر بيرفضه مش هينجح بإعادة المحاولة، وكل محاولة بتحرّك حدث
+    // `oqueue-change`، وكل الشاشات بتقرا الطابور من جديد وبتعيد حساب أرصدة كل العملاء من كل
+    // المستندات — على بيانات مينا ده شغل ثقيل على الـmain thread، وبيحصل في أي شاشة حتى لو
+    // الشاشة نفسها خفيفة (مينا، ١٧ ديسمبر: «فجأة يقف ما رضاش يدوس على أي حاجة» — ومرة في الإعدادات).
+    // فالرفض بيسيب المستند مكانه بسببه، و«جرّب تاني» من الشاشة هو اللي يحرّكه.
+    // المستند الجديد بس: التعديل على فاتورة موجودة بيفضل بيفضل بيحاول بفواصل متزايدة (اختباره
+    // في offline-queue-retry: «طابور التعديل ما بيسكتش أبدًا»).
+    if (entry.stuck && entry.kind !== "update") {
+      waiting++;
+      continue;
+    }
     // An edit needs the invoice's server id and an update call. Without one it waits rather than
     // going out as a new invoice, which would double what the customer owes.
     if (entry.kind === "update") {

@@ -457,9 +457,13 @@ function Home() {
       </div>
 
       {pendingDocs > 0 ? (
-        <p className="mt-2 rounded-xl bg-muted p-2.5 text-[11px] font-semibold leading-relaxed text-muted-foreground">
-          {t("شامل {n} مستند لسه ما اترفعش — الرقم بيتغيّر لما يطلع", { n: String(pendingDocs) })}
-        </p>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
+          className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-[11px] font-semibold leading-relaxed text-muted-foreground"
+        >
+          {t("شامل {n} مستند لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: String(pendingDocs) })}
+        </button>
       ) : null}
       {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
