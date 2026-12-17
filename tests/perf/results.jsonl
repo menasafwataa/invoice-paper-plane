@@ -1,0 +1,2 @@
+{"at":"2026-12-17T18:10:55.911Z","version":"1.6.83 (93)","volume":{"invoices":10000,"payments":10000,"customers":1000,"suppliers":100,"products":500},"runs":1,"results":{"about":{"coldMs":1142},"invoices":{"coldMs":1018},"invoice":{"coldMs":965}}}
+{"at":"2026-12-17T18:12:33.027Z","version":"1.6.83 (93)","volume":{"invoices":10000,"payments":10000,"customers":1000,"suppliers":100,"products":500},"runs":1,"results":{"about":{"coldMs":1259},"invoices":{"coldMs":1082},"invoice":{"coldMs":915},"parties":{"coldMs":30215},"reports":{"coldMs":30196},"products":{"coldMs":3230}}}

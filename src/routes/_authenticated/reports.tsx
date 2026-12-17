@@ -176,7 +176,18 @@ function Reports() {
     return [...ids].sort();
   }, [allInvoices]);
   const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
-  const r = buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, new Date(), payments, win, refInvoices);
+  /**
+   * التقرير بيتحسب مرة لكل تغيير في مدخلاته، مش في كل رندر.
+   *
+   * `buildReport` بتمشي على كل الفواتير وبنودها (١٠ آلاف فاتورة و٦٠ ألف بند عند مينا): من غير
+   * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله. «دلوقتي» بتتقري مرة عند فتح الشاشة،
+   * وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
+   */
+  const now = useMemo(() => new Date(), []);
+  const r = useMemo(
+    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices),
+    [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices],
+  );
   const netSales = r.sales - r.returns;
   // المشتريات بتتحسب من كل الفواتير، مش من المفلتر: تاب المبيعات بيعرض البلاطة، ولازم تقول الرقم
   // الحقيقي بدل صفر دايمًا (فاتورة الشراء مش من عالم تاب المبيعات).
@@ -184,12 +195,12 @@ function Reports() {
     () =>
       allInvoices.reduce((sum, i) => {
         // The chosen period, not everything since its first day: the query has no upper bound.
-        if (!inRange(i.created_at, range, new Date(), win)) return sum;
+        if (!inRange(i.created_at, range, now, win)) return sum;
         if (i.invoice_type === "purchase") return sum + (Number(i.total) || 0);
         if (i.invoice_type === "purchase_return") return sum - (Number(i.total) || 0);
         return sum;
       }, 0),
-    [allInvoices, range, win],
+    [allInvoices, range, now, win],
   );
   const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase").length;

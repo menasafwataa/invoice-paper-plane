@@ -380,18 +380,34 @@ function PartiesPage() {
   };
 
   const s = search.trim().toLowerCase();
-  const balanceOf = (p: Party) =>
-    round2(displayedBalance(balMap, partyType, p.id, p.opening_balance));
+  /**
+   * الرصيد بيتحسب **مرة** لكل طرف، مش جوه المقارنة.
+   *
+   * `displayedBalance` بتقرا `localStorage` (هل القايمة دي جاية من السيرفر؟) لما الرصيد مش شامل
+   * الرصيد الافتتاحي. في الترتيب بالمبلغ، الدالة كانت بتتنادى داخل المقارنة — يعني آلاف المرات
+   * (١٠٠٠ عميل × ~١٠ مقارنات = ~١٠ آلاف قراءة من التخزين في رندر واحد)، وده اللي كان بيخلي
+   * /parties تاخد ٢.٤ ثانية على موبايل مينا و٣٠ ثانية على ١٠ آلاف فاتورة. الرقم نفسه ما اتغيّرش:
+   * نفس الدالة، نفس المدخلات، بس مرة واحدة.
+   */
+  const balanceById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)));
+    return m;
+  }, [parties, balMap, partyType]);
+  const balanceOf = (p: Party) => balanceById.get(p.id) ?? 0;
   // When each account last moved: an invoice or a payment, whichever came last.
-  const lastAt = new Map<string, number>();
-  const note = (id: string | null | undefined, when: string) => {
-    if (!id) return;
-    const t = new Date(when).getTime();
-    if (!Number.isFinite(t)) return;
-    if ((lastAt.get(id) ?? 0) < t) lastAt.set(id, t);
-  };
-  for (const i of allInvoices) note(i.party_id, i.created_at);
-  for (const p of allPayments) note(p.party_id, p.created_at);
+  const lastAt = useMemo(() => {
+    const m = new Map<string, number>();
+    const note = (id: string | null | undefined, when: string) => {
+      if (!id) return;
+      const t = new Date(when).getTime();
+      if (!Number.isFinite(t)) return;
+      if ((m.get(id) ?? 0) < t) m.set(id, t);
+    };
+    for (const i of allInvoices) note(i.party_id, i.created_at);
+    for (const p of allPayments) note(p.party_id, p.created_at);
+    return m;
+  }, [allInvoices, allPayments]);
   const sorted = (rows: Party[]) => {
     const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
     if (sort === "name") return [...rows].sort(byName);

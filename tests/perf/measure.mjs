@@ -109,8 +109,11 @@ try {
   // شاشة خفيفة كخط أساس للبدء (boot): الفرق بينها وبين شاشة الفواتير هو شغل الشاشة نفسها.
   const routes = [
     ["about", "/about", "المندوب"],
-    ["invoices", "/invoices", `عميل ${(N.invoices - 1) % N.customers}`],
-    ["invoice", "/invoice/i7", "عميل 7"],
+
+    // التلاتة اللي مينا شافهم أبطأ من ثانية على موبايله.
+    ["parties", "/parties", `عميل ${N.customers - 1}`],
+    ["reports", "/reports", "تقرير مبيعات"],
+    ["products", "/products", `صنف ${N.products - 1}`],
   ];
   for (const [name, path, marker] of routes) {
     const runs = [];
