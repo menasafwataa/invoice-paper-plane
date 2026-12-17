@@ -111,6 +111,7 @@ import {
   parseNumber,
   round2, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
+import { isTaxLine, rateOfTaxLine, rememberTaxRate, savedTaxRate, taxAmount, taxCharge } from "@/lib/tax";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -629,6 +630,15 @@ function NewInvoice() {
     const src = editing ?? copying ?? quoting;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
+  /**
+   * نسبة الضريبة. فاتورة بتتعدّل: نسبة سطرها هي الأصل. فاتورة جديدة: النسبة اللي اتفتكرت على الجهاز.
+   * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
+   */
+  const [taxRate, setTaxRate] = useState<number>(() => {
+    const src = editing ?? copying ?? quoting;
+    const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
+    return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
+  });
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
   );
@@ -708,6 +718,23 @@ function NewInvoice() {
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
+  // سطر الضريبة بيتحسب من الصافي بعد الخصم، ويتحدّث لو الإجمالي أو النسبة اتغيّروا. سطر واحد بس:
+  // تعديل النسبة بيستبدل السطر مش بيضيف تاني، والمرتجع بياخد نسبته من سطره زي أي فاتورة.
+  const taxBase = round2(Math.max(subtotal - discountValue, 0));
+  useEffect(() => {
+    setExtras((l) => {
+      const rest = l.filter((e) => !isTaxLine(e.name));
+      const line = taxCharge(taxBase, taxRate);
+      if (!line) return rest;
+      const existing = l.find((e) => isTaxLine(e.name));
+      if (existing && existing.name === line.name && existing.amount === line.amount) return l;
+      return [...rest, line];
+    });
+  }, [taxBase, taxRate]);
+  useEffect(() => {
+    rememberTaxRate(taxRate);
+  }, [taxRate]);
+
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
@@ -3773,6 +3800,23 @@ function NewInvoice() {
                   >
                     + {t("أخرى")}
                   </Button>
+                </div>
+                {/* الضريبة: نسبة واحدة، والبرنامج يحسب السطر. مفيش كتابة مبلغ بإيد عشان ما يتناقضش
+                    مع الإجمالي بعد أي تعديل. النسبة بتتفتكر على الجهاز للفاتورة الجاية. */}
+                <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
+                  <span className="text-xs font-bold">{t("نسبة الضريبة")}</span>
+                  <Input
+                    inputMode="decimal"
+                    className="h-9 w-20 text-center"
+                    value={taxRate ? String(taxRate) : ""}
+                    placeholder="0"
+                    onChange={(e) => setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0))}
+                    aria-label={t("نسبة الضريبة")}
+                  />
+                  <span className="text-xs text-muted-foreground">%</span>
+                  <span className="ms-auto text-xs font-semibold tabular-nums">
+                    {taxRate > 0 ? <Money value={taxAmount(taxBase, taxRate)} settings={settings} /> : t("مفيش ضريبة")}
+                  </span>
                 </div>
               </div>
             )}

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { rememberTaxNumber, savedTaxNumber } from "@/lib/tax";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -378,6 +379,8 @@ function SettingsPage() {
   const canEditLogo =
     !adsTeam?.me || adsTeam.me.role === "owner" || adsTeam.me.role === "manager";
   const [storeName, setStoreName] = useState(s.store_name ?? "");
+  // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
+  const [taxNumber, setTaxNumber] = useState(() => savedTaxNumber());
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
   const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
@@ -814,6 +817,18 @@ function SettingsPage() {
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
                   placeholder={t("مثال: شركة النور للتوزيع")}
+                />
+              </Field>
+              {/* الرقم الضريبي على الجهاز بس (قرار مينا ١٧ ديسمبر): مفيش عمود على السيرفر، ولو الجهاز
+                  اتمسح يترجع يدوي. بيطبع في هيدر الفاتورة على A4 و80 مم. */}
+              <Field label={t("الرقم الضريبي (على الجهاز ده)")}>
+                <Input
+                  value={taxNumber}
+                  onChange={(e) => setTaxNumber(e.target.value)}
+                  onBlur={() => rememberTaxNumber(taxNumber)}
+                  dir="ltr"
+                  inputMode="numeric"
+                  placeholder={t("مثال: 123-456-789")}
                 />
               </Field>
               <Field label={t("الهاتف")}>
