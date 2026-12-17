@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { Money } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
@@ -516,16 +517,13 @@ function PartiesPage() {
             >
               <MessageCircle className="size-5" />
             </Button>
-            <Button
-              size="icon"
-              variant="outline"
+            <ExportButton
               className="shrink-0 rounded-xl"
-              aria-label={t("تصدير CSV")}
-              onClick={exportCsv}
+              onExport={exportCsv}
               disabled={list.length === 0 || noBalanceFigure}
             >
               <FileSpreadsheet className="size-5" />
-            </Button>
+            </ExportButton>
           </div>
         }
       />

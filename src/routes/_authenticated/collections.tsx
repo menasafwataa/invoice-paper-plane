@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { Money } from "@/components/app/Money";
@@ -305,7 +306,7 @@ function CollectionsLoaded() {
         <div className="min-w-0 flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
         <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0 || localListsMissing}><Printer className="size-5" /></Button>
         <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0 || localListsMissing}><FileDown className="size-5" /></Button>
-        <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csvList} disabled={list.length === 0 || localListsMissing}><Sheet className="size-5" /></Button>
+        <ExportButton onExport={csvList} disabled={list.length === 0 || localListsMissing}><Sheet className="size-5" /></ExportButton>
       </div>
 
       <div className="mt-3 space-y-2">

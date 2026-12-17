@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
@@ -272,9 +273,9 @@ function InvoicesPage() {
             <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
               <SearchCheck className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={sorted.length === 0}>
+            <ExportButton onExport={exportCsv} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
-            </Button>
+            </ExportButton>
             {/* زرار حقيقي بينادي التنقل، مش لينك جوه زرار. */}
             <Button
               size="icon"

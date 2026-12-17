@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -568,9 +569,9 @@ function Statement() {
         title={party.name}
         subtitle={t("كشف حساب")}
         actions={
-          <Button variant="ghost" size="icon" aria-label={t("تصدير CSV")} onClick={csv} disabled={rows.length === 0}>
+          <ExportButton variant="ghost" onExport={csv} disabled={rows.length === 0}>
             <FileSpreadsheet className="size-5 text-primary" />
-          </Button>
+          </ExportButton>
         }
       />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">

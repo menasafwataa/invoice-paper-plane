@@ -50,3 +50,48 @@ export function ExportXlsx({
     </Button>
   );
 }
+
+/**
+ * زرار تصدير جاهز لشاشة عندها دالة تصدير بتحسب صفوفها بنفسها: نفس الزرار، ونفس القفل.
+ *
+ * الشاشات القديمة بتعمل التصدير في دالة جوه الشاشة (`csv`, `exportCsv`, `csvList`). بدل ما كل واحدة
+ * تتعاد كتابتها، الزرار ده بيلفّ الدالة الموجودة: للمدفوع بينفّذها، وللمجاني بيبقى قفل + لينك تفعيل —
+ * فالزرار ظاهر في كل الأحوال، زي قرار مينا إن مفيش ميزة مدفوعة مخفية.
+ */
+export function ExportButton({
+  onExport,
+  disabled,
+  size = "icon",
+  variant = "outline",
+  className,
+  children,
+}: {
+  onExport: () => void;
+  disabled?: boolean;
+  size?: "icon" | "sm" | "default";
+  variant?: "outline" | "ghost" | "secondary";
+  className?: string;
+  children: React.ReactNode;
+}) {
+  if (!featureUnlocked("advancedReports")) {
+    return (
+      <Button
+        asChild
+        size={size}
+        variant={variant}
+        className={className}
+        aria-label={t("تصدير Excel — بيتفتح بالتفعيل")}
+        title={t("تصدير Excel — بيتفتح بالتفعيل")}
+      >
+        <Link to="/settings" search={{ sec: "general" }}>
+          <Lock className="size-5" />
+        </Link>
+      </Button>
+    );
+  }
+  return (
+    <Button size={size} variant={variant} className={className} aria-label={t("تصدير Excel")} onClick={onExport} disabled={disabled}>
+      {children}
+    </Button>
+  );
+}

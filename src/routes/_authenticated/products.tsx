@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -450,9 +451,9 @@ function ProductsPage() {
             >
               <CheckSquare className="size-5" />
             </Button>
-            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={exportCsv} disabled={list.length === 0}>
+            <ExportButton onExport={exportCsv} disabled={list.length === 0}>
               <FileSpreadsheet className="size-5" />
-            </Button>
+            </ExportButton>
           </div>
         }
       />

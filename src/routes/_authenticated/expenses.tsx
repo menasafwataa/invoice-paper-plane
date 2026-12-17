@@ -1,3 +1,4 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money, moneyTone } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
@@ -216,7 +217,7 @@ function ExpensesPage() {
           <div className="flex w-full items-center gap-1.5">
             <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={shown.length === 0}><Printer className="size-5" /></Button>
             <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={shown.length === 0}><FileDown className="size-5" /></Button>
-            <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("تصدير CSV")} onClick={csv} disabled={shown.length === 0}><Sheet className="size-5" /></Button>
+            <ExportButton onExport={csv} disabled={shown.length === 0}><Sheet className="size-5" /></ExportButton>
           </div>
         }
       />
