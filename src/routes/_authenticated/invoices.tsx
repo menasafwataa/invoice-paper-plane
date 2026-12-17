@@ -388,7 +388,7 @@ function InvoicesPage() {
                     {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem((inv as PendingInvoice).lastError)}
                   </p>
                   {(inv as PendingInvoice).lastErrorRaw && (
-                    <p dir="ltr" className="mt-0.5 select-all break-all text-[10px] text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>
+                    <p dir="auto" className="mt-0.5 select-all break-all text-[10px] text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>
                   )}
                   {/* «جرّب تاني» ظاهر دايمًا: المستند اللي فشل لازم يبقى قدام مينا زرار يحاول بيه فورًا
                       بدل ما يستنى الدورة الجاية — والمحاولة الجديدة بتسجّل نص الخطأ من السيرفر. */}

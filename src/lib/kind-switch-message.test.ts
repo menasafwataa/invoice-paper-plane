@@ -19,7 +19,24 @@ describe("رسالة تحويل النوع", () => {
     expect(words).not.toMatch(/kind switch/i);
   });
 
-  it("ما بتظهرش في سطر «من السيرفر» — لأنها مش من السيرفر", () => {
+  it("سطر «من السيرفر» بيعرض سبب الرفض الحقيقي، مش الرسالة العامة", () => {
+    // الـRPC بيرفض بأربع جمل، وكل واحدة ليها حل مختلف — فالسطر لازم يقول أي واحدة.
+    const withReturns = Object.assign(new Error("kind switch failed"), {
+      cause: { message: "invoice has returns and cannot change type" },
+    });
+    expect(rawProblem(withReturns)).toBe("الفاتورة دي عليها مرتجع، فمينفعش نوعها يتغيّر");
+
+    const notSale = Object.assign(new Error("kind switch failed"), { cause: { message: "not a sale" } });
+    expect(rawProblem(notSale)).toBe("دي مش فاتورة بيع");
+
+    const noCompany = Object.assign(new Error("kind switch failed"), { cause: { message: "no company" } });
+    expect(rawProblem(noCompany)).toBe("مفيش شركة مربوطة بالحساب");
+
+    // سبب مش معروف: النص زي ما هو، مش مترجم غلط ولا مخفي.
+    const other = Object.assign(new Error("kind switch failed"), { cause: { message: "some new refusal" } });
+    expect(rawProblem(other)).toBe("some new refusal");
+
+    // ومفيش سبب خالص: السطر يبقى فاضي زي الأول.
     expect(rawProblem(kindSwitch)).toBe("");
   });
 

@@ -66,7 +66,8 @@ describe("قايمة المعلّق فيها كل حاجة مينا طلبها",
     const chunk = DIALOG.slice(at, at + 500);
     expect(chunk).toContain("{q.lastErrorRaw}");
     expect(chunk).not.toContain("shownSendProblem(q.lastErrorRaw)");
-    expect(chunk).toContain('dir="ltr"');
+    // dir="auto": النص الخام ممكن يكون إنجليزي من السيرفر أو عربي (سبب رفض التحويل) — الاتنين يتقروا.
+    expect(chunk).toContain('dir="auto"');
   });
 
   it("«جرّب تاني» لكل واحد و«جرّب الكل» و«انسخ الأسباب»", () => {

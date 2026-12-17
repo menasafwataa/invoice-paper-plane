@@ -230,10 +230,35 @@ export function isSessionProblem(e: unknown): boolean {
  * What the server actually said, kept beside the Arabic line so a failure that repeats can be read
  * and reported without anyone guessing: the message plus its code, trimmed. Never a stack.
  */
+/**
+ * سبب رفض تحويل نوع الفاتورة، بالعربي لو معروف.
+ *
+ * `KindSwitchError` بتحمل خطأ الـRPC في `cause`، و`set_invoice_kind` بيرفض بأربع جمل مختلفة، وكل
+ * واحدة ليها حل مختلف: «عليها مرتجع» معناها امسحها واعملها من جديد، «مش فاتورة بيع» معناها التحويل
+ * مش منطبق عليها أصلًا. من غير السبب إحنا بنخمّن.
+ */
+export function kindSwitchCause(e: unknown): string {
+  const cause = (e as { cause?: unknown } | null)?.cause;
+  const text = String((cause as { message?: unknown } | null)?.message ?? (typeof cause === "string" ? cause : "")).trim();
+  if (!text) return "";
+  const known: [RegExp, string][] = [
+    [/not authenticated|jwt expired/i, "مش مسجل دخول"],
+    [/no company/i, "مفيش شركة مربوطة بالحساب"],
+    [/not a sale/i, "دي مش فاتورة بيع"],
+    [/invoice has returns and cannot change type/i, "الفاتورة دي عليها مرتجع، فمينفعش نوعها يتغيّر"],
+    [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
+  ];
+  for (const [re, words] of known) if (re.test(text)) return words;
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}
+
 export function rawProblem(e: unknown): string {
   const err = e as { message?: unknown; code?: unknown; details?: unknown } | null;
-  // خطأ من التطبيق نفسه مش من السيرفر: مايتعرضش في سطر «من السيرفر» بالإنجليزي.
-  if (/kind switch failed/i.test(String(err?.message ?? (typeof e === "string" ? e : "")))) return "";
+  // خطأ التطبيق نفسه مش السيرفر: سطر «من السيرفر» بيعرض سببه الحقيقي (خطأ الـRPC) بدل الإنجليزي
+  // العام «kind switch failed» اللي ما كانش بيقول أي شرط رفض.
+  if (/kind switch failed/i.test(String(err?.message ?? (typeof e === "string" ? e : "")))) {
+    return kindSwitchCause(e);
+  }
   const parts = [
     String(err?.message ?? (typeof e === "string" ? e : "")).trim(),
     typeof err?.code === "string" && err.code.trim() ? `(${err.code.trim()})` : "",
