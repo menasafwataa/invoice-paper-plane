@@ -42,6 +42,7 @@ import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } fro
 import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -201,8 +202,15 @@ function PartiesPage() {
     dataVersion: getCurrentDataVersion(),
   });
   const figuresTrusted = gateReason.code === "ok" || gateReason.code === "ok-device";
-  /** مفيش رقم مؤكد: الشاشة تقول «—» بدل مديونية محسوبة من مستندات ناقصة. */
-  const noBalanceFigure = balancesMissing || !figuresTrusted;
+  /**
+   * مينا (١٧ ديسمبر ٢٠٢٦): «احنا اتفقنا عايزين كل حاجة بدون نت».
+   *
+   * الرقم بيتعرض **دايمًا** من المستندات اللي على الموبايل، والناقص بيتقال في سطر تحته. ممنوع
+   * «الرصيد غير متاح» يمنع رقم: ده كان بيقفل شاشة الفلوس كلها على راجل ماسك كل مستنداته.
+   */
+  const noBalanceFigure = false;
+  /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
+  const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
   const gateNote = readGateNote(storedUserId() ?? "");
   const gateWhy = balancesMissing
@@ -751,9 +759,20 @@ function PartiesPage() {
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
         <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
       ) : null}
-      {noBalanceFigure && gateWhy ? (
+      {!figuresTrusted && gateWhy ? (
         <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
-          {t("الرصيد مش متاح: {why}", { why: gateWhy })}
+          {docsOnDevice > 0
+            ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
+                docs: String(docsOnDevice),
+                pending: String(Math.max(pendingDocs, 0)),
+                why: gateWhy,
+              })
+            : t("الرقم ده من المستندات اللي على الموبايل — وفيه {pending} لسه ما نزلش. السبب: {why}", {
+                pending: String(Math.max(pendingDocs, 0)),
+                why: gateWhy,
+              })}
+          {/* زرار واحد يخلّص التنزيل بدل ما الشاشة تقول «ناقص» وما فيش حل قدامه. */}
+          <DownloadNowButton what={t("الفواتير والسندات")} />
         </p>
       ) : null}
       {!notLoaded && (

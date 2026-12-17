@@ -74,7 +74,7 @@ import type {
 import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
-import { writeOrQueue } from "./write-queue";
+import { readWrites, writeOrQueue } from "./write-queue";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -455,13 +455,16 @@ async function copyMatchesServerBalances(): Promise<{ outcome: ProofOutcome; not
     const diffs = Array.isArray(data) ? balanceDisagreements(device, serverRows) : [];
     const outcome = proofOutcome({ error, data, disagreements: diffs.length });
     const first = diffs[0];
+    // السبب بيتكتب بأرقام: عدد صفوف الجهاز، عدد صفوف السيرفر، وعدد الأطراف اللي فيها فرق — عشان
+    // الشاشة تقول لمينا (ولينا) الناقص بالظبط بدل «غير متاح» وبس.
+    const counts = `صفوف الجهاز: ${invoices.length} فاتورة و${payments.length} سند · السيرفر: ${rows.length} طرف`;
     return {
       outcome,
       note:
         outcome === "mismatch" && first
-          ? `أرصدة الجهاز مش زي السيرفر: أول فرق ${first.partyType === "supplier" ? "مورد" : "عميل"} ${first.partyId} — الجهاز ${first.device} والسيرفر ${first.server}`
+          ? `أرصدة الجهاز مش زي السيرفر في ${diffs.length} طرف — أول فرق ${first.partyType === "supplier" ? "مورد" : "عميل"} ${first.partyId}: الجهاز ${first.device} والسيرفر ${first.server} · ${counts}`
           : outcome === "unknown"
-            ? "السيرفر ما ردّش على مقارنة الأرصدة (مهلة أو شبكة)"
+            ? `السيرفر ما ردّش على مقارنة الأرصدة (مهلة أو شبكة) · ${counts}`
             : "",
     };
   } catch {
@@ -477,6 +480,22 @@ async function waitForDataVersion(waitMs: number): Promise<string> {
     if (v) return v;
     if (Date.now() >= until) return "";
     await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/**
+ * عدد المستندات اللي على الموبايل ولسه ما اترفعت (طابور الفواتير + طابور الكتابة).
+ *
+ * بيستخدم في التحقق من اكتمال النسخة: المستندات دي بتغيّر رصيد الجهاز ومش موجودة على السيرفر،
+ * فالفرق بينهم وبين السيرفر متوقّع ومش دليل على نسخة ناقصة.
+ */
+function pendingDocumentsOnDevice(userId: string): number {
+  try {
+    const queue = readQueue(userId).filter((q) => q.kind !== "update");
+    const writes = readWrites(userId).filter((w) => w.op !== "invoice_delete" && w.op !== "payment_update");
+    return queue.length + writes.length;
+  } catch {
+    return 0;
   }
 }
 
@@ -516,6 +535,18 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     const proof = await copyMatchesServerBalances();
     if (proof.outcome === "mismatch") {
       // حكم مؤكد بس هو اللي يمسح الدليل. «مش عارف» (مهلة/شبكة) ما بيمسحش حاجة.
+      //
+      // ومستندات الطابور (اللي اتعملت على الموبايل ولسه ما اترفعت) بتغيّر رصيد الجهاز بطبيعتها،
+      // فالفرق عن السيرفر ساعتها متوقّع ومش دليل إن النسخة ناقصة. قبل كده أي مستند معلّق كان
+      // بيمسح علامة الاكتمال، فتتقفل شاشة الفلوس كلها على راجل ماسك كل مستنداته (مينا، ١٧ ديسمبر).
+      const queued = pendingDocumentsOnDevice(userId);
+      if (queued > 0) {
+        saveGateNote(
+          userId,
+          `${proof.note} · فيه ${queued} مستند على الجهاز لسه ما اترفعش، فالفرق متوقّع — العلامة ما اتمسحتش`,
+        );
+        return;
+      }
       clearCompleteMark(userId, list);
       saveGateNote(userId, proof.note);
       return;

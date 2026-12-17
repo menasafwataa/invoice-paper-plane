@@ -47,6 +47,33 @@ export function PendingWritesDialog({
     return () => window.removeEventListener("oqueue-change", read);
   }, [open, userId]);
 
+  /** نص واحد يجمع كل أسباب الفشل — مينا يبعته بدل سكرين شوت. */
+  const problemsText = () =>
+    [
+      ...invoices.map(
+        (q) =>
+          `${q.invoice.number ? `#${q.invoice.number}` : "بدون رقم"} · ${q.invoice.party_name ?? ""} · ${Number(q.invoice.total) || 0}\n  سبب: ${shownSendProblem(q.lastError) ?? "—"}\n  من السيرفر: ${q.lastErrorRaw ?? "مفيش نص"}`,
+      ),
+      ...rows.map((w) => `${w.op} · ${w.lastError ?? "—"}`),
+    ].join("\n\n") || "مفيش أخطاء مسجّلة";
+
+  const copyProblems = async () => {
+    try {
+      await navigator.clipboard.writeText(problemsText());
+      toast.success(t("اتنسخ — ابعته لنا"));
+    } catch {
+      toast.error(t("مش قادر أنسخ على الجهاز ده — علّم على النص وانسخه بإيدك"));
+    }
+  };
+
+  /** كل المستندات الفاشلة تعيد المحاولة دلوقتي، من غير انتظار التأخير. */
+  const retryAll = () => {
+    for (const q of invoices) retryQueued(userId, q.localId);
+    window.dispatchEvent(new Event("oqueue-flush"));
+    setInvoices(readQueue(userId));
+    onChanged();
+  };
+
   const sendNow = async () => {
     setBusy(true);
     try {
@@ -64,6 +91,18 @@ export function PendingWritesDialog({
         <DialogHeader>
           <DialogTitle>{t("حاجات لسه ما وصلتش للسيرفر")}</DialogTitle>
         </DialogHeader>
+        {/* مينا (١٧ ديسمبر): «السبب مكتوب عليها» ما ينفعش يبقى كلام — لازم زرار يفتح القايمة،
+            وزرار ينسخ النص كله، وزرار يعيد المحاولة للكل. */}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => void copyProblems()}>
+            <Copy className="size-4" /> {t("انسخ الأسباب")}
+          </Button>
+          {invoices.length > 0 && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={retryAll}>
+              {t("جرّب الكل")}
+            </Button>
+          )}
+        </div>
         {/* The invoices first: «1 فاتورة مستنية» with no name left him asking which one it was. */}
         {invoices.length > 0 && (
           <div className="mt-2 space-y-2">
@@ -73,6 +112,7 @@ export function PendingWritesDialog({
                   <p className="text-xs font-bold">
                     {q.invoice.party_name?.trim() || t("بدون عميل")}
                     {q.invoice.number ? ` · ${q.invoice.number}` : ""}
+                    {q.stuck ? ` · ${t("مش بتتبعت")}` : ""}
                   </p>
                   <p className="text-xs font-bold"><Money value={Number(q.invoice.total) || 0} settings={settings} /></p>
                 </div>
@@ -81,8 +121,15 @@ export function PendingWritesDialog({
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
                 {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(q.lastError)}</p>}
-                {q.lastErrorRaw && (
-                  <p dir="auto" className="mt-0.5 break-words text-[10px] text-muted-foreground">{shownSendProblem(q.lastErrorRaw)}</p>
+                {/* نص السيرفر الخام زي ما هو — من غير ترجمة ولا تلخيص، عشان مينا يبعته بالظبط. */}
+                {q.lastErrorRaw ? (
+                  <p dir="ltr" className="mt-0.5 select-all break-all rounded bg-muted p-1 font-mono text-[10px] text-muted-foreground">
+                    {q.lastErrorRaw}
+                  </p>
+                ) : (
+                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                    {t("مفيش نص محفوظ من السيرفر — «حاول تاني» بيسجّل النص الجديد")}
+                  </p>
                 )}
                 <div className="mt-1.5 flex justify-end gap-1.5">
                   {/* نص الخطأ الخام بيتنسخ بضغطة: مينا يبعته لنا بدل ما يوصفه بالكلام. */}
@@ -161,7 +208,7 @@ export function PendingWritesDialog({
               </div>
             );
           })}
-          {rows.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
+          {rows.length === 0 && invoices.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
