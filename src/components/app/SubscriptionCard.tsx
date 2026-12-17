@@ -44,7 +44,7 @@ const CARD_FEATURES: Array<{ title: string; sub: string }> = [
   FEATURE_LABELS.noAds,
   {
     title: "النسخة الاحتياطية التلقائية",
-    sub: "نسخة كل يوم لوحدها — على الموبايل وعلى درايف",
+    sub: "نسخة كل يوم لوحدها على الموبايل ودرايف — اليدوي مجاني على الاتنين",
   },
 ];
 

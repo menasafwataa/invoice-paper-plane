@@ -80,12 +80,14 @@ export function lastDriveUploadAt(userId: string): number | null {
  * بره الجهاز كمان — بنفس القرار، ومستقلة عن نسخة الجهاز.
  */
 export function shouldUploadToDrive(input: {
+  /** التلقائي على درايف ميزة مدفوعة؛ اليدوي (زرار «نسخة على درايف الآن») مش بيمر من هنا. */
+  paid: boolean;
   connected: boolean;
   lastAt: number | null;
   now: number;
   running: boolean;
 }): boolean {
-  if (!input.connected || input.running) return false;
+  if (!input.paid || !input.connected || input.running) return false;
   if (input.lastAt === null) return true;
   return input.now - input.lastAt >= AUTO_BACKUP_INTERVAL_MS;
 }
@@ -120,7 +122,7 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
     } catch {
       /* لو الوقت ما اتسجلش، النسخة الجاية هتعمل نسخة زيادة — مش خسارة */
     }
-    const drive = await uploadDaily(userId, built, now);
+    const drive = await uploadDaily(userId, built, now, paid);
     return { ran: true, reason: "saved", complete: built.complete, bytes: built.file.size, drive };
   } catch {
     return { ran: false, reason: "failed" };
@@ -139,10 +141,11 @@ async function uploadDaily(
   userId: string,
   built: { file: File; complete: boolean },
   now: number,
+  paid: boolean,
 ): Promise<{ uploaded: boolean; reason: "off" | "recent" | "incomplete" | "failed" | "uploaded" }> {
   const status = await driveStatus().catch(() => ({ connected: false, email: "" }));
   if (!status.connected) return { uploaded: false, reason: "off" };
-  if (!shouldUploadToDrive({ connected: true, lastAt: lastDriveUploadAt(userId), now, running: false })) {
+  if (!shouldUploadToDrive({ paid, connected: true, lastAt: lastDriveUploadAt(userId), now, running: false })) {
     return { uploaded: false, reason: "recent" };
   }
   let file: File | null = built.complete ? built.file : null;

@@ -159,10 +159,10 @@ describe("النسخة اللي تطلع بره الموبايل (درايف)", 
   const base = { connected: true, lastAt: null as number | null, now: 2_000_000_000, running: false };
 
   it("مش متصل: ما بترفعش. متصل وأول مرة: بترفع. وقبل ٢٤ ساعة: لأ", () => {
-    expect(shouldUploadToDrive({ ...base, connected: false })).toBe(false);
-    expect(shouldUploadToDrive(base)).toBe(true);
-    expect(shouldUploadToDrive({ ...base, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS + 60_000 })).toBe(false);
-    expect(shouldUploadToDrive({ ...base, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS - 60_000 })).toBe(true);
+    expect(shouldUploadToDrive({ ...base, paid: true, connected: false })).toBe(false);
+    expect(shouldUploadToDrive({ ...base, paid: true })).toBe(true);
+    expect(shouldUploadToDrive({ ...base, paid: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS + 60_000 })).toBe(false);
+    expect(shouldUploadToDrive({ ...base, paid: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS - 60_000 })).toBe(true);
   });
 
   it("لما درايف متصل: النسخة اليومية بتترفع مرة واحدة ووقتها بيتسجّل", async () => {

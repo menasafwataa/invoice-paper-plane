@@ -713,13 +713,12 @@ function BackupPage() {
       )}
 
       {DRIVE_READY ? (
-        paid ? (
         <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="font-bold">{t("نسخة تلقائية على درايف")}</p>
+              <p className="font-bold">{t("درايف")}</p>
               <p className="truncate text-xs text-muted-foreground" dir={driveOn ? "ltr" : "rtl"}>
-                {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، والنسخة تروح لوحدها")}
+                {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، وارفع نسخة بإيدك وقت ما تحب")}
               </p>
             </div>
             {driveOn ? (
@@ -744,22 +743,22 @@ function BackupPage() {
               </Button>
             </>
           )}
-        </div>
-      ) : (
-        <Link to="/settings" search={{ sec: "general" }} className="mt-2 block">
-          <div className="rounded-xl border border-dashed border-border bg-card p-4 shadow-card">
-            <p className="flex items-center gap-2 font-bold">
-              <Lock className="size-4 shrink-0 text-muted-foreground" />
-              {t("نسخة تلقائية على درايف")}
+          {paid ? (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {t("النسخة التلقائية على درايف شغالة: مرة كل يوم لوحدها.")}
             </p>
-            <p className="text-xs text-muted-foreground">{t("اربط حساب جوجل مرة واحدة، والنسخة تروح لوحدها")}</p>
-            <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
-              {t("بتفتح بالتفعيل — اضغط هنا")}
+          ) : (
+            <Link
+              to="/settings"
+              search={{ sec: "general" }}
+              className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-primary"
+            >
+              <Lock className="size-3.5 shrink-0" />
+              {t("التلقائي بيتفتح بالتفعيل — النسخة اليدوية شغالة")}
               <ChevronLeft className="size-3.5" />
-            </p>
-          </div>
-        </Link>
-        )
+            </Link>
+          )}
+        </div>
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("درايف جاي قريب — دلوقتي استخدم نسخة الموبايل أو واتساب. النسخة اليدوية شغالة من غير درايف.")}
