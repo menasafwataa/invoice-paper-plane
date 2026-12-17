@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
-import { readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
+import { dropQueuedEdit, readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
 
 /**
  * What is still waiting on the device, and why.
@@ -165,6 +165,23 @@ export function PendingWritesDialog({
                   >
                     {t("حاول تاني")}
                   </Button>
+                  {/* تعديل مرفوض: الفاتورة الأصلية على السيرفر سليمة، فاللي محتاجه مينا إنه يشيل
+                      التعديل الواقف ده ويسيب الفاتورة زي ما هي — من غير ما يمسح فاتورة. */}
+                  {q.kind === "update" && q.invoiceId && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        dropQueuedEdit(userId, q.invoiceId as string);
+                        setInvoices(readQueue(userId));
+                        onChanged();
+                        toast.success(t("التعديل اتشال — الفاتورة زي ما هي"));
+                      }}
+                    >
+                      {t("شيل التعديل")}
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -191,7 +208,7 @@ export function PendingWritesDialog({
                 {w.lastError && (
                   <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
-                <div className="mt-1.5 flex justify-end">
+                <div className="mt-1.5 flex justify-end gap-2">
                   <Button
                     size="sm"
                     variant="outline"

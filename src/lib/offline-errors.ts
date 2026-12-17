@@ -232,6 +232,8 @@ export function isSessionProblem(e: unknown): boolean {
  */
 export function rawProblem(e: unknown): string {
   const err = e as { message?: unknown; code?: unknown; details?: unknown } | null;
+  // خطأ من التطبيق نفسه مش من السيرفر: مايتعرضش في سطر «من السيرفر» بالإنجليزي.
+  if (/kind switch failed/i.test(String(err?.message ?? (typeof e === "string" ? e : "")))) return "";
   const parts = [
     String(err?.message ?? (typeof e === "string" ? e : "")).trim(),
     typeof err?.code === "string" && err.code.trim() ? `(${err.code.trim()})` : "",
@@ -259,6 +261,12 @@ export function invoiceSendProblem(e: unknown): string {
     [/not authenticated|jwt expired/i, "الجلسة انتهت — سجّل دخول والفاتورة هتتبعت لوحدها"],
     [/invoice needs at least one item/i, "الفاتورة مفيش فيها ولا بند"],
     [/invoice has returns and cannot be edited/i, "الفاتورة عليها مرتجعات ومينفعش تتعدل"],
+    // الرسالة دي التطبيق هو اللي بيكتبها، مش السيرفر (data.ts: KindSwitchError). كانت بتوصل لمينا
+    // إنجليزي «kind switch failed» في سطر «من السيرفر»، فيقراها كأن القاعدة باظت.
+    [
+      /kind switch failed/i,
+      "الفاتورة دي مش بتتحول من نقدي لآجل بعد ما اتحفظت — سيبها زي ما هي، أو شيل التعديل واعملها من جديد",
+    ],
     [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
     // The server refused the row itself. «فشل الإرسال — بيحاول تاني لوحده» promised a retry that can
     // never work and named nothing: these say what is wrong.

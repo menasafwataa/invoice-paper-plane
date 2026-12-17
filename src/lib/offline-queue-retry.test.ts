@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NewInvoice } from "./data";
 import {
+  MAX_SEND_FAILURES,
   RETRY_BASE_MS,
   RETRY_MAX_MS,
   enqueueInvoiceUpdate,
@@ -34,8 +35,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe("طابور التعديل ما بيسكتش أبدًا", () => {
-  it("الرفض بيأجّل المحاولة، وبعد كذا رفض بيفضل بيحاول (مش بيقف خالص)", async () => {
+describe("تعديل فشل شبكة بيفضل بيحاول — تعديل السيرفر رفضه بيسكت", () => {
+  it("فشل الشبكة ما بيسكتش التعديل أبدًا (مش رفض من السيرفر)", async () => {
+    enqueueInvoiceUpdate("u1", "inv-1", inv(1380, 1380), fiveLines, Date.now());
+    const sendUpdate = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const r = await flushQueue("u1", noop, online, undefined, sendUpdate);
+    // فشل الشبكة = «مستني» مش «مرفوض»: مفيش عدّاد رفوض، ومفيش سطر خطأ، والسجل باقي.
+    expect(r.failed).toBe(0);
+    expect(r.remaining).toBe(1);
+    expect(readQueue("u1")[0]!.failures ?? 0).toBe(0);
+    expect(readQueue("u1")[0]!.stuck).toBeUndefined();
+    // وبيفضل بيحاول: كل دورة بتندّه تاني.
+    for (let i = 0; i < 3; i++) {
+      await flushQueue("u1", noop, online, undefined, sendUpdate);
+    }
+    expect(readQueue("u1")).toHaveLength(1);
+  });
+
+  it("رفض السيرفر المتكرر بيسكّت التعديل بعد ٥ رفوض (عشان ما يجمّدش البرنامج)", async () => {
     enqueueInvoiceUpdate("u1", "inv-1", inv(1380, 1380), fiveLines, Date.now());
     const refusal = { code: "P0001", message: "invalid paid amount" };
     let calls = 0;
@@ -55,18 +74,26 @@ describe("طابور التعديل ما بيسكتش أبدًا", () => {
     expect(again.waiting).toBe(1);
     expect(readQueue("u1")).toHaveLength(1);
 
-    // Past the wait: it tries again, and again after every wait, for as long as it takes.
-    for (let i = 2; i <= 7; i++) {
+    // ورا كل فترة تأخير بيحاول تاني — لحد ما يكمّل ٥ رفوض.
+    for (let i = 2; i <= MAX_SEND_FAILURES; i++) {
       vi.advanceTimersByTime(retryDelayMs(i - 1) + 1);
       await flushQueue("u1", noop, online, undefined, sendUpdate);
       expect(calls).toBe(i);
       expect(readQueue("u1")).toHaveLength(1);
     }
     const entry = readQueue("u1")[0]!;
-    expect(entry.failures).toBe(7);
-    // «stuck» is only the wording on its card now; it no longer stops the queue.
+    expect(entry.failures).toBe(MAX_SEND_FAILURES);
+    // السيرفر رفضه ٥ مرات: خلاص. مفيش محاولة تلقائية تانية — ده اللي كان بيجمّد البرنامج.
     expect(entry.stuck).toBe(true);
-    expect(nextQueuedAttemptIn("u1")).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(RETRY_MAX_MS);
+      await flushQueue("u1", noop, online, undefined, sendUpdate);
+    }
+    expect(calls).toBe(MAX_SEND_FAILURES);
+    // والسجل باقي بسببه، مستني «جرّب تاني» أو «شيل التعديل».
+    expect(readQueue("u1")).toHaveLength(1);
+    // السجل لسه في الطابور (مش اتمسح)، ومش «مستحق» لمحاولة تلقائية لأن الشرط بيمنعه.
+    expect(nextQueuedAttemptIn("u1")).not.toBeNull();
   });
 
   it("لما الشبكة ترجع، التعديل بيتبعت بالخمسة بنود والإجمالي الجديد", async () => {
