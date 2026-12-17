@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, invoicesWithLinesSinceQuery } from "@/lib/data";
+import type { InvoiceItem } from "@/lib/types";
 import { formatQty } from "@/lib/format";
 import { useProductsWithPending } from "@/lib/pending";
-import { AUDIT_LABELS, auditBooks, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
+import { AUDIT_LABELS, auditBooks, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
 import { readSavedList } from "@/lib/offline-cache";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
@@ -55,11 +57,25 @@ function BalanceAudit() {
   // سجل حركات المخزون (جرد/تعديل يدوي) من نسخة الجهاز: بيدخل في «مجموع الحركات» جنب الفواتير،
   // وإلا أي صنف اتعمله جرد كان هيطلع «رصيد ≠ حركاته» وهو سليم.
   const [log, setLog] = useState<AuditLogRow[]>([]);
+  // «مفيش سجل على الجهاز» ≠ «مفيش حركات»: من غير التمييز ده الفحص بيحسب كل صنف كأنه بلا حركة.
+  const [logKnown, setLogKnown] = useState(false);
+  // البنود والأصناف ممكن تكون مش منزّلة، والفحص ما يقدرش يحكم عليها — بيقول كده بدل ما يخترع مشاكل.
+  const linesMissing = useNotLoaded("invoices_lines_since");
+  // نسخة البنود (المرايا) ممكن تكون مش موجودة والبنود تكون محفوظة في مخزن الشاشات — بنسأل الاتنين.
+  const [itemsKnown, setItemsKnown] = useState(false);
+  const productsMissing = useNotLoaded("products");
   useEffect(() => {
     let alive = true;
+    void readSavedList<InvoiceItem>("invoice_items")
+      .then((rows) => {
+        if (alive) setItemsKnown(rows !== undefined);
+      })
+      .catch(() => undefined);
     void readSavedList<AuditLogRow>("stock_movements")
       .then((rows) => {
-        if (alive) setLog(rows ?? []);
+        if (!alive) return;
+        setLog(rows ?? []);
+        setLogKnown(rows !== undefined);
       })
       .catch(() => undefined);
     return () => {
@@ -72,7 +88,16 @@ function BalanceAudit() {
     return (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] }));
   }, [allInvoices, withLines]);
 
-  const result = useMemo(() => auditBooks({ products, invoices, log }), [products, invoices, log]);
+  const coverage = useMemo(
+    () => ({
+      // البنود معروفة لو المرايا أو مخزن الشاشات فيه بنود فعلًا — ومش معروفة لو كل الفواتير بلا بنود.
+      lines: (!linesMissing || itemsKnown) && !linesLookMissing(invoices),
+      products: !productsMissing,
+      log: logKnown,
+    }),
+    [linesMissing, itemsKnown, productsMissing, logKnown, invoices],
+  );
+  const result = useMemo(() => auditBooks({ products, invoices, log }, coverage), [products, invoices, log, coverage]);
   const missing = !allInvoices && !isError;
 
   const copy = async () => {
@@ -92,6 +117,18 @@ function BalanceAudit() {
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
       ) : (
         <>
+          {!result.complete && (
+            <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-3">
+              <p className="text-xs font-bold text-warning">
+                {t("الفحص مش كامل — فيه حاجة مش على الجهاز، والفحص ما قدرش يحكم عليها.")}
+              </p>
+              {result.skipped.length > 0 && (
+                <p className="mt-1 text-[11px] font-semibold text-warning">
+                  {t("الفحوصات اللي ما اتعملتش:")} {result.skipped.map((k) => AUDIT_LABELS[k]).join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
           <div className="rounded-xl border border-border bg-card p-3 shadow-card">
             <p className="text-xs font-bold">{result.summary}</p>
             <p className="mt-1 text-[11px] text-muted-foreground">
@@ -146,7 +183,11 @@ function BalanceAudit() {
           )}
 
           {result.issues.length === 0 ? (
-            <EmptyState>{t("مفيش مشاكل — الأرصدة والفواتير مطابقة.")}</EmptyState>
+            result.complete ? (
+              <EmptyState>{t("مفيش مشاكل — الأرصدة والفواتير مطابقة.")}</EmptyState>
+            ) : (
+              <EmptyState>{t("مفيش مشاكل في اللي افحص، بس الفحص ناقص — كمّل تنزيل اللي فوق وجرّب تاني.")}</EmptyState>
+            )
           ) : (
             ORDER.filter((k) => result.byKind[k] > 0).map((kind) => (
               <section key={kind} className="mt-3">

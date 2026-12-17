@@ -8,6 +8,7 @@ import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Invoice } from "@/lib/types";
@@ -37,6 +38,8 @@ function ItemSearch() {
   const win = periodWindow(period);
   const range: ReportRange = win ? "custom" : "all";
   const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
+  const linesMissing = useNotLoaded("invoices_lines_since");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
@@ -164,9 +167,16 @@ function ItemSearch() {
         </div>
       )}
 
+      {linesMissing && (
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بنود الفواتير لسه ما نزلتش على الجهاز — البحث ده ناقص، ومش معناه إن الصنف ماباعش.")}
+        </p>
+      )}
       {searched && rows.length === 0 && (
         <EmptyState>
-          {t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
+          {linesMissing
+            ? t("مش هنقول «مفيش» — البنود نفسها مش على الجهاز. نزّلها وجرّب تاني.")
+            : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
       )}
       <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: currencyOf(settings) })}</p>

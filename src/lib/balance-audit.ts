@@ -50,6 +50,36 @@ export interface AuditInput {
   log?: AuditLogRow[];
 }
 
+/**
+ * إيه اللي على الجهاز فعلًا من اللي الفحص محتاجه.
+ *
+ * القايمة ممكن تكون مش منزّلة، وساعتها الفحص ما يقدرش يحكم على اللي بيعتمد عليها. من غير العلم ده
+ * كان بيعتبر «مش على الجهاز» = «مفيش»: كل فاتورة «من غير بنود»، وكل صنف «مفيش عليه حركة» — عشرات
+ * إنذارات كدب على فلوس ومخزون سليم.
+ */
+export interface AuditCoverage {
+  /** بنود الفواتير. */
+  lines: boolean;
+  /** الأصناف نفسها. */
+  products: boolean;
+  /** سجل حركات المخزون. */
+  log: boolean;
+}
+
+const FULL_COVERAGE: AuditCoverage = { lines: true, products: true, log: true };
+
+/**
+ * هل البنود نفسها مش على الجهاز؟
+ *
+ * «مفيش بنود لفاتورة» ملاحظة حقيقية، لكن لما **كل** الفواتير على الجهاز بلا بنود (وفيه أكتر من
+ * فاتورة) ده مش احتمال — ده معناه إن قايمة البنود ما نزلتش. قبل كده الفحص كان بيطلّع «فاتورة من غير
+ * بنود» على كل فاتورة و«رصيد بلا أي حركة» على كل صنف، على مخزون سليم.
+ */
+export function linesLookMissing(invoices: Invoice[]): boolean {
+  if (invoices.length < 2) return false;
+  return invoices.every((inv) => (inv.invoice_items ?? []).length === 0);
+}
+
 /** رصيد افتتاحي: كمية موجودة في الصنف قبل/بره حركات الفواتير والسجل. */
 export interface OpeningRow {
   productId: string;
@@ -74,6 +104,10 @@ export interface AuditResult {
   openingTotals: { count: number; qty: number };
   summary: string;
   text: string;
+  /** الفحص شاف كل حاجة محتاجها، ولا فيه جزء ما افحصش؟ */
+  complete: boolean;
+  /** الفحوصات اللي ما اتعملتش لأن اللي بتحتاجه مش على الجهاز. */
+  skipped: AuditKind[];
 }
 
 const r3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
@@ -97,7 +131,14 @@ function movementsByProduct(invoices: Invoice[]): Map<string, number> {
   return out;
 }
 
-export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditResult {
+export function auditBooks({ products, invoices, log = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
+  // كل فحص بيقول محتاج إيه: بنود؟ أصناف؟ سجل؟ اللي محتاجه مش موجود ما بيتعملش، وبيتقال إنه ما اتعملش.
+  const can = (kind: AuditKind, needs: { lines?: boolean; products?: boolean; log?: boolean }): boolean => {
+    if (needs.products && !coverage.products) return false;
+    if (needs.lines && !coverage.lines) return false;
+    if (needs.log && !coverage.log) return false;
+    return true;
+  };
   const issues: AuditIssue[] = [];
   const moved = movementsByProduct(invoices);
   const logged = new Map<string, number>();
@@ -122,7 +163,7 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
         productId: p.id,
       });
     }
-    if (!hasLines && qty !== 0) {
+    if (!hasLines && qty !== 0 && can("no-movements", { products: true, lines: true })) {
       issues.push({
         kind: "no-movements",
         title: p.name,
@@ -131,7 +172,7 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
       });
       continue;
     }
-    if (hasLines && Math.abs(r3(qty - sum)) > 0.0005) {
+    if (hasLines && Math.abs(r3(qty - sum)) > 0.0005 && can("stock-mismatch", { products: true, lines: true, log: true })) {
       issues.push({
         kind: "stock-mismatch",
         title: p.name,
@@ -145,7 +186,9 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
   }
 
   const dupKey = new Map<string, Invoice[]>();
-  for (const inv of invoices) {
+  // كل فحوصات الفواتير بتحتاج بنودها. من غيرها «فاتورة من غير بنود» بتتحسب على كل فاتورة على الجهاز.
+  const invoiceChecks = can("invoice-no-lines", { lines: true });
+  for (const inv of invoiceChecks ? invoices : []) {
     const lines = inv.invoice_items ?? [];
     if (lines.length === 0) {
       issues.push({
@@ -220,7 +263,8 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
   // الأرصدة الافتتاحية: من سطر «opening» في السجل لو موجود، وإلا الباقي اللي الفواتير والسجل
   // ما بيفسّروهوش (الرصيد − صافي الحركات). ده بيغطي خانة «الكمية» في شاشة الصنف واستيراد Excel.
   const openings: OpeningRow[] = [];
-  for (const p of products) {
+  const canOpen = coverage.products && coverage.lines;
+  for (const p of canOpen ? products : []) {
     const myLog = log.filter((r) => r?.product_id === p.id);
     const openingRows = myLog.filter((r) => r.kind === "opening");
     const otherLog = myLog.filter((r) => r.kind !== "opening");
@@ -255,12 +299,27 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
   openings.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
   const openingTotals = { count: openings.length, qty: r3(openings.reduce((t, o) => t + o.qty, 0)) };
 
+  const NEEDS: Record<AuditKind, { lines?: boolean; products?: boolean; log?: boolean }> = {
+    "negative-stock": { products: true },
+    "no-movements": { products: true, lines: true },
+    "stock-mismatch": { products: true, lines: true, log: true },
+    "invoice-no-lines": { lines: true },
+    "invoice-total-mismatch": { lines: true },
+    "duplicate-suspect": { lines: true },
+    "zero-line": { lines: true },
+  };
+  const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
+
   const byKind = Object.fromEntries(Object.keys(AUDIT_LABELS).map((k) => [k, 0])) as Record<AuditKind, number>;
   for (const i of issues) byKind[i.kind] += 1;
 
   const summary =
     `${products.length} صنف · ${invoices.length} فاتورة · ` +
-    (issues.length === 0 ? "مفيش مشاكل" : `${issues.length} ملاحظة`) +
+    (issues.length > 0
+      ? `${issues.length} ملاحظة`
+      : skippedKinds.length > 0
+        ? "مفيش مشاكل في اللي افحص (الفحص ناقص)"
+        : "مفيش مشاكل") +
     " — " +
     Object.entries(byKind)
       .filter(([, n]) => n > 0)
@@ -290,5 +349,15 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput): AuditR
       .join("\n") +
     openingText;
 
-  return { counts: { products: products.length, invoices: invoices.length }, issues, byKind, openings, openingTotals, summary, text };
+  return {
+    counts: { products: products.length, invoices: invoices.length },
+    issues,
+    byKind,
+    openings,
+    openingTotals,
+    summary,
+    text,
+    complete: skippedKinds.length === 0,
+    skipped: skippedKinds,
+  };
 }
