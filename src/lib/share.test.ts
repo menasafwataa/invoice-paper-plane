@@ -238,10 +238,12 @@ describe("thermal invoice layout", () => {
     expect(html).not.toContain("الرصيد غير متاح");
     const none = { ...credit, party_id: null, party_name: null } as unknown as Invoice;
     expect(invoiceHtml(none, none.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("الحساب السابق");
-    // عميل مكتوب بالاسم ولسه ما اتعملش: ليه حساب، وبيبدأ من صفر — مش «غير متاح».
+    // اسم مكتوب على فاتورة نقدية مش حساب (قرار مينا، ١٧ ديسمبر ٢٠٢٦): مفيش «الحساب السابق» ولا
+    // «الحساب الحالي»، والورق بيقول «الباقي» — ومش بيطبع «غير متاح» ولا صفر مكان رقم.
     const typed = { ...credit, party_id: null, party_name: "عميل جديد" } as unknown as Invoice;
     const typedHtml = invoiceHtml(typed, typed.invoice_items ?? [], settings, { previous: 0, effect: 562, remaining: 562, current: 562 }, "thermal58");
-    expect(typedHtml).toContain("الحساب السابق");
+    expect(typedHtml).not.toContain("الحساب السابق");
+    expect(typedHtml).toContain("الباقي");
     expect(typedHtml).not.toContain("الرصيد غير متاح");
     expect(invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "a4")).toContain("الرصيد غير متاح");
     const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
@@ -258,11 +260,18 @@ describe("thermal invoice layout", () => {
 describe("A4 sheet follows the old program", () => {
   it("previous account, invoice, sum, paid, account now", () => {
     const bal = { previous: 2791, effect: 2650, remaining: 2650, current: 5441 };
-    const inv = { ...invoice, total: 2650, subtotal: 2650, discount: 0, paid_amount: 0, invoice_type: "sale" } as unknown as Invoice;
-    const html = invoiceHtml(inv, inv.invoice_items ?? [], settings, bal, "a4");
+    // البنود بتطابق الإجمالي، عشان الورقة ما تطبعش سطر «فرق في الفاتورة» (اللي بيحتوي كلمة «الإجمالي»
+    // جوه جملته ويلخبط البحث عن ترتيب السطور).
+    const items = [{ product_id: "x", product_name: "صنف", unit: "قطعة", qty: 1, price: 2650, total: 2650, discount: 0, unit_factor: 1 }];
+    const inv = { ...invoice, total: 2650, subtotal: 2650, discount: 0, paid_amount: 0, invoice_type: "sale", invoice_items: items } as unknown as Invoice;
+    const html = invoiceHtml(inv, items, settings, bal, "a4");
     // The account block, not the whole sheet: «إجمالي الفاتورة» also appears in the items table.
     const acc = html.slice(html.indexOf('class="acc"'));
-    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الحساب الحالي (عليكم)"].map((l) => acc.indexOf(l));
+    // بنقيس على عنوان السطر نفسه (`class="k">…`)، مش على أي كلمة في البلوك: قيمة سطر تاني ممكن
+    // تحتوي نفس الكلمة.
+    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الحساب الحالي (عليكم)"].map(
+      (l) => acc.indexOf(`class="k">${l}`),
+    );
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(html).toContain("5,441");

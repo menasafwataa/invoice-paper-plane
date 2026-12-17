@@ -213,7 +213,7 @@ function Section({
 }
 
 /**
- * قياس التنقل على موبايله هو: آخر/متوسط/أسوأ زمن لكل شاشة من آخر ٥٠ تنقل.
+ * قياس التنقل على موبايله هو: آخر/متوسط/أسوأ زمن لكل شاشة من آخر 50 تنقل.
  *
  * الأرقام دي بتتسجل في الخلفية (نداءين وقت لكل تنقل، وكتابة مؤجّلة واحدة) — مفيش أي عمل على مسار
  * الرسم. النص بيتنسخ أو بيتشارك عشان يتبعت زي ما هو.
@@ -233,7 +233,7 @@ function NavTimingPanel() {
     }
   };
   return (
-    <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر ٥٠ تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
+    <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر 50 تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
       {stats.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}</p>
       ) : (
@@ -260,7 +260,7 @@ function NavTimingPanel() {
               ))}
             </tbody>
           </table>
-          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من ١٠٠٠ يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
+          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setRows(readNavList())}>
               <RefreshCw /> {t("تحديث")}
