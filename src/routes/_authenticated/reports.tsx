@@ -44,14 +44,24 @@ export const Route = createFileRoute("/_authenticated/reports")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
-      qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso("month"))),
-      qc.ensureQueryData(expensesQuery()),
-      qc.ensureQueryData(productsQuery()),
-      qc.ensureQueryData(settingsQuery()),
-      qc.ensureQueryData(paymentsQuery()),
-    ]),
+  // مينا (١٧ ديسمبر): «شاشة التقارير واقفة على سبينر ومش بتفتح».
+  // الـloader ده كان بيستنى ٥ قراءات قبل ما الشاشة ترسم أي حاجة، وكل واحدة ليها مهلة الشبكة —
+  // يعني التنقل نفسه كان بيتقفل. دلوقتي التنقل بيفتح فورًا، والقراءات بتبدأ في الخلفية والشاشة
+  // بترسم من النسخة اللي على الجهاز، واللي مش موجود بيبان في مكانه «لسه ما نزلش».
+  loader: ({ context: { queryClient: qc } }) => {
+    // الخمس قراءات أنواعها مختلفة، و`ensureQueryData` جنريك فمش بيقبل قايمة مختلطة زي ما هي.
+    // التحويل هنا شكلي بحت: كل واحدة بتتنفّذ زي ما هي، والفرق إن الشاشة ما بتستناش.
+    const warm = [
+      invoicesWithLinesSinceQuery(reportFromIso("month")),
+      expensesQuery(),
+      productsQuery(),
+      settingsQuery(),
+      paymentsQuery(),
+    ];
+    for (const q of warm) {
+      void qc.ensureQueryData(q as never).catch(() => undefined);
+    }
+  },
   component: Reports,
 });
 

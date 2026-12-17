@@ -27,6 +27,7 @@ import {
 import {
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
+  NETWORK_WAIT_MS,
   NeedsConnectionError,
   isNetworkFailure,
   withDeadline,
@@ -985,7 +986,7 @@ export const productMovementsQuery = (productId: string) =>
       // With no connection, the lines kept for the reports answer for this item too: the movement
       // list is the item's history, and the screen must not sit on a spinner waiting for a request
       // that cannot finish.
-      if (isOfflineNow()) {
+      const fromDevice = async (): Promise<Invoice[]> => {
         const mirror = await readLinesMirror();
         if (mirror) {
           return mirror.rows
@@ -1006,7 +1007,15 @@ export const productMovementsQuery = (productId: string) =>
           }));
         }
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
-      }
+      };
+      if (isOfflineNow()) return fromDevice();
+      // الصفحات بتيجي ورا بعض (١٠٠٠ في الصفحة)، فالسقف على القراءة كلها مش على صفحة واحدة.
+      const bounded = await withDeadline(fetchAllPages(), MOVEMENTS_WAIT_MS);
+      // شبكة معلّقة: حركة الصنف اللي على الجهاز بدل شاشة مستنية للأبد.
+      if (bounded === null) return fromDevice();
+      return bounded;
+
+      async function fetchAllPages(): Promise<Invoice[]> {
       const pageSize = 1000;
       const out: Invoice[] = [];
       for (let from = 0; ; from += pageSize) {
@@ -1038,6 +1047,7 @@ export const productMovementsQuery = (productId: string) =>
         if (rows.length < pageSize) break;
       }
       return out;
+      }
     },
   });
 
@@ -1121,19 +1131,28 @@ export const returnInvoicesQuery = (sourceId: string) =>
     queryFn: async (): Promise<Invoice[]> => {
       // أوفلاين: مرتجعات الفاتورة دي بتتجاب من نسخة الجهاز — شاشة الإرجاع ما تقفش عشان قايمة
       // مساعدة، والسقف الحقيقي للكمية جاي من سطور الفاتورة الأصلية نفسها.
-      if (isOfflineNow()) {
+      const fromDevice = async (): Promise<Invoice[]> => {
         const [headers, items] = await Promise.all([readSavedList<Invoice>("invoices"), readSavedList<InvoiceItem>("invoice_items")]);
         const mine = (headers ?? []).filter((i) => (i as { ref_invoice_id?: string | null }).ref_invoice_id === sourceId);
         return mine
           .map((i) => ({ ...i, invoice_items: (items ?? []).filter((it) => it.invoice_id === i.id) }))
           .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-      }
+      };
+      if (isOfflineNow()) return fromDevice();
       // ref_invoice_id is newer than the generated types (see fromAny).
-      const { data, error } = await fromAny("invoices")
-        .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
-        .eq("ref_invoice_id", sourceId)
-        .order("created_at", { ascending: false })
-        .limit(500);
+      const res = await withDeadline(
+        Promise.resolve(
+          fromAny("invoices")
+            .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
+            .eq("ref_invoice_id", sourceId)
+            .order("created_at", { ascending: false })
+            .limit(500),
+        ),
+        NETWORK_WAIT_MS,
+      );
+      // مهلة أو شبكة معلّقة: الجهاز عنده المرتجعات، والشاشة ما تعلّقش.
+      if (res === null) return fromDevice();
+      const { data, error } = res;
       if (error) throw error;
       return (data ?? []) as unknown as Invoice[];
     },
@@ -1570,7 +1589,10 @@ export const partyItemsQuery = (partyId: string) =>
     queryFn: async (): Promise<InvoiceItem[]> => {
       if (isOfflineNow()) return partyItemsFromDevice(partyId);
       try {
-        return await fetchPartyItems(partyId);
+        // نفس القاعدة: سقف للانتظار، وبعده تاريخ الجهاز بدل شاشة معلّقة.
+        const rows = await withDeadline(fetchPartyItems(partyId), NETWORK_WAIT_MS);
+        if (rows === null) return partyItemsFromDevice(partyId);
+        return rows;
       } catch {
         // A connection that says it is up and answers nothing: the device still has the history.
         return partyItemsFromDevice(partyId);
@@ -1590,6 +1612,12 @@ async function fetchPartyItems(partyId: string): Promise<InvoiceItem[]> {
   if (error) throw error;
   return (data ?? []) as unknown as InvoiceItem[];
 }
+
+/**
+ * سقف قراءة حركة الصنف: الصفحات بتيجي ورا بعض (١٠٠٠ في الصفحة)، فمحاولة واحدة بتحتاج أطول من
+ * قراءة قايمة واحدة — لكن من غير سقف الشاشة ممكن تفضل معلّقة للأبد على شبكة «متصل وميت».
+ */
+const MOVEMENTS_WAIT_MS = NETWORK_WAIT_MS * 3;
 
 /** A row of the purchase-price lookup: one purchase line, with the invoice it came from. */
 export interface PurchasePriceRow {
@@ -1639,14 +1667,22 @@ export const purchasePriceItemsQuery = (name: string) =>
       const q = name.trim();
       if (!q) return [];
       if (isOfflineNow()) return purchasePricesFromDevice(q);
-      const { data, error } = await supabase
-        .from("invoice_items")
-        .select(
-          "id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
-        )
-        .ilike("product_name", `%${q}%`)
-        .eq("invoices.invoice_type", "purchase")
-        .limit(100);
+      // الشبكة ممكن تكون «متصل» وميتة: من غير مهلة القراءة دي كانت تفضل معلّقة للأبد.
+      const res = await withDeadline(
+        Promise.resolve(
+          supabase
+            .from("invoice_items")
+            .select(
+              "id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
+            )
+            .ilike("product_name", `%${q}%`)
+            .eq("invoices.invoice_type", "purchase")
+            .limit(100),
+        ),
+        NETWORK_WAIT_MS,
+      );
+      if (res === null) return purchasePricesFromDevice(q);
+      const { data, error } = res;
       if (error) {
         // A connection that answers with an error still leaves the device copy: an empty answer
         // would read as "you never bought this".
