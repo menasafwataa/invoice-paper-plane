@@ -284,7 +284,7 @@ function CollectionsLoaded() {
           <div className="flex items-center gap-2">
             <Lock className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold">{t("أعمار الديون (٣٠ / ٦٠ / ٩٠+ يوم)")}</p>
+              <p className="text-sm font-bold">{t("أعمار الديون (30 / 60 / 90+ يوم)")}</p>
               <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — والتذكير التلقائي. اتفتح بالتفعيل.")}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 جنيه في الشهر")}</p>
             </div>
@@ -340,7 +340,7 @@ function CollectionsLoaded() {
             {!agingUnlocked && (
               <Link to="/settings" search={{ sec: "general" }} className="mt-2 flex items-center gap-1.5 rounded-lg border border-dashed border-border px-2 py-1.5">
                 <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-[11px] text-muted-foreground">{t("أعمار الدين (٣٠ / ٦٠ / ٩٠+) — اتفتح بالتفعيل")}</span>
+                <span className="text-[11px] text-muted-foreground">{t("أعمار الدين (30 / 60 / 90+) — اتفتح بالتفعيل")}</span>
               </Link>
             )}
             {agingUnlocked && (
