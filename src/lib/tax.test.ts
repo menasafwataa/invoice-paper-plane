@@ -47,3 +47,28 @@ describe("الضريبة", () => {
     expect(savedTaxNumber()).toBe("");
   });
 });
+
+describe("الضريبة على الورق", () => {
+  it("سطر الضريبة بيتطبع في الفاتورة، والإجمالي شاملها", async () => {
+    const { invoiceHtml } = await import("./share");
+    const inv = {
+      id: "i1", number: "1", invoice_type: "cash_sale", party_id: "c1", party_name: "عميل",
+      subtotal: 1000, discount: 0, total: 1140, paid_amount: 0, notes: null, stock_applied: true,
+      created_at: "2026-12-17T10:00:00Z",
+      extra_charges: [{ name: "ضريبة 14%", amount: 140 }],
+      invoice_items: [{ product_name: "شاي", unit: "قطعة", qty: 1, price: 1000, total: 1000, discount: 0, unit_factor: 1 }],
+    } as unknown as import("./types").Invoice;
+    const settings = { store_name: "شركة النور", currency: "ج.م", whatsapp_country_code: "20", language: "ar" } as unknown as import("./types").AppSettings;
+    const html = invoiceHtml(inv, inv.invoice_items ?? [], settings, undefined, "a4");
+    expect(html).toContain("ضريبة 14%");
+    expect(html).toContain("140");
+    expect(html).toContain("1,140");
+  });
+
+  it("مرتجع مبني على فاتورة فيها ضريبة بياخد نفس النسبة", () => {
+    const original = [{ name: "ضريبة 14%", amount: 140 }];
+    const rate = rateOfTaxLine(original[0]!.name)!;
+    const line = taxCharge(1000, rate)!;
+    expect(line).toEqual({ name: "ضريبة 14%", amount: 140 });
+  });
+});
