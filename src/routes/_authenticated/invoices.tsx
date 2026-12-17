@@ -7,6 +7,7 @@ import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-re
 import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
+import { remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadCsv } from "@/lib/csv";
 import { searchTextFor } from "@/lib/invoice-search-text";
@@ -78,7 +79,7 @@ export const TYPE_BADGE: Record<InvoiceType, string> = {
 /** Unpaid remainder; returns and fully-paid invoices have none. */
 export function invoiceRemaining(inv: Invoice): number {
   if (inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return") return 0;
-  return round2(Math.max(Number(inv.total) - Number(inv.paid_amount), 0));
+  return remainingOf(inv);
 }
 
 /**

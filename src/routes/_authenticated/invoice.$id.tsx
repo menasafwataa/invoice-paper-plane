@@ -20,7 +20,7 @@ import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost, remainingOf, type InvoiceBalance } from "@/lib/accounting";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -141,8 +141,8 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
               <Line
                 label={t("الباقي:")}
-                value={<Money value={Math.max(Number(header.total) - Number(header.paid_amount), 0)} settings={null} />}
-                valueClass={Number(header.total) - Number(header.paid_amount) > 0 ? "text-destructive" : ""}
+                value={<Money value={remainingOf(header)} settings={null} />}
+                valueClass={remainingOf(header) > 0 ? "text-destructive" : ""}
               />
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">

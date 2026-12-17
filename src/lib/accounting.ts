@@ -192,6 +192,19 @@ export interface PartyBalances {
  * zeroed), and adding it printed a stale number as a current one: a customer whose real balance is
  * zero showed -39,765, the opening balance the old program had before the import zeroed it.
  */
+/**
+ * الباقي على الفاتورة: الإجمالي − المدفوع، مقرّب لخانتين، ومش أقل من صفر.
+ *
+ * الرقم ده كان بيتحسب في كل شاشة لوحدها: `invoices.tsx` بيقرّبه و`invoice.$id.tsx` ما بيقرّبوش،
+ * ففاتورة إجماليها 100.1 ومدفوع 33.35 بتطلع 66.74999999999999 على شاشة و66.75 على التانية. الرقم
+ * اللي بيختلف بين شاشتين هو أسوأ نوع عيب في البرنامج ده، فالحساب بقى واحد في مكان واحد.
+ */
+export function remainingOf(invoice: { total?: number | null; paid_amount?: number | null }): number {
+  const total = Number(invoice.total) || 0;
+  const paid = Number(invoice.paid_amount) || 0;
+  return round2(Math.max(total - paid, 0));
+}
+
 export function displayedBalance(
   balances: PartyBalances,
   partyType: PartyType,
@@ -1102,7 +1115,8 @@ export function invoiceBalance(
   // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
   // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
   const net = isReturn ? 0 : total - paid;
-  const remaining = Math.max(net, 0);
+  // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
+  const remaining = isReturn ? 0 : remainingOf(invoice);
   const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:

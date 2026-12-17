@@ -1,6 +1,7 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
+import { remainingOf } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -291,7 +292,7 @@ export function accountLines(
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
-  else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount)), strong: true });
+  else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;
 }
 
@@ -471,9 +472,20 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const iso = formatDate(invoice.created_at);
   // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
   // after this invoice when the party has one, and the unpaid part of the invoice when it does not.
-  const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
+  const left = bal ? bal.current : isReturn ? 0 : remainingOf(invoice);
+  // الورق بيطبع مجموع البنود من السطور، والإجمالي من الفاتورة. لو الاتنين اختلفوا (فاتورة اتعدّلت أو
+  // اتستوردت) الورقة كانت بتطبع رقمين مختلفين من غير تفسير — دلوقتي بتطبع الفرق وتقول راجعها.
+  const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
+  const showLinesDiff = Math.abs(linesDiff) > 0.01;
   const acc = [
-    Number(invoice.discount) > 0 || extras.length > 0 ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    // الفرق بيتكتب كلام مش إشارة: «−70» في ورقة عربية بتتقرا «70-» ومحدش يعرف مين أنقص من مين.
+    showLinesDiff
+      ? row(
+          t("فرق في الفاتورة"),
+          `${linesDiff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${money(Math.abs(linesDiff))} — ${t("راجعها")}`,
+        )
+      : "",
     Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
@@ -663,9 +675,17 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const invoiceEffect = isReturn ? -Number(invoice.total) : Number(invoice.total);
 
   const kv = (label: string, value: string) => `<div class="kv"><div class="k">${label}</div><div class="v">${value}</div></div>`;
-  const left = bal ? bal.current : isReturn ? 0 : Number(invoice.total) - Number(invoice.paid_amount);
+  const left = bal ? bal.current : isReturn ? 0 : remainingOf(invoice);
+  const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
+  const showLinesDiff = Math.abs(linesDiff) > 0.01;
   const accRows = [
-    Number(invoice.discount) > 0 || extras.length > 0 ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    showLinesDiff
+      ? kv(
+          t("فرق في الفاتورة"),
+          `${linesDiff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${money(Math.abs(linesDiff))} — ${t("راجعها")}`,
+        )
+      : "",
     Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
     promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
