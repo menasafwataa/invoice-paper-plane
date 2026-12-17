@@ -11,6 +11,9 @@ node_modules
 dist
 dist-ssr
 .output
+# www هو نسخة الويب اللي بتتحط جوه الـAPK، وبيتبني في كل مرة بـandroid-apk/build.sh (rm -rf www).
+# كان مرفوع في الريبو بأثر بناء قديم (١٦ ديسمبر) ولسه فيه كود اتشال — نشر نسخة قديمة بالغلط.
+www
 .vinxi
 .tanstack/**
 .nitro
