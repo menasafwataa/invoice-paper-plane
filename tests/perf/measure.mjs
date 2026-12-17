@@ -118,6 +118,7 @@ try {
   ];
   for (const [name, path, marker] of routes) {
     console.error("PHASE route " + name);
+    const wantProfile = process.argv.includes("--profile") && name === "parties";
     const runs = [];
     for (let r = 0; r < RUNS; r++) {
       const page = await browser.newPage();
@@ -128,12 +129,34 @@ try {
         localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: uid } }));
         localStorage.setItem(`scope-v1:${uid}`, JSON.stringify({ company_id: company, branch_id: null }));
       }, UID, "c-perf");
+      if (wantProfile) {
+        const cdp = await page.target().createCDPSession();
+        await cdp.send("Profiler.enable");
+        await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+        await cdp.send("Profiler.start");
+        page.__cdp = cdp;
+      }
       const t0 = Date.now();
       await page.goto(BASE + path, { waitUntil: "domcontentloaded", timeout: 60000 });
       let ok = true;
       try {
         await page.waitForFunction((m) => document.body.innerText.includes(m), { timeout: 30000, polling: 25 }, marker);
       } catch { ok = false; }
+      if (wantProfile && page.__cdp) {
+        const { profile } = await page.__cdp.send("Profiler.stop");
+        const self = new Map();
+        const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+        const counts = new Map();
+        for (const id of profile.samples ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+        for (const [id, c] of counts) {
+          const n = byId.get(id);
+          if (!n) continue;
+          const key = `${n.callFrame.functionName || "(anon)"} ${n.callFrame.url.split("/").pop()}:${n.callFrame.lineNumber}`;
+          self.set(key, (self.get(key) ?? 0) + c);
+        }
+        const top = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
+        console.error("PROFILE " + name + "\n" + top.map(([k, c]) => `  ${c}  ${k}`).join("\n"));
+      }
       runs.push({ ms: Date.now() - t0, marker: ok, paint: await page.evaluate(() => Math.round(performance.now())) });
       await page.close();
     }

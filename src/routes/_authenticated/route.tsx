@@ -189,6 +189,8 @@ function AppLayout() {
   // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
+  /** عدد المستندات اللي السيرفر رفضها فعلًا (مش بس مستنية): الشريط بيبقى أحمر بيها. */
+  const [pendingFailed, setPendingFailed] = useState(0);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
@@ -373,6 +375,10 @@ function AppLayout() {
     const count = () => {
       setPending(waitingInvoices());
       setPendingMoves(waitingMoves());
+      setPendingFailed(
+        readQueue(user.id).filter((q) => !!q.lastError || q.stuck).length +
+          readWrites(user.id).filter((w) => !!w.lastError).length,
+      );
     };
     let flushing = false;
     let again = false;
@@ -703,10 +709,14 @@ function AppLayout() {
           {!offlineNotice.shown && pendingNotice.shown && (
             <button
               type="button"
-              className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
+              className={`pointer-events-auto w-full rounded-xl px-3 py-1.5 text-center text-xs font-bold shadow-card ${
+                pendingFailed > 0 ? "bg-destructive text-destructive-foreground" : "bg-info text-info-foreground"
+              }`}
               onClick={() => setShowPendingWrites(true)}
             >
-              {pending > 0 && pendingMoves > 0
+              {pendingFailed > 0
+                ? t("{n} مستند السيرفر رفضه — اضغط تشوف الخطأ", { n: pendingFailed })
+                : pending > 0 && pendingMoves > 0
                 ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
                 : pending > 0
                   ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })

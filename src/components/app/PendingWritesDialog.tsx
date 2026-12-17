@@ -7,6 +7,8 @@ import { Money } from "@/components/app/Money";
 import { useQuery } from "@tanstack/react-query";
 import { settingsQuery } from "@/lib/data";
 import { t } from "@/lib/i18n";
+import { Copy } from "lucide-react";
+import { toast } from "sonner";
 import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
 
@@ -82,7 +84,27 @@ export function PendingWritesDialog({
                 {q.lastErrorRaw && (
                   <p dir="auto" className="mt-0.5 break-words text-[10px] text-muted-foreground">{shownSendProblem(q.lastErrorRaw)}</p>
                 )}
-                <div className="mt-1.5 flex justify-end">
+                <div className="mt-1.5 flex justify-end gap-1.5">
+                  {/* نص الخطأ الخام بيتنسخ بضغطة: مينا يبعته لنا بدل ما يوصفه بالكلام. */}
+                  {q.lastErrorRaw && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const text = [
+                          `#${q.invoice.number ?? "—"} · ${q.invoice.party_name ?? ""} · ${Number(q.invoice.total) || 0}`,
+                          `attempts: ${q.attempts ?? 0}`,
+                          `localId: ${q.localId}`,
+                          `error: ${q.lastError ?? ""}`,
+                          `raw: ${q.lastErrorRaw ?? ""}`,
+                        ].join("\n");
+                        void navigator.clipboard?.writeText(text);
+                        toast.success(t("اتنسخ نص الخطأ"));
+                      }}
+                    >
+                      <Copy className="size-3.5" /> {t("انسخ الخطأ")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
