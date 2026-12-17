@@ -62,7 +62,7 @@ export function PendingWritesDialog({
       await navigator.clipboard.writeText(problemsText());
       toast.success(t("اتنسخ — ابعته لنا"));
     } catch {
-      toast.error(t("مش قادر أنسخ على الجهاز ده"));
+      toast.error(t("مش قادر أنسخ على الجهاز ده — علّم على النص وانسخه بإيدك"));
     }
   };
 
