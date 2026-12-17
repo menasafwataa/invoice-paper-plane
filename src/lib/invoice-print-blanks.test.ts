@@ -49,3 +49,31 @@ describe("طباعة الفاتورة", () => {
     expect(html).not.toContain("—</td><td>—");
   });
 });
+
+describe("الورق النقدي: عميل من غير حساب", () => {
+  const cash = { ...invoice, party_id: null, party_name: "عميل نقدي 90003", subtotal: 200, total: 200, paid_amount: 50 } as unknown as Invoice;
+
+  it("ما بيطبعش «الحساب السابق» ولا «الحساب الحالي» ولا «غير متاح»", () => {
+    const html = invoiceHtml(cash, [line({})], null, undefined, "a4");
+    expect(html).not.toContain("الحساب السابق");
+    expect(html).not.toContain("الحساب الحالي");
+    expect(html).not.toContain("الرصيد غير متاح");
+  });
+
+  it("بيطبع «الباقي» بعد «المدفوع» بالرقم الصح", () => {
+    const html = invoiceHtml(cash, [line({})], null, undefined, "a4");
+    expect(html).toContain("الباقي");
+    expect(html).toContain("150");
+    // الترتيب: إجمالي الفاتورة ← المدفوع ← الباقي
+    const order = ["إجمالي الفاتورة", "المدفوع", "الباقي"].map((s) => html.indexOf(s));
+    expect(order[0]).toBeLessThan(order[1]!);
+    expect(order[1]).toBeLessThan(order[2]!);
+  });
+
+  it("الفاتورة اللي ليها حساب طرف بتفضل بسطرين الحساب زي ما هما", () => {
+    const withParty = { ...cash, party_id: "c1" } as Invoice;
+    const html = invoiceHtml(withParty, [line({})], null, undefined, "a4");
+    expect(html).toContain("الحساب السابق");
+    expect(html).toContain("الحساب الحالي");
+  });
+});

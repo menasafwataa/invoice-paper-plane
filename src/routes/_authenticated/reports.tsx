@@ -143,14 +143,16 @@ function Reports() {
   // «آجل مستحق» بيتحسب على الجهاز لما السيرفر ما يغطيش كل الأطراف: لو الفواتير أو السندات نفسها
   // مش محمّلة، `owedTotal` بيجمع من [] ويطلع رقم أقل من الحقيقي. الرقم بيبقى «غير متاح».
   const invoicesMissing = useNotLoaded("invoices");
+  // والأطراف كمان: «آجل مستحق» بيتجمع على العملاء، فمن غيرهم الرقم ناقص حتى لو الفواتير والسندات موجودة.
   const owedListsMissing =
-    owedOnDevicePath &&
-    !moneyListsOnDevice({
-      invoicesLoaded: !invoicesMissing,
-      paymentsLoaded: !paymentsMissing,
-      invoicesData: owedInvoices.data,
-      paymentsData: owedPayments.data,
-    });
+    partiesMissing ||
+    (owedOnDevicePath &&
+      !moneyListsOnDevice({
+        invoicesLoaded: !invoicesMissing,
+        paymentsLoaded: !paymentsMissing,
+        invoicesData: owedInvoices.data,
+        paymentsData: owedPayments.data,
+      }));
   const figuresIncomplete = expensesMissing || paymentsMissing || productsMissing || partiesMissing;
   const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
   // The month the target is measured on is the Cairo month, the same one the database counts in.

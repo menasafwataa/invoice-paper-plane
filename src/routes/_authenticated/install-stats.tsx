@@ -5,7 +5,7 @@ import { installStats, installStatsView } from "@/lib/install-stats";
 import { formatDateLong } from "@/lib/format";
 import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { t } from "@/lib/i18n";
-import { useOnlineNow } from "@/lib/offline-status";
+import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
 
 /**
  * How many phones have the app, and how many opened it this week.
@@ -29,6 +29,8 @@ export const Route = createFileRoute("/_authenticated/install-stats")({
 
 function InstallStatsPage() {
   const { data: team } = useSuspenseQuery(teamQuery());
+  // الشاشة دي بترجع [] أوفلاين بالتصميم: قايمة فاضية معناها «مش معروف»، مش «صفر أجهزة».
+  const missingNow = useNotLoaded("install_stats");
   const role = team?.me?.role;
   const allowed = role === "owner" || role === "manager";
   // The database refuses the read to anyone else, so this only saves a pointless round trip.
@@ -44,6 +46,12 @@ function InstallStatsPage() {
   return (
     <div>
       <PageHeader back title={t("الأجهزة")} />
+      {missingNow && (
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("الأرقام دي مش نازلة على الجهاز — مش معناها إن مفيش أجهزة. افتح الشاشة والنت شغال.")}
+        </p>
+      )}
+
       {view === "not-owner" ? (
         <EmptyState>{t("الشاشة دي لصاحب الحساب بس")}</EmptyState>
       ) : view === "offline" ? (

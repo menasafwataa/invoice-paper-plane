@@ -285,9 +285,10 @@ export function accountLines(
   // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
   const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
   const out: AccountLine[] = [];
-  // A customer typed on the invoice has an account too — it starts at zero. Without this the sheet
-  // printed «الباقي» instead of «الحساب السابق: ٠» for every new customer (Mena, 14 December 2026).
-  const hasParty = !!invoice.party_id || !!String(invoice.party_name ?? "").trim();
+  // حساب الطرف موجود بس لما الفاتورة مربوطة بعميل/مورد مسجّل. اسم مكتوب على فاتورة نقدية مش حساب:
+  // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
+  // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
+  const hasParty = !!invoice.party_id;
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });

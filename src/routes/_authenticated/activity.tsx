@@ -44,6 +44,7 @@ function entityIcon(entity: string) {
 
 function ActivityPage() {
   const { data: entries } = useSuspenseQuery(activityQuery());
+  const missingNow = useNotLoaded("activity");
   const { data: team } = useSuspenseQuery(teamQuery());
   // Without the team list every role reads as "rep", which would refuse the screen to its owner.
   const teamMissing = useNotLoaded("team");
@@ -73,6 +74,12 @@ function ActivityPage() {
     return (
       <div>
         <PageHeader back title={t("سجل النشاط")} />
+        {missingNow && (
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("سجل النشاط مش نازل على الجهاز — القايمة تحت ناقصة، مش معناها إن مفيش حركة.")}
+        </p>
+      )}
+
         <NotLoadedState what={t("سجل النشاط")} queryKey={["team"]} />
       </div>
     );

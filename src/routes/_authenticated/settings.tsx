@@ -68,6 +68,7 @@ import {
 import { rawbtSupported } from "@/lib/rawbt";
 import { installStats } from "@/lib/install-stats";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
+import { useNotLoaded } from "@/lib/offline-status";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -362,6 +363,8 @@ function NotifySection() {
 
 function SettingsPage() {
   const { data: s } = useSuspenseQuery(settingsQuery());
+  // «مش منزّلة» ≠ «إعدادات فاضية»: الفرق ده هو الفرق بين حفظ صح ومسح إعدادات.
+  const settingsMissing = useNotLoaded("settings");
   const { user } = Route.useRouteContext();
   const { sec } = Route.useSearch();
   const qc = useQueryClient();
@@ -511,6 +514,9 @@ function SettingsPage() {
   };
 
   const save = async () => {
+    // الحفظ بيبعت الإعدادات كلها. لو الإعدادات مش على الجهاز، الشاشة شايفة القيم الافتراضية — والحفظ
+    // عليها بيمسح اسم المتجر والعملة اللي على السيرفر. الأول ننزّل، وبعدين نحفظ.
+    if (settingsMissing) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
     if (!storeName.trim()) return void toast.error(t("اكتب اسم الشركة"));
     const changingPin = !!newPin.trim();
     if (lockOn && !hasPin && !changingPin)
@@ -1331,7 +1337,7 @@ function SettingsPage() {
 
         {current && (
           <>
-            <Button size="xl" className="w-full" onClick={save} disabled={saving}>
+            <Button size="xl" className="w-full" onClick={save} disabled={saving || settingsMissing}>
               <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
             </Button>
             <Button variant="outline" className="w-full" onClick={signOut}>
