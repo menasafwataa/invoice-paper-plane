@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ChevronLeft, Download } from "lucide-react";
+import { ChevronLeft, Download, Store } from "lucide-react";
 import { BrandIcon } from "@/components/app/BrandIcon";
 import logo from "@/assets/logo.png";
 import { PageHeader } from "@/components/app/PageHeader";
-import { APP_VERSION_NAME, SOCIAL_LINKS } from "@/lib/about";
+import { APP_VERSION_NAME, DOWNLOAD_LINKS, SOCIAL_LINKS } from "@/lib/about";
 import { isNativeApp, openExternal, updateNative } from "@/lib/native-bridge";
 import { t } from "@/lib/i18n";
 
@@ -73,6 +73,27 @@ function AboutPage() {
         </p>
       </div>
       <StoreUpdateRow />
+      <p className="lbl mb-1">{t("التحميل")}</p>
+      <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
+        {DOWNLOAD_LINKS.map((l) => (
+          <button
+            key={l.key}
+            type="button"
+            onClick={() => openSafely(l.url)}
+            className="flex w-full items-center gap-3 px-3 py-3 text-start hover:bg-secondary"
+          >
+            {/* أمازون: أيقونة متجر بلون أمازون، مش شعار مرسوم بالتقليد. */}
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg" style={{ background: "#FF9900" }}>
+              <Store className="size-4 text-white" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold">{t(l.name)}</span>
+              <span className="block truncate text-xs text-muted-foreground">{t(l.handle)}</span>
+            </span>
+            <ChevronLeft className="size-4 text-muted-foreground" />
+          </button>
+        ))}
+      </div>
       <p className="lbl mb-1">{t("تابعنا")}</p>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {SOCIAL_LINKS.map((l, i) => {

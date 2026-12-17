@@ -49,6 +49,56 @@ export const FEATURE_LABELS: Record<PaidFeature, { title: string; sub: string }>
   voice: { title: "الأمر الصوتي", sub: "تقول «فاتورة لأحمد 3 شاي» والبرنامج يجهزها" },
 };
 
+/**
+ * كل المدفوع في البرنامج، في مكان واحد — مصدر واحد للحقيقة.
+ *
+ * الكارت في الإعدادات وشاشة التفعيل بيقروا القايمة دي، فأي ميزة مقفولة بـ`featureUnlocked` لازم
+ * تكون هنا؛ اختبار `paid-card-complete.test.ts` بيفشل لو حد ضاف قفل ونسي الكارت (ده اللي حصل:
+ * أعمار الديون وتصدير Excel والفروع كانوا مقفولين ومالهمش ذكر على الكارت).
+ *
+ * `feature` هو المفتاح اللي القفل بيستخدمه فعلًا. الميزات اللي بتتقفل بـ`isPaid()` (الإعلانات
+ * والنسخة التلقائية) بتتكتب `isPaid` لأنها مش في PAID_FEATURES.
+ */
+export interface PaidCardItem {
+  feature: PaidFeature | "isPaid";
+  title: string;
+  sub: string;
+}
+
+export const PAID_CARD: readonly PaidCardItem[] = [
+  {
+    feature: "publicOrderLink",
+    title: FEATURE_LABELS.publicOrderLink.title,
+    sub: FEATURE_LABELS.publicOrderLink.sub,
+  },
+  {
+    feature: "multiUser",
+    title: FEATURE_LABELS.multiUser.title,
+    sub: FEATURE_LABELS.multiUser.sub,
+  },
+  { feature: "advancedReports", title: FEATURE_LABELS.advancedReports.title, sub: FEATURE_LABELS.advancedReports.sub },
+  // نفس القفل (advancedReports) بس ميزتين تانيتين بيشتغلوا بيه، وبيبانوا على الكارت بالاسم.
+  {
+    feature: "advancedReports",
+    title: "أعمار الديون والتحصيل",
+    sub: "مين متأخر من إمتى (30 / 60 / 90+ يوم) — والتذكير اليدوي مجاني",
+  },
+  {
+    feature: "advancedReports",
+    title: "تصدير Excel",
+    sub: "ملف xlsx حقيقي من اللي على الشاشة بعد الفلاتر — الطباعة وPDF مجانيين",
+  },
+  { feature: "multiCompany", title: FEATURE_LABELS.multiCompany.title, sub: FEATURE_LABELS.multiCompany.sub },
+  { feature: "cheques", title: FEATURE_LABELS.cheques.title, sub: FEATURE_LABELS.cheques.sub },
+  { feature: "voice", title: FEATURE_LABELS.voice.title, sub: FEATURE_LABELS.voice.sub },
+  { feature: "noAds", title: FEATURE_LABELS.noAds.title, sub: FEATURE_LABELS.noAds.sub },
+  {
+    feature: "isPaid",
+    title: "النسخة الاحتياطية التلقائية",
+    sub: "نسخة كل يوم لوحدها على الموبايل ودرايف — اليدوي مجاني على الاتنين",
+  },
+];
+
 const STORE_KEY = "license";
 /**
  * المفتاح العام للتحقق من الأكواد (Ed25519، ٣٢ بايت بصيغة base64). ده مفتاح تحقق بس: مينفعش بيه يتعمل كود.

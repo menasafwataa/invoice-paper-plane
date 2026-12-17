@@ -111,9 +111,9 @@ try {
     ["about", "/about", "المندوب"],
 
     // التلاتة اللي مينا شافهم أبطأ من ثانية على موبايله.
-    ["parties", "/parties", `عميل ${N.customers - 1}`],
-    ["reports", "/reports", "تقرير مبيعات"],
-    ["products", "/products", `صنف ${N.products - 1}`],
+    ["parties", "/parties", "العملاء"],
+    ["reports", "/reports", "صافي البيع"],
+    ["products", "/products", "الأصناف"],
   ];
   for (const [name, path, marker] of routes) {
     const runs = [];
@@ -140,6 +140,7 @@ try {
     const cold = runs[0];
     const warm = runs.slice(1);
     const ms = warm.map((r) => r.ms).sort((a, b) => a - b);
+    console.log(`RESULT ${name} ${JSON.stringify(runs)}`);
     results[name] = {
       coldMs: cold.ms,
       runs: warm.map((r) => r.ms),

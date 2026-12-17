@@ -8,7 +8,7 @@
  * here throws.
  */
 import { isNativeApp } from "./native-bridge";
-import { isPaid } from "./license";
+import { featureUnlocked, isPaid } from "./license";
 
 type CapacitorBridge = {
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
@@ -62,7 +62,9 @@ function bridge(): CapacitorBridge | undefined {
 function adsAllowed(): boolean {
   // نسخة من غير إعلانات: كل مسار الإعلان بيقف من أول خطوة.
   if (!ADS_BUILT_IN) return false;
-  return !(isPaid() && !adsTrialOn());
+  // نفس شرط الترخيص، بس بالمفتاح اللي في PAID_FEATURES (`noAds`) بدل `isPaid()` المجرّدة:
+  // الميزة مسجّلة باسمها، فالكارت والحارس بيشوفوها.
+  return !(featureUnlocked("noAds") && !adsTrialOn());
 }
 
 function ads(): CapacitorBridge | undefined {

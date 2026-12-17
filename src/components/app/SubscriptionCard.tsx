@@ -25,6 +25,7 @@ import {
   daysLeft,
   deviceFingerprint,
   FEATURE_LABELS,
+  PAID_CARD,
   licenseHydrated,
   saveLicense,
   subscribeLicense,
@@ -35,18 +36,9 @@ import {
  * الميزات اللي بتتعرض في الكارت، بالترتيب. كلها متقفولة فعلًا في البرنامج — مفيش حاجة معروضة
  * ومش متنفذة. النسخة التلقائية مش في PAID_FEATURES لأن قفلها isPaid() زي باقي المدفوع.
  */
-const CARD_FEATURES: Array<{ title: string; sub: string }> = [
-  FEATURE_LABELS.publicOrderLink,
-  FEATURE_LABELS.multiUser,
-  FEATURE_LABELS.advancedReports,
-  FEATURE_LABELS.cheques,
-  FEATURE_LABELS.voice,
-  FEATURE_LABELS.noAds,
-  {
-    title: "النسخة الاحتياطية التلقائية",
-    sub: "نسخة كل يوم لوحدها على الموبايل ودرايف — اليدوي مجاني على الاتنين",
-  },
-];
+// القايمة نفسها في `license.ts` (PAID_CARD) — مصدر واحد. الكارت ما بيكتبش ميزة بإيده، عشان ما
+// تختلفش عن اللي البرنامج بيقفله فعلًا.
+const CARD_FEATURES: Array<{ title: string; sub: string }> = PAID_CARD.map((i) => ({ title: i.title, sub: i.sub }));
 
 /**
  * السعر وعنوان الدفع في مكان واحد: أي تعديل في السعر أو رقم إنستاباي بيتعمل هنا بس.

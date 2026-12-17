@@ -1,3 +1,4 @@
+import { AMAZON_STORE_URL } from "./android-app";
 import versionName from "../../android-apk/VERSION_NAME?raw";
 
 /**
@@ -22,4 +23,21 @@ export const SOCIAL_LINKS = [
     url: FACEBOOK_PAGE_URL,
   },
   { key: "instagram", name: "إنستجرام", handle: "@almandoubapp", url: "https://www.instagram.com/almandoubapp/" },
+  // قناة يوتيوب «ايس جولد» — طلب مينا ١٧ ديسمبر ٢٠٢٦.
+  { key: "youtube", name: "يوتيوب — ايس جولد", handle: "@icegoldapp", url: "https://www.youtube.com/@icegoldapp" },
+] as const;
+
+/**
+ * روابط التحميل — قسم لوحده، مش مع السوشيال.
+ *
+ * أمازون هنا بنفس اللينك اللي زرار «نزّل البرنامج» بيفتحه (`ANDROID_APK_URL` = `AMAZON_STORE_URL`)،
+ * عشان ما يبقاش للبرنامج لينكين تحميل مختلفين.
+ */
+export const DOWNLOAD_LINKS = [
+  {
+    key: "amazon",
+    name: "تحميل من أمازون",
+    handle: "متجر أمازون — أندرويد",
+    url: AMAZON_STORE_URL,
+  },
 ] as const;

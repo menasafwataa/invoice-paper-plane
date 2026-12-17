@@ -14,7 +14,7 @@ describe("about", () => {
     expect(readFileSync("src/lib/about.ts", "utf8")).not.toMatch(/APP_VERSION_NAME\s*=\s*"/);
   });
   it("has the three account pages, https, no post links", () => {
-    expect(SOCIAL_LINKS.map((l) => l.key)).toEqual(["tiktok", "facebook", "instagram"]);
+    expect(SOCIAL_LINKS.map((l) => l.key)).toEqual(["tiktok", "facebook", "instagram", "youtube"]);
     for (const l of SOCIAL_LINKS) {
       expect(l.url.startsWith("https://")).toBe(true);
       expect(l.url).not.toMatch(/\/(video|reel|p)\//);
@@ -22,6 +22,7 @@ describe("about", () => {
     expect(SOCIAL_LINKS[0].url).toBe("https://www.tiktok.com/@almandoubapp");
     expect(SOCIAL_LINKS[1].url).toContain("1459765480562116");
     expect(SOCIAL_LINKS[2].url).toBe("https://www.instagram.com/almandoubapp/");
+    expect(SOCIAL_LINKS[3].url).toBe("https://www.youtube.com/@icegoldapp");
   });
   it("the app has one Facebook destination", () => {
     const settings = readFileSync("src/routes/_authenticated/settings.tsx", "utf8");
