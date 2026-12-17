@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/lib/i18n";
 import { errorHint } from "@/lib/errors";
+import { useNotLoaded } from "@/lib/offline-status";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { cairoDay } from "@/lib/cairo-time";
@@ -105,6 +106,9 @@ function ChequesLoaded() {
   const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
   const { data: cheques } = useSuspenseQuery(chequesQuery());
+  // سجل الشيكات مش على الجهاز: رسالة «مفيش شيكات» تحت بتخلّيه يسجّل من الأول ويضيّع اللي موجود،
+  // فالسطر ده بيقول الحقيقة قبلها.
+  const chequesMissing = useNotLoaded("cheques");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const [filter, setFilter] = useState<Filter>("pending");
   const [open, setOpen] = useState(false);
@@ -309,6 +313,12 @@ function ChequesLoaded() {
           <CalendarClock className="size-4 shrink-0" />
           {t("فيه {n} شيك مستحق خلال 30 يوم", { n: groups.soon.length })}
         </div>
+      )}
+
+      {chequesMissing && (
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("سجل الشيكات لسه ما نزلش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
+        </p>
       )}
 
       <div className="mt-3 grid grid-cols-4 gap-1.5">

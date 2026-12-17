@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 import { errorHint } from "@/lib/errors";
+import { useNotLoaded } from "@/lib/offline-status";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -53,6 +54,8 @@ function PriceListsPage() {
   const lists = usePriceListsWithPending();
   const prices = usePriceListPricesWithPending();
   const { data: products } = useSuspenseQuery(productsQuery());
+  // نفس الحكاية: «مفيش قوايم» وهو شايف قايمة فاضية بيخليه يعمل قايمة جديدة بدل اللي عنده.
+  const listsMissing = useNotLoaded("price_lists") || useNotLoaded("products");
   const [openList, setOpenList] = useState<PriceList | null>(null);
   const [editing, setEditing] = useState<PriceList | null>(null);
   const [name, setName] = useState("");
@@ -192,6 +195,12 @@ function PriceListsPage() {
           "كل عميل بيتحدد له قايمة من شاشة العملاء. سعر القايمة هو اللي بيظهر في الفاتورة، وجنبه آخر سعر باع بيه للعميل ده تقدر تدوس عليه.",
         )}
       </p>
+
+      {listsMissing && (
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("قوايم الأسعار لسه ما نزلتش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
+        </p>
+      )}
 
       {lists.length === 0 && (
         <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
