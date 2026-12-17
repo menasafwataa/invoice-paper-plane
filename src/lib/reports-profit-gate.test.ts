@@ -16,27 +16,35 @@ describe("كروت الأرباح في التقارير مقفولة على ال
     expect(SRC).toContain('featureUnlocked("advancedReports")');
   });
 
-  it("الكروت بتظهر في الفرع المفتوح بس", () => {
+  it("والأرقام الحقيقية في الفرع المفتوح بس", () => {
     const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
     expect(gate, "مفيش شرط على كروت الأرباح").toBeGreaterThan(-1);
-    const firstProfitCard = SRC.indexOf('t("المنتج الأكثر ربحاً")');
-    expect(firstProfitCard).toBeGreaterThan(gate);
+    const openBlock = SRC.slice(gate);
+    // الرقم بيترسم بمكوّن الفلوس من `top` — وده اللي ممنوع يبان قبل التفعيل.
+    expect(openBlock).toContain("ProfitMoney");
+    expect(openBlock).toContain("top.item");
   });
 
-  it("وفي حالة القفل الكارت موجود مش مخفي، وبيوصّل لصفحة الأرباح", () => {
+  it("وفي حالة القفل الكارتين موجودين ومقفولين، والدوس بيودّي على التفعيل", () => {
     const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
     const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
     expect(lockedAt, "مفيش حالة مقفولة").toBeGreaterThan(-1);
     const lockedBlock = SRC.slice(lockedAt, gate);
-    expect(lockedBlock).toContain('to="/profits"');
-    expect(lockedBlock).toContain("النسخة المدفوعة");
+    // قاعدة مينا (١٧ ديسمبر): مفيش ميزة مدفوعة مخفية. الكارتين بيظهروا بأسمائهم، وعليهم قفل،
+    // والدوس بيودّي على شاشة التفعيل — مش رسالة وخلاص.
+    expect(lockedBlock).toContain('t("المنتج الأكثر ربحاً")');
+    expect(lockedBlock).toContain('t("الفاتورة الأكثر ربحاً")');
+    expect(lockedBlock).toContain("اتفتح بالتفعيل");
+    expect(lockedBlock).toContain('to="/settings"');
   });
 
-  it("مفيش أرقام أرباح بتتحسب وتتعرض بره الفرع المفتوح", () => {
-    // كل ظهور لاسم الكارت لازم يكون بعد الشرط، ومفيش كارت تاني قبل الشرط.
+  it("ومفيش أي رقم ربح في الحالة المقفولة", () => {
     const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
-    const before = SRC.slice(0, gate);
-    expect(before).not.toContain('t("المنتج الأكثر ربحاً")');
-    expect(before).not.toContain('t("الفاتورة الأكثر ربحاً")');
+    const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
+    const lockedBlock = SRC.slice(lockedAt, gate);
+    // الاسم مسموح، الرقم ممنوع: مفيش مكوّن فلوس ولا قيمة من `top` جوه الحالة المقفولة.
+    expect(lockedBlock).not.toContain("ProfitMoney");
+    expect(lockedBlock).not.toContain("top.item");
+    expect(lockedBlock).not.toContain("top.invoice");
   });
 });
