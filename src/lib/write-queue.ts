@@ -12,6 +12,7 @@ import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
@@ -211,10 +212,23 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       }
     case "payment": {
       const row = await savePayment({ ...w.args, id: clientId });
+      // السيرفر ما رجّعش الصف: إما الصلاحية بتمنع القراءة بعد الكتابة، أو الحفظ ما تمّش فعلًا.
+      // قبل كده كنا بنشيل السجل من الطابور كأنه نجح، فالسند كان بيختفي من البرنامج بالكامل:
+      // الرصيد بيرجع زي ما كان، والسند مش بيبان في «السندات» (بلاغ مينا، ١٨ ديسمبر).
+      // `undefined` = السيرفر رجّع صفر صفوف بعد الحفظ. (`null` مش إشارة صلاحية: مسار المهلة بيرجّعه.)
+      if (row === undefined) {
+        throw Object.assign(new Error("السيرفر ما رجّعش السند بعد الحفظ — ممكن تكون صلاحية القراءة على جدول السندات"), {
+          name: "NoRowBackError",
+        });
+      }
       // The voucher goes into the copy on the device before the entry that carried it is cleared.
       // Without this the phone held an empty voucher list after a receipt, and the account
       // statement with no connection worked out the balance without it.
-      if (userId) await rememberLandedPayment(userId, row).catch(() => undefined);
+      if (userId) {
+        await rememberLandedPayment(userId, row).catch(() => undefined);
+        // الصف بقى على السيرفر: الحالة «مترفع» والسند نفسه ما بيتغيّرش مكانه.
+        await markPaymentSynced(userId, row as Payment).catch(() => undefined);
+      }
       return row;
     }
     case "expense": {
@@ -494,6 +508,17 @@ function changeRow(rows: Payment[], id: string, edit: (row: Payment) => Payment 
   return out;
 }
 
+/** نفس الـcast المستخدم في باقي الملفات: الأعمدة الجديدة مش في الأنواع المولّدة. */
+const fromAny = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
+
+/** هل الصف اللي السجل ده بيمثله موجود فعلًا على السيرفر؟ */
+async function rowExists(entry: QueuedWrite): Promise<boolean> {
+  if (entry.op !== "payment" && entry.op !== "expense" && entry.op !== "advance" && entry.op !== "quotation") return true;
+  const table = entry.op === "payment" ? "payments" : entry.op === "expense" ? "expenses" : entry.op === "advance" ? "advances" : "quotations";
+  const { data } = await fromAny(table).select("id").eq("id", entry.clientId).limit(1);
+  return Array.isArray(data) && data.length > 0;
+}
+
 const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
 
 /**
@@ -509,6 +534,16 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   // What the device can know for itself is refused before it gets here (an invoice with returns is
   // refused at the tap), so the queue only carries writes that are his to make.
   if (uid) {
+    // السند بيتكتب على الجهاز **قبل** أي كلام مع السيرفر: ده هو الحفظ. الطابور بعده مجرد مزامنة،
+    // ولو المزامنة فشلت أو الطابور ضاع، السند موجود في القايمة ومحسوب في الرصيد.
+    if (w.op === "payment") {
+      await rememberLocalPayment(uid, {
+        ...(w.args as unknown as Payment),
+        id: clientId,
+        branch_id: (w as { branchId?: string | null }).branchId ?? null,
+        created_at: new Date().toISOString(),
+      } as Payment).catch(() => undefined);
+    }
     writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
     return "queued";
@@ -693,11 +728,19 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       sent++;
     } catch (e) {
       if (alreadyThere(e)) {
-        change((list) => list.filter((x) => x.qid !== entry.qid));
-        sent++;
-        continue;
+        // «مرفوض لأنه متسجل قبل كده» مش دليل إنه متسجل: لازم نتأكد إن الصف موجود فعلًا قبل ما
+        // نشيل السجل من الطابور. من غير التأكد ده، سند كان بيتمسح من البرنامج بسبب تصادم مفتاح
+        // وهو مش موجود على السيرفر.
+        const exists = await rowExists(entry).catch(() => true);
+        if (exists) {
+          change((list) => list.filter((x) => x.qid !== entry.qid));
+          sent++;
+          continue;
+        }
       }
       failed++;
+      // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.
+      if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
       const attempts = entry.attempts + 1;
       change((list) =>
         list.map((x) =>

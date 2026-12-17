@@ -5,6 +5,8 @@ import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
+import { readOfflineEntry } from "./offline-cache";
+import { readPaymentSync } from "./local-payments";
 import {
   invoiceStockMovements,
   productDeltas,
@@ -544,9 +546,47 @@ export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
     })) as unknown as Expense[];
 }
 
+/** حالة مزامنة كل سند على الجهاز: «مترفع» / «مستني» / «مش مترفع» + السبب. */
+export function usePaymentSyncMap(): Record<string, { sync: string; error?: string | null }> {
+  const [map, setMap] = useState<Record<string, { sync: string; error?: string | null }>>({});
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void (async () => {
+        const uid = await currentUserId();
+        if (!uid) return;
+        if (alive) setMap(readPaymentSync(uid));
+      })();
+    };
+    read();
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener("payments-local-change", read);
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("payments-local-change", read);
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, []);
+  return map;
+}
+
 export function usePendingPayments(): Payment[] {
   const writes = usePendingWrites();
-  return useMemo(() => pendingAsPayments(writes), [writes]);
+  const local = useLocalPendingPayments();
+  return useMemo(() => {
+    // الصف المحلي أولًا (هو اللي فيه حالة المزامنة)، وبعده اللي في الطابور — بالـid مرة واحدة.
+    const seen = new Set<string>();
+    const out: Payment[] = [];
+    for (const p of [...local, ...pendingAsPayments(writes)]) {
+      if (p?.id) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+      }
+      out.push(p);
+    }
+    return out;
+  }, [writes, local]);
 }
 
 export function useVisitsWithPending(): Visit[] {
@@ -800,6 +840,8 @@ export interface PartyBalanceSources {
   counts: DocCounts | null;
   queue: QueuedInvoice[];
   writes: QueuedWrite[];
+  /** سندات اتكتبت على الجهاز ولسه ما اترفعتش — بتتحسب زي اللي في الطابور، وبتتدبل معاه بالـid. */
+  localPayments?: Payment[];
 }
 
 /**
@@ -920,12 +962,50 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     }
   }
   // A voucher written on the device lowers the balance the same way it will once it is sent.
-  for (const pay of pendingAsPayments(writes)) {
+  // مصدرين لنفس السند (الطابور + الصف المحلي): بيتحسبوا مرة واحدة بالـid.
+  const pendingVouchers = [...(input.localPayments ?? []), ...pendingAsPayments(writes)];
+  const seenVoucher = new Set<string>();
+  for (const pay of pendingVouchers) {
+    if (pay?.id) {
+      if (seenVoucher.has(pay.id)) continue;
+      seenVoucher.add(pay.id);
+    }
     if (!pay.party_id) continue;
     add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
   }
   // The map carries the opening balance itself, so nothing may add it a second time.
   return { map, withOpening: true, disagreements, missingDocs };
+}
+
+/**
+ * السندات اللي على الجهاز ولسه ما اترفعتش (أو السيرفر رفضها): بتتقري من نسخة الجهاز مباشرة،
+ * فوجودها في القايمة والرصيد مش معتمد على أي رد سيرفر.
+ */
+export function useLocalPendingPayments(): Payment[] {
+  const [rows, setRows] = useState<Payment[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void (async () => {
+        const uid = await currentUserId();
+        if (!uid) return;
+        const copy = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
+        const sync = readPaymentSync(uid);
+        const rowsOut = (Array.isArray(copy) ? copy : []).filter((p) => !!p?.id && sync[p.id] && sync[p.id]!.sync !== "sent");
+        if (alive) setRows(rowsOut);
+      })();
+    };
+    read();
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener("payments-local-change", read);
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("payments-local-change", read);
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, []);
+  return rows;
 }
 
 export function usePartyBalanceMap(): PartyBalanceView {
@@ -937,9 +1017,10 @@ export function usePartyBalanceMap(): PartyBalanceView {
   const { data: counts } = useSuspenseQuery(docCountsQuery());
   const queue = usePendingQueue();
   const writes = usePendingWrites();
+  const localPayments = useLocalPendingPayments();
   return useMemo(
-    () => partyBalanceMapOf({ server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes }),
-    [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes],
+    () => partyBalanceMapOf({ server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes, localPayments }),
+    [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes, localPayments],
   );
 }
 

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { isNotLoaded } from "@/lib/offline-cache";
@@ -108,6 +108,7 @@ function PaymentsPage() {
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
   const pendingInvoices = usePendingInvoices();
   const pendingPayments = usePendingPayments();
+  const syncMap = usePaymentSyncMap();
   const paymentsMissing = useNotLoaded("payments");
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -305,6 +306,12 @@ function PaymentsPage() {
           {split ? (
             <p className="mt-1 text-[11px] text-primary">
               {p.party_type === "customer" ? t("تعديل السند كله من كشف حساب العميل") : t("تعديل السند كله من كشف حساب المورد")}
+            </p>
+          ) : null}
+          {/* المزامنة فشلت: السند موجود ومحسوب، وبيتعلم «مش مترفع» بسببه — مفيش سند بيختفي. */}
+          {syncMap[p.id]?.sync === "refused" ? (
+            <p className="mt-1 text-[11px] font-semibold text-destructive">
+              {t("مش مترفع — {why}", { why: syncMap[p.id]?.error || t("السيرفر رفضه") })}
             </p>
           ) : null}
           {waiting > 0 ? (

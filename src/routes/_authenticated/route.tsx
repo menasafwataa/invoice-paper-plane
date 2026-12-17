@@ -23,6 +23,8 @@ import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
 import { flushQueue, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
+import { migrateQueuedPayments } from "@/lib/local-payments";
+import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -540,10 +542,20 @@ function AppLayout() {
         // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
         // when the save came back, and now that saves are queued it starts when the queue has sent it.
         const costEdited = readWrites(user.id).some((x) => x.op === "product" && !!x.args.id && Number((x.args.payload as { cost_price?: number }).cost_price) > 0);
+        // اللي في الطابور قبل الدورة: بنعرف بيه إيه اللي اتبعت فعلًا (سند مثلًا) عشان الأرصدة تتقرا تاني.
+        const beforeWrites = readWrites(user.id);
         const w = await flushWrites(user.id);
         if (w.sent > 0 && costEdited) void startCostBackfill(qc);
         if (w.sent > 0) {
           toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
+          // سند قبض/صرف وصل السيرفر: الأرصدة اللي على الشاشات جاية من السيرفر (party_balances)، ولازم
+          // تتقرا تاني **وتتعلّم إن نسختها على الجهاز قديمة** — من غير كده إعادة فتح البرنامج بتحمّل
+          // نسخة الأرصدة اللي قبل السند، والرقم يرجع زي ما كان (بلاغ مينا، ١٨ ديسمبر).
+          const stillQueued = new Set(readWrites(user.id).map((x) => x.qid));
+          const landedOps = beforeWrites.filter((x) => !stillQueued.has(x.qid)).map((x) => x.op);
+          if (landedOps.some((op) => op === "payment" || op === "payment_update" || op === "cheque_collect" || op === "cheque_return")) {
+            refreshAfterMoneyChange(qc);
+          }
           await qc.invalidateQueries();
         }
         // A sync that reached the server proves the link is real: the lists still missing from the
@@ -600,6 +612,9 @@ function AppLayout() {
     update();
     count();
     sweep();
+    // سندات لسه في الطابور من نسخة قديمة: بتتحول صفوف محلية مرة واحدة. بتضيف بس — ما بتمسحش entry،
+    // فالتحويل لو وقع في النص ما بيضيّعش حاجة.
+    void migrateQueuedPayments(user.id, pendingAsPayments(readWrites(user.id))).catch(() => undefined);
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
