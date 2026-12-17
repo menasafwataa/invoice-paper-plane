@@ -21,7 +21,7 @@ import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import { partyKindOf, type PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -352,7 +352,7 @@ function Statement() {
       : t("\n------------------------\nالرصيد النهائي: {v0} {side}", { v0: moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings), side: balanceSide(balance, isSupplier) }));
 
   const csv = () =>
-    downloadCsv(`${t("كشف حساب")}-${party.name}.csv`, [
+    downloadXlsx(`${t("كشف حساب")}-${party.name}.xlsx`, [
       [t("التاريخ"), t("البيان"), t("مدين"), t("دائن"), t("الرصيد")],
       ...printableRows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
     ]);

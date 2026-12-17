@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import type { Expense } from "@/lib/types";
 import { PageHeader } from "@/components/app/PageHeader";
 import { SearchBox } from "@/components/app/SearchBox";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -111,7 +111,7 @@ function ExpensesPage() {
     }
   };
   const csv = () =>
-    downloadCsv(
+    downloadXlsx(
       `${t("المصروفات")}-${cairoDay(new Date())}`,
       ([[t("التاريخ"), t("الوصف"), t("التصنيف"), t("المبلغ")]] as Array<Array<string | number>>).concat(
         shown.map((e) => [formatDateTime(e.created_at), e.description, e.category, Number(e.amount)]),

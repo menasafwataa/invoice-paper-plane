@@ -9,7 +9,7 @@ import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
 import { remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import { searchTextFor } from "@/lib/invoice-search-text";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -245,7 +245,7 @@ function InvoicesPage() {
   const shown = expanded.key === listKey ? expanded.n : 50;
 
   const exportCsv = () =>
-    downloadCsv(`${t("الفواتير")}-${localDay(new Date())}.csv`, [
+    downloadXlsx(`${t("الفواتير")}-${localDay(new Date())}.xlsx`, [
       [t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"), t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات")],
       ...sorted.map((inv) => [
         invoiceNo(inv.number),

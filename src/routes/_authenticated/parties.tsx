@@ -36,7 +36,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
 import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
@@ -454,8 +454,8 @@ function PartiesPage() {
   };
 
   const exportCsv = () =>
-    downloadCsv(
-      `${isSupplier ? t("الموردين") : t("العملاء")}-${cairoDay(new Date())}.csv`,
+    downloadXlsx(
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${cairoDay(new Date())}.xlsx`,
       [
         [
           t("الاسم"),

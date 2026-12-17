@@ -4,8 +4,8 @@ import { ChevronLeft, Trophy } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
-import { emptyRankText, profitRanking } from "@/lib/profit-rank";
-import { ProfitMoney, moneyTone } from "@/components/app/Money";
+import { emptyRankText, profitRanking, profitRankingByCustomer } from "@/lib/profit-rank";
+import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -21,11 +21,18 @@ export const Route = createFileRoute("/_authenticated/profit-rank")({
   // adds up to the number on the card that opened it — the same window, not a second rule.
   validateSearch: (
     s: Record<string, unknown>,
-  ): { kind?: "item" | "invoice" | undefined; range?: ReportRange | undefined; from?: string | undefined; to?: string | undefined } => {
+  ): { kind?: "item" | "invoice" | "customer" | undefined; range?: ReportRange | undefined; from?: string | undefined; to?: string | undefined } => {
     const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
     const from = day(s["from"]);
     const to = day(s["to"]);
-    const kind = s["kind"] === "invoice" ? ("invoice" as const) : s["kind"] === "item" ? ("item" as const) : undefined;
+    const kind =
+      s["kind"] === "invoice"
+        ? ("invoice" as const)
+        : s["kind"] === "item"
+          ? ("item" as const)
+          : s["kind"] === "customer"
+            ? ("customer" as const)
+            : undefined;
     if (from && to) return { kind, range: "custom", from, to };
     const r = s["range"];
     return { kind, range: r === "today" || r === "month" || r === "all" ? r : undefined };
@@ -66,7 +73,8 @@ function ProfitRankPage() {
   const currency = currencyOf(settings);
 
   const rank = profitRanking(invoices, products, rangeKey, win);
-  const rows = which === "item" ? rank.items : rank.invoices;
+  const byCustomer = which === "customer" ? profitRankingByCustomer(invoices, products, rangeKey, win) : null;
+  const rows = byCustomer ? byCustomer.customers : which === "item" ? rank.items : rank.invoices;
   const rangeLabel = win
     ? win.from === win.to
       ? t(formatDate(`${win.from}T00:00:00`))
@@ -75,7 +83,12 @@ function ProfitRankPage() {
 
   return (
     <div>
-      <PageHeader back title={t(which === "item" ? "المنتج الأكثر ربحاً" : "الفاتورة الأكثر ربحاً")} />
+      <PageHeader
+        back
+        title={t(
+          which === "item" ? "المنتج الأكثر ربحاً" : which === "customer" ? "العميل الأكثر ربحاً" : "الفاتورة الأكثر ربحاً",
+        )}
+      />
       {productsMissing && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
@@ -97,7 +110,7 @@ function ProfitRankPage() {
         </Link>
       )}
       <div className="mt-3 space-y-2">
-        {rows.length === 0 && <EmptyState>{emptyRankText(rank, which)}</EmptyState>}
+        {rows.length === 0 && <EmptyState>{byCustomer ? t("مفيش مبيعات في الفترة دي — مفيش عميل يتحسب.") : emptyRankText(rank, which === "customer" ? "item" : which)}</EmptyState>}
         {which === "item"
           ? rank.items.map((r, i) => (
               <Link
@@ -113,6 +126,21 @@ function ProfitRankPage() {
                 </span>
                 <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
               </Link>
+            ))
+          : byCustomer
+          ? byCustomer.customers.map((r, i) => (
+              <div key={`${r.partyId ?? r.name}-${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+                <span className="w-6 shrink-0 text-center text-xs font-bold text-muted-foreground">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{r.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {t("باع لنا:")} <Money value={r.sales} settings={settings} /> · {t("{n} فاتورة", { n: String(r.invoices) })}
+                    {" · "}
+                    {r.margin === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: r.margin.toFixed(1) })}
+                  </span>
+                </span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
+              </div>
             ))
           : rank.invoices.map((r, i) => (
               <Link

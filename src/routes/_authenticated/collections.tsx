@@ -11,12 +11,14 @@ import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import { printDoc } from "@/lib/print-doc";
 import type { Party, PartyKind } from "@/lib/types";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { LockedFeature } from "@/components/app/LockedFeature";
+import { featureUnlocked } from "@/lib/license";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -208,7 +210,7 @@ function CollectionsLoaded() {
     }
   };
   const csvList = () => {
-    downloadCsv(
+    downloadXlsx(
       `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}`,
       ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
         list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
@@ -337,6 +339,16 @@ function CollectionsLoaded() {
 
 function Collections() {
   const { data: settings } = useQuery(settingsQuery());
+  // أعمار الديون والتحصيل وتذكير واتساب: «مين متأخر ومن إمتى وكام» — دي من التقارير المتقدمة،
+  // ميزة مدفوعة. الشاشة بتفضل ظاهرة ومكتوب فيها إيه اللي جواها، مش مخفية.
+  if (!featureUnlocked("advancedReports")) {
+    return (
+      <div>
+        <PageHeader title={t("التحصيلات وأعمار الديون")} back />
+        <LockedFeature feature="advancedReports" />
+      </div>
+    );
+  }
   if (!settings) {
     return (
       <div>

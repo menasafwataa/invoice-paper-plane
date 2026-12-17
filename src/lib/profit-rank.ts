@@ -14,6 +14,34 @@ export interface RankedItem {
   units: number;
   /** How many sale lines fed this row. */
   lines: number;
+  /** What the row sold for, net of returns — the base of the margin. */
+  sales?: number;
+  /** هامش الربح كنسبة من المبيعات، أو null لو مفيش مبيعات (يطلع «مش معروف» مش ٠٪). */
+  margin?: number | null;
+}
+
+/** هامش الربح: نسبة من المبيعات، و`null` لما المبيعات صفر — الصفر هنا مش نسبة. */
+export function marginPct(profit: number, sales: number): number | null {
+  const base = Math.abs(Number(sales) || 0);
+  if (base < 0.005) return null;
+  return ((Number(profit) || 0) / base) * 100;
+}
+
+/** عميل في ترتيب الأرباح: كسبنا منه كام، وباع لنا كام، وبأي هامش. */
+export interface RankedCustomer {
+  name: string;
+  partyId: string | null;
+  sales: number;
+  profit: number;
+  margin: number | null;
+  /** عدد الفواتير اللي دخلت في الرقم. */
+  invoices: number;
+}
+
+export interface CustomerRanking {
+  customers: RankedCustomer[];
+  skippedLines: number;
+  skippedSales: number;
 }
 
 /** One invoice in the profit ranking: what the «الفاتورة الأكثر ربحاً» card shows first. */
@@ -109,6 +137,7 @@ export function profitRanking(
       row.profit += sign * lineProfit(it);
       row.units += sign * (Number(it.qty) || 0);
       row.lines += sign;
+      row.sales = (row.sales ?? 0) + sign * (Number(it.total) || 0);
       byItem.set(it.product_name, row);
     }
     // A return lowers the profit of the original invoice it belongs to.
@@ -127,7 +156,9 @@ export function profitRanking(
     byInvoice.set(key, cur);
   }
 
-  const items = [...byItem.values()].sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
+  const items = [...byItem.values()]
+    .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales ?? 0) }))
+    .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
   return { items, invoices: rankedInvoices, skippedLines, skippedSales };
@@ -159,4 +190,59 @@ export function unknownProfitLines(rank: ProfitRanking, which: "item" | "invoice
  */
 export function profitIsUnknown(profit: number, uncostedLines: number): boolean {
   return Number(uncostedLines) > 0 && Math.abs(Number(profit) || 0) < 0.005;
+}
+
+/**
+ * ربح كل عميل: نفس نافذة التقرير ونفس قاعدة التكلفة اللي في `profitRanking`.
+ *
+ * الفرق إن التجميع على الطرف مش على البند، والمبيعات بتتحسب من إجمالي الفاتورة (بعد الخصم
+ * والإضافات) عشان الهامش يبقى «الربح ÷ اللي اتباع فعلاً». المرتجع بيقلّل من العميل اللي اترجع منه.
+ */
+export function profitRankingByCustomer(
+  invoices: Invoice[],
+  products: Product[],
+  range: ReportRange,
+  win: RangeWindow | null,
+  now = new Date(),
+): CustomerRanking {
+  const costMap = new Map<string, number>();
+  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+
+  const byCustomer = new Map<string, RankedCustomer>();
+  let skippedLines = 0;
+  let skippedSales = 0;
+
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const sign =
+      inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    const lines = inv.invoice_items ?? [];
+    for (const it of lines) {
+      if (!lineHasCost(it)) {
+        skippedLines++;
+        skippedSales += sign * Number(it.total);
+      }
+    }
+    // فاتورة من غير أي تكلفة مسجّلة: ربحها مش معروف، فمش بنخترع صفر ولا بنحسبها.
+    if (lines.length > 0 && !lines.some(lineHasCost)) continue;
+    let profit = 0;
+    for (const it of lines) if (lineHasCost(it)) profit += lineProfit(it);
+    profit = profit - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+
+    const key = inv.party_id ?? inv.party_name ?? "";
+    if (!key) continue;
+    const row =
+      byCustomer.get(key) ??
+      ({ name: inv.party_name || t("نقدي"), partyId: inv.party_id ?? null, sales: 0, profit: 0, margin: null, invoices: 0 } as RankedCustomer);
+    row.sales += sign * (Number(inv.total) || 0);
+    row.profit += sign * profit;
+    row.invoices += sign;
+    byCustomer.set(key, row);
+  }
+
+  const customers = [...byCustomer.values()]
+    .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales) }))
+    .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
+  return { customers, skippedLines, skippedSales };
 }

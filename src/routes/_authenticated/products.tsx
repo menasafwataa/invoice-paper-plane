@@ -14,7 +14,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
 import { parseNumber, round2, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { downloadCsv } from "@/lib/csv";
+import { downloadXlsx } from "@/lib/xlsx";
 import type { Product } from "@/lib/types";
 import { formatStockQty, hasUnit2, isStopped, stockAlert } from "@/lib/types";
 import { stockAlertLabel } from "@/lib/stock-alert";
@@ -427,7 +427,7 @@ function ProductsPage() {
   };
 
   const exportCsv = () =>
-    downloadCsv(`${t("الأصناف")}-${cairoDay(new Date())}.csv`, [
+    downloadXlsx(`${t("الأصناف")}-${cairoDay(new Date())}.xlsx`, [
       [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
       ...shown.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
     ]);

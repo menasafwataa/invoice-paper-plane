@@ -12,13 +12,14 @@ import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
-import { profitIsUnknown } from "@/lib/profit-rank";
+import { marginPct, profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
+import { ExportXlsx } from "@/components/app/ExportXlsx";
 
 import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
@@ -105,7 +106,7 @@ function ProfitsLoaded() {
   const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
 
   const { byItem, byCustomer, uncosted } = useMemo(() => {
-    const byItem = new Map<string, { sold: number; profit: number }>();
+    const byItem = new Map<string, { sold: number; profit: number; sales: number }>();
     const byCustomer = new Map<string, { name: string; sales: number; profit: number }>();
     let uncosted = 0;
     for (const inv of invoices) {
@@ -117,9 +118,11 @@ function ProfitsLoaded() {
       const pr = documentProfit(inv, orig);
       uncosted += pr.uncostedLines;
       for (const l of pr.lines) {
-        const cur = byItem.get(l.item.product_name) ?? { sold: 0, profit: 0 };
+        const cur = byItem.get(l.item.product_name) ?? { sold: 0, profit: 0, sales: 0 };
         cur.sold += l.qty;
         cur.profit += l.profit;
+        // المبيعات هي أساس الهامش: ربح البند ÷ اللي اتباع بيه (بعد خصم السطر).
+        cur.sales += sign * Number(l.item.total);
         byItem.set(l.item.product_name, cur);
       }
       // Two customers with one name are two customers: the id decides, the name is only shown.
@@ -229,14 +232,36 @@ function ProfitsLoaded() {
         <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(reportText())} disabled={shown.length === 0}>
           <MessageCircle className="size-4" /> {t("مشاركة")}
         </Button>
+        <ExportXlsx
+          filename={`${t("تقرير الأرباح")}-${cairoDay(new Date())}`}
+          sheetName={t("الأرباح")}
+          rows={() => [
+            [tab === "items" ? t("الصنف") : t("العميل"), t("الربح"), t("المبيعات"), t("الهامش %")],
+            ...shown.map(([name, v]) => [name, v.profit, v.sales, marginPct(v.profit, v.sales) ?? ""]),
+          ]}
+        />
       </div>
+      <Link
+        to="/profit-rank"
+        search={tab === "customers" ? { kind: "customer", range } : { kind: "item", range }}
+        className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 shadow-card"
+      >
+        <span className="text-sm font-semibold">
+          {tab === "customers" ? t("قايمة العملاء مرتبة بالربح") : t("قايمة الأصناف مرتبة بالربح")}
+        </span>
+        <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
+      </Link>
       <div className="mt-3 space-y-2">
         {tab === "items" &&
           items.map(([name, v]) => (
             <div key={name} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{name}</p>
-                <p className="text-xs text-muted-foreground">{t("المباع (وحدة أساسية):")} {formatQty(v.sold)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("المباع (وحدة أساسية):")} {formatQty(v.sold)}
+                  {" · "}
+                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: marginPct(v.profit, v.sales)!.toFixed(1) })}
+                </p>
               </div>
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
@@ -246,7 +271,11 @@ function ProfitsLoaded() {
             <div key={name} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{name}</p>
-                <p className="text-xs text-muted-foreground">{t("بيع:")} <Money value={v.sales} settings={settings} /></p>
+                <p className="text-xs text-muted-foreground">
+                  {t("بيع:")} <Money value={v.sales} settings={settings} />
+                  {" · "}
+                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: marginPct(v.profit, v.sales)!.toFixed(1) })}
+                </p>
               </div>
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
