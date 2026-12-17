@@ -374,7 +374,7 @@ function AppLayout() {
     const waitingMoves = () => readWrites(user.id).length;
     // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
     const refused = () =>
-      readQueue(user.id).filter((q) => !!q.stuck || !!q.lastError).length +
+      readQueue(user.id).filter((q) => q.stuck || q.lastError).length +
       readWrites(user.id).filter((w) => !!w.lastError).length;
     const count = () => {
       setPending(waitingInvoices());

@@ -329,7 +329,8 @@ function NotifySection() {
         op: "notify_thresholds",
         args: { companyId: company.id, invoiceOver: Math.max(over, 0), discountPct: Math.min(Math.max(pct, 0), 100) },
       });
-      await qc.invalidateQueries({ queryKey: ["team"] });
+      // الحفظ اتم على الجهاز خلاص: تحديث القايمة بيمشي في الخلفية، والزرار ما يستناش الشبكة.
+      void qc.invalidateQueries({ queryKey: ["team"] });
       toast.success(how === "queued" ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ التنبيهات"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
@@ -448,7 +449,8 @@ function SettingsPage() {
           ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
           : t("اتحفظ الشعار — هيظهر على كل الفواتير المطبوعة"),
       );
-      await qc.invalidateQueries({ queryKey: ["settings"] });
+      // نفس القاعدة: الشعار اتحفظ على الجهاز، والتحديث مش شرط لرجوع الزرار.
+      void qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
       toast.error(userMessage(e, t("تعذر حفظ الشعار على الموبايل")));
     } finally {
@@ -466,7 +468,7 @@ function SettingsPage() {
       setLogoPath("");
       const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
       toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
-      await qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
       toast.error(userMessage(e, t("تعذر شيل الشعار")));
     } finally {
@@ -569,7 +571,10 @@ function SettingsPage() {
       setCurrentPin("");
       setNewPin("");
       setNewPin2("");
-      await qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
+      // مينا (١٧ ديسمبر): «زرار الحفظ واقف على جارٍ الحفظ... بيلف ومش بيخلص».
+      // السبب كان السطر ده: الحفظ بيتم على الجهاز في السطور اللي فوق، وبعدين الزرار يستنى
+      // رد السيرفر قبل ما يرجع من حالة التحميل. بقى في الخلفية، والزرار يرجع فورًا.
+      void qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
       toast.success(t("تم حفظ الإعدادات"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
