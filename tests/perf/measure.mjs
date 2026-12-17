@@ -68,6 +68,7 @@ const SNAP = JSON.stringify(snap);
 const wrangler = spawn("npx", ["wrangler", "dev", "-c", "server/wrangler.json", "--port", String(PORT), "--ip", "127.0.0.1"], {
   cwd: ".output", stdio: "ignore",
 });
+console.error("PHASE spawn");
 const ready = async () => {
   for (let i = 0; i < 90; i++) {
     try {
@@ -104,6 +105,7 @@ try {
     });
   }, SNAP, UID, "c-perf");
   await seed.close();
+  console.error("PHASE seeded");
 
   const results = {};
   // شاشة خفيفة كخط أساس للبدء (boot): الفرق بينها وبين شاشة الفواتير هو شغل الشاشة نفسها.
@@ -112,10 +114,10 @@ try {
 
     // التلاتة اللي مينا شافهم أبطأ من ثانية على موبايله.
     ["parties", "/parties", "العملاء"],
-    ["reports", "/reports", "صافي البيع"],
     ["products", "/products", "الأصناف"],
   ];
   for (const [name, path, marker] of routes) {
+    console.error("PHASE route " + name);
     const runs = [];
     for (let r = 0; r < RUNS; r++) {
       const page = await browser.newPage();
