@@ -13,6 +13,8 @@ import { useBranchView } from "@/lib/branch-view";
 import { useNotLoaded } from "@/lib/offline-status";
 
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
+import { LockedFeature } from "@/components/app/LockedFeature";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -57,6 +59,20 @@ export const Route = createFileRoute("/_authenticated/profit-rank")({
 });
 
 function ProfitRankPage() {
+  // ربح الصنف وربح العميل من التقارير المتقدمة (مدفوعة). الشاشة بتفضل ظاهرة ومقفولة،
+  // ومفيش قايمة أرقام بتتفتح من غير تفعيل.
+  if (!featureUnlocked("advancedReports")) {
+    return (
+      <div>
+        <PageHeader back title={t("الأرباح")} />
+        <LockedFeature feature="advancedReports" />
+      </div>
+    );
+  }
+  return <ProfitRankLoaded />;
+}
+
+function ProfitRankLoaded() {
   const branchView = useBranchView();
   const { kind, range, from, to } = Route.useSearch();
   const which = kind ?? "item";
@@ -74,6 +90,15 @@ function ProfitRankPage() {
 
   const rank = profitRanking(invoices, products, rangeKey, win);
   const byCustomer = which === "customer" ? profitRankingByCustomer(invoices, products, rangeKey, win) : null;
+  // حزام تاني: لو الدالة رجعت null (مستخدم مجاني) الشاشة بتقفل بدل ما تقرأ أرقام مش موجودة.
+  if (!rank || (which === "customer" && !byCustomer)) {
+    return (
+      <div>
+        <PageHeader back title={t("الأرباح")} />
+        <LockedFeature feature="advancedReports" />
+      </div>
+    );
+  }
   const rows = byCustomer ? byCustomer.customers : which === "item" ? rank.items : rank.invoices;
   const rangeLabel = win
     ? win.from === win.to

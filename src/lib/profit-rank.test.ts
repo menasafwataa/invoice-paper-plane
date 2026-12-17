@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { profitRanking, profitIsUnknown } from "./profit-rank";
 import type { Invoice, InvoiceItem, Product } from "./types";
+import { saveLicense } from "./license";
+
+// الدالتين دول من التقارير المتقدمة (مدفوعة) والقفل جوه الدالة نفسها، فالاختبار بيدخل بترخيص ساري.
+beforeEach(() => {
+  saveLicense({ code: "V2.201227525066.2099-12-31.TEST", expires: "2099-12-31", phone: "201227525066", device: "test" });
+});
 
 const line = (o: Partial<InvoiceItem>): InvoiceItem =>
   ({
@@ -45,7 +51,7 @@ describe("profit ranking", () => {
       inv({ id: "i1", invoice_items: [line({ product_name: "أ", total: 100, unit_cost: 60 })] }),
       inv({ id: "i2", invoice_items: [line({ product_name: "ب", total: 100, unit_cost: 70 }), line({ product_name: "ب", total: 100, unit_cost: 70 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.items.map((r) => r.name)).toEqual(["ب", "أ"]);
     expect(rank.items[0]!.profit).toBe(60);
     expect(rank.items[1]!.profit).toBe(40);
@@ -58,7 +64,7 @@ describe("profit ranking", () => {
       inv({ id: "in", created_at: "2026-11-30T12:00:00", invoice_items: [line({ product_name: "داخل", total: 100, unit_cost: 60 })] }),
       inv({ id: "out", created_at: "2026-12-01T12:00:00", invoice_items: [line({ product_name: "بره", total: 900, unit_cost: 0 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.items.map((r) => r.name)).toEqual(["داخل"]);
     expect(rank.invoices.map((r) => r.id)).toEqual(["in"]);
   });
@@ -68,7 +74,7 @@ describe("profit ranking", () => {
       inv({ id: "sale", number: "S-12", created_at: "2026-11-10T10:00:00Z", invoice_items: [line({ product_name: "أ", qty: 5, total: 500, unit_cost: 60 })] }),
       inv({ id: "ret", invoice_type: "sale_return", ref_invoice_id: "sale", created_at: "2026-11-12T10:00:00Z", invoice_items: [line({ product_name: "أ", qty: 1, total: 100, unit_cost: 60 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     // 5 × (100 − 60) = 200, less 1 × (100 − 60) = 40.
     expect(rank.items[0]!.profit).toBe(160);
     expect(rank.items[0]!.units).toBe(4);
@@ -84,13 +90,13 @@ describe("profit ranking", () => {
       inv({ id: "a", invoice_items: [line({ product_name: "مسعّر", total: 100, unit_cost: 60 })] }),
       inv({ id: "b", invoice_items: [line({ product_name: "من غير تكلفة", total: 5000, unit_cost: 0 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.items.map((r) => r.name)).toEqual(["مسعّر"]);
   });
 
   it("never reads the item's card cost: a line that stored none stays out of the ranking", () => {
     const it = line({ product_name: "بكارت", total: 100, unit_cost: 0 });
-    const rank = profitRanking([inv({ id: "a", invoice_items: [it] })], [prod("p1", 70)], "custom", win);
+    const rank = profitRanking([inv({ id: "a", invoice_items: [it] })], [prod("p1", 70)], "custom", win)!;
     expect(rank.items).toEqual([]);
     expect(it.unit_cost).toBe(0);
   });
@@ -100,14 +106,14 @@ describe("profit ranking", () => {
       inv({ id: "big", number: "S-1", invoice_items: [line({ product_name: "أ", total: 300, unit_cost: 60 })], discount: 200 }),
       inv({ id: "small", number: "S-2", invoice_items: [line({ product_name: "أ", total: 200, unit_cost: 60 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     // big: 240 − 200 = 40; small: 140. The smaller invoice wins.
     expect(rank.invoices.map((r) => r.id)).toEqual(["small", "big"]);
     expect(rank.invoices[0]!.profit).toBe(140);
   });
 
   it("says nothing when the period has no sales", () => {
-    const rank = profitRanking([inv({ id: "x", created_at: "2026-01-01T10:00:00Z", invoice_items: [line({})] })], [], "custom", win);
+    const rank = profitRanking([inv({ id: "x", created_at: "2026-01-01T10:00:00Z", invoice_items: [line({})] })], [], "custom", win)!;
     expect(rank.items).toEqual([]);
     expect(rank.invoices).toEqual([]);
   });
@@ -117,7 +123,7 @@ describe("profit ranking", () => {
       inv({ id: "old", created_at: "2025-01-01T10:00:00Z", invoice_items: [line({ product_name: "قديم", total: 100, unit_cost: 60 })] }),
       inv({ id: "new", created_at: "2026-11-10T10:00:00Z", invoice_items: [line({ product_name: "جديد", total: 100, unit_cost: 60 })] }),
     ];
-    const rank = profitRanking(invoices, [], "all", null);
+    const rank = profitRanking(invoices, [], "all", null)!;
     expect(rank.invoices).toHaveLength(2);
   });
 });
@@ -126,7 +132,7 @@ describe("the lines it leaves out", () => {
   it("counts the lines with no cost, and what they sold for, instead of being quietly short", () => {
     const withCost = inv({ id: "a", invoice_items: [line({ product_name: "أ", unit_cost: 60 })] });
     const noCost = inv({ id: "b", invoice_items: [line({ product_name: "ب", unit_cost: null }), line({ product_name: "ج", unit_cost: 0 })] });
-    const rank = profitRanking([withCost, noCost], [prod("p1", 0)], "all", null);
+    const rank = profitRanking([withCost, noCost], [prod("p1", 0)], "all", null)!;
     expect(rank.skippedLines).toBe(2);
     expect(rank.skippedSales).toBe(200);
     // The costed item is still ranked; the two without a cost are not counted as pure profit.

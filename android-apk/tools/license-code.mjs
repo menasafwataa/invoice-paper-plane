@@ -3,7 +3,11 @@
  * بيولّد كود تفعيل للنسخة المدفوعة (V2، توقيع Ed25519). نفس الرسالة اللي في src/lib/license.ts بالحرف.
  *
  *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 2027-01-01 ABCDE-12345
- *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 12m ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 30d ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem --from 2027-01-01 201227525066 ABCDE-12345
+ *
+ * من غير مدة = ٣٠ يوم من النهارده. ومع --from <تاريخ الانتهاء الحالي> = ٣٠ يوم من التاريخ ده،
+ * عشان اللي بيدفع بدري ميتخصمش منه أيام.
  *
  * المفتاح الخاص ملف بتديه للأداة، ومفيش مفتاح افتراضي ومفيش مفتاح جوه الريبو. من غير --key الأداة بتقف.
  * البصمة هي اللي العميل بيبعتها من شاشة التفعيل، والكود مش بيشتغل على جهاز تاني.
@@ -26,20 +30,33 @@ const fail = (msg) => { console.error(msg); process.exit(1); };
 
 const args = process.argv.slice(2);
 const k = args.indexOf("--key");
-if (k < 0 || !args[k + 1]) fail("usage: node android-apk/tools/license-code.mjs --key <private key file> <phone> <YYYY-MM-DD | Nm | Nd> <device fingerprint>\nThere is no default key.");
+if (k < 0 || !args[k + 1]) fail("usage: node android-apk/tools/license-code.mjs --key <private key file> [--from <current expiry>] <phone> [YYYY-MM-DD | Nm | Nd] <device fingerprint>\nThere is no default key.");
 const keyFile = args[k + 1];
 args.splice(k, 2);
+// --from: التجديد بيبدأ من تاريخ الانتهاء الحالي مش من النهارده.
+const f = args.indexOf("--from");
+let renewFrom = null;
+if (f >= 0) {
+  renewFrom = String(args[f + 1] ?? "");
+  args.splice(f, 2);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(renewFrom)) fail("--from must be YYYY-MM-DD");
+}
 
 const phone = String(args[0] ?? "").replace(/\D/g, "");
-let when = String(args[1] ?? "");
-const device = String(args[2] ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+// من غير مدة صريحة: ٣٠ يوم. ومع --from: ٣٠ يوم من تاريخ الانتهاء الحالي.
+// المدة اختيارية: من غيرها args[1] هو بصمة الجهاز نفسه، مش تاريخ.
+const isWhen = (v) => /^\d+[mMdD]$/.test(v ?? "") || /^\d{4}-\d{2}-\d{2}$/.test(v ?? "");
+const whenArg = isWhen(args[1]);
+let when = whenArg ? String(args[1]) : "30d";
+const device = String((whenArg ? args[2] : args[1]) ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 if (!phone || !device) fail("need <phone> <expiry> <device fingerprint>");
+const base = renewFrom ? new Date(`${renewFrom}T12:00:00Z`) : new Date();
 if (/^\d+[mM]$/.test(when)) {
-  const d = new Date();
+  const d = new Date(base);
   d.setMonth(d.getMonth() + Number(when.slice(0, -1)));
   when = d.toISOString().slice(0, 10);
 } else if (/^\d+[dD]$/.test(when)) {
-  const d = new Date();
+  const d = new Date(base);
   d.setDate(d.getDate() + Number(when.slice(0, -1)));
   when = d.toISOString().slice(0, 10);
 }

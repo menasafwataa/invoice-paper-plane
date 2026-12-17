@@ -1,5 +1,6 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
+import { ExportXlsx } from "@/components/app/ExportXlsx";
 import type { ReactNode } from "react";
 import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -249,6 +250,18 @@ function Inventory() {
       <Button className="mt-2 w-full" variant="outline" onClick={() => void pdf()} disabled={products.length === 0}>
         <FileDown />  {t("مشاركة PDF")}
       </Button>
+      <ExportXlsx
+        filename={`${t("تقرير المخزون")}-${cairoDay(new Date())}`}
+        sheetName={t("المخزون")}
+        label={t("تصدير Excel")}
+        size="default"
+        variant="outline"
+        rows={() => [
+          [t("الصنف"), t("الوحدة"), t("الكمية"), t("سعر الشراء"), t("قيمة المخزون")],
+          // نفس اللي معروض بعد البحث والفلتر والترتيب
+          ...filtered.map((p) => [p.name, p.unit, Number(p.qty), Number(p.cost_price), Math.round(Number(p.qty) * Number(p.cost_price) * 100) / 100]),
+        ]}
+      />
       <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
         <MessageCircle />  {t("إرسال واتساب")}
       </Button>

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { marginPct, profitRankingByCustomer } from "./profit-rank";
 import type { Invoice, Product } from "./types";
+import { saveLicense } from "./license";
+
+// الدالتين دول من التقارير المتقدمة (مدفوعة) والقفل جوه الدالة نفسها، فالاختبار بيدخل بترخيص ساري.
+beforeEach(() => {
+  saveLicense({ code: "V2.201227525066.2099-12-31.TEST", expires: "2099-12-31", phone: "201227525066", device: "test" });
+});
 
 /** الهامش وربح العميل: نفس قاعدة التكلفة اللي في تقرير الأرباح، مفيش قاعدة تانية. */
 const p = (id: string, cost: number): Product => ({ id, name: id, unit: "قطعة", qty: 0, cost_price: cost, sale_price: cost * 2 } as unknown as Product);
@@ -55,7 +61,7 @@ describe("ربح كل عميل", () => {
       products,
       "all",
       null,
-    );
+    )!;
     expect(r.customers).toHaveLength(1);
     expect(r.customers[0]!.name).toBe("أحمد");
     expect(r.customers[0]!.sales).toBe(300);
@@ -73,7 +79,7 @@ describe("ربح كل عميل", () => {
       products,
       "all",
       null,
-    );
+    )!;
     expect(r.customers[0]!.sales).toBe(160);
     expect(r.customers[0]!.profit).toBe(80);
     expect(r.customers[0]!.invoices).toBe(0);
@@ -85,7 +91,7 @@ describe("ربح كل عميل", () => {
       products,
       "all",
       null,
-    );
+    )!;
     expect(r.customers.map((c) => c.name)).toEqual(["منى", "أحمد"]);
   });
 
@@ -93,7 +99,7 @@ describe("ربح كل عميل", () => {
     // التكلفة بتتقرا من لقطة السطر (`unit_cost`) مش من كارت الصنف الحالي.
     const bare = inv("i1", "cash_sale", "2026-12-10T10:00:00Z", "أحمد", "a", 5, 20);
     bare.invoice_items![0]!.unit_cost = null;
-    const r = profitRankingByCustomer([bare], [p("a", 0)], "all", null);
+    const r = profitRankingByCustomer([bare], [p("a", 0)], "all", null)!;
     expect(r.customers).toHaveLength(0);
     expect(r.skippedLines).toBe(1);
   });

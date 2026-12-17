@@ -12,6 +12,7 @@ import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf
 import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
+import { ExportXlsx } from "@/components/app/ExportXlsx";
 import { SearchBox } from "@/components/app/SearchBox";
 import { DateField } from "@/components/app/DateField";
 import { NumberField } from "@/components/app/NumberField";
@@ -193,6 +194,14 @@ function Custody() {
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={list.length === 0}><Printer className="size-5" /></Button>
+        <ExportXlsx
+          filename={`${t("العهدة والسلف")}-${localDay(new Date().toISOString())}`}
+          sheetName={t("العهدة")}
+          rows={() => [
+            [t("الشخص"), t("النوع"), t("التاريخ"), t("المبلغ"), t("ملاحظة")],
+            ...shown.map((a) => [nameOf(a.member_id), a.kind === "give" ? t("تسليم عهدة") : t("تسوية"), formatDateTime(a.created_at), Number(a.amount), a.note ?? ""]),
+          ]}
+        />
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
       </div>
       <div className="mt-3 space-y-2">

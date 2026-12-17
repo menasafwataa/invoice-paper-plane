@@ -3,7 +3,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { Money } from "@/components/app/Money";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { ChevronLeft, FileDown, HandCoins, MessageCircle, Printer, Sheet } from "lucide-react";
+import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
@@ -17,7 +17,6 @@ import type { Party, PartyKind } from "@/lib/types";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
-import { LockedFeature } from "@/components/app/LockedFeature";
 import { featureUnlocked } from "@/lib/license";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -128,6 +127,8 @@ function CollectionsLoaded() {
     [localAging, pendingPayments, paymentsRead.data],
   );
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  // أعمار الديون (٣٠/٦٠/٩٠+) من التقارير المتقدمة. الشاشة والأرقام المستحقة والتذكير اليدوي مجاني.
+  const agingUnlocked = featureUnlocked("advancedReports");
 
   const isCustomer = kind === "customers";
   const partyType = isCustomer ? "customer" : "supplier";
@@ -260,6 +261,7 @@ function CollectionsLoaded() {
         </p>
       </div>
 
+      {agingUnlocked ? (
       <div className="mt-3 grid min-w-0 grid-cols-4 gap-2">
         {tiles.map((b) => (
           <button
@@ -276,7 +278,21 @@ function CollectionsLoaded() {
           </button>
         ))}
       </div>
-      {bucket && (
+      ) : (
+        // الجزء المدفوع ظاهر ومقفول: أعمار الدين نفسها، والدوس بيودي على شاشة التفعيل.
+        <Link to="/settings" search={{ sec: "general" }} className="mt-3 block rounded-xl border border-dashed border-border bg-card p-3 shadow-card">
+          <div className="flex items-center gap-2">
+            <Lock className="size-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">{t("أعمار الديون (٣٠ / ٦٠ / ٩٠+ يوم)")}</p>
+              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — والتذكير التلقائي. اتفتح بالتفعيل.")}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 جنيه في الشهر")}</p>
+            </div>
+            <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
+          </div>
+        </Link>
+      )}
+      {agingUnlocked && bucket && (
         <div className="mt-2 flex min-w-0 items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5">
           <p className="min-w-0 truncate text-xs font-bold text-primary">
             {bucketLabel} — {list.length} {isCustomer ? t("عميل") : t("مورد")}
@@ -299,7 +315,7 @@ function CollectionsLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })}
+                  {agingUnlocked ? t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays }) : null}
                   {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) }) : ""}
                 </p>
               </Link>
@@ -308,13 +324,26 @@ function CollectionsLoaded() {
                   <HandCoins className="size-5" />
                 </Button>
               </Link>
-              {isCustomer && (
-                <Button variant="whatsapp" size="icon" aria-label={t("تذكير واتساب")} onClick={() => remind(p, aging)}>
-                  <MessageCircle className="size-5" />
-                </Button>
-              )}
+              {isCustomer &&
+                (p.phone ? (
+                  <Button variant="whatsapp" size="icon" aria-label={t("تذكير واتساب")} onClick={() => remind(p, aging)}>
+                    <MessageCircle className="size-5" />
+                  </Button>
+                ) : (
+                  // من غير رقم، واتساب بيفتح على شاشة اختيار جهة اتصال — أسوأ من إن الزرار يقول الحقيقة.
+                  <Button variant="outline" size="icon" disabled aria-label={t("مفيش رقم مسجل للعميل")} title={t("مفيش رقم مسجل للعميل")}>
+                    <MessageCircleOff className="size-5" />
+                  </Button>
+                ))}
               <span className={`shrink-0 truncate text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
+            {!agingUnlocked && (
+              <Link to="/settings" search={{ sec: "general" }} className="mt-2 flex items-center gap-1.5 rounded-lg border border-dashed border-border px-2 py-1.5">
+                <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-[11px] text-muted-foreground">{t("أعمار الدين (٣٠ / ٦٠ / ٩٠+) — اتفتح بالتفعيل")}</span>
+              </Link>
+            )}
+            {agingUnlocked && (
             <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
               {BUCKETS.map(([key, label, cls]) => (
                 <span key={key} className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-1 py-1 text-center">
@@ -324,6 +353,7 @@ function CollectionsLoaded() {
               ))}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
             </Link>
+            )}
           </div>
         ))}
         {list.length === 0 &&
@@ -339,16 +369,8 @@ function CollectionsLoaded() {
 
 function Collections() {
   const { data: settings } = useQuery(settingsQuery());
-  // أعمار الديون والتحصيل وتذكير واتساب: «مين متأخر ومن إمتى وكام» — دي من التقارير المتقدمة،
-  // ميزة مدفوعة. الشاشة بتفضل ظاهرة ومكتوب فيها إيه اللي جواها، مش مخفية.
-  if (!featureUnlocked("advancedReports")) {
-    return (
-      <div>
-        <PageHeader title={t("التحصيلات وأعمار الديون")} back />
-        <LockedFeature feature="advancedReports" />
-      </div>
-    );
-  }
+  // الشاشة نفسها مجانية: مين عليه فلوس وكام، وتذكير واتساب بإيد المندوب. المدفوع هو أعمار الديون
+  // (٣٠/٦٠/٩٠+) والتذكير التلقائي، والقفل عليهم جوه الشاشة — مش عليها.
   if (!settings) {
     return (
       <div>

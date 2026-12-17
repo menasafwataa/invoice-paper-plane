@@ -2,6 +2,7 @@ import { inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } 
 import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
 import { t } from "@/lib/i18n";
+import { featureUnlocked } from "@/lib/license";
 
 /** One item in the profit ranking: what the «المنتج الأكثر ربحاً» card shows first. */
 export interface RankedItem {
@@ -92,7 +93,7 @@ export function emptyRankText(rank: ProfitRanking, which: "item" | "invoice"): s
   });
 }
 
-export function profitRanking(
+function computeRanking(
   invoices: Invoice[],
   products: Product[],
   range: ReportRange,
@@ -198,7 +199,7 @@ export function profitIsUnknown(profit: number, uncostedLines: number): boolean 
  * الفرق إن التجميع على الطرف مش على البند، والمبيعات بتتحسب من إجمالي الفاتورة (بعد الخصم
  * والإضافات) عشان الهامش يبقى «الربح ÷ اللي اتباع فعلاً». المرتجع بيقلّل من العميل اللي اترجع منه.
  */
-export function profitRankingByCustomer(
+function computeCustomerRanking(
   invoices: Invoice[],
   products: Product[],
   range: ReportRange,
@@ -245,4 +246,33 @@ export function profitRankingByCustomer(
     .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales) }))
     .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   return { customers, skippedLines, skippedSales };
+}
+
+/**
+ * حزام تاني جوه الدالة نفسها، مش على الشاشة اللي بتفتحها.
+ *
+ * القفل اللي على الشاشة بيتنسى: أي راوت جديد بيعرض أرقام الربح بيفتح على المستخدم المجاني لو
+ * محدش افتكر يحطّ `LockedFeature`. الدالتين دول مصدر كل رقم ربح في البرنامج، فبيتأكدوا من التفعيل
+ * بنفسهم وبيرجعوا `null` بدل الأرقام. أي شاشة بتنسى القفل بتلاقي `null` فمافيش رقم بيتسرّب.
+ */
+export function profitRanking(
+  invoices: Invoice[],
+  products: Product[],
+  range: ReportRange,
+  win: RangeWindow | null,
+  now = new Date(),
+): ProfitRanking | null {
+  if (!featureUnlocked("advancedReports")) return null;
+  return computeRanking(invoices, products, range, win, now);
+}
+
+export function profitRankingByCustomer(
+  invoices: Invoice[],
+  products: Product[],
+  range: ReportRange,
+  win: RangeWindow | null,
+  now = new Date(),
+): CustomerRanking | null {
+  if (!featureUnlocked("advancedReports")) return null;
+  return computeCustomerRanking(invoices, products, range, win, now);
 }

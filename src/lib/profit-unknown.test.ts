@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { profitRanking, unknownProfitLines } from "./profit-rank";
 import type { Invoice, InvoiceItem } from "./types";
+import { saveLicense } from "./license";
+
+// الدالتين دول من التقارير المتقدمة (مدفوعة) والقفل جوه الدالة نفسها، فالاختبار بيدخل بترخيص ساري.
+beforeEach(() => {
+  saveLicense({ code: "V2.201227525066.2099-12-31.TEST", expires: "2099-12-31", phone: "201227525066", device: "test" });
+});
 
 /**
  * The two cards on the reports screen, when the period has sales but no costs.
@@ -47,7 +53,7 @@ const win = { from: "2026-12-01", to: "2026-12-31" };
 describe("a profit card with no cost to work from", () => {
   it("says the profit is unknown and names how many lines have no cost", () => {
     const invoices = [inv({ id: "i1", total: 1000, invoice_items: [line({ unit_cost: 0, total: 600 }), line({ unit_cost: 0, total: 400 })] })];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
 
     expect(rank.items).toHaveLength(0);
     expect(rank.skippedLines).toBe(2);
@@ -63,14 +69,14 @@ describe("a profit card with no cost to work from", () => {
       inv({ id: "i1", total: 1000, invoice_items: [line({ product_name: "أ", unit_cost: 60 })] }),
       inv({ id: "i2", total: 500, invoice_items: [line({ product_name: "ب", unit_cost: 0 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.items[0]!.name).toBe("أ");
     expect(unknownProfitLines(rank, "item")).toBe(0);
     expect(unknownProfitLines(rank, "invoice")).toBe(0);
   });
 
   it("stays «لا مبيعات» when nothing was sold at all", () => {
-    const rank = profitRanking([], [], "custom", win);
+    const rank = profitRanking([], [], "custom", win)!;
     expect(rank.skippedLines).toBe(0);
     expect(unknownProfitLines(rank, "item")).toBe(0);
     expect(unknownProfitLines(rank, "invoice")).toBe(0);
@@ -89,7 +95,7 @@ describe("خصم على فاتورة مفيهاش أي تكلفة", () => {
         invoice_items: [line({ unit_cost: 0, total: 300 }), line({ unit_cost: 0, total: 100 })],
       }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.invoices[0]!.profit).toBe(0);
     expect(unknownProfitLines(rank, "invoice")).toBeGreaterThan(0);
   });
@@ -98,7 +104,7 @@ describe("خصم على فاتورة مفيهاش أي تكلفة", () => {
     const invoices = [
       inv({ id: "i1", total: 100, discount: 0, invoice_items: [line({ unit_cost: 300, qty: 1, total: 100 })] }),
     ];
-    const rank = profitRanking(invoices, [], "custom", win);
+    const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.invoices[0]!.profit).toBe(-200);
     expect(unknownProfitLines(rank, "invoice")).toBe(0);
   });

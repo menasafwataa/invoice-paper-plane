@@ -51,7 +51,7 @@ const CARD_FEATURES: Array<{ title: string; sub: string }> = [
 /**
  * السعر وعنوان الدفع في مكان واحد: أي تعديل في السعر أو رقم إنستاباي بيتعمل هنا بس.
  */
-const SUB_PRICE = "50 جنيه في الشهر";
+const SUB_PRICE = "النسخة المدفوعة — عرض خاص لفترة محدودة: 50 جنيه في الشهر للموبايل الواحد.";
 const INSTAPAY_ADDRESS = "mina111mina@instapay";
 const INSTAPAY_LINK = "https://ipn.eg/S/mina111mina/instapay/5iBMwp";
 /** نفس رقم الدعم اللي زر واتساب في الإعدادات بيفتحه. */

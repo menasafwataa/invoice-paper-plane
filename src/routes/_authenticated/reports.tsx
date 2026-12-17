@@ -19,6 +19,7 @@ import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty } fro
 import type { Invoice } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
+import { ExportXlsx } from "@/components/app/ExportXlsx";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -198,13 +199,14 @@ function Reports() {
   // (profitRanking): the same window and the same line math the lists behind these cards use,
   // so a card can never disagree with the list it opens.
   const rank = useMemo(() => profitRanking(invoices, products, range, win), [invoices, products, range, win]);
-  const top = { item: rank.items[0], invoice: rank.invoices[0] };
+  // `profitRanking` بترجع null للمستخدم المجاني (القفل جوه الدالة نفسها)، فالكروت بتقرا بأمان.
+  const top = { item: rank?.items[0], invoice: rank?.invoices[0] };
   // The card carries its own period to the list, so the list adds up to the number on the card.
   const rankSearch = win ? { from: win.from, to: win.to } : { range: "all" as const };
   // A period with sales but no costs has no profit to rank: the cards say so and open the list of
   // the items whose price is missing, instead of showing a zero that looks like a real answer.
-  const unknownItems = unknownProfitLines(rank, "item");
-  const unknownInvoices = unknownProfitLines(rank, "invoice");
+  const unknownItems = rank ? unknownProfitLines(rank, "item") : 0;
+  const unknownInvoices = rank ? unknownProfitLines(rank, "invoice") : 0;
   const uncostedSearch = win ? { from: win.from, to: win.to } : { range: "all" as const };
 
   // The printed sheet says what the screen says: one side of the ledger, never both.
@@ -335,16 +337,22 @@ function Reports() {
         </Link>
       )}
       {!isPurchaseReport && !profitUnlocked && (
-        <Link to="/profits" className="mt-2 flex items-center gap-3 rounded-xl border border-primary/40 bg-primary-soft p-3 text-start shadow-card">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Lock className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold">{t("المنتج الأكثر ربحاً والفاتورة الأكثر ربحاً")}</span>
-            <span className="block text-xs text-muted-foreground">{t("جزء من النسخة المدفوعة — باقي التقارير شغال في المجاني.")}</span>
-          </span>
-          <ChevronLeft className="size-4 shrink-0 text-primary" />
-        </Link>
+        // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
+        // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
+        <div className="mt-2 grid grid-cols-2 gap-2.5">
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
+          </Link>
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
+          </Link>
+        </div>
       )}
       {!isPurchaseReport && profitUnlocked && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
@@ -444,6 +452,14 @@ function Reports() {
         <Button variant="outline" size="icon" aria-label={t("تصدير PDF")} onClick={pdf}>
           <FileDown className="size-5" />
         </Button>
+        <ExportXlsx
+          filename={`${t("تقرير")}-${cairoDay(new Date())}`}
+          sheetName={t("التقرير")}
+          rows={() => [
+            [t("البند"), t("القيمة")],
+            ...(isPurchaseReport ? docRows : metrics.map((m) => [m.label, m.value === null ? t("غير متاح") : moneyWithCurrency(m.value, settings)] as [string, string])),
+          ]}
+        />
         <Button variant="whatsapp" className="flex-1" onClick={() => openWhatsapp(text())}>
           <MessageCircle />  {t("إرسال واتساب")}
         </Button>

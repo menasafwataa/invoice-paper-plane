@@ -19,7 +19,10 @@ export function LockedFeature({ feature }: { feature: PaidFeature }) {
       </span>
       <p className="text-sm font-bold">{t(label.title)}</p>
       <p className="mx-auto mt-1 max-w-[19rem] text-xs leading-relaxed text-muted-foreground">{t(label.sub)}</p>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 text-xs font-semibold text-primary">
+        {t("اتفتح بالتفعيل — 50 جنيه في الشهر")}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
         {t("الميزة دي جزء من النسخة المدفوعة. باقي البرنامج شغال كامل في المجاني.")}
       </p>
       <Button asChild className="mt-3">
