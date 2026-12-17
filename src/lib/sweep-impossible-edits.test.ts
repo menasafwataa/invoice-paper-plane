@@ -47,6 +47,9 @@ describe("تنظيف التعديلات المستحيلة", () => {
     const log = readEditSweeps("u1");
     expect(log).toHaveLength(1);
     expect(log[0]!.invoiceId).toBe("inv-7");
+    // السجل بيحمل الفاتورة قبل وبعد، عشان أي حركة في الرقم تتفسّر من السجل مش بالتخمين
+    expect(log[0]!.after?.total).toBe(1971);
+    expect(log[0]!.after?.paid_amount).toBe(1971);
     vi.useRealTimers();
   });
 

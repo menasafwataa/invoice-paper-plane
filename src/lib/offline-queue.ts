@@ -680,6 +680,13 @@ export interface EditSweepRow {
   at: number;
   invoiceId: string | null;
   reason: string;
+  /**
+   * الفاتورة قبل التعديل وبعده، بالحقول اللي بتحرّك الرصيد — عشان أي سؤال «ليه الرقم اتغيّر؟»
+   * يتجاوب من السجل بدل التخمين: الرصيد المعروض بيشيل أثر التعديلات المعلّقة، فلما تعديل يتشال
+   * الرقم بيرجع لحالته من غير أي كتابة على السيرفر.
+   */
+  before?: { invoice_type?: string | null; party_id?: string | null; total?: number | null; paid_amount?: number | null } | undefined;
+  after?: { invoice_type?: string | null; party_id?: string | null; total?: number | null; paid_amount?: number | null } | undefined;
 }
 
 /** سجل التعديلات اللي اتشالت تلقائيًا — عشان لو رجع يسأل «فين تعديلي» نلاقيه. */
@@ -712,9 +719,23 @@ function noteEditSweeps(userId: string, rows: EditSweepRow[]): void {
  *
  * ومتعملهاش لأي سبب تاني: فشل شبكة أو صلاحية مؤقتة أو خطأ سيرفر عابر لازم يفضل بيعيد المحاولة.
  */
+/**
+ * هل السجل ده رفضه السيرفر رفضًا مستحيل ينجح؟
+ *
+ * السجلات القديمة (قبل 1.6.87) ما فيهاش `lastErrorKind`، فالتعرّف لازم يشتغل على النص المحفوظ كمان:
+ *  - `lastErrorRaw` الإنجليزي اللي اتخزن وقت الرفض (`kind switch failed`)،
+ *  - أو الرسالة العربية اللي بتتكتب دلوقتي (`مش بتتحول من نقدي لآجل`).
+ * من غير كده الـ١١ سجل اللي عند مينا كانوا هيفضلوا في الطابور للأبد رغم إن الإصلاح اشتغل.
+ */
+export function isImpossibleEdit(q: QueuedInvoice): boolean {
+  if (q.lastErrorKind === "kind-switch") return true;
+  if (/kind switch failed/i.test(String(q.lastErrorRaw ?? ""))) return true;
+  return /مش بتتحول من نقدي لآجل/.test(String(q.lastError ?? ""));
+}
+
 export function sweepImpossibleEdits(userId: string): { removed: number; invoiceIds: string[] } {
   const queue = readQueue(userId);
-  const gone = queue.filter((q) => q.kind === "update" && q.stuck && q.lastErrorKind === "kind-switch");
+  const gone = queue.filter((q) => q.kind === "update" && q.stuck && isImpossibleEdit(q));
   if (gone.length === 0) return { removed: 0, invoiceIds: [] };
   const keep = queue.filter((q) => !gone.includes(q));
   write(userId, keep);
@@ -724,6 +745,20 @@ export function sweepImpossibleEdits(userId: string): { removed: number; invoice
       at: Date.now(),
       invoiceId: q.invoiceId ?? null,
       reason: q.lastError ?? "kind switch failed",
+      before: q.before
+        ? {
+            invoice_type: q.before.invoice_type ?? null,
+            party_id: q.before.party_id ?? null,
+            total: Number(q.before.total) || 0,
+            paid_amount: Number(q.before.paid_amount) || 0,
+          }
+        : undefined,
+      after: {
+        invoice_type: q.invoice.invoice_type,
+        party_id: q.invoice.party_id,
+        total: Number(q.invoice.total) || 0,
+        paid_amount: Number(q.invoice.paid_amount) || 0,
+      },
     })),
   );
   return { removed: gone.length, invoiceIds: gone.map((q) => q.invoiceId ?? q.localId) };

@@ -802,16 +802,56 @@ export interface PartyBalanceSources {
   writes: QueuedWrite[];
 }
 
+/**
+ * آخر مرة اتحسبت فيها أرصدة المستندات، وعلى أي مصفوفات.
+ *
+ * `devicePartyBalances` بيمشي على كل فاتورة وكل سند. على بيانات مينا (٩٣٠٠ فاتورة + ٣٣٠٠ سند) ده
+ * شغل ثقيل على الـmain thread، وكان بيتعاد **مع أي تغيير في الطابور** لأن الـmemo في الشاشة متعلق
+ * بالطابور كمان — يعني حفظ فاتورة أو رفض واحدة كان بيعيد حساب أرصدة كل العملاء في كل شاشة مفتوحة.
+ * ده هو التجميد اللي مينا شكا منه (١٧ ديسمبر).
+ *
+ * react-query بيعمل structural sharing: نفس البيانات ⇒ نفس المصفوفة بالمرجع. فالمرجع بيكفي كمفتاح،
+ * وأي تغيير حقيقي في المستندات بيجيب مرجع جديد فيتعاد الحساب.
+ */
+let deviceBaseCache: {
+  customers: unknown;
+  suppliers: unknown;
+  invoices: unknown;
+  payments: unknown;
+  map: Map<string, number>;
+} | null = null;
+
+/** عدد مرات بناء أرصدة المستندات — للاختبارات، عشان نتأكد إن الشغل الثقيل ما بيتعادش. */
+export function deviceBaseBuilds(): number {
+  return deviceBaseBuildsCount;
+}
+let deviceBaseBuildsCount = 0;
+
+function deviceBase(
+  customers: Party[],
+  suppliers: Party[],
+  serverInvoices: Invoice[],
+  serverPayments: Payment[],
+): Map<string, number> {
+  const hit =
+    deviceBaseCache &&
+    deviceBaseCache.customers === customers &&
+    deviceBaseCache.suppliers === suppliers &&
+    deviceBaseCache.invoices === serverInvoices &&
+    deviceBaseCache.payments === serverPayments;
+  // نسخة: الطبقة اللي فوق بتعدّل الماب، والأساس لازم يفضل نضيف للنداء اللي بعده.
+  if (hit) return new Map(deviceBaseCache!.map);
+  const map = devicePartyBalances({ customers, suppliers, invoices: serverInvoices, payments: serverPayments });
+  deviceBaseBuildsCount += 1;
+  deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
+  return map;
+}
+
 /** The balance map built from the rows the device holds, with the queue's own moves on top. */
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
 
-  const device = devicePartyBalances({
-    customers,
-    suppliers,
-    invoices: serverInvoices,
-    payments: serverPayments,
-  });
+  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments);
   /**
    * The number on screen is the device's own sum over the documents it holds — no server call in
    * the path that draws it. The server's rows are read for one thing only: to say where the two
