@@ -137,6 +137,8 @@ function Reports() {
   const expensesMissing = useNotLoaded("expenses");
   // الأصناف كمان: من غيرها أرقام الأرباح والكميات ناقصة — والسطر بيقول كده بدل ما تبقى أصفار.
   const productsMissing = useNotLoaded("products");
+  // وقايمة العملاء: «آجل مستحق» بيتحسب على الأطراف، فمن غيرها الرقم ناقص.
+  const partiesMissing = useNotLoaded("customers");
   const paymentsMissing = useNotLoaded("payments");
   // «آجل مستحق» بيتحسب على الجهاز لما السيرفر ما يغطيش كل الأطراف: لو الفواتير أو السندات نفسها
   // مش محمّلة، `owedTotal` بيجمع من [] ويطلع رقم أقل من الحقيقي. الرقم بيبقى «غير متاح».
@@ -149,7 +151,7 @@ function Reports() {
       invoicesData: owedInvoices.data,
       paymentsData: owedPayments.data,
     });
-  const figuresIncomplete = expensesMissing || paymentsMissing || productsMissing;
+  const figuresIncomplete = expensesMissing || paymentsMissing || productsMissing || partiesMissing;
   const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(new Date());

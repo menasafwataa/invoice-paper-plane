@@ -10,6 +10,7 @@ import { round2, currencyOf } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
+import { useNotLoaded } from "@/lib/offline-status";
 import { PageHeader } from "@/components/app/PageHeader";
 
 import { usePartyBalanceMap } from "@/lib/pending";
@@ -33,6 +34,8 @@ export const Route = createFileRoute("/_authenticated/accounts")({
 
 function Accounts() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.
+  const partiesMissing = useNotLoaded("customers") || useNotLoaded("suppliers");
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -72,6 +75,11 @@ function Accounts() {
   return (
     <div>
       <PageHeader title={t("الحسابات")} />
+      {partiesMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام والقوايم تحت ناقصة، مش صفر.")}
+        </p>
+      )}
       <div className="space-y-2.5">
         {items.map((i) => (
           <Link key={i.kind} to="/parties" search={{ kind: i.kind }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">

@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import { useNotLoaded } from "@/lib/offline-status";
 import { toast } from "sonner";
 import {
   Calculator as CalculatorIcon,
@@ -73,6 +74,7 @@ function NewOrder() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const partiesMissing = useNotLoaded("customers");
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const invoices = useInvoicesWithPending();
@@ -371,6 +373,11 @@ function NewOrder() {
       <div className="pt-2">
         <div>
           <p className="lbl">{t("اسم العميل")}</p>
+          {partiesMissing && (
+            <p className="mb-1 rounded-lg border border-warning/50 bg-warning/10 p-2 text-[11px] font-semibold text-warning">
+              {t("قايمة العملاء لسه ما نزلتش على الجهاز — مش هتلاقي عميل تختاره. نزّلها الأول من الإعدادات.")}
+            </p>
+          )}
           <div className="relative">
             <input
               className="h-12 w-full px-3 text-base font-bold"
