@@ -23,6 +23,11 @@ export interface QueuedInvoice {
   branchId?: string;
   /** "create" (default) makes a new invoice; "update" changes the invoice named by invoiceId. */
   kind?: "create" | "update";
+  /**
+   * نوع الرفض لما يكون رفض منطقي مستحيل ينجح (مش شبكة ولا صلاحية مؤقتة). دلوقتي النوع الوحيد
+   * `kind-switch`: السيرفر رفض تحويل نوع فاتورة محفوظة. ده اللي بيتشال تلقائيًا.
+   */
+  lastErrorKind?: string | undefined;
   /** The server invoice an edit changes. */
   invoiceId?: string;
   /**
@@ -366,6 +371,9 @@ function refused(q: QueuedInvoice, e: unknown): QueuedInvoice {
     failures,
     lastError: invoiceSendProblem(e),
     lastErrorRaw: rawProblem(e),
+    // الرفض المنطقي بيتسجّل بنوعه: التحويل المرفوض مستحيل ينجح، فالسجل ده بيتشال تلقائيًا بدل ما
+    // يقعد يعيد المحاولة للأبد (وكان بيجمّد البرنامج).
+    lastErrorKind: (e as { name?: string } | null)?.name === "KindSwitchError" ? "kind-switch" : undefined,
     stuck: failures >= MAX_SEND_FAILURES,
     nextAttemptAt: Date.now() + retryDelayMs(failures),
   };
@@ -661,4 +669,62 @@ export function removeQueued(userId: string, localId: string) {
   // Taking an invoice off the queue is the same statement as deleting it: it must never go out later.
   markDeleted(userId, localId);
   write(userId, readQueue(userId).filter((q) => q.localId !== localId));
+}
+
+/* ---- تنظيف التعديلات المستحيلة ---- */
+
+/** مفتاح سجل التعديلات اللي اتشالت، لكل مستخدم. */
+const sweepKey = (userId: string) => `oqueue-sweeps-v1:${userId}`;
+
+export interface EditSweepRow {
+  at: number;
+  invoiceId: string | null;
+  reason: string;
+}
+
+/** سجل التعديلات اللي اتشالت تلقائيًا — عشان لو رجع يسأل «فين تعديلي» نلاقيه. */
+export function readEditSweeps(userId: string): EditSweepRow[] {
+  try {
+    const raw = storage()?.getItem(sweepKey(userId));
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? (list as EditSweepRow[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function noteEditSweeps(userId: string, rows: EditSweepRow[]): void {
+  if (rows.length === 0) return;
+  try {
+    const all = [...readEditSweeps(userId), ...rows].slice(-200);
+    storage()?.setItem(sweepKey(userId), JSON.stringify(all));
+  } catch {
+    /* السجل مساعدة، مش شرط للحذف */
+  }
+}
+
+/**
+ * بيشيل التعديلات اللي السيرفر رفضها رفضًا منطقيًا مستحيل ينجح.
+ *
+ * القاعدة اللي مينا حطها (١٧ ديسمبر): «أنا مش هعمل أي حاجة من عندي عشان تظبط لي الموضوع ده» — يعني
+ * البرنامج ينضّف نفسه. والحالة الوحيدة الآمنة دلوقتي: `kind-switch`. `set_invoice_kind` بترفض
+ * **قبل أي كتابة** (الفحوصات في أول الدالة)، فالفاتورة الأصلية ما اتلمستش وشيل السجل مش بيغيّر قرش.
+ *
+ * ومتعملهاش لأي سبب تاني: فشل شبكة أو صلاحية مؤقتة أو خطأ سيرفر عابر لازم يفضل بيعيد المحاولة.
+ */
+export function sweepImpossibleEdits(userId: string): { removed: number; invoiceIds: string[] } {
+  const queue = readQueue(userId);
+  const gone = queue.filter((q) => q.kind === "update" && q.stuck && q.lastErrorKind === "kind-switch");
+  if (gone.length === 0) return { removed: 0, invoiceIds: [] };
+  const keep = queue.filter((q) => !gone.includes(q));
+  write(userId, keep);
+  noteEditSweeps(
+    userId,
+    gone.map((q) => ({
+      at: Date.now(),
+      invoiceId: q.invoiceId ?? null,
+      reason: q.lastError ?? "kind switch failed",
+    })),
+  );
+  return { removed: gone.length, invoiceIds: gone.map((q) => q.invoiceId ?? q.localId) };
 }

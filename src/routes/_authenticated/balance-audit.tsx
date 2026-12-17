@@ -4,6 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, invoicesWithLinesSinceQuery } from "@/lib/data";
+import { duplicateConfidence, duplicateDetail, findDuplicatePairs } from "@/lib/duplicate-invoices";
+import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
+import { writeOrQueue } from "@/lib/write-queue";
+import { dropQueuedEdit } from "@/lib/offline-queue";
+import { storedUserId } from "@/lib/auth-session";
+import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { useQueryClient } from "@tanstack/react-query";
 import type { InvoiceItem } from "@/lib/types";
 import { formatQty } from "@/lib/format";
 import { useProductsWithPending } from "@/lib/pending";
@@ -99,6 +106,41 @@ function BalanceAudit() {
   );
   const result = useMemo(() => auditBooks({ products, invoices, log }, coverage), [products, invoices, log, coverage]);
   const missing = !allInvoices && !isError;
+  // فحص التكرار: قراءة بس، وبيتحسب من كل الفواتير في كل مرة — فأي فاتورة جديدة بتتفحص لوحدها.
+  const duplicates = useMemo(() => findDuplicatePairs(invoices), [invoices]);
+  const qc = useQueryClient();
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  /**
+   * مسح الفاتورة المكررة — من نفس مسار الحذف الموجود في شاشة الفاتورة (سجل + صلاحيات + إرجاع
+   * الكميات للمخزون)، ومن غير أي حذف تلقائي: مينا هو اللي بيقرر.
+   */
+  const removeDuplicate = async (id: string) => {
+    const target = invoices.find((i) => i.id === id);
+    if (!target) return;
+    if (invoices.some((i) => (i as { ref_invoice_id?: string | null }).ref_invoice_id === id)) {
+      toast.error(t("الفاتورة دي عليها مرتجعات — امسح المرتجعات الأول"));
+      return;
+    }
+    if (!window.confirm(t("امسح الفاتورة دي؟ الكميات هترجع للمخزون، والحذف بيتسجل."))) return;
+    setDeleting(id);
+    try {
+      const uid = storedUserId();
+      if (uid) dropQueuedEdit(uid, id);
+      const stock = reverseStockMovements(invoiceStockMovements(target, target.invoice_items ?? []));
+      const outcome = await writeOrQueue({
+        op: "invoice_delete",
+        args: { id, ...(stock.length ? { stock } : {}) },
+      });
+      forgetInvoice(qc, id);
+      refreshAfterInvoiceChange(qc);
+      toast.success(outcome === "queued" ? t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها") : t("اتحذفت الفاتورة ورجعت الكميات للمخزون"));
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : t("تعذر حذف الفاتورة"));
+    } finally {
+      setDeleting(null);
+    }
+  };
 
   const copy = async () => {
     try {
@@ -137,6 +179,55 @@ function BalanceAudit() {
             <Button variant="outline" className="mt-2 w-full gap-1" onClick={() => void copy()}>
               <Copy className="size-4" /> {copied ? t("اتنسخت") : t("انسخ النتيجة")}
             </Button>
+          </div>
+
+          {/* فواتير ممكن تكون اتسجلت مرتين: العميل اللي عليه فلوس مرة بقى عليه مرتين. القرار لمينا،
+              والفحص بيعرض بس — مفيش حذف تلقائي. */}
+          <div className="mt-2 rounded-xl border border-border bg-card p-3 shadow-card">
+            <p className="text-xs font-bold">{t("فواتير ممكن تكون مكررة")}</p>
+            {duplicates.length === 0 ? (
+              <p className="mt-1 text-[11px] text-muted-foreground">{t("مفيش فواتير مكررة.")}</p>
+            ) : (
+              <>
+                <p className="mt-1 text-[11px] font-semibold text-destructive">
+                  {t("{n} فاتورة ممكن تكون متسجلة مرتين — راجعها قبل أي حاجة.", { n: String(duplicates.length) })}
+                </p>
+                <div className="mt-2 space-y-2">
+                  {duplicates.map((pair) => (
+                    <div key={`${pair.keep.id}-${pair.suspect.id}`} className="rounded-lg border border-border bg-background p-2.5">
+                      <p className="text-xs font-bold">
+                        <span className={`me-1 rounded px-1.5 py-0.5 text-[10px] ${duplicateConfidence(pair) === "likely" ? "bg-destructive text-destructive-foreground" : "bg-warning text-warning-foreground"}`}>
+                          {duplicateConfidence(pair) === "likely" ? t("مكررة على الأرجح") : t("مش متأكد")}
+                        </span>
+                        {pair.suspect.party_name?.trim() || t("بدون عميل")}
+                        {pair.suspect.number ? ` · ${pair.suspect.number}` : ""}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {new Date(pair.suspect.created_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {" · "}
+                        {duplicateDetail(pair)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {t("الفاتورة التانية:")} {pair.keep.number ?? t("بدون رقم")} · {kindWord(pair.keep.invoice_type)} · {new Date(pair.keep.created_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap justify-end gap-2">
+                        <Link to="/invoice/$id" params={{ id: pair.keep.id }} className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold">
+                          {t("افتح الأقدم")}
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={deleting === pair.suspect.id}
+                          onClick={() => void removeDuplicate(pair.suspect.id)}
+                        >
+                          {t("امسح دي")}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           {result.openings.length > 0 && (
@@ -240,4 +331,14 @@ function BalanceAudit() {
       )}
     </div>
   );
+}
+
+/** اسم النوع بكلمة واحدة، عشان الفرق بين نقدي وآجل يبان في صف التكرار. */
+function kindWord(type: string): string {
+  if (type === "cash_sale") return t("نقدي");
+  if (type === "credit_sale") return t("آجل");
+  if (type === "purchase") return t("شراء");
+  if (type === "purchase_return") return t("مرتجع شراء");
+  if (type === "sale_return") return t("مرتجع بيع");
+  return type;
 }

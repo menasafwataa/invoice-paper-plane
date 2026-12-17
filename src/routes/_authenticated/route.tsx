@@ -22,7 +22,7 @@ import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoic
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
-import { flushQueue, readQueue } from "@/lib/offline-queue";
+import { flushQueue, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -527,6 +527,8 @@ function AppLayout() {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }
         if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
+        // تعديل اترفض رفضًا مستحيل ينجح خلال الدورة دي: يتشال دلوقتي مش بعد إعادة تشغيل.
+        sweep();
         // The queue is background work: waiting for the network, or a refusal it is still retrying,
         // is not news he should get in his face while he is selling. Only an invoice that has
         // stopped trying and needs him speaks, once, and its reason is written on the invoice.
@@ -579,8 +581,25 @@ function AppLayout() {
       void ensureNumbers(user.id, reserveInvoiceNumbers, me?.rep_code);
       void flush();
     };
+    /**
+     * التعديلات اللي السيرفر رفضها رفضًا مستحيل ينجح بتتشال لوحدها — مينا (١٧ ديسمبر): «أنا مش هعمل
+     * أي حاجة من عندي عشان تظبط لي الموضوع ده». الحالة الوحيدة: تحويل نوع فاتورة محفوظة، والسيرفر
+     * بيرفضه قبل أي كتابة، فالفاتورة الأصلية ما اتلمستش. إشعار واحد هادي، مش واحد لكل تعديل.
+     */
+    const sweep = () => {
+      const done = sweepImpossibleEdits(user.id);
+      if (done.removed === 0) return;
+      toast.success(
+        t("اتشال {n} تعديل مش ممكن يتحفظ (تحويل نوع فاتورة محفوظة) — فواتيرك زي ما هي.", {
+          n: String(done.removed),
+        }),
+      );
+      count();
+      void qc.invalidateQueries({ queryKey: ["invoices"] });
+    };
     update();
     count();
+    sweep();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
