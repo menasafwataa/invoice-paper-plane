@@ -55,7 +55,10 @@ function PriceListsPage() {
   const prices = usePriceListPricesWithPending();
   const { data: products } = useSuspenseQuery(productsQuery());
   // نفس الحكاية: «مفيش قوايم» وهو شايف قايمة فاضية بيخليه يعمل قايمة جديدة بدل اللي عنده.
-  const listsMissing = useNotLoaded("price_lists") || useNotLoaded("products");
+  // نفس القاعدة: الهوكس بتتندى دايماً، والجمع بعدها.
+  const listsMissingLists = useNotLoaded("price_lists");
+  const listsMissingProducts = useNotLoaded("products");
+  const listsMissing = listsMissingLists || listsMissingProducts;
   const [openList, setOpenList] = useState<PriceList | null>(null);
   const [editing, setEditing] = useState<PriceList | null>(null);
   const [name, setName] = useState("");

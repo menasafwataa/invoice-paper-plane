@@ -35,7 +35,11 @@ export const Route = createFileRoute("/_authenticated/accounts")({
 function Accounts() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.
-  const partiesMissing = useNotLoaded("customers") || useNotLoaded("suppliers");
+  // هوك على يمين `||` بيتنداه مرة ويتخطى مرة، فترتيب الهوكس يتغيّر بين رندر ورندر. الاتنين بيتندوا
+  // دايماً، والنتيجة هي اللي بتتجمع.
+  const customersMissing = useNotLoaded("customers");
+  const suppliersMissing = useNotLoaded("suppliers");
+  const partiesMissing = customersMissing || suppliersMissing;
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());

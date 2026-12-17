@@ -18,7 +18,8 @@ describe("علامة «لسه ما اتبعتتش» في قايمة الفوات
     expect(queuedEditIds(readQueue("u1")).has("inv-1")).toBe(true);
 
     // The queue sends it: the entry leaves the device, so the mark has nothing left to mark.
-    await flushQueue("u1", noop, () => true, undefined, async () => undefined);
+    // الرد لازم يطابق اللي اتبعت (editReachedServer)، وإلا التعديل يفضل في الطابور عن حق.
+    await flushQueue("u1", noop, () => true, undefined, async (_id, inv, items) => ({ total: inv.total, subtotal: inv.subtotal, invoice_items: items }));
     expect(readQueue("u1")).toHaveLength(0);
     expect(queuedEditIds(readQueue("u1")).has("inv-1")).toBe(false);
   });

@@ -41,7 +41,10 @@ describe("an edit queued by the previous version, drained by this one", () => {
     queueLegacyEdit();
     const updates: string[] = [];
     const payments: { id?: string; amount: number }[] = [];
-    const r = await flushQueue("u1", async () => undefined, () => true, async (p) => void payments.push(p), async (id) => void updates.push(id));
+    const r = await flushQueue("u1", async () => undefined, () => true, async (p) => void payments.push(p), async (id, inv, items) => {
+      updates.push(id);
+      return { total: inv.total, subtotal: inv.subtotal, invoice_items: items };
+    });
     expect(updates).toEqual(["inv-1"]);
     expect(payments.map((p) => [p.id, p.amount])).toEqual([["v-old", 9178.5]]);
     expect(r.remaining).toBe(0);
@@ -56,9 +59,9 @@ describe("an edit queued by the previous version, drained by this one", () => {
       ids.push(p.id);
       if (fail) throw new Error("timeout: lost answer");
     };
-    await flushQueue("u1", async () => undefined, () => true, send, async () => undefined);
+    await flushQueue("u1", async () => undefined, () => true, send, async (_id, inv, items) => ({ total: inv.total, subtotal: inv.subtotal, invoice_items: items }));
     fail = false;
-    await flushQueue("u1", async () => undefined, () => true, send, async () => undefined);
+    await flushQueue("u1", async () => undefined, () => true, send, async (_id, inv, items) => ({ total: inv.total, subtotal: inv.subtotal, invoice_items: items }));
     expect(ids.every((i) => i === "v-old")).toBe(true);
   });
 

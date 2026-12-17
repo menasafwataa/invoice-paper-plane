@@ -88,11 +88,14 @@ describe("حساب الورق: عميل مجهول تمامًا", () => {
 });
 
 describe("أسطر الورق", () => {
-  it("عميل بالاسم من غير id بياخد سطر «الحساب السابق» برقم ٠", () => {
+  it("عميل بالاسم من غير id: مفيش سطر «الحساب السابق» — الورق بيقول «الباقي»", () => {
+    // قرار مينا ١٧ ديسمبر ٢٠٢٦: اسم مكتوب على فاتورة نقدية مش حساب. الورق ما يطبعش «غير متاح»
+    // ولا صفر مكان رقم — بيطبع «الباقي» بس.
     const inv = invoice({ party_id: null, party_name: "عميل جديد" });
     const bal: InvoiceBalance = { previous: 0, effect: 1000, remaining: 1000, current: 1000 };
     const byLabel = new Map(accountLines(inv, bal, money, noSide).map((r) => [r.label, r.value]));
-    expect(byLabel.get("الحساب السابق")).toBe("0");
-    expect(byLabel.get("الحساب الحالي")).toBe("1,000");
+    expect(byLabel.get("الحساب السابق")).toBeUndefined();
+    expect(byLabel.get("الحساب الحالي")).toBeUndefined();
+    expect(byLabel.get("الباقي")).toBe("1,000");
   });
 });
