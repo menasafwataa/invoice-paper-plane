@@ -1,6 +1,8 @@
 import { voucherEffect } from "./accounting";
 import { invoiceEffect } from "./pending";
 import type { Invoice, Payment } from "./types";
+import type { PartyBalancesRows } from "./accounting";
+
 
 /**
  * كل رصيد طرف، محسوب من المستندات اللي على الجهاز.
@@ -116,6 +118,40 @@ export interface BalanceDisagreement {
  * The device number is what every screen shows; this list is what turns «the list says one thing and
  * the statement says another» into one line he can open. Nothing here changes a number.
  */
+/**
+ * شكل `party_balances` كما وصل، متظبّط قبل ما أي حساب يلمسه.
+ *
+ * الرقم ده بييجي من مكانين مش بإيدنا: السيرفر، والنسخة المحفوظة على الجهاز. والجهاز ممكن يحمل نسخة
+ * بشكل قديم أو غريب (مصفوفة صفوف على المستوى الأعلى، صف ناقص الحقول، نص مكان رقم) — ومينا شغال على
+ * بيانات مستوردة من برنامج قديم، فالشكل الغريب وارد. قبل كده صف واحد بالشكل الغلط كان بيرمي
+ * `TypeError: ... is not iterable` جوه `balanceDisagreements` و**شاشة الحسابات كلها** تقع.
+ *
+ * القاعدة: الشكل الغريب بيتصفّى، مش بيرمي. الصف اللي مش عارفين نقراه بيتشال وبيتعدّ في السطور
+ * اللي تحت، والباقي بيفضل زي ما هو.
+ */
+export function normalizePartyBalancesRows(raw: unknown): PartyBalancesRows {
+  const asRecord = (v: unknown): Record<string, unknown> | null =>
+    typeof v === "object" && v !== null ? (v as Record<string, unknown>) : null;
+  const outer = asRecord(raw);
+  const rawRows: unknown[] = Array.isArray(raw) ? raw : Array.isArray(outer?.["rows"]) ? (outer["rows"] as unknown[]) : [];
+  const rows: PartyBalancesRows["rows"] = [];
+  for (const candidate of rawRows) {
+    const row = asRecord(candidate);
+    if (!row) continue;
+    const partyId = typeof row["party_id"] === "string" ? row["party_id"].trim() : "";
+    if (!partyId) continue;
+    const partyType = row["party_type"] === "supplier" ? "supplier" : row["party_type"] === "customer" ? "customer" : null;
+    if (!partyType) continue;
+    const balance = Number(row["balance"]);
+    if (!Number.isFinite(balance)) continue;
+    rows.push({ party_type: partyType, party_id: partyId, balance });
+  }
+  // نسخة قديمة (مصفوفة على المستوى الأعلى) مش بتقول إذا كانت الأرصدة فيها الافتتاحي، فمنقولش إنه فيها:
+  // الطرف اللي بيضيف الافتتاحي بيتحقق من `balancesTrusted()` قبل ما يعرض أي رقم.
+  const withOpening = Array.isArray(raw) ? false : outer?.["withOpening"] === true;
+  return { rows, withOpening };
+}
+
 export function balanceDisagreements(
   device: Map<string, number>,
   serverRows: Array<{ party_type: string; party_id: string; balance: number }>,

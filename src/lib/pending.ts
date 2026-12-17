@@ -20,6 +20,7 @@ import {
   balanceDisagreements,
   devicePartyBalances,
   missingDocumentCount,
+  normalizePartyBalancesRows,
   type BalanceDisagreement,
 } from "./party-balances";
 import type { Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
@@ -817,8 +818,11 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    * disagree, which is the sign that the device is missing a document.
    */
   const map = device;
-  const disagreements = balanceDisagreements(map, server.rows);
-  const missingDocs = missingDocumentCount(counts, serverInvoices.length, serverPayments.length);
+  // الشكل الغريب من السيرفر أو من النسخة المحفوظة بيتصفّى هنا، مش بيرمي: صف مش مفهوم بيتشال
+  // والشاشة تفتح. قبل كده `server.rows` وهي مش موجودة كانت بتوقّع الشاشة كلها.
+  const serverRows = normalizePartyBalancesRows(server);
+  const disagreements = balanceDisagreements(map, serverRows.rows);
+  const missingDocs = missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0);
   const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
     if (!partyId || !delta) return;
     const key = `${type}:${partyId}`;
@@ -839,7 +843,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
   }
   // An edit to an invoice already on the server moves it by the difference between the two states.
-  const invoiceById = new Map(serverInvoices.map((i) => [i.id, i]));
+  const invoiceById = new Map((serverInvoices ?? []).map((i) => [i.id, i]));
   for (const q of queue) {
     if (q.kind !== "update" || !q.invoiceId) continue;
     // The invoice as the server had it: from the list when the device holds it, otherwise the few
@@ -851,7 +855,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     bump(before, before.party_id, -1);
     bump(after, after.party_id, 1);
   }
-  const paymentById = new Map(serverPayments.map((p) => [p.id, p]));
+  const paymentById = new Map((serverPayments ?? []).map((p) => [p.id, p]));
   for (const w of writes) {
     if (w.op === "invoice_delete") {
       const gone = invoiceById.get(w.args.id);

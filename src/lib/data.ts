@@ -755,8 +755,10 @@ export const partyBalancesQuery = () =>  queryOptions({
       withOfflineFallback(
         "party_balances",
         async (): Promise<PartyBalancesRows> => {
+          // الشكل اللي راجع من الدالة مش مضمون: صف واحد غريب ما يوقّعش الشاشة (بيتصفّى في
+          // normalizePartyBalancesRows)، وهنا بس بنتأكد إن اللي بنعمله map مصفوفة فعلًا.
           const rowsOf = (rows: PartyBalanceRow[] | null): PartyBalanceRow[] =>
-            (rows ?? []).map((r) => ({
+            (Array.isArray(rows) ? rows : []).map((r) => ({
               party_type: r.party_type,
               party_id: r.party_id,
               balance: Number(r.balance) || 0,
