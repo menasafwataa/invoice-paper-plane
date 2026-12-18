@@ -11,6 +11,8 @@ import { openWhatsapp } from "@/lib/share";
 import { cairoDay } from "@/lib/cairo-time";
 import type { Invoice, Party, Payment } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { featureUnlocked } from "@/lib/license";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
@@ -65,6 +67,10 @@ function RemindersLoaded() {
     [writes, paymentsRead.data],
   );
   // القايمة والأرقام من الجهاز — الإشعار نفسه محلي، والعميل بيتكلم من غير نت.
+  // **قايمة مش على الجهاز ≠ صفر دين**: `agingBuckets` بتاخد `?? []`، فأي فاتورة أو سند مش
+  // متحمّل كان بيتحسب صفر — عميل عليه ٥٠٠٠ كان بيطلع «مفيش حد يستاهل تذكير» والإشعار اليومي
+  // بيتظبط على صفر (١٨ ديسمبر ٢٠٢٦).
+  const listsMissing = useNotLoaded("customers") || useNotLoaded("invoices") || useNotLoaded("payments");
   const rows = useMemo(() => {
     const invByParty = new Map<string, Invoice[]>();
     for (const inv of invoices) {
@@ -97,11 +103,12 @@ function RemindersLoaded() {
   // المنبّه اليومي بيتظبط بالعدد الحالي كل ما الشاشة تفتح — عشان الإشعار ما يقولش رقم قديم،
   // وما ينفعش يطلع إشعار فاضي (العدد صفر = مفيش إشعار).
   useEffect(() => {
-    if (!unlocked) return;
+    // العدد مش معروف والقوايم مش على الجهاز: ما نظبطش إشعار على رقم ناقص.
+    if (!unlocked || listsMissing) return;
     void syncDailyReminder(list.length, prefs.hour).then((state) => {
       if (state === "denied") setPrefs(readPrefs());
     });
-  }, [list.length, prefs.hour, unlocked]);
+  }, [list.length, prefs.hour, unlocked, listsMissing]);
 
   // البرنامج اتفتح من الإشعار؟
   useEffect(() => {
@@ -167,7 +174,9 @@ function RemindersLoaded() {
           </Button>
         }
       />
-      {list.length === 0 ? (
+      {list.length === 0 && listsMissing ? (
+        <NotLoadedState what={t("تذكيرات النهاردة")} queryKey={["invoices"]} />
+      ) : list.length === 0 ? (
         <EmptyState>
           <p className="font-bold">{t("مفيش حد يستاهل تذكير النهاردة")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t("اللي اتكلمت معاه النهاردة أو امبارح ما بيظهرش تاني — عشان ما يبقاش إزعاج.")}</p>
