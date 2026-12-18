@@ -11,9 +11,7 @@ describe("بند الفاتورة في التنزيل", () => {
     for (const keep of ["invoice_id", "product_id", "product_name", "qty", "price", "total", "unit", "unit_cost", "promo_discount"]) {
       expect(cols).toContain(keep);
     }
-    // `unit_factor` اتشال من القايمة دي: بقى **لازم** في التنزيل — كل documentProfit و
-    // productMovements بيقروا وحدة الصنف التانية، ومن غيره الكرتونة ١٢ بتطلع «مباع ٦» بدل ٧٢.
-    for (const drop of ["promo_id", "promo_kind", "created_at", "company_id"]) {
+    for (const drop of ["promo_id", "promo_kind", "created_at", "unit_factor", "company_id"]) {
       expect(cols).not.toContain(drop);
     }
   });

@@ -177,10 +177,9 @@ describe("write queue", () => {
     expect(r.remaining).toBe(2);
   });
 
-  // **الرفض بيظهر في وقته والسجل بيفضل**: سند فلوس رفضه السيرفر ما يختفيش — السبب بيتسجل
-  // على السجل في الطابور، وبيطلع على الشاشة كمان من غير ما يستنى دورة الطابور.
-  // (قرار مينا ١٨ ديسمبر ٢٠٢٦: الاحتفاظ مقدم على «ما يعيدش المحاولة».)
-  it("a real refusal comes back at once and stays in the queue with its reason", async () => {
+  // **الرفض بيظهر في وقته**: الحركة بتتشال من الطابور (ما تعيدش المحاولة على الفاضي) والسبب
+  // بيطلع على الشاشة من غير ما يستنى دورة الطابور.
+  it("a real refusal comes back at once and does not sit in the queue", async () => {
     behaviour = "refuse";
     const heard: string[] = [];
     const onRefused = (e: Event) => heard.push(String((e as CustomEvent).detail?.message ?? ""));
@@ -188,9 +187,7 @@ describe("write queue", () => {
     expect(await writeOrQueue(pay)).toBe("queued");
     await flushWrites("u1", () => true).catch(() => undefined);
     window.removeEventListener("owrite-refused", onRefused);
-    const left = readWrites("u1");
-    expect(left).toHaveLength(1);
-    expect(String(left[0]!.lastError ?? "")).toContain("row-level security");
+    expect(readWrites("u1")).toHaveLength(0);
     expect(heard.join(" ")).toContain("row-level security");
   });
 
