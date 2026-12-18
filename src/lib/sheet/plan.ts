@@ -261,12 +261,41 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
     if (phone) seenPhones.set(phone, row.rowNumber);
     seenNames.set(nameKey, row.rowNumber);
 
-    // مطابقة الموجود: العميل بالموبايل بعدين الاسم، والصنف بالاسم بعدين الكود.
+    // **مطابقة الموجود — قواعد مينا (١٨ ديسمبر ٢٠٢٦)**:
+    // • الصنف بالاسم بس. الكود ما يغيّرش اسم صنف موجود: صف اسمه «سكر ناعم» وكوده ١٠٠١ والصنف ١٠٠١
+    //   اسمه «شاي العروسة» → الصف يترفض بسببه، مش يتكتب الاسم والوحدة والسعر على صنف تاني.
+    // • العميل/المورد: الاسم **والموبايل** لازم يتطابقوا. اسم واحد بموبايلين = صفين منفصلين،
+    //   والموبايل ما بيتغيّرش على طرف موجود أبدًا. اسم موجود بموبايل وصف من غير موبايل =
+    //   «حدد الموبايل» ويتخطى.
     const codeKey = typeof values["code"] === "string" ? importNorm(values["code"] as string) : "";
-    const match =
-      kind === "products"
-        ? (byName.get(nameKey) ?? (codeKey ? byCode.get(codeKey) : undefined))
-        : ((phone ? byPhone.get(phone) : undefined) ?? byName.get(nameKey));
+    let match: ExistingRow | undefined;
+    let blocked: string | null = null;
+    if (kind === "products") {
+      match = byName.get(nameKey);
+      if (!match && codeKey) {
+        const codeHit = byCode.get(codeKey);
+        if (codeHit) blocked = `الكود «${String(values["code"])}» مسجل لصنف تاني («${codeHit.name}») — مش هيتغير اسم صنف موجود`;
+      }
+    } else {
+      const byPhoneHit = phone ? byPhone.get(phone) : undefined;
+      const byNameHit = byName.get(nameKey);
+      if (byPhoneHit && importNorm(byPhoneHit.name) !== nameKey) {
+        blocked = `الموبايل «${String(values["phone"] ?? "")}» مسجل باسم تاني («${byPhoneHit.name}»)`;
+      } else if (phone) {
+        // موبايل مطابق = نفس الطرف. والاسم اللي مالوش موبايل على البرنامج بيتطابق بالاسم.
+        match = byPhoneHit ?? (byNameHit && !byNameHit.phone ? byNameHit : undefined);
+      } else if (byNameHit?.phone) {
+        blocked = `«${name}» موجود بموبايل — حدد الموبايل في الصف عشان يتعرف عليه`;
+      } else {
+        match = byNameHit;
+      }
+    }
+    if (blocked) {
+      planned.push({ rowNumber: row.rowNumber, action: "error", reason: blocked, values: null, changes: [], name });
+      problems.push(`صف ${row.rowNumber} (${name}): ${blocked}`);
+      error++;
+      continue;
+    }
 
     if (!match) {
       planned.push({ rowNumber: row.rowNumber, action: "create", values: values as unknown as SheetValues, changes: [], name });
