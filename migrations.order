@@ -111,3 +111,4 @@ supabase/migrations/20261218210000_updated_at_for_delta.sql
 supabase/migrations/20261218220000_home_summary_party_only.sql
 supabase/migrations/20261218230000_invoice_seq_numeric_only.sql
 supabase/migrations/20261218240000_party_aging_credit_branch.sql
+supabase/migrations/20261219090000_member_cash_no_double_return.sql

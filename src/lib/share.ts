@@ -1,7 +1,7 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
-import { directionOf, remainingOf } from "./accounting";
+import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { savedTaxNumber } from "./tax";
 import { cairoDay, cairoStamp } from "./cairo-time";
@@ -1007,14 +1007,20 @@ export function voucherHtml(
   const cur = escapeHtml(settings?.currency);
   // الورق بيتكلم عن اتجاه الفلوس: «استلمنا من» للسند القبض، «دفعنا إلى» للسند الصرف — بغض النظر
   // عن نوع الطرف. سند صرف لعميل (مرتجع كاش) كان بيتطبع «سند قبض / استلمنا من» وهو فلوس خارجة.
-  const isReceipt = directionOf(payment) === "in";
+  // **اتجاه الفلوس**: الاتجاه المخزّن، ومعه إشارة المبلغ. سند مرتجع كاش (مبلغ سالب) كان بيتطبع
+  // «سند قبض / استلمنا من» بمبلغ سالب، لأن الاتجاه بيتحدد من نوع الطرف لما العمود فاضي.
+  const effect = voucherEffect(payment.party_type, directionOf(payment), Number(payment.amount) || 0);
+  const isReceipt = directionOf(payment) === "in" && (Number(payment.amount) || 0) >= 0;
   // The paper has to answer the question by itself: what the account stood at, what this payment
   // did, and where it left the account. A payment always moves the balance down by its own amount,
   // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
   const split = parts && parts.length > 1 ? parts : null;
-  const amount = split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0;
+  // مفيش سالب على ورق حد: المبلغ بيتطبع بقيمته المطلقة، والاتجاه هو اللي بيقول داخل ولا خارج.
+  const amount = Math.abs(split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0);
   const after = balanceAfter === null ? null : Number(balanceAfter) || 0;
-  const before = after === null ? null : after + amount;
+  // الحساب قبل = بعد **ناقص الأثر**. المعادلة القديمة (`after + amount`) كانت صح للسند القبض بس،
+  // وسند الصرف كان بيطلع «قبل» أعلى من الحقيقي بضعف المبلغ.
+  const before = after === null ? null : after - effect;
   const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
   const meta: Array<[string, string]> = [
     [t("التاريخ"), pstamp(payment.created_at)],

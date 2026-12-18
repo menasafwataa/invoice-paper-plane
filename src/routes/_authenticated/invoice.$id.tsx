@@ -187,8 +187,11 @@ function InvoiceDetail() {
   // everything around it fills in without holding up the invoice itself.
   // An invoice still on the device has its final number already, so it opens and prints right away,
   // before it reaches the server. It is read from the queue, not from the server.
-  const isLocal = /^L-/.test(id);
+  // **الفاتورة المستنية معرّفها `saveKey` (uuid) مش بادئة `L-`**. الشرط القديم كان بادئة، فكل فاتورة
+  // على الطابور كانت بتتعامل كأنها على السيرفر: أزرار السيرفر تظهر عليها، والحذف يروح على معرّف مش
+  // موجود، والتعديل يضيع. بنسأل الطابور نفسه بدل ما نخمّن من شكل المعرّف.
   const queue = usePendingQueue();
+  const isLocal = /^L-/.test(id) || queue.some((q) => q.kind !== "update" && !q.invoiceSent && q.localId === id);
   const writes = usePendingWrites();
   const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
   // An edit to a saved invoice waits on the device the same way a new one does, and the screen
