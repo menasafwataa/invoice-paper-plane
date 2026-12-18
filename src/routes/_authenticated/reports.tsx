@@ -11,7 +11,7 @@ import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, us
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
-import { agingBuckets, buildReport, inRange, purchasesInRange, reportFromIso, type ReportRange,
+import { agingBuckets, buildReport, directionOf, inRange, invoiceDiscountOf, purchasesInRange, reportFromIso, type ReportRange,
   salesInMonth,
   salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
@@ -125,6 +125,29 @@ function ReportsBody() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: allPayments } = useSuspenseQuery(paymentsQuery());
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
+  /**
+   * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
+   */
+  const now = useMemo(() => new Date(), []);
+  /**
+   * «مدفوعات للموردين» = **الفلوس اللي خرجت للموردين**، والمرتجع من مورد ليه سطره.
+   *
+   * `r.supplierPaid` صافي (١٠٠٠ مدفوع − ٢٠٠ مرتجع = ٨٠٠)، وشاشة السندات اللي الكارت بيفتحها
+   * بتقول «صرف ١٠٠٠» و«مرتجع من موردين ٢٠٠» — رقمين لنفس الحاجة على شاشتين (مراجعة ١٩ ديسمبر
+   * ٢٠٢٦). الحساب هنا بنفس قاعدة الشاشة: بالاتجاه (`directionOf`)، والطرف مورد.
+   */
+  const supplierMoney = useMemo(() => {
+    let paid = 0;
+    let back = 0;
+    for (const p of payments) {
+      if (p.party_type !== "supplier") continue;
+      if (!inRange(p.created_at, range, now, win)) continue;
+      const amount = Number(p.amount) || 0;
+      if (directionOf(p) === "out") paid += amount;
+      else back += amount;
+    }
+    return { paid: Math.round(paid * 100) / 100, back: Math.round(back * 100) / 100 };
+  }, [payments, range, now, win]);
   // «آجل مستحق» على الكارت لازم يقول نفس رقم شاشة التحصيلات، والكارت بيفتح الشاشة دي. الرقم القديم
   // (آجل الفترة من غير رصيد افتتاحي ومن غير مرتجعات) كان بيطلع ٧٠٠ والشاشة بتقول ٩٠٠.
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -209,10 +232,6 @@ function ReportsBody() {
   const incompleteNote = figuresIncomplete
     ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") })
     : "";
-  /**
-   * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
-   */
-  const now = useMemo(() => new Date(), []);
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(now);
   const monthFrom = firstOfMonth(monthKey);
@@ -299,7 +318,8 @@ function ReportsBody() {
         [t("المشتريات (بعد مرتجع الشراء)"), `${moneyWithCurrency(r.purchases, settings)}`],
         [t("مرتجع الشراء"), `${moneyWithCurrency(purchaseReturns, settings)}`],
         [t("عدد مستندات الشراء"), String(purchaseCount)],
-        [t("مدفوعات للموردين"), `${moneyWithCurrency(r.supplierPaid, settings)}`],
+        [t("مدفوعات للموردين"), `${moneyWithCurrency(supplierMoney.paid, settings)}`],
+        ...(supplierMoney.back > 0 ? [[t("مرتجع من موردين"), `${moneyWithCurrency(supplierMoney.back, settings)}`] as [string, string]] : []),
       ]
     : [];
   const reportDoc = () =>
@@ -325,7 +345,8 @@ function ReportsBody() {
         // one. The text used to call the gross figure «المشتريات» while the PDF called the net one
         // that, so the two exports of one report named two different numbers the same thing.
         t("المشتريات (بعد مرتجع الشراء): {v0}\nمرتجع الشراء: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(purchaseReturns, settings) }) +
-        t("عدد مستندات الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: moneyWithCurrency(r.supplierPaid, settings) }) +
+        t("عدد مستندات الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: moneyWithCurrency(supplierMoney.paid, settings) }) +
+        (supplierMoney.back > 0 ? t("\nمرتجع من موردين: {v0}", { v0: moneyWithCurrency(supplierMoney.back, settings) }) : "") +
         (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
         (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
@@ -337,7 +358,7 @@ function ReportsBody() {
       (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: moneyWithCurrency(r.bonusValue, settings) }) : "") +
       t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: moneyWithCurrency(r.sales, settings), v1: moneyWithCurrency(r.returns, settings), v2: moneyWithCurrency(netSales, settings) }) +
       t("صافي المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(r.expenses, settings) }) +
-      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
+      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(supplierMoney.paid, settings) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
           ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
@@ -397,7 +418,7 @@ function ReportsBody() {
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
-    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: vouchers("out") },
+    { label: t("مدفوعات للموردين"), value: supplierMoney.paid, icon: Landmark, cls: "text-info", link: vouchers("out") },
   ];
 
   /**
@@ -571,7 +592,7 @@ function ReportsBody() {
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
           <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} />
-          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={vouchers("out")} currency={currencyOf(settings)} />
+          <MetricCard label={t("مدفوعات للموردين")} value={supplierMoney.paid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("ومرتجع من موردين {v}", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
         </div>
       ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -754,14 +775,31 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
   }
   // المفتاح `product_id` مش الاسم: صنفين بنفس الاسم كانوا بيتجمّعوا في رقم واحد، وصنف اتغيّر اسمه
   // بيتقسم لصنفين. الاسم للعرض بس، وأول اسم شفناه هو اللي بيتعرض.
+  /**
+   * «أفضل صنف هذا الشهر» = **صافي البيع** للصنف: بنود البيع ناقص بنود مرتجع البيع، وخصم الفاتورة
+   * موزّع على بنودها بنسبة قيمتها.
+   *
+   * كان بيجمع `it.total` للبيع بس: مرتجع صنف ما كانش بينقصه، وخصم الفاتورة ما كانش بيتخصم منه،
+   * فالصنف اللي اترجع كله كان يفضل «أفضل صنف» (مراجعة ١٩ ديسمبر ٢٠٢٦). نفس قاعدة صافي البيع في
+   * `buildReport`، بس لكل صنف.
+   */
   const itemTotals = new Map<string, { name: string; total: number }>();
+  const addItem = (key: string, name: string, amount: number) => {
+    const row = itemTotals.get(key) ?? { name, total: 0 };
+    row.total += amount;
+    itemTotals.set(key, row);
+  };
   for (const i of invoices) {
-    if (cairoDay(i.created_at) < monthFrom || (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale")) continue;
-    for (const it of i.invoice_items ?? []) {
-      const key = it.product_id ?? `name:${it.product_name}`;
-      const row = itemTotals.get(key) ?? { name: it.product_name, total: 0 };
-      row.total += Number(it.total) || 0;
-      itemTotals.set(key, row);
+    if (cairoDay(i.created_at) < monthFrom) continue;
+    const sale = i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale";
+    const back = i.invoice_type === "sale_return";
+    if (!sale && !back) continue;
+    const lines = i.invoice_items ?? [];
+    const gross = lines.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+    const share = gross > 0 ? invoiceDiscountOf(i) / gross : 0;
+    for (const it of lines) {
+      const line = Number(it.total) || 0;
+      addItem(it.product_id ?? `name:${it.product_name}`, it.product_name, (sale ? 1 : -1) * (line - line * share));
     }
   }
   const topItem = [...itemTotals.values()].map((r) => [r.name, r.total] as [string, number]).sort((a, b) => b[1] - a[1])[0];

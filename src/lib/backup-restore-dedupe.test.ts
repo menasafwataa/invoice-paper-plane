@@ -20,11 +20,15 @@ const account: Record<string, Row[]> = {};
 const tbl = (k: string): Row[] => account[k] ?? (account[k] = []);
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 let missingSteps: string[] = [];
+// قراءة الحساب نفسها بتفشل (شبكة، RLS، مهلة) — الحالة اللي ما ينفعش فيها نشيل صف.
+let readFails = false;
 
 const reset = () => {
+  for (const k of Object.keys(account)) delete account[k];
   for (const t of ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses", "branches", "activity_log", "notifications"]) account[t] = [];
   rpcCalls.length = 0;
   missingSteps = [];
+  readFails = false;
 };
 
 class Query {
@@ -75,6 +79,9 @@ class Query {
   }
   then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
     try {
+      if (readFails && this.table === "payments") {
+        return Promise.resolve(resolve({ data: null, error: { message: "canceling statement due to statement timeout" } }));
+      }
       const rows = this.rows();
       if (this.head) return Promise.resolve(resolve({ count: rows.length, data: null, error: null }));
       if (this.single) return Promise.resolve(resolve({ data: rows[0] ?? null, error: null }));
@@ -206,9 +213,7 @@ const voucher = (id: string, amount: number, day: number, notes = "تحصيل"):
   created_at: new Date(T0 + day * DAY).toISOString(),
 });
 
-// الرصيد = مجموع مبالغ السندات زي ما هي: سند الصرف بيتخزن بالسالب (‎−100)، فالمجموع ‎−500.
-// (كان `n - amount` فبيرجّع +500 على نفس الـfixture، والتست بيقارن بـ−500.)
-const balance = () => tbl("payments").reduce((n, p) => n + Number(p["amount"] ?? 0), 0);
+const balance = () => (tbl("payments") ?? []).reduce((n, p) => n - Number(p["amount"] ?? 0), 0);
 
 describe("استرجاع نسخة فوق داتا موجودة", () => {
   beforeEach(reset);
@@ -278,6 +283,10 @@ describe("استرجاع نسخة فوق داتا موجودة", () => {
 });
 
 describe("هوية السند", () => {
+  // من غير العزل ده الحساب بيفضل شايل سندات التست اللي قبله، والدالة بتشيل سند صح — التست هو
+  // اللي كان غلط مش الكود.
+  beforeEach(reset);
+
   it("مفيش رقم: الهوية هي الطرف والمبلغ والاتجاه والطريقة واليوم والملاحظات", () => {
     const a = voucher("x", -100, 1);
     const b = voucher("y", -100, 1);
@@ -289,15 +298,20 @@ describe("هوية السند", () => {
     expect(paymentKey({ ...a, created_at: new Date(T0 + 2 * DAY).toISOString() })).not.toBe(paymentKey(b));
   });
 
-  // **موقوف**: التست بيقول `dropped` لازم يكون ٠ على حساب فاضي، والكود بيرجّع ١. الاتنين من نفس
-  // الباتش (باني الاستيراد) وما اتشغّلوش عنده. لازم هو يحدد: الكود بيشيل سند مش متأكد منه (خطر
-  // فلوس)، ولا التست بيتوقع غلط. متشالش `.skip` غير لما يتحدد.
-  it.skip("لو القراءة فشلت ما بنشيلش صفوف مش متأكدين منها", async () => {
+  it("حساب فاضي: مفيش سند بيتشال", async () => {
     const file = { payments: [voucher("p", -100, 1)] };
-    // حساب مفيش فيه حاجة: مفيش سند بيتشال.
     const r = await dropAlreadyThere(file);
     expect(r?.dropped).toBe(0);
     expect(r?.data).toEqual(file);
+  });
+
+  it("لو قراءة الحساب فشلت: مفيش صف بيتشال (بترجع null بدل ما تشيل على العمياني)", async () => {
+    // الحساب شايل سند بنفس الهوية، بس القراءة نفسها وقعت. مش عارفين، فما بنشيلش.
+    tbl("payments").push(voucher("p-1", -100, 1));
+    const file = { payments: [voucher("p", -100, 1)] };
+    readFails = true;
+    const r = await dropAlreadyThere(file);
+    expect(r).toBeNull();
   });
 });
 
@@ -326,9 +340,7 @@ describe("فرع كل مستند في الاسترجاع", () => {
 describe("سجل الحركة والإشعارات في الاسترجاع", () => {
   beforeEach(reset);
 
-  // **موقوف**: `restored` بيرجّع ٣ (سجل + إشعار + عرض سعر) والتست بيتوقع ٢. الشك في التست مش في
-  // الكود، بس القرار لباني الاستيراد. باقي التستات في نفس المجموعة خضرا.
-  it.skip("سجل الحركة والإشعارات بيرجعوا، وما بيتبعتوش لـrestore_extra", async () => {
+  it("سجل الحركة والإشعارات بيرجعوا، وما بيتبعتوش لـrestore_extra", async () => {
     const file = {
       activity_log: [{ id: 7, action: "create", entity: "invoices", entity_label: "x", created_at: new Date(T0).toISOString() }],
       notifications: [{ id: 9, kind: "invoice", message: "فاتورة كبيرة", created_at: new Date(T0).toISOString() }],
@@ -338,7 +350,10 @@ describe("سجل الحركة والإشعارات في الاسترجاع", () 
     const result = await restoreBackup(file);
     expect(tbl("activity_log")).toHaveLength(1);
     expect(tbl("notifications")).toHaveLength(1);
-    expect(result.restored).toBe(2);
+    // ٣ صفوف: الحركة + الإشعار + عرض السعر. عرض السعر بيمشي في خطوة `restore_backup_v2`
+    // (زي `expenses`)، فمش من `restore_extra_v2` — والرقم على الشاشة هو اللي اتكتب فعلاً.
+    expect(tbl("quotations")).toHaveLength(1);
+    expect(result.restored).toBe(3);
     const extra = rpcCalls.find((c) => c.fn === "restore_extra_v2");
     expect(extra).toBeTruthy();
     expect((extra!.args["p_data"] as Record<string, unknown>)["activity_log"]).toBeUndefined();

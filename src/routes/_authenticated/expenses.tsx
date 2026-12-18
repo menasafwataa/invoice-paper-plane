@@ -43,9 +43,6 @@ export const Route = createFileRoute("/_authenticated/expenses")({
   validateSearch: (s: Record<string, unknown>): { focus?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
     // A tap in the activity log lands here with the expense it wants opened.
     focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
-    // A card on the reports screen carries its own period here, so the list (and its total) is the
-    // period the card counted. Without it the screen showed every expense ever written beside a
-    // period figure: ٤٢٠ مقابل ١٧٠ على كارت «المصروفات» (مراجعة ١٩ ديسمبر ٢٠٢٦).
     from: /^\d{4}-\d{2}-\d{2}$/.test(String(s["from"] ?? "")) ? (s["from"] as string) : undefined,
     to: /^\d{4}-\d{2}-\d{2}$/.test(String(s["to"] ?? "")) ? (s["to"] as string) : undefined,
   }),
