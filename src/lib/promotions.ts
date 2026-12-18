@@ -1,3 +1,4 @@
+import { lineTotal } from "./line-total";
 import type { InvoiceItem, Promotion } from "./types";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -74,15 +75,8 @@ export function applyPromotions(items: InvoiceItem[], promos: Promotion[], units
   return [...out, ...bonus];
 }
 
-function lineTotalPct(qty: number, price: number, pct: number): number {
-  const d = Math.min(Math.max(pct || 0, 0), 100);
-  // **نفس تقريب Postgres**: `round(qty*price*(1-disc/100), 2)` على `numeric` — دقيق. الحساب
-  // بالـfloat بيدّي 476.42499999999995 لـ10 × 50.15 بخصم ٥٪، فيقرّب لتحت 476.42، والسيرفر يطلع
-  // 476.43 — الشاشة والفاتورة بعد الحفظ برقمين (١٨ ديسمبر ٢٠٢٦). التنظيف قبل التقريب بيمنع ضوضاء
-  // الـfloat بس، ومش بيغيّر أي رقم حقيقي.
-  const raw = Number((qty * price * (1 - d / 100)).toFixed(6));
-  return Math.round(raw * 100) / 100;
-}
+/** إجمالي السطر بخصم نسبة — نفس `lineTotal` بالحرف، مش معادلة تانية. */
+const lineTotalPct = (qty: number, price: number, pct: number) => lineTotal(qty, price, pct);
 
 /** The nearest offer a line has not reached yet (for the "add N more" hint). */
 export function nextPromo(it: InvoiceItem, promos: Promotion[], today: string): { promo: Promotion; missing: number } | null {

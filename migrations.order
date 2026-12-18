@@ -139,3 +139,4 @@ supabase/migrations/20261219114000_purchase_cost_from_newest_invoice.sql
 supabase/migrations/20261219120000_order_number_and_payable_sign.sql
 supabase/migrations/20261219130000_guard_product_delete.sql
 supabase/migrations/20261219140000_apply_stock_count.sql
+supabase/migrations/20261219150000_duplicate_calc_fixes.sql

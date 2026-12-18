@@ -45,6 +45,7 @@ import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { scopeKey } from "./rep-scope";
 import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
+import { lineTotal } from "./line-total";
 import { t } from "./i18n";
 import type {
   ActivityEntry,
@@ -2532,15 +2533,8 @@ function invoiceLines(items: InvoiceItem[]) {
  * `line_cost_freeze`): السعر 10.005 بيتحفظ 10.01، فالسطر لازم يتحسب من 10.01 مش من الرقم الخام —
  * وإلا الشاشة تقول 20.01 والقاعدة تقول 20.02 على نفس السطر.
  */
-export function lineTotal(qty: number, price: number, discountPct = 0): number {
-  const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
-  const q = Math.round((Number(qty) || 0) * 1000) / 1000;
-  const p = Math.round((Number(price) || 0) * 100) / 100;
-  // **نفس تقريب Postgres** (`round(v_qty * v_price * (1 - v_disc/100), 2)`): `Math.round(x*100)/100`
-  // بيسيب قرش أقل في حالات زي 19.5×53.91 (ورق 1,051.24 · قاعدة 1,051.25) — والفاتورة المطبوعة
-  // بإجمالي غير المحفوظ، وأوفلاين الرقم بيتغيّر قرش بصمت لحظة المزامنة (١٨ ديسمبر ٢٠٢٦).
-  return round2(q * p * (1 - d / 100));
-}
+// **معادلة السطر الواحدة** في `line-total.ts`: العروض بتستعملها من غير ما تستورد `data` كله.
+export { lineTotal };
 
 /**
  * Calls a database function the generated types do not know yet. It must be called as a method of
