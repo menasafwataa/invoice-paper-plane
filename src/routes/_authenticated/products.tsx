@@ -160,6 +160,14 @@ function ProductsPage() {
 
   const openNew = (code = "") => { setMore(false); setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products), category_id: cat && cat !== "__none" ? cat : "" }); setOpen(true); };
   const openEdit = (p: Product) => {
+    // **التعديل للمالك/المدير بس** (RLS `products` UPDATE). الزرار كان جوه `isAdmin`، لكن
+    // `openEdit` كان بيتنادى كمان من نتيجة البحث بالباركود (toast «تعديل») ومن مسار تاني —
+    // فالمندوب كان يفتح الشاشة، يعدّل، والشاشة تقول «اتحفظ على الجهاز وبيتبعت لوحده» والكتابة
+    // تترفض على السيرفر وتفضل مرفوضة (١٨ ديسمبر ٢٠٢٦). الحارس هنا بيسدّ كل المسارات.
+    if (!isAdmin) {
+      toast.error(t("تعديل الأصناف للمالك أو المدير بس"));
+      return;
+    }
     setEditing(p);
     setMore(Boolean(p.code || p.cost_price || p.min_qty || p.unit2_name || p.category_id || (p.unit && p.unit !== "قطعة")));
     setForm({ category_id: p.category_id ?? "", name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });

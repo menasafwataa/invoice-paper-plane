@@ -51,11 +51,14 @@ const invoice = (o: Partial<Invoice> & { id: string; invoice_type: Invoice["invo
 describe("١) المرتجع ما بياخدش خصم الفاتورة الأصلية (كامل: −100 بدل 0 · نصي: 400 بدل 450)", () => {
   it("شاشة الفاتورة بتاخد الخصم من الفاتورة الأصلية للمرتجع، وبنسبة قيمة المرتجع", () => {
     const screen = read("src/routes/_authenticated/new-invoice.tsx");
-    // تهيئة الخصم (حول السطر 618) لازم تشوف `source` — الفاتورة الأصلية للمرتجع — مش بس
-    // editing/copying/quoting. ومن غير نسبة، المرتجع الجزئي بياخد كل خصم الأصل.
-    const init = screen.slice(screen.indexOf("const [discount, setDiscount]"), screen.indexOf("const [discountPct, setDiscountPct]"));
-    expect(init).toContain("source");
-    expect(init).toMatch(/source\s*\?/);
+    // الإصلاح اتعمل في الاشتقاق مش في التهيئة (تهيئة الخصم من `source` كانت بتدي المرتجع الجزئي
+    // **كل** خصم الأصل: ٤٠٠ بدل ٤٥٠). الاشتقاق بيحسب نصيب المرتجع من نسبة قيمته.
+    const share = screen.slice(screen.indexOf("returnDiscountShare"), screen.indexOf("const discountValue"));
+    expect(share).toContain("source");
+    expect(share).toMatch(/source\.invoice_items|source\.discount/);
+    expect(share).toMatch(/subtotal\s*\/\s*origSubtotal/);
+    // والقيمة النهائية بتستخدمه.
+    expect(screen).toMatch(/returnDiscountShare\s*!==\s*null/);
   });
 
   it("مرتجع كامل لفاتورة عليها خصم بيقفل الرصيد على صفر (مش −100)", () => {

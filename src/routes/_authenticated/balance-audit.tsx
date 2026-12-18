@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 
 /**
  * «فحص الأرصدة» — قراءة بس.
@@ -120,6 +121,12 @@ function BalanceAudit() {
   const duplicates = useMemo(() => findDuplicatePairs(invoices), [invoices]);
   const qc = useQueryClient();
   const [deleting, setDeleting] = useState<string | null>(null);
+  /**
+   * **الشاشة «قراءة بس» وكان فيها زرار حذف مفتوح لكل الأدوار** (١٨ ديسمبر ٢٠٢٦): زرار «امسح دي»
+   * كان بينادي `removeDuplicate` اللي بيمسح الفاتورة ويرجّع كمياتها للمخزون، والشاشة مفتوحة
+   * للمندوب من الإعدادات. الحذف بقى للمالك/المدير بس، ولو مش مسموح الزرار ما بيتعرضش أصلاً.
+   */
+  const canDelete = deviceAllows(storedUserId(), COMPANY_ADMIN);
 
   /**
    * مسح الفاتورة المكررة — من نفس مسار الحذف الموجود في شاشة الفاتورة (سجل + صلاحيات + إرجاع
@@ -164,7 +171,7 @@ function BalanceAudit() {
 
   return (
     <div>
-      <PageHeader back title={t("فحص الأرصدة")} subtitle={t("قراءة بس — مفيش أي تعديل")} />
+      <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — مفيش أي تعديل") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
       <BranchLine view={branchView} />
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
@@ -225,14 +232,16 @@ function BalanceAudit() {
                         <Link to="/invoice/$id" params={{ id: pair.keep.id }} className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold">
                           {t("افتح الأقدم")}
                         </Link>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={deleting === pair.suspect.id}
-                          onClick={() => void removeDuplicate(pair.suspect.id)}
-                        >
-                          {t("امسح دي")}
-                        </Button>
+                        {canDelete && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={deleting === pair.suspect.id}
+                            onClick={() => void removeDuplicate(pair.suspect.id)}
+                          >
+                            {t("امسح دي")}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ))}

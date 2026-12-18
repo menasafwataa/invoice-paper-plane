@@ -1895,10 +1895,14 @@ export async function collectCheque(c: Cheque, paymentId?: string) {
   const paymentId2 = (data as Array<{ id?: string }> | null)?.[0]?.id ?? paymentId ?? null;
   // **الشرط على الحالة**: جهازين ضغطوا «اتحصل» في نفس اللحظة كانوا بيسجّلوا وصلتين قبض لنفس الشيك
   // والعميل بيتخصم مرتين (مني، ١٨ ديسمبر ٢٠٢٦). الشيك «تحت التحصيل» بس هو اللي بيتحول.
+  // **الشيك المرتجع بيتحصّل تاني**: الزرار بيظهر لأي شيك مش `collected` (يعني `returned` كمان)،
+  // لكن الشرط كان `pending` بس → صفر صفوف → الكود يمسح وصل القبض اللي لسه مُنشأ ويرمي
+  // «already collected» (رسالة غلط، محدش حصّله)، والشيك يفضل مرتجع والرصيد على العميل
+  // (١٨ ديسمبر ٢٠٢٦). الحالتين اللي بيتحصلوا: تحت التحصيل، والمرتجع.
   const { data: moved, error: moveErr } = await fromAny("cheques")
     .update({ status: "collected", collected_at: day, returned_at: null, payment_id: paymentId2 })
     .eq("id", c.id)
-    .eq("status", "pending")
+    .in("status", ["pending", "returned"])
     .select("id");
   if (moveErr) throw moveErr;
   if (!moved || (moved as unknown[]).length === 0) {

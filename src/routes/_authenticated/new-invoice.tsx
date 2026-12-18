@@ -1560,8 +1560,13 @@ function NewInvoice() {
     if (!it?.product_id) return;
     const prod = products.find((p) => p.id === it.product_id);
     if (!prod || !hasUnit2(prod)) return;
+    // **الكمية بتتحوّل مع الوحدة**: كانت بتفضل زي ما هي، فسطر ٢ قطعة × ٩٥ = ١٩٠ بعد دوسة
+    // «كرتونة (١٢)» كان ٢ كرتونة × ١٬١٤٠ = ٢٬٢٨٠ والمخزون يتخصم ٢٤ بدل ٢ — ضغطة واحدة تضاعف
+    // الفاتورة (١٨ ديسمبر ٢٠٢٦). الكمية بتتحوّل بالمعامل، والكسر بيتقرّب ٣ خانات.
+    const from = Number(it.unit_factor) || 1;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
+      const qty = Math.round(((Number(it.qty) || 0) * from) / factor * 1000) / 1000;
       // **في الشراء السعر من سلسلة الشراء بس**: `unit2_price` سعر **بيع** الكرتونة، والسطر كان
       // بياخده قبل سعر الشراء × المعامل — يعني فاتورة شراء بسعر بيع.
       const price = isPurchase
@@ -1576,14 +1581,16 @@ function NewInvoice() {
                 ...x,
                 unit: prod.unit2_name as string,
                 unit_factor: factor,
+                qty,
                 price,
-                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+                total: lineTotal(qty, price, Number(x.discount) || 0),
               }
             : x,
         ),
       );
     } else {
       const price = priceFor(prod);
+      const qty = Math.round(((Number(it.qty) || 0) * from) / 1 * 1000) / 1000;
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
@@ -1591,8 +1598,9 @@ function NewInvoice() {
                 ...x,
                 unit: prod.unit,
                 unit_factor: 1,
+                qty,
                 price,
-                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+                total: lineTotal(qty, price, Number(x.discount) || 0),
               }
             : x,
         ),
