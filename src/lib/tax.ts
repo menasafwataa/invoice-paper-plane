@@ -16,7 +16,10 @@ const NUMBER_KEY = "tax-number";
 
 /** اسم سطر الضريبة في الفاتورة والطباعة. */
 export function taxLineName(rate: number): string {
-  const clean = round2(Math.abs(Number(rate) || 0));
+  // **النسبة في الاسم لازم تكون اللي اتحسب بيها المبلغ**: كانت بتتقرّب لقرشين والضريبة بتتحسب
+  // بالنسبة كاملة، فأساس ١٠٬٠٠٠ ونسبة ١٤٫٣٧٥٪ كان بيتحفظ ١٬٤٣٧٫٥٠ وأول فتح للتعديل يحسب ١٬٤٣٨٫٠٠
+  // — الفاتورة تتغيّر لوحدها (١٨ ديسمبر ٢٠٢٦). بنشيل الأصفار الزيادة بس.
+  const clean = Number(Math.abs(Number(rate) || 0).toFixed(4));
   return `ضريبة ${clean}%`;
 }
 

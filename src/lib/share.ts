@@ -545,7 +545,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
-      <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
+      <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}

@@ -619,7 +619,10 @@ function NewInvoice() {
   // فمرتجع على فاتورة عليها خصم ١٠٠ وضريبة ١٤٪ كان بيرجّع ٥٧٠ بدل ٥١٣، والربح شايف ٤٥٠ والفلوس
   // رجعت ٥٧٠ (١٨ ديسمبر ٢٠٢٦). سلسلة واحدة للتلاتة.
   const [discount, setDiscount] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting ?? source;
+    // **المرتجع ما ياخدش خصم الأصل كامل**: مرتجع نصي على فاتورة خصمها ١٠٠ كان بياخد ١٠٠ كلها
+    // والعميل بيتقيد ٤٠٠ بدل ٤٥٠. نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
+    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
+    const src = editing ?? copying ?? quoting;
     return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
   });
   const [discountPct, setDiscountPct] = useState(false);
@@ -722,9 +725,21 @@ function NewInvoice() {
   }, [items, promos, promoUnits, isSale, editing, today]);
 
   const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
-  const discountValue = discountPct
-    ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
-    : Math.min(Math.max(discount, 0), subtotal);
+  // **نصيب المرتجع من خصم الأصل** بنسبة قيمته: مرتجع كامل = الخصم كامل، ونصي = نصيبه بالظبط —
+  // نفس اللي `documentProfit` بيعمله (`accounting.ts:676-682`). من غيره المرتجع الكامل كان
+  // بياخد صفر (العميل بيتقيد ١٠٠ زيادة) والنصي كان بياخد الخصم كله (بيتقيد ٥٠ ناقص).
+  const returnDiscountShare = (() => {
+    if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
+    const origDiscount = Number(source.discount) || 0;
+    const origSubtotal = round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) || Number(source.subtotal) || 0;
+    if (origDiscount <= 0 || origSubtotal <= 0) return null;
+    return round2(Math.min(origDiscount * (subtotal / origSubtotal), subtotal));
+  })();
+  const discountValue = returnDiscountShare !== null
+    ? returnDiscountShare
+    : discountPct
+      ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
+      : Math.min(Math.max(discount, 0), subtotal);
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);

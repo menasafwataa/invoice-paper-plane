@@ -1223,14 +1223,22 @@ export function invoiceBalance(
   // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
   // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
   const net = isReturn ? 0 : total - paid;
+  // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
+  // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
+  // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
+  const linkedToInvoice = (payments ?? []).reduce(
+    (sum, p) => (p && p.invoice_id === invoice.id && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
+    0,
+  );
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
-  const remaining = isReturn ? 0 : remainingOf(invoice);
+  const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
   const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
   // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
   // party's real balance by exactly the cash that went back.
-  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : net;
+  const netAfterLinked = round2(net - linkedToInvoice);
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : netAfterLinked;
   const extra = overpaid > 0 ? { overpaid } : {};
   if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
