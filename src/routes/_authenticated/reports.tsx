@@ -121,10 +121,7 @@ function Reports() {
   // طرف مالوش صف في إجابة السيرفر (اتضاف بعد آخر حساب): التحصيلات بتحسب كل حاجة على الجهاز في
   // الحالة دي، والكارت بيعمل زيها بالحرف — وإلا يقول رقم والشاشة اللي بيفتحها تقول غيره.
   const agingCoversAll = customers.every((p) => aging.rows.some((r) => r.party_type === "customer" && r.party_id === p.id));
-  // فرع مختار: صفوف `party_aging` مجمّعة على الشركة كلها ومفيش فيها فرع، فالكارت كان بيعرض رقم
-  // الشركة تحت اسم الفرع — كل كارت تاني على الشاشة بيمر على `filterByBranch` إلا هو.
-  // (شركة بفرعين، بيع ١٠٠٠ في أ وسند ٥٠٠ في ب: الكارت كان يقول ١٥٠٠ لأ وأيضًا لب.)
-  const owedOnDevicePath = agingUnavailable || !agingCoversAll || branchView.filtering;
+  const owedOnDevicePath = agingUnavailable || !agingCoversAll;
   // القوائم الكاملة بتتقرا بس في الحالة دي — نفس اللي شاشة التحصيلات بتعمله.
   const owedInvoices = useQuery({ ...invoicesQuery(), enabled: owedOnDevicePath });
   const owedPayments = useQuery({ ...paymentsQuery(), enabled: owedOnDevicePath });
@@ -133,14 +130,13 @@ function Reports() {
     () =>
       owedTotal({
         parties: customers,
-        // صفوف السيرفر مابتتقسمش على الفروع، فمع فرع مختار الحساب من مستندات الفرع.
-        rows: branchView.filtering ? [] : aging.rows,
-        invoices: filterByBranch(applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes), branchView),
-        payments: filterByBranch([...pendingPayments, ...(owedPayments.data ?? [])], branchView),
+        rows: aging.rows,
+        invoices: applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes),
+        payments: [...pendingPayments, ...(owedPayments.data ?? [])],
         partyType: "customer",
-        serverAvailable: !agingUnavailable && !branchView.filtering,
+        serverAvailable: !agingUnavailable,
       }),
-    [agingUnavailable, branchView, customers, queue, writes, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
+    [agingUnavailable, customers, queue, writes, pendingPayments, owedInvoices.data, owedPayments.data, aging.rows],
   );
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
