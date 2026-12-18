@@ -648,6 +648,20 @@ function NewInvoice() {
     const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
     return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
   });
+  /**
+   * سطر ضريبة بنسبته مش مكتوبة في اسمه («ضريبة القيمة المضافة» ١٤٠ على ١٠٠٠).
+   *
+   * `rateOfTaxLine` بيرجّع `null` لما الاسم بلا نسبة، والشاشة كانت بتروح على النسبة المفتكِرة على
+   * الجهاز (غالبًا صفر) — فالـ`useEffect` تحت بيشيل السطر: نسخ فاتورة ١,١٤٠ بيطلع ١,٠٠٠ (١٨ ديسمبر
+   * ٢٠٢٦). النسبة مش معروفة، فالسطر بيتساب بمبلغه زي ما هو بدل ما يختفي. أول ما حد يكتب نسبة
+   * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
+   */
+  const [fixedTax, setFixedTax] = useState<{ name: string; amount: number } | null>(() => {
+    const src = editing ?? copying ?? quoting ?? source;
+    const line = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
+    if (!line) return null;
+    return rateOfTaxLine(line.name) === null ? { name: line.name, amount: Number(line.amount) || 0 } : null;
+  });
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
   );
@@ -758,13 +772,14 @@ function NewInvoice() {
   useEffect(() => {
     setExtras((l) => {
       const rest = l.filter((e) => !isTaxLine(e.name));
-      const line = taxCharge(taxBase, taxRate);
+      // نسبة معروفة: السطر بيتحسب. نسبة مش معروفة: السطر بيفضل بمبلغه بدل ما يتشال.
+      const line = taxCharge(taxBase, taxRate) ?? fixedTax;
       if (!line) return rest;
       const existing = l.find((e) => isTaxLine(e.name));
       if (existing && existing.name === line.name && existing.amount === line.amount) return l;
       return [...rest, line];
     });
-  }, [taxBase, taxRate]);
+  }, [taxBase, taxRate, fixedTax]);
   useEffect(() => {
     rememberTaxRate(taxRate);
   }, [taxRate]);
@@ -2055,7 +2070,22 @@ function NewInvoice() {
       // and the server's own figure is picked up in the background afterwards.
       const limit = Number(selected.credit_limit);
       const current = balance;
-      if (limit > 0) {
+      if (limit > 0 && balancesMissing) {
+        // **الرصيد مش على الجهاز: ما نقارنش بصفر.** صفر معناها «ما عليهوش حاجة» وهو ممكن يكون عليه
+        // ١٠٠٠، فالتنبيه بيسكت تمامًا والبضاعة بتخرج فوق الحد (١٨ ديسمبر ٢٠٢٦). بنقول إن الرصيد مش
+        // معروف ونسأله، بدل ما نسكت أو نخترع رقم.
+        if (
+          !(await askConfirm({
+            message: t("رصيد {name} مش معروف على الجهاز — مش قادرين نتأكد إن الفاتورة دي هتعدّي حد الائتمان ({limit}). تكمل؟", {
+              name: selected.name,
+              limit: moneyWithCurrency(limit, settings),
+            }),
+            confirmLabel: t("احفظ"),
+            cancelLabel: t("رجوع"),
+          }))
+        )
+          return;
+      } else if (limit > 0) {
         const projected = current + (total - paidNow);
         if (projected > limit + 0.004) {
           if (
@@ -3957,7 +3987,11 @@ function NewInvoice() {
                     inputMode="decimal"
                     className="h-9 w-20 text-center"
                     value={taxRate ? String(taxRate) : ""}
-                    onChange={(e) => setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0))}
+                    onChange={(e) => {
+                      // نسبة كتبها بإيده: هي اللي بتحكم من هنا ورايح، والمبلغ الثابت بيتشال.
+                      setFixedTax(null);
+                      setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0));
+                    }}
                     aria-label={t("نسبة الضريبة")}
                   />
                   <span className="text-xs text-muted-foreground">%</span>
