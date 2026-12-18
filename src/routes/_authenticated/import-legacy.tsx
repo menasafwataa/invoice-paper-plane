@@ -75,6 +75,9 @@ function ImportLegacyPage() {
   // **حالة الاستئناف محفوظة كـ`uploaded`/`committed` مش `stage`**: الشرط القديم كان بيدور على
   // `stage` اللي الحالة ما بتحفظهوش، فلافتة «هيكمل من حيث توقف» وزرار إلغاء الاستيراد المتوقف
   // ما كانوش بيظهروا أبداً (١٨ ديسمبر ٢٠٢٦).
+  // **القوايم المقطوعة**: «محتاج مراجعة» ٤٠ و«غير متطابقة» ٢٠ و«اتخطت» ٣٠ — الباقي كان بيختفي
+  // بلا حرف، والمستخدم ما يعرفش إن فيه صفوف تانية (١٨ ديسمبر ٢٠٢٦).
+  const [showAll, setShowAll] = useState(false);
   const savedProgress = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(storageKey) ?? "null") as
@@ -193,6 +196,7 @@ function ImportLegacyPage() {
   };
 
   const failed = plan?.recon.filter((r) => !r.ok) ?? [];
+  const conflicts = plan?.partyMatches.filter((m) => m.state === "conflict") ?? [];
 
   // بوابة الدور: الاستيراد بيكتب آلاف الصفوف في الشركة — مالك أو مدير بس.
   if (!deviceAllows(user?.id ?? null, COMPANY_ADMIN)) {
@@ -290,7 +294,7 @@ function ImportLegacyPage() {
                   {t("محتاج مراجعة")} ({plan.stats.partiesConflicts})
                 </summary>
                 <div className="mt-1 max-h-40 space-y-1 overflow-auto text-muted-foreground">
-                  {plan.partyMatches.filter((m) => m.state === "conflict").slice(0, 40).map((m) => (
+                  {conflicts.slice(0, showAll ? conflicts.length : 40).map((m) => (
                     <div key={`${m.kind}:${m.name}`} className="border-b border-border/60 py-0.5">
                       <span className="font-semibold text-foreground">{m.name}</span> — {m.reason}
                     </div>
@@ -312,7 +316,7 @@ function ImportLegacyPage() {
                   <TriangleAlert className="size-4" /> {t("فيه أرصدة غير متطابقة — الاستيراد متوقف لحمايتك")}
                 </p>
                 <div className="max-h-40 space-y-1 overflow-auto text-xs">
-                  {failed.slice(0, 20).map((r) => (
+                  {failed.slice(0, showAll ? failed.length : 20).map((r) => (
                     <div key={r.name} className="flex justify-between gap-2 border-b border-border/60 py-1">
                       <span>{r.name}</span>
                       <span className="text-muted-foreground"><Money value={r.computed} settings={settings} /> / <Money value={r.expected} settings={settings} /></span>
@@ -325,11 +329,16 @@ function ImportLegacyPage() {
               <details className="text-xs">
                 <summary className="cursor-pointer font-semibold">{t("صفوف اتخطت (غير مهمة)")} ({plan.skipped.length})</summary>
                 <div className="mt-1 space-y-1 text-muted-foreground">
-                  {plan.skipped.slice(0, 30).map((s) => (
+                  {plan.skipped.slice(0, showAll ? plan.skipped.length : 30).map((s) => (
                     <div key={s.ref} className="border-b border-border/60 py-0.5">{s.reason}</div>
                   ))}
                 </div>
               </details>
+            )}
+            {(conflicts.length > 40 || failed.length > 20 || plan.skipped.length > 30) && (
+              <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? t("اقفل القوايم الطويلة") : t("اعرض كل الصفوف (محتاج مراجعة {a}، غير متطابقة {b}، اتخطت {c})", { a: String(conflicts.length), b: String(failed.length), c: String(plan.skipped.length) })}
+              </button>
             )}
             {plan.warnings.map((w) => (
               <p key={w} className="text-xs text-warning">{w}</p>
