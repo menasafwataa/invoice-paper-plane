@@ -17,7 +17,6 @@ import { formatDateTime } from "@/lib/format";
 import { shareText } from "@/lib/share";
 import {
   ROLE_LABEL,
-  changedKeys,
   isPermissionKey,
   roleOf,
   type PermissionKey,
@@ -26,6 +25,7 @@ import {
 import {
   addInvite,
   applyInvite,
+  changedKeys,
   inviteMatchesMember,
   keysForScreen,
   loadPermissionKeys,
