@@ -1,6 +1,8 @@
 import { DEVICE_COPIES } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { activeCompanyId } from "./scope";
+import { t } from "./i18n";
 
 /**
  * الاسترجاع على الموبايل، من غير سيرفر.
@@ -39,6 +41,33 @@ export async function restoreToDevice(
   if (!userId) throw new Error("مفيش مستخدم معروف على الجهاز — الاسترجاع ما بيكتبش في مكان مجهول");
   const now = opts.now ?? Date.now();
   const data = parsed as Record<string, unknown>;
+
+  /**
+   * **ملف مش بتاع الحساب ده ما بيترجعش.**
+   *
+   * الملف مالوش `_meta.user` ولا `company_id` في الميتا، فاللي بيقول لمين هو صفوفه: كل جدول فيه
+   * `company_id`، ونسخة المندوب فيها `_meta.scope = "rep"` ومعاها معرّف صاحبه. الاسترجاع المحلي
+   * بيكتب صفوف الملف في مرايا الجهاز زي ما هي — فملف شركة تانية كان بيحط عملاءها وفواتيرها في
+   * شاشاتك (والسيرفر ما شافهمش أصلًا)، وأرقامك تبقى غلط من غير ما حد يلمس حاجة.
+   *
+   * السيرفر بيرفض ملف حساب تاني (`restore_backup_v2`)؛ المحلي كان بياخده.
+   */
+  const fileCompanies = new Set<string>();
+  for (const [table, value] of Object.entries(data)) {
+    if (table.startsWith("_") || !Array.isArray(value)) continue;
+    for (const row of value) {
+      const cid = (row as { company_id?: unknown } | null)?.company_id;
+      if (typeof cid === "string" && cid) fileCompanies.add(cid);
+    }
+  }
+  const myCompany = activeCompanyId();
+  const foreignCompany = !!myCompany && fileCompanies.size > 0 && !fileCompanies.has(myCompany);
+  const meta = (data["_meta"] ?? {}) as { scope?: unknown; rep?: unknown };
+  const foreignRep = meta.scope === "rep" && typeof meta.rep === "string" && meta.rep.length > 0 && meta.rep !== userId;
+  if (foreignCompany || foreignRep) {
+    throw new Error(t("النسخة دي مش بتاعت الحساب ده — ما اتغيرش حاجة على جهازك."));
+  }
+
   const written: Array<{ table: string; rows: number }> = [];
   const missing: string[] = [];
   const skipped: string[] = [];
