@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { hashPin } from "@/lib/pin";
+import { clearPinFailures, hashPin, pinWaitLeft, recordPinFailure } from "@/lib/pin";
 import { t } from "@/lib/i18n";
 
-const MAX_TRIES = 5;
-const WAIT_SECONDS = 30;
 
 export function PinLock({ pinHash, userId, onUnlock, onSignOut }: { pinHash: string; userId: string; onUnlock: () => void; onSignOut: () => void }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState(false);
-  const [tries, setTries] = useState(0);
-  const [waitLeft, setWaitLeft] = useState(0);
+  // العداد في التخزين مش في المكوّن: قفل البرنامج وفتحه تاني كان بيصفّر المحاولات.
+  const [waitLeft, setWaitLeft] = useState(() => pinWaitLeft(userId));
 
   useEffect(() => {
     if (waitLeft <= 0) return;
@@ -21,14 +19,14 @@ export function PinLock({ pinHash, userId, onUnlock, onSignOut }: { pinHash: str
 
   const tryUnlock = async () => {
     if (waitLeft > 0) return;
-    if ((await hashPin(pin, userId)) === pinHash) return onUnlock();
+    if ((await hashPin(pin, userId)) === pinHash) {
+      clearPinFailures(userId);
+      return onUnlock();
+    }
     setError(true);
     setPin("");
-    const n = tries + 1;
-    if (n >= MAX_TRIES) {
-      setTries(0);
-      setWaitLeft(WAIT_SECONDS);
-    } else setTries(n);
+    const guard = recordPinFailure(userId);
+    setWaitLeft(guard.until > Date.now() ? Math.ceil((guard.until - Date.now()) / 1000) : 0);
   };
 
   return (
