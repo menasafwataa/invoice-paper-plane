@@ -32,8 +32,11 @@ BEGIN
           FROM public.invoices
          -- **الأرقام اللي آخرها رقم بس**: رقم زي «INV-ABC» أو «2026/12/ABC» كان بيوقف الحجز كله
          -- (invalid input syntax for type integer)، والفواتير الأوفلاين تتخزن من غير رقم.
+         -- **من غير شرطة**: أرقام البرنامج القديم بتتدخل زي ما هي (12345، 1، 2) من غير شرطة،
+         -- والفلتر اللي بيشترط `-` كان بيعدّي عليها ويرجّع 1|1 → أول فاتورة جديدة بعد الترحيل
+         -- بتصطدم بـ`invoices_company_number` برسالة قاعدة بيانات إنجليزي (١٨ ديسمبر ٢٠٢٦).
          WHERE company_id = cid
-           AND number ~ '-[0-9]+$'
+           AND number ~ '[0-9]+$'
       ), 0)) + p_count
     WHERE id = cid
     RETURNING invoice_counter INTO v_last;
@@ -53,7 +56,7 @@ BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'reserve_invoice_numbers';
   IF v_src IS NULL THEN RETURN; END IF;
-  IF v_src NOT ILIKE '%number ~ ''-[0-9]+$''%' THEN
+  IF v_src NOT ILIKE '%number ~ ''[0-9]+$''%' THEN
     RAISE EXCEPTION 'reserve_invoice_numbers بتحوّل أي رقم — رقم فيه حروف هيوقف الترقيم';
   END IF;
 END $$;

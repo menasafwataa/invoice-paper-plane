@@ -82,9 +82,12 @@ BEGIN
     ON CONFLICT (company_id) DO NOTHING;
   INSERT INTO public.app_settings (user_id, company_id)
     SELECT uid, cid WHERE NOT EXISTS (SELECT 1 FROM public.app_settings s WHERE s.user_id = uid);
+  -- `ON CONFLICT DO NOTHING`: شركة عندها فرع بالاسم ده (مش افتراضي) كانت بتصطدم بـ
+  -- `branches_name_key` والنادي كله يفشل.
   INSERT INTO public.branches (company_id, name, is_default)
     SELECT cid, 'الفرع الرئيسي', true
-     WHERE NOT EXISTS (SELECT 1 FROM public.branches b WHERE b.company_id = cid AND b.is_default);
+     WHERE NOT EXISTS (SELECT 1 FROM public.branches b WHERE b.company_id = cid AND b.is_default)
+    ON CONFLICT DO NOTHING;
   RETURN cid;
 END;
 $$;
