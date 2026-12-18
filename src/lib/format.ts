@@ -162,6 +162,16 @@ export function formatTime(iso: string): string {
   return latinDigits(timeFormat().format(d));
 }
 
+/** هل التاريخ ده يوم موجود فعلاً؟ «2026-02-31» و«2026-13-45» شكلهم تاريخ ومش يوم. */
+export function isRealDay(day: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // `Date` بتدوّر ٣١ فبراير لـ٣ مارس، فبنقارن اللي رجع باللي اتكتب.
+  const probe = new Date(Date.UTC(y, mo - 1, d, 12));
+  return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d;
+}
+
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */
 export function round2(n: number): number {
   // نفس قاعدة round() في Postgres: النصف بيبعد عن الصفر، على الموجب والسالب. `Math.round` لوحدها

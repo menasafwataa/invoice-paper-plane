@@ -10,7 +10,7 @@ import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { invoiceNo, round2, formatQty, formatDate, moneyWithCurrency } from "@/lib/format";
+import { invoiceNo, round2, formatQty, formatDate, isRealDay, moneyWithCurrency } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -613,7 +613,9 @@ function OrderEditor({
   };
 
   const save = async () => {
-    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+    // **اليوم لازم يكون موجود**: `^\d{4}-\d{2}-\d{2}$` بتقبل «2026-13-45»، والطلبية بتتحفظ بتاريخ
+    // مش موجود — ووقتها القايمة بتقع وهي بتطبع التاريخ (١٩ ديسمبر ٢٠٢٦).
+    if (due && !isRealDay(due)) {
       toast.error(t("ميعاد التسليم يكون بالشكل 2026-12-05"));
       return;
     }

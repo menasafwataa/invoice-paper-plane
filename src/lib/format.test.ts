@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, isRealDay, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -229,5 +229,16 @@ describe("the time alone", () => {
       }),
     );
     expect(formatTime("")).toBe("");
+  });
+});
+
+describe("a day that exists", () => {
+  it("accepts real days and refuses the rest", () => {
+    expect(isRealDay("2026-12-18")).toBe(true);
+    expect(isRealDay("2028-02-29")).toBe(true);
+    expect(isRealDay("2026-02-31")).toBe(false);
+    expect(isRealDay("2026-13-45")).toBe(false);
+    expect(isRealDay("2026-12-18T10:00:00Z")).toBe(false);
+    expect(isRealDay("")).toBe(false);
   });
 });
