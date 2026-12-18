@@ -36,10 +36,14 @@ import { BranchBadge, BranchChoiceChips, BranchNote } from "@/components/app/Bra
 
 export const Route = createFileRoute("/_authenticated/invoices")({
   // Arriving from a number elsewhere in the app: the invoice types it was built from, and the days.
-  validateSearch: (s: Record<string, unknown>): { types?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { types?: string | undefined; from?: string | undefined; to?: string | undefined; branch?: string | undefined } => ({
     types: typeof s["types"] === "string" ? s["types"] : undefined,
     from: typeof s["from"] === "string" ? s["from"] : undefined,
     to: typeof s["to"] === "string" ? s["to"] : undefined,
+    // كارت الرئيسية بيجمع كل الفروع، فلازم يفتح القايمة على «كل الفروع» مش على فرع واحد.
+    branch: typeof s["branch"] === "string" ? s["branch"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -106,7 +110,7 @@ const FIRST_PAGE = 300;
 function InvoicesPage() {
   const navigate = useNavigate();
   const { data: settings } = useQuery(settingsQuery());
-  const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
+  const { types: typesParam, from: fromParam, to: toParam, branch: branchParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
   // Not a suspense read: the screen paints from the copy on the device at once and fills in behind
@@ -169,7 +173,7 @@ function InvoicesPage() {
   }, [allInvoices, firstPage, queue, writes]);
   // Owners and managers: the branch on screen by default, or another one, or all of them.
   const branchView = useBranchView();
-  const [branchChoice, setBranchChoice] = useState<BranchChoice>("active");
+  const [branchChoice, setBranchChoice] = useState<BranchChoice>(branchParam === "all" ? "all" : "active");
   const shownView = viewForChoice(branchView, branchChoice);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [sort, setSort] = useState<InvoiceSort>("newest");
