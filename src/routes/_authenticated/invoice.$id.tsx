@@ -24,8 +24,8 @@ import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "
 import { invoiceRemaining } from "./invoices";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
@@ -594,10 +594,15 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), { text: invoiceText(pb.inv, settings, pb.bal, localCopyNote) });
-      // The paper now carries this number, so a notice about an older one has done its job.
+      // فاتورة ١٠٠+ بند بتتقسم أوراق: رابط RawBT بيسقط فوق ~٦٠٠ ألف حرف، والورقة الواحدة الطويلة
+      // كانت بتتبني كاملة وتترمي (١٨ ديسمبر ٢٠٢٦).
+      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), {
+        text: invoiceText(pb.inv, settings, pb.bal, localCopyNote),
+      });
+      // التنبيه بيتشال لما ورقة تطلع فعلاً: نافذة الطباعة بترجع «إلغاء» برضه، وكانت بتمسح تنبيه
+      // «رقمها اتغيّر» من غير ما ورقة تطلع.
       const uid = storedUserId();
-      if (uid) {
+      if (printed && uid) {
         markPrinted(uid, invoice.number);
         clearNumberChange(uid, invoice.number);
         setNumberNotice(null);

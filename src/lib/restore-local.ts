@@ -76,7 +76,28 @@ export async function restoreToDevice(
     missing.push("app_settings");
   }
 
-  const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings"]);
+  // الفروع: مكانها في scope.ts مش في مرايا القوايم، والكتابة بتحافظ على فروع الشركات التانية.
+  const branches = rowsOf("branches");
+  if (branches) {
+    try {
+      const key = `scope-branches-v1:${userId}`;
+      const existing = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown[]>;
+      const byCompany: Record<string, unknown[]> = { ...existing };
+      for (const row of branches) {
+        const cid = String((row as { company_id?: unknown }).company_id ?? "");
+        if (!cid) continue;
+        byCompany[cid] = [...(byCompany[cid] ?? []), row];
+      }
+      localStorage.setItem(key, JSON.stringify(byCompany));
+      written.push({ table: "branches", rows: branches.length });
+    } catch {
+      missing.push("branches");
+    }
+  } else {
+    missing.push("branches");
+  }
+
+  const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
   for (const table of Object.keys(data)) {
     if (table.startsWith("_")) continue;
     if (known.has(table)) continue;
@@ -87,6 +108,11 @@ export async function restoreToDevice(
   // الاسترجاع مش مطابق — والحكم ده هو اللي بيظهر على الشاشة قبل ما حد يبني على النسخة دي.
   const back: Record<string, unknown[]> = {};
   for (const row of written) {
+    // الفروع اتكتبت في scope.ts: مالهاش مرآة في مخزن القوايم، فاللي اتكتب هو اللي في الملف.
+    if (row.table === "branches") {
+      back[row.table] = branches ?? [];
+      continue;
+    }
     const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
     const stored = await readOfflineEntry<unknown>(key, userId);
     back[row.table] = Array.isArray(stored) ? stored : stored ? [stored] : [];

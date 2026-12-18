@@ -208,7 +208,9 @@ export const INVOICE_DOWNLOAD_COLS =
   // `created_by` اتضاف في P57: فلتر المندوب على نسخة الجهاز بيقراه. ٣٦ بايت في الصف.
   // `branch_id` اتضاف في P60: تسوية المندوب وأداء المناديب بيتحسبوا على الجهاز من المستندات المحفوظة،
   // ومن غير فرع الفاتورة ما ينفعش نفلتر على الفرع. عمود صغير على كل صف.
-  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
+    // `discount_kind`/`discount_pct`: الشاشة بتكتبهم والقاعدة بتخزنهم، وكانوا ناقصين من أعمدة التنزيل —
+  // ففاتورة بخصم نسبة ترجع من نسخة الجهاز «مبلغ»، وتعديل الكمية يحسب الخصم غلط (١٨ ديسمبر ٢٠٢٦).
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
  * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
@@ -1834,9 +1836,15 @@ export type ChequeDraft = Pick<
   "customer_id" | "customer_name" | "amount" | "cheque_number" | "bank" | "due_date" | "notes"
 >;
 
-export async function saveCheque(c: ChequeDraft) {
-  const { data, error } = await fromAny("cheques").insert(c).select("id");
+export async function saveCheque(c: ChequeDraft, newId?: string) {
+  // معرّف من الجهاز زي السند: الطابور والفحص السريع بيبعتوا نفس المستند مرتين، وبنفس المعرّف
+  // التاني بيقع على الأول (كان شيك ٥٠٠٠ يطلع صفين = ١٠٠٠٠ في شاشة الشيكات).
+  const { data, error } = newId
+    ? await fromAny("cheques").upsert({ id: newId, ...c }, { onConflict: "id", ignoreDuplicates: true }).select("id")
+    : await fromAny("cheques").insert(c).select("id");
   if (error) throw error;
+  // إعادة المحاولة بنفس المعرّف: الصف موجود، وده نجاح مش رفض.
+  if (newId && (!data || (data as unknown[]).length === 0)) return;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
@@ -2053,13 +2061,17 @@ export const priceListPricesForQuery = (listId: string | null) =>
     },
   });
 
-export async function savePriceList(name: string, id?: string) {
+export async function savePriceList(name: string, id?: string, newId?: string) {
   const clean = name.trim();
   if (!clean) throw new Error("الاسم فاضي");
   const { data, error } = id
     ? await fromAny("price_lists").update({ name: clean }).eq("id", id).select("id")
-    : await fromAny("price_lists").insert({ name: clean }).select("id");
+    : newId
+      ? await fromAny("price_lists").upsert({ id: newId, name: clean }, { onConflict: "id", ignoreDuplicates: true }).select("id")
+      : await fromAny("price_lists").insert({ name: clean }).select("id");
   if (error) throw error;
+  // إعادة المحاولة بنفس المعرّف: القايمة موجودة، وده نجاح مش رفض.
+  if (!id && newId && (!data || (data as unknown[]).length === 0)) return;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
@@ -2421,6 +2433,11 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
   }
 
   const cid = companyId ?? activeCompanyId();
+  // حقول الشركة ومعرف الشركة مش معروف: الدالة كانت بترجع نجاح والطابور بيمسح التغيير كأنه اتبعت،
+  // فاسم المحل يفضل القديم والمستخدم شاف «تم الحفظ». الفشل هنا بيخلي التغيير في الطابور.
+  if (!cid && Object.keys(companyPatch).length > 0) {
+    throw new Error("الشركة مش معروفة على الجهاز — إعدادات الشركة ما اتحفظتش، هتتحفظ لما الشركة تتحدد");
+  }
   if (cid && Object.keys(companyPatch).length > 0) {
     const { error } = await fromAny("company_settings").upsert(
       { company_id: cid, ...companyPatch },
@@ -2984,8 +3001,13 @@ export async function updatePayment(
 
 export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
   // fromAny: receipt_path is newer than the generated Database types.
-  const { error } = await fromAny("expenses").insert(e);
+  // الصف بيرجع: الطابور بيكتب بعده `expense_update` يربط صورة الإيصال بـ`receipt_path`، وكان
+  // `insert` من غير `select` بيرجّع `void` فالمعرّف دايمًا `undefined` والصورة تفضل في مخزن الجهاز.
+  // `upsert` بنفس المعرّف: إعادة المحاولة بعد رد ضايع بتقع على نفس الصف مش بصف تاني.
+  const { data, error } = await fromAny("expenses").upsert(e, { onConflict: "id", ignoreDuplicates: true }).select("id");
   if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { id?: string } | null | undefined;
+  return row ?? (e.id ? { id: e.id } : undefined);
 }
 
 /** Corrects a recorded expense in place, so a wrong amount does not mean delete and retype. */
@@ -3601,9 +3623,14 @@ export const promotionsQuery = () =>
       ),
   });
 
-export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }) {
+export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }, newId?: string) {
   const { id, ...row } = p;
-  const q = id ? fromAny("promotions").update(row).eq("id", id) : fromAny("promotions").insert(row);
+  // معرّف من الجهاز للعرض الجديد: إرسالين متوازيين لنفس العرض كانوا بيعملوا صفين.
+  const q = id
+    ? fromAny("promotions").update(row).eq("id", id)
+    : newId
+      ? fromAny("promotions").upsert({ id: newId, ...row }, { onConflict: "id", ignoreDuplicates: true })
+      : fromAny("promotions").insert(row);
   const { error } = await q;
   if (error) throw error;
 }

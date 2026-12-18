@@ -311,7 +311,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
       return applied;
     }
-    case "cheque": return saveCheque(w.args);
+    case "cheque": return saveCheque(w.args, clientId);
     // Setting the same values again is harmless, so a replayed edit changes nothing.
     case "cheque_update": return updateCheque(w.args.id, w.args.patch);
     // The payment carries the id made when this was queued: a replay writes the same receipt.
@@ -326,8 +326,8 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
         if (replay && e instanceof NotAllowedError) return;
         throw e;
       }
-    case "promotion": return savePromotion(w.args);
-    case "price_list": return savePriceList(w.args.name, w.args.id);
+    case "promotion": return savePromotion(w.args, w.args.id ? undefined : clientId);
+    case "price_list": return savePriceList(w.args.name, w.args.id, w.args.id ? undefined : clientId);
     case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
     case "category":
@@ -613,12 +613,15 @@ async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Prom
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
   } catch (e) {
     if (isNetworkFailure(e)) return;
-    // رفض حقيقي: الحركة ما تفضلش تعيد المحاولة على الفاضي، والسبب يطلع للمستخدم.
-    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
-    writeAll(uid, left);
+    // **الرفض ما بيشيلش السجل من الطابور.** سند فلوس رفضه السيرفر (صلاحية أو تحقق) ما يختفيش من
+    // البرنامج: بيفضل ظاهر وقابل لإعادة المحاولة، والسبب بيتحفظ في `lastError` ويتعرض للمستخدم.
+    // (قرار مينا، ١٨ ديسمبر ٢٠٢٦ — قبل كده كان بيتشال كأنه نجح.)
+    const message = String((e as { message?: string } | null)?.message ?? "").trim();
+    const kept = readWrites(uid).map((x) => (x.clientId === clientId ? { ...x, lastError: message || "رفضه السيرفر" } : x));
+    writeAll(uid, kept);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("oqueue-change"));
-      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: String((e as { message?: string } | null)?.message ?? "") } }));
+      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message } }));
     }
   }
 }

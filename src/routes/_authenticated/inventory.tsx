@@ -18,7 +18,8 @@ import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
 import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
-import { printDocPages } from "@/lib/print-doc";
+import { printDoc, printDocPages } from "@/lib/print-doc";
+import { getPaper } from "@/lib/print-settings";
 import { toast } from "sonner";
 import { BranchChoiceChips, BranchLine } from "@/components/app/BranchScope";
 import { useBranchStock, useBranchView } from "@/lib/branch-view";
@@ -212,7 +213,10 @@ function Inventory() {
   // تطلع فيها كل الأصناف (سكر وشاي، إجمالي ٧٠٠) والقايمة تحتها صنف واحد (١٠٠) — نفس الفلتر،
   // رقمين (١٨ ديسمبر ٢٠٢٦). `filtered` هي القايمة اللي بعد البحث والترتيب والفلتر.
   const reportRows = () => filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
-  const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings));
+  // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
+  const print = () => void (getPaper() === "a4"
+    ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings))
+    : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings)));
   const whatsapp = () => {
     // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
     const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));

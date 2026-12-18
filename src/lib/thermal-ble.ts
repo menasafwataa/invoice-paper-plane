@@ -176,8 +176,20 @@ function wrap(error: unknown): ThermalPrintError {
   return new ThermalPrintError(classifyError(error), detail);
 }
 
-/** Finds the characteristic the page can write to, preferring the usual printer ones. */
-export function pickWriteCharacteristic(services: GattService[], chars: GattCharacteristic[]): GattCharacteristic | null {
+/**
+ * Finds the characteristic the page can write to, preferring the usual printer ones.
+ *
+ * `serviceOf` is the (service, characteristic) pair collected in `connect`: the characteristic
+ * carries no service uuid of its own, so the old test compared a **service** uuid with a
+ * **characteristic** uuid and was false for every printer (the ten services share no uuid with the
+ * seven write characteristics). It always fell back to the first writable characteristic, which on
+ * a printer exposing both ff01 and ff02 is the wrong one.
+ */
+export function pickWriteCharacteristic(
+  services: GattService[],
+  chars: GattCharacteristic[],
+  serviceOf?: Map<GattCharacteristic, string>,
+): GattCharacteristic | null {
   const writable = chars.filter((c) => c.properties.write || c.properties.writeWithoutResponse);
   if (writable.length === 0) return null;
   for (const uuid of PRINTER_WRITE_CHARS) {
@@ -185,7 +197,11 @@ export function pickWriteCharacteristic(services: GattService[], chars: GattChar
     if (found) return found;
   }
   // otherwise the first writable one on a service that looks like a printer
-  const onPrinterService = writable.find((c) => services.some((s) => PRINTER_SERVICES.includes(s.uuid) && s.uuid === c.uuid));
+  const known = new Set(services.map((s) => s.uuid));
+  const onPrinterService = writable.find((c) => {
+    const owner = serviceOf?.get(c);
+    return !!owner && known.has(owner) && PRINTER_SERVICES.includes(owner);
+  });
   return onPrinterService ?? writable[0] ?? null;
 }
 
@@ -194,17 +210,21 @@ async function connect(device: BluetoothDevice): Promise<{ server: GattServer; s
   const server = await device.gatt.connect();
   const services = (await server.getPrimaryServices()) ?? [];
   const chars: GattCharacteristic[] = [];
+  // الخاصية مالهاش خدمة جواها: الزوج (خدمة، خاصية) بيتجمع هنا عشان الاختيار يعرف مين تبع مين.
+  const serviceOf = new Map<GattCharacteristic, string>();
   for (const service of services) {
     try {
       const list = (await service.getCharacteristics()) ?? [];
+      for (const c of list) serviceOf.set(c, service.uuid);
       chars.push(...list);
     } catch {
       /* a service the page cannot read: skip it, another one may be the printer */
     }
   }
-  const char = pickWriteCharacteristic(services, chars);
+  const char = pickWriteCharacteristic(services, chars, serviceOf);
   if (!char) throw new ThermalPrintError("no-writable", services.map((s) => s.uuid).join(","));
-  const serviceUuid = services.find((s) => s.uuid)?.uuid ?? "";
+  // الخدمة اللي الخاصية بتتبعها فعلاً، مش أول خدمة على الجهاز.
+  const serviceUuid = serviceOf.get(char) ?? "";
   return { server, serviceUuid, char };
 }
 

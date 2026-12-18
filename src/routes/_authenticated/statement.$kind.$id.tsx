@@ -20,8 +20,9 @@ import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
 import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
-import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
+import { getPaper } from "@/lib/print-settings";
 import { downloadXlsx } from "@/lib/xlsx";
 import { partyKindOf, type PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -313,7 +314,8 @@ function Statement() {
     if (refusePaper()) return;
     setPdfBusy(true);
     try {
-      const { result, file } = await sharePdf(html(), `${t("كشف حساب")}-${party.name}.pdf`);
+      // الكشف الطويل بيتصدّر ورقة ورقة: صورة واحدة بطول ٢٠ ألف بكسل كانت بتفشل فوق ~٦٤٦ حركة.
+      const { result, file } = await sharePdfPages(pagesHtml(), `${t("كشف حساب")}-${party.name}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
       if (result === "needs-tap") {
         toast(t("الملف جاهز"), {
@@ -645,7 +647,7 @@ function Statement() {
         ))}
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDocPages(pagesHtml(), { text: text() })}><Printer />  {t("طباعة")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void (getPaper() === "a4" ? printDoc(html(), { text: text() }) : printDocPages(pagesHtml(), { text: text() }))}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button
           variant="whatsapp"

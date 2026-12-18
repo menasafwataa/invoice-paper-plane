@@ -88,7 +88,7 @@ import {
   priceVsCost,
   remainingOf,
 } from "@/lib/accounting";
-import { balanceSide, sideAmount, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
@@ -141,7 +141,7 @@ import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
-import { printDoc } from "@/lib/print-doc";
+import { printDocPages } from "@/lib/print-doc";
 import { Calculator } from "@/components/app/Calculator";
 import {
   Dialog,
@@ -1821,12 +1821,12 @@ function NewInvoice() {
       if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
       const bal = await draftBalance(inv);
       if (bal === null) return;
-      await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
-        text: invoiceText(inv, settings, bal),
-      });
+      // الورق من إعداد الجهاز، مش "a4" ثابت: الفاتورة الجديدة كانت بتتطبع بتصميم A4 على رول حراري
+      // (أعمدة ٣١٦px على ورقة ٢٧٢px، والفلوس `nowrap` فبتخرج من الكادر).
+      const printed = await printDocPages(invoicePagesHtml(inv, items, settings, bal), { text: invoiceText(inv, settings, bal) });
       // The sheet carries this number: if the server later refuses it, the change must be visible.
       const paperUid = storedUserId();
-      if (paperUid) markPrinted(paperUid, inv.number);
+      if (printed && paperUid) markPrinted(paperUid, inv.number);
     } catch {
       toast.error(t("تعذر فتح الطباعة — اقفل الشاشة وافتحها تاني"));
     }

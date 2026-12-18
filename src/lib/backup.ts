@@ -132,6 +132,21 @@ export const DEVICE_COPIES: Record<string, string> = {
   // مش مرآة جهاز — جدول سيرفر بس، وبيتقال في `server_only`.
 };
 
+/** The branches this phone keeps, for every company it has worked in. */
+export async function branchesFromDevice(userId?: string | null): Promise<unknown[] | undefined> {
+  try {
+    const uid = userId ?? (await lastUserId());
+    if (!uid || typeof localStorage === "undefined") return undefined;
+    const raw = localStorage.getItem(`scope-branches-v1:${uid}`);
+    if (!raw) return undefined;
+    const all = JSON.parse(raw) as Record<string, Array<Record<string, unknown>>>;
+    const rows = Object.values(all ?? {}).flatMap((list) => (Array.isArray(list) ? list : []));
+    return rows.length ? rows : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What the device itself can supply for a table, or undefined when it has nothing. */
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   if (table === "invoice_items") {
@@ -146,6 +161,11 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       (r.invoice_items ?? []).map((it) => ({ ...it, invoice_id: (it as { invoice_id?: string }).invoice_id ?? r.id })),
     );
     return rows.length ? rows : undefined;
+  }
+  if (table === "branches") {
+    // الفروع مكانها على الجهاز في `scope-branches-v1` (scope.ts) مش في مرايا القوايم: من غير الحالة
+    // الخاصة دي النسخة الاحتياطية بتطلع من غير فروع، والاسترجاع بيرجّع فواتير بلا فرع.
+    return branchesFromDevice();
   }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
@@ -486,7 +506,7 @@ export async function buildDeviceBackup(
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "branches") missing.push(t);
     else unavailable.push(t);
     done += 1;
     onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });

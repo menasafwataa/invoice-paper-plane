@@ -35,6 +35,11 @@ let dict: Record<string, string> = {};
 const listeners = new Set<() => void>();
 
 export const isLang = (v: unknown): v is Lang => LANGUAGES.some((l) => l.code === v);
+/**
+ * اللغة اللي القايمة بتسمح بيها. `isLang` بتقبل كل اللغات المترجَمة، وكانت بتخلي «en» المحفوظة من
+ * قبل تقييد القايمة تفضل شغالة: `getDir()` ترجع ltr وكل ورقة تتطبع مقلوبة (١٨ ديسمبر ٢٠٢٦).
+ */
+const isSelectable = (v: unknown): v is Lang => SELECTABLE_LANGUAGES.some((l) => l.code === v);
 export const getLang = (): Lang => current;
 export const langInfo = (code: Lang = current) => LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
 export const getLocale = () => langInfo().locale;
@@ -54,7 +59,7 @@ function applyDocument() {
 
 /** Switches the language (loads its words first) and re-renders the app. */
 export async function setLang(code: Lang): Promise<void> {
-  if (!isLang(code)) code = "ar";
+  if (!isSelectable(code)) code = "ar";
   const loader = loaders[`./locales/${code}.json`];
   const next = code === "ar" || !loader ? {} : (await loader()).default;
   dict = next;
@@ -78,7 +83,7 @@ export function initLangFromDevice(): Promise<void> {
   }
   // لغة اتحفظت على الجهاز وبقت مش في القايمة (فرنساوي مثلاً): تتشال، والبرنامج يفتح عربي —
   // بدل ما يفضل معلّق على لغة مش موجودة.
-  if (saved && !isLang(saved)) {
+  if (saved && !isSelectable(saved)) {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -86,7 +91,7 @@ export function initLangFromDevice(): Promise<void> {
     }
     return Promise.resolve(applyDocument());
   }
-  return isLang(saved) && saved !== current ? setLang(saved) : Promise.resolve(applyDocument());
+  return isSelectable(saved) && saved !== current ? setLang(saved) : Promise.resolve(applyDocument());
 }
 
 export function subscribeLang(cb: () => void) {

@@ -926,6 +926,34 @@ export async function readOfflineEntry<T = unknown>(
 /* ---- invoice lines kept for the reports and profits screens ---- */
 
 const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
+/**
+ * نسخة البنود بتتكتب على أجزاء.
+ *
+ * سنة من البنود ~٢٠ ميجا نص واحد: IndexedDB بيرفض السجل الكبير أحيانًا (quota/معاملة اتقتلت) والمرآة
+ * بتفضل زي ما هي في صمت. الأجزاء ٤ ميجا، والعدّاد بيتكتب **آخر** حاجة، فنسخة نصها مكتوب ما بتبانش
+ * كاملة (١٨ ديسمبر ٢٠٢٦).
+ */
+const LINES_CHUNK_CHARS = 4_000_000;
+
+async function writeLinesText(key: string, text: string): Promise<void> {
+  const count = Math.max(1, Math.ceil(text.length / LINES_CHUNK_CHARS));
+  for (let i = 0; i < count; i++) {
+    await writeRawKey(`${key}#${i}`, text.slice(i * LINES_CHUNK_CHARS, (i + 1) * LINES_CHUNK_CHARS));
+  }
+  await writeRawKey(`${key}#count`, String(count));
+}
+
+async function readLinesText(key: string): Promise<string | null> {
+  const count = Number(await readRawKey(`${key}#count`));
+  if (!Number.isFinite(count) || count <= 0) return readRawKey(key); // نسخة قديمة بسجل واحد
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    const part = await readRawKey(`${key}#${i}`);
+    if (part === null) return null; // جزء ناقص = مفيش نسخة، مش نسخة مقصوصة
+    out += part;
+  }
+  return out;
+}
 
 /**
  * The lines of the last N days, so the reports, the profits and the uncosted-items screens open
@@ -1013,7 +1041,7 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
   const scopeNow = linesScopeKey(uid);
   if (scopeNow === null) return undefined;
   const genAtStart = linesGeneration;
-  const text = await readRawKey(LINES_KEY(uid));
+  const text = await readLinesText(LINES_KEY(uid));
   // The read is asynchronous: the scope or the copy may have been invalidated while it ran.
   if (genAtStart !== linesGeneration || scopeNow !== linesScopeKey(uid)) return undefined;
   if (!text) {
@@ -1082,6 +1110,8 @@ async function deleteLinesIfScope(userId: string, scope: string): Promise<void> 
     typeof text === "string" && text.includes(`"scope":${JSON.stringify(scope)}`);
   try {
     if (mine(localStorage.getItem(key))) localStorage.removeItem(key);
+    // الأجزاء والعدّاد بيتشالوا مع السجل: عدّاد قديم كان بيرجّع نسخة ممسوحة.
+    localStorage.removeItem(`${key}#count`);
   } catch {
     /* nothing saved there */
   }
@@ -1096,6 +1126,8 @@ async function deleteLinesIfScope(userId: string, scope: string): Promise<void> 
       req.onsuccess = () => {
         if (mine(req.result)) store.delete(key);
       };
+      // الأجزاء بتتشال برضه: من غير كده `#count` القديم بيعيد بناء نسخة اتمسحت.
+      store.delete(`${key}#count`);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -1118,7 +1150,7 @@ export async function writeLinesMirror(
   if (wiping) await wiping;
   if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
   const snap: LinesMirror = { scope: tk.scope, rows, fromIso, savedAt: Date.now() };
-  await writeRawKey(LINES_KEY(userId), JSON.stringify(snap));
+  await writeLinesText(LINES_KEY(userId), JSON.stringify(snap));
   if (tk.gen !== linesGeneration) {
     // An invalidation ran while this write was in flight: take back what just landed.
     parsedLines = null;

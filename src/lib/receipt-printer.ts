@@ -22,7 +22,8 @@ type Base = { name: string; widthMm: WidthMm };
 export type SavedPrinter =
   | (Base & { kind: "bt"; address: string })
   | (Base & { kind: "lan"; host: string; port: number })
-  | (Base & { kind: "usb"; deviceId: number });
+  // أندرويد بيدي deviceId جديد كل مرة الكابل يتفصل ويتوصل؛ vendorId/productId هما الثابتين.
+  | (Base & { kind: "usb"; deviceId: number; vendorId?: number; productId?: number });
 
 export type BtDevice = { name: string; address: string };
 export type UsbDevice = { deviceId: number; name: string; vendorId: number; productId: number; granted: boolean };
@@ -139,7 +140,37 @@ export async function sendToPrinter(printer: SavedPrinter, bytes: Uint8Array): P
     await call("tcpPrint", { data, host: printer.host, port: printer.port || 9100 });
     return;
   }
-  await call("usbPrint", { data, deviceId: printer.deviceId });
+  await call("usbPrint", { data, deviceId: await usbTarget(printer) });
+}
+
+/**
+ * The USB device to write to right now, and its permission asked here.
+ *
+ * The saved `deviceId` dies with the cable: Android hands out a new one on every re-plug, so a saved
+ * printer stopped printing after a disconnect with «الطابعة مش متوصلة». The vendor/product ids do
+ * not change, so the printer is found by those, and Android's one-time permission is requested from
+ * the print path itself instead of only from the settings screen.
+ */
+async function usbTarget(printer: Extract<SavedPrinter, { kind: "usb" }>): Promise<number> {
+  let list: UsbDevice[] = [];
+  try {
+    list = await usbPrinters();
+  } catch {
+    /* the list is unavailable: the stored id is the only answer there is */
+  }
+  const found =
+    (printer.vendorId !== undefined && printer.productId !== undefined
+      ? list.find((d) => d.vendorId === printer.vendorId && d.productId === printer.productId)
+      : undefined) ?? list.find((d) => d.deviceId === printer.deviceId);
+  if (!found) return printer.deviceId;
+  if (!found.granted) {
+    try {
+      await askUsbPermission(found.deviceId);
+    } catch {
+      /* the print itself will say what went wrong */
+    }
+  }
+  return found.deviceId;
 }
 
 export function savedPrinterConfig(): SavedPrinter | null {
@@ -151,7 +182,16 @@ export function savedPrinterConfig(): SavedPrinter | null {
     const widthMm: WidthMm = p.widthMm === 58 ? 58 : 80;
     if (p.kind === "bt") return p.address ? { kind: "bt", address: p.address, name: p.name || "", widthMm } : null;
     if (p.kind === "lan") return p.host ? { kind: "lan", host: p.host, port: Number(p.port) || 9100, name: p.name || "", widthMm } : null;
-    return typeof p.deviceId === "number" ? { kind: "usb", deviceId: p.deviceId, name: p.name || "", widthMm } : null;
+    return typeof p.deviceId === "number"
+      ? {
+          kind: "usb",
+          deviceId: p.deviceId,
+          name: p.name || "",
+          widthMm,
+          ...(typeof (p as { vendorId?: unknown }).vendorId === "number" ? { vendorId: (p as { vendorId: number }).vendorId } : {}),
+          ...(typeof (p as { productId?: unknown }).productId === "number" ? { productId: (p as { productId: number }).productId } : {}),
+        }
+      : null;
   } catch {
     return null;
   }

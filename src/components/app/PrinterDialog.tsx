@@ -100,7 +100,8 @@ export function PrinterDialog({
     }
     if (deviceId === null) return null;
     const found = usbDevices.find((d) => d.deviceId === deviceId);
-    return { kind: "usb", deviceId, name: name || found?.name || "", widthMm: width };
+    // الهوية الثابتة للطابعة: deviceId بيتغير مع كل توصيلة.
+    return { kind: "usb", deviceId, name: name || found?.name || "", widthMm: width, vendorId: found?.vendorId, productId: found?.productId };
   };
 
   const findBluetooth = async () => {
