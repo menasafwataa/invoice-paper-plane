@@ -20,7 +20,7 @@ import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { featureUnlocked } from "@/lib/license";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
@@ -151,7 +151,6 @@ function CollectionsLoaded() {
   // When the figures were computed on the device, the screen says so and says when the numbers it
   // was built from were last answered for: the copy's own stamp, or the last live answer.
   const invoicesCopyAt = useServedSavedAt("invoices");
-  const lastSyncedAt = useLastSyncedAt();
   const parties = isCustomer ? customers : suppliers;
 
   // Two views of the same party, kept apart on purpose:
@@ -194,8 +193,8 @@ function CollectionsLoaded() {
    * بتطلع بأرقام النهاردة وبلا سطر بيقول من إمتى — وبتتبعت للعميل على الواتساب كأنها أرقام اليوم.
    */
   const paperNotes = [
-    invoicesCopyAt || lastSyncedAt
-      ? t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()) })
+    invoicesCopyAt
+      ? t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })
       : "",
     partiesListMissing ? t("قايمة العملاء/الموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة") : "",
   ].filter(Boolean) as string[];
@@ -280,10 +279,13 @@ function CollectionsLoaded() {
           <Money value={totalOwed} settings={settings} />
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
-        {!partiesListMissing && (invoicesCopyAt || lastSyncedAt) ? (
+        {/* السطر بيقول «نسخة محفوظة» لما القراءة **جت** من النسخة المحفوظة بس. كان بيطلع كمان
+            لما الأرقام جايّة من السيرفر (بس لأن الجهاز اتزامن قبل كده)، فالشاشة كانت تقول للمندوب
+            إن أرقامه قديمة وهو أونلاين — عيب عرض في مراجعة ١٥ ديسمبر (بند ٦). */}
+        {!partiesListMissing && invoicesCopyAt ? (
           <p className="mt-1 text-[11px] opacity-75">
             {t("أرقام من نسخة محفوظة — {at}", {
-              at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()),
+              at: formatDateTime(new Date(invoicesCopyAt).toISOString()),
             })}
           </p>
         ) : null}
