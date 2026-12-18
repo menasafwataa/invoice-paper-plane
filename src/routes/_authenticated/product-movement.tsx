@@ -130,10 +130,13 @@ function ProductMovementBody() {
     // التاني اتغذّى بصفوف الفترة بس، الجرد اللي قبل الفترة كان بيتحسب «مفسّر» ويتغيّر الرقم بمجرد
     // تغيير الفترة — وهو مطبوع تحت عنوان «قبل أي فاتورة أو تحويل» (١٨ ديسمبر ٢٠٢٦).
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), log) : 0;
-    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
     const moveQty = (m: (typeof moves)[number]) => {
-      if (m.kind === "transfer") return `0 ${selected.unit}`;
+      // **التحويل بيكتب كميته**: كان بيرجع «0» في الورق وفي الواتساب — السطر بيقول «تحويل بين
+      // المخازن» واللي تحته «0 كرتونة»، مع إن التحويل مالوش أثر على رصيد الصنف الكلي مش لأنه صفر
+      // كمية (١٩ ديسمبر ٢٠٢٦).
+      if (m.kind === "transfer") return `${formatQty(m.transferQty ?? 0)} ${selected.unit}`;
       const qty = m.inQty > 0 ? m.inQty : m.outQty;
       const factor = Number(m.unitFactor) || 1;
       const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${m.unit ?? selected.unit}`;
