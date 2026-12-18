@@ -57,7 +57,7 @@ const EXPECT = { c1: "650", todaySales: "200", monthSales: "1,200", receivables:
 
 const fixtures: Record<string, unknown> = {
   settings, team, customers, suppliers, products, invoices, invoice_items: items, invoices_recent: invoices,
-  invoices_page: invoices, invoices_first_page: invoices, payments, parties: [...customers, ...suppliers],
+  invoices_page: invoices, invoices_first_page: invoices, payments, parties: customers,
   stock: products, product_categories: [], cheques: [], expenses: [], warehouses: [], product_stock: [],
   stock_transfers: [], stock_movements: [], orders: [], wanted: [], quotations: [], price_lists: [],
   price_list_prices: [], visits: [], promotions: [], advances: [], targets: [], notifications: [], activity: [],
@@ -71,7 +71,7 @@ const fixtures: Record<string, unknown> = {
   my_companies: [{ company_id: "c-num", name: "شركة", role: "owner", branches: [{ id: "b1", name: "الرئيسي", is_default: true }] }],
   platform_admin: { is_admin: false },
   activation_requests: [], product_movements: [], product_transfers: [], price_list_prices_for: [],
-  lines_mirror: { rows: items, fromIso: null }, invoices_by_ids: invoices, invoices_with_lines_since: invoices,
+  lines_mirror: { rows: items, fromIso: null }, invoices_by_ids: [], invoices_with_lines_since: invoices,
   invoice: invoices[0], return_invoices: invoices.filter((i) => i.invoice_type.includes("return")), parties_by_kind: customers,
 };
 
@@ -84,6 +84,12 @@ vi.mock("@/lib/data", async (importOriginal) => {
     out[name] = (..._a: unknown[]) => ({ queryKey: [key, "none"], queryFn: async () => (key in fixtures ? fixtures[key] : []) });
   }
   return out;
+});
+
+// المدفوع مفتوح: التقارير والأرباح مقفولة للمجاني، والمراجعة محتاجة أرقامها.
+vi.mock("@/lib/license", async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>();
+  return { ...real, featureUnlocked: () => true, isPaid: () => true, licenseProblem: () => null, licenseHydrated: () => true };
 });
 
 vi.mock("@/lib/branch-view", async (importOriginal) => {
@@ -218,6 +224,13 @@ describe("مراجعة الأرقام", () => {
       console.log("ALLSCREEN " + name + " | " + text.slice(0, 200));
     }
   }, 120000);
+
+  it("تقارير وأرباح (بالمدفوع): الأرقام", async () => {
+    for (const name of ["reports", "profits", "profit-rank"]) {
+      const text = await open(name);
+      console.log("PAID " + name + " | " + text.slice(0, 400));
+    }
+  }, 60000);
 
   it("باقي شاشات الفلوس: طباعة النص للمراجعة", async () => {
     for (const name of ["payments", "inventory", "accounts", "profits", "custody", "expenses", "warehouses", "reports"]) {
