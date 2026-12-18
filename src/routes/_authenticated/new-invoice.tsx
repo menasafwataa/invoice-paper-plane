@@ -679,7 +679,20 @@ function NewInvoice() {
     items: InvoiceItem[];
   } | null>(null);
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
-  const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? warehouses[0] ?? null;
+  /**
+   * The invoice is stamped with the branch the device is working in, so it may only draw from that
+   * branch's shelves: an invoice in one branch taking stock out of another would be one number with
+   * two owners. A warehouse with no branch (made offline, or a legacy row) stays visible, and an
+   * invoice being edited keeps its own warehouse even when that one is in another branch.
+   */
+  const branchWarehouses = useMemo(() => {
+    const b = activeBranchId();
+    if (!b) return warehouses;
+    const inBranch = warehouses.filter((w) => !w.branch_id || w.branch_id === b);
+    const own = editing?.warehouse_id ? warehouses.find((w) => w.id === editing.warehouse_id) : undefined;
+    return own && !inBranch.some((w) => w.id === own.id) ? [...inBranch, own] : inBranch;
+  }, [warehouses, editing?.warehouse_id]);
+  const mainWarehouse = branchWarehouses.find((w) => w.kind === "main") ?? branchWarehouses[0] ?? null;
   const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
   // POS quick sale: cash only, no customer needed.
   const [noParty, setNoParty] = useState(pos === "1" && !edit && !copy && !quote);
@@ -2692,7 +2705,7 @@ function NewInvoice() {
         </div>
       )}
 
-      {warehouses.length > 1 && (
+      {branchWarehouses.length > 1 && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
           {editing ? (
@@ -2716,7 +2729,7 @@ function NewInvoice() {
               onChange={(e) => setWarehouseId(e.target.value)}
               aria-label={t("المخزن")}
             >
-              {warehouses.map((w) => (
+              {branchWarehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
                 </option>

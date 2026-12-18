@@ -23,8 +23,14 @@ export interface BranchInfo {
 export type BranchNote = "branch-unknown" | "name-unknown" | null;
 
 export interface BranchView {
-  /** True when lists and figures are narrowed to `branchId`. */
+  /** True when the device itself narrows the rows to `branchId` (an owner or manager looking at one branch). */
   filtering: boolean;
+  /**
+   * True when the rows on screen are already one branch's because the server answered for a rep.
+   * The device filters nothing for him: a row he made before he was moved to another branch still
+   * comes back to him, and filtering it here would hide his own invoice from his own list.
+   */
+  scoped: boolean;
   branchId: string | null;
   branches: BranchInfo[];
   /** Why the screen must say something about the scope. */
@@ -33,10 +39,29 @@ export interface BranchView {
   multi: boolean;
 }
 
-export function computeBranchView(role: string | null | undefined, branchId: string | null, branches: BranchInfo[]): BranchView {
-  const base = { branchId, branches };
-  // A rep: the server already answers for his branch only.
-  if (role === "rep") return { ...base, filtering: false, note: null, multi: false };
+/**
+ * True when the numbers on screen belong to one branch, whether the device narrowed the rows or the
+ * server did. The label and the shelves follow this; `filterByBranch` follows `filtering` alone.
+ */
+export function narrowed(view: BranchView): boolean {
+  return view.filtering || view.scoped;
+}
+
+/**
+ * `repBranchId` is the branch a rep is assigned to (null = the company's main branch). The server
+ * already answers a rep for his branch only, so the device filters nothing for him; but the
+ * quantity on a product row is the whole company's, so his shelves are worked out here.
+ */
+export function computeBranchView(role: string | null | undefined, branchId: string | null, branches: BranchInfo[], repBranchId?: string | null): BranchView {
+  const base = { branchId, branches, scoped: false };
+  if (role === "rep") {
+    // One branch in the company: his branch is the company, so nothing is narrowed and nothing is said.
+    if (branches.length <= 1) return { ...base, filtering: false, note: null, multi: false };
+    const mine = repBranchId ?? branches.find((b) => b.is_default)?.id ?? branches[0]?.id ?? null;
+    // The device never learned the branch names: say so rather than name a branch it cannot name.
+    if (!mine) return { ...base, filtering: false, note: "branch-unknown", multi: true };
+    return { ...base, scoped: true, branchId: mine, filtering: false, note: null, multi: true };
+  }
   // The role itself is not on the device: do not guess a scope.
   if (!role) return { ...base, filtering: false, note: "branch-unknown", multi: true };
   if (!branchId) return { ...base, filtering: false, note: "branch-unknown", multi: true };
@@ -110,6 +135,8 @@ export function stockByBranch(
 export type BranchChoice = "active" | "all" | string;
 
 export function viewForChoice(view: BranchView, choice: BranchChoice): BranchView {
+  // A rep cannot look at another branch: the server never gave him its rows.
+  if (view.scoped) return view;
   if (choice === "active") return view;
   if (choice === "all") return { ...view, filtering: false, note: view.note === "name-unknown" ? null : view.note };
   return { ...view, filtering: true, branchId: choice, note: null };
@@ -118,7 +145,7 @@ export function viewForChoice(view: BranchView, choice: BranchChoice): BranchVie
 /** One line for a printed or shared report: which branch it is about. Empty for a one-branch company. */
 export function branchScopeText(view: BranchView): string {
   if (!view.multi) return "";
-  if (!view.filtering) return view.note === "branch-unknown" ? "الفرع: كل الفروع (الفرع الحالي مش معروف على الجهاز)" : "الفرع: كل الفروع";
+  if (!narrowed(view)) return view.note === "branch-unknown" ? "الفرع: كل الفروع (الفرع الحالي مش معروف على الجهاز)" : "الفرع: كل الفروع";
   const name = branchName(view.branchId, view.branches);
   return name ? `الفرع: ${name}` : "الفرع: فرع غير معروف الاسم";
 }

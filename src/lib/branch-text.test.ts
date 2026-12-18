@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchScopeText, computeBranchView, viewForChoice } from "./branch-scope";
+import { branchScopeText, computeBranchView, narrowed, viewForChoice } from "./branch-scope";
 import { stockText } from "@/components/app/BranchScope";
 import type { Product } from "./types";
 
@@ -19,6 +19,9 @@ describe("branch wording", () => {
     expect(viewForChoice(v, "B")).toMatchObject({ filtering: true, branchId: "B" });
     expect(viewForChoice(v, "all").filtering).toBe(false);
     expect(viewForChoice(v, "active")).toBe(v);
+    // A rep cannot look at another branch: the server never gave him its rows.
+    const rep = computeBranchView("rep", "B", branches, "A");
+    expect(viewForChoice(rep, "B")).toBe(rep);
   });
 
   it("shows the branch's shelves and the company total, never the total alone under a branch", () => {
@@ -29,7 +32,11 @@ describe("branch wording", () => {
     expect(txt).toContain("12");
     // No stock line for this item in the branch is zero in that branch, not the company figure.
     expect(stockText(p, v, new Map())).toContain("0");
-    // Not narrowed (rep or one branch): the plain line.
-    expect(stockText(p, computeBranchView("rep", "A", branches), null)).not.toContain("في الفرع");
+    // A rep's rows are his branch's and his shelves are too: he gets the branch line, not the total alone.
+    const rep = computeBranchView("rep", "B", branches, "A");
+    expect(narrowed(rep)).toBe(true);
+    expect(stockText(p, rep, new Map([["p", { qty: 3, unplaced: 0 }]]))).toContain("في الفرع");
+    // With no figures on the device at all the plain line stands: it never passes for a zero.
+    expect(stockText(p, rep, null)).not.toContain("في الفرع");
   });
 });
