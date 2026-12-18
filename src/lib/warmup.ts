@@ -30,6 +30,7 @@ import {
   visitsQuery,
   warehousesQuery,
   warmLinesMirror,
+  lastLinesMirrorError,
   priceListPricesQuery,
   LINES_WINDOW_DAYS,
 } from "./data";
@@ -165,7 +166,7 @@ export const WARM_STEPS: WarmStep[] = [
     const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS, false, (rows, total) => {
       setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
     });
-    if (!saved) throw new Error("lines mirror not saved");
+    if (!saved) throw new Error(`lines mirror not saved — ${lastLinesMirrorError() ?? "السبب غير مسجل"}`);
   }, covers: [] },
 ];
 

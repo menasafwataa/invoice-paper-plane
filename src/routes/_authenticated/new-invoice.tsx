@@ -1573,13 +1573,15 @@ function NewInvoice() {
       );
     }
   };
+  // السعر بيتقرّب خانتين **لحظة الإدخال**: عمود السعر في القاعدة numeric بخانتين، فلو خزّنّا 10.005
+  // الشاشة تقول 20.01 والسيرفر يحفظ 20.02 — رقم ظاهر ورقم محفوظ مختلفين على نفس السطر.
   const setPrice = (idx: number, price: number) =>
     setItems((cur) =>
       cur.map((it, i) =>
         i === idx
           ? {
               ...it,
-              price: Math.max(price, 0),
+              price: Math.max(round2(price), 0),
               total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0),
             }
           : it,

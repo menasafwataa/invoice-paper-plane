@@ -534,7 +534,8 @@ function OrderEditor({
   const setQty = (idx: number, qty: number) =>
     setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: round2(qty * Number(it.price)) } : it)));
   const setPrice = (idx: number, price: number) =>
-    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price, total: round2(Number(it.qty) * price) } : it)));
+    // نفس قاعدة الفاتورة: السعر المقرّب خانتين هو اللي بيتخزن وبيتحسب منه السطر.
+    setItems((list) => list.map((it, i) => (i === idx ? { ...it, price: round2(price), total: round2(Number(it.qty) * round2(price)) } : it)));
 
   /**
    * Something the shop does not have yet. It goes on the order like any other line, flagged «مش متوفر»,

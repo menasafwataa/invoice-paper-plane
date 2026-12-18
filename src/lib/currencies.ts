@@ -22,7 +22,8 @@ export function currencyName(code: string): string {
 }
 
 export function defaultCurrencySymbol(code: string): string {
-  const rtl = getLang() === "ar" || getLang() === "ur" || getLang() === "fa";
+  // اللغات بقت عربي وإنجليزي بس (0014)، فالسؤال هو: عربي؟
+  const rtl = getLang() === "ar";
   if (rtl && ARABIC_SYMBOLS[code]) return ARABIC_SYMBOLS[code];
   try {
     const part = new Intl.NumberFormat(getLocale(), { style: "currency", currency: code, currencyDisplay: "narrowSymbol" })
