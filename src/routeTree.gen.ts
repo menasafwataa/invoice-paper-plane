@@ -45,6 +45,7 @@ import { Route as AuthenticatedProfitRankRouteImport } from './routes/_authentic
 import { Route as AuthenticatedProfitsRouteImport } from './routes/_authenticated/profits'
 import { Route as AuthenticatedPromotionsRouteImport } from './routes/_authenticated/promotions'
 import { Route as AuthenticatedQuotationsRouteImport } from './routes/_authenticated/quotations'
+import { Route as AuthenticatedRemindersRouteImport } from './routes/_authenticated/reminders'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedUncostedRouteImport } from './routes/_authenticated/uncosted'
@@ -241,6 +242,11 @@ const AuthenticatedQuotationsRoute = AuthenticatedQuotationsRouteImport.update({
   path: '/quotations',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRemindersRoute = AuthenticatedRemindersRouteImport.update({
+  id: '/reminders',
+  path: '/reminders',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -319,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
+  '/reminders': typeof AuthenticatedRemindersRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/uncosted': typeof AuthenticatedUncostedRoute
@@ -363,6 +370,7 @@ export interface FileRoutesByTo {
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
+  '/reminders': typeof AuthenticatedRemindersRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/uncosted': typeof AuthenticatedUncostedRoute
@@ -410,6 +418,7 @@ export interface FileRoutesById {
   '/_authenticated/profits': typeof AuthenticatedProfitsRoute
   '/_authenticated/promotions': typeof AuthenticatedPromotionsRoute
   '/_authenticated/quotations': typeof AuthenticatedQuotationsRoute
+  '/_authenticated/reminders': typeof AuthenticatedRemindersRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/uncosted': typeof AuthenticatedUncostedRoute
@@ -458,6 +467,7 @@ export interface FileRouteTypes {
     | '/profits'
     | '/promotions'
     | '/quotations'
+    | '/reminders'
     | '/reports'
     | '/settings'
     | '/uncosted'
@@ -502,6 +512,7 @@ export interface FileRouteTypes {
     | '/profits'
     | '/promotions'
     | '/quotations'
+    | '/reminders'
     | '/reports'
     | '/settings'
     | '/uncosted'
@@ -548,6 +559,7 @@ export interface FileRouteTypes {
     | '/_authenticated/profits'
     | '/_authenticated/promotions'
     | '/_authenticated/quotations'
+    | '/_authenticated/reminders'
     | '/_authenticated/reports'
     | '/_authenticated/settings'
     | '/_authenticated/uncosted'
@@ -821,6 +833,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedQuotationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/reminders': {
+      id: '/_authenticated/reminders'
+      path: '/reminders'
+      fullPath: '/reminders'
+      preLoaderRoute: typeof AuthenticatedRemindersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/reports': {
       id: '/_authenticated/reports'
       path: '/reports'
@@ -912,6 +931,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedProfitsRoute: typeof AuthenticatedProfitsRoute
   AuthenticatedPromotionsRoute: typeof AuthenticatedPromotionsRoute
   AuthenticatedQuotationsRoute: typeof AuthenticatedQuotationsRoute
+  AuthenticatedRemindersRoute: typeof AuthenticatedRemindersRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedUncostedRoute: typeof AuthenticatedUncostedRoute
@@ -954,6 +974,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProfitsRoute: AuthenticatedProfitsRoute,
   AuthenticatedPromotionsRoute: AuthenticatedPromotionsRoute,
   AuthenticatedQuotationsRoute: AuthenticatedQuotationsRoute,
+  AuthenticatedRemindersRoute: AuthenticatedRemindersRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedUncostedRoute: AuthenticatedUncostedRoute,

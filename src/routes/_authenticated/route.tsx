@@ -6,6 +6,7 @@ import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { useInvoicesWithPending } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { markAutoOpened, shouldAutoOpen } from "@/lib/reminders";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
@@ -270,6 +271,18 @@ function AppLayout() {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
+
+  /**
+   * الإشعار مرفوض؟ القايمة تفتح لوحدها أول ما البرنامج يفتح في اليوم — مرة واحدة بس، عشان الميزة
+   * ما تبقاش وعد من غير تنفيذ. لو الإشعار شغال، الإشعار نفسه هو اللي بيوديه للقايمة.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.pathname.startsWith("/reminders")) return;
+    if (!shouldAutoOpen()) return;
+    markAutoOpened();
+    window.location.replace("/reminders");
+  }, []);
 
   // A session the server has really dropped ends here, with the login screen and a reason. A session
   // that only lost its connection keeps the app exactly where it is, so nothing about being offline

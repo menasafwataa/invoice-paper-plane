@@ -266,6 +266,16 @@ function CollectionsLoaded() {
       </div>
 
       {agingUnlocked ? (
+      <Link to="/reminders" className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <MessageCircle className="size-4 shrink-0 text-primary" />
+          <span className="truncate text-sm font-bold">{t("تذكيرات النهاردة")}</span>
+        </span>
+        <ChevronLeft className="size-4 shrink-0 text-primary ltr:rotate-180" />
+      </Link>
+      ) : null}
+
+      {agingUnlocked ? (
       <div className="mt-3 grid min-w-0 grid-cols-4 gap-2">
         {tiles.map((b) => (
           <button
@@ -289,7 +299,7 @@ function CollectionsLoaded() {
             <Lock className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">{t("أعمار الديون (30 / 60 / 90+ يوم)")}</p>
-              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — والتذكير التلقائي. اتفتح بالتفعيل.")}</p>
+              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. اتفتح بالتفعيل.")}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 جنيه في الشهر")}</p>
             </div>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
