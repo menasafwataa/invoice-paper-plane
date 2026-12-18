@@ -240,6 +240,14 @@ function BackupPage() {
         await saveLocalBackup(file);
         await refresh(true);
         toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+        // «كاملة» هنا معناها كاملة **لبيانات الموبايل**. جداول الشركة والأعضاء وسجل النشاط
+        // مالهاش وجود على الموبايل، فبتتقال بالاسم بدل ما حد يفتكر إن الملف رجّع الشركة
+        // وأعضاءها (١٨ ديسمبر ٢٠٢٦).
+        if (!repScope) {
+          toast.info(t("النسخة كاملة لبيانات الموبايل. بيانات الشركة والأعضاء على السيرفر مش في نسخة الموبايل."), {
+            duration: 10_000,
+          });
+        }
       } else {
         // Nothing is saved over a complete copy: this file is short, and the phone's list must not
         // lose the last good backup to it. He is told exactly what is short, in the street, instead

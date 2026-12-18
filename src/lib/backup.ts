@@ -527,6 +527,11 @@ export async function buildDeviceBackup(
     device: [],
     missing,
     unavailable,
+    // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
+    // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
+    // مالهاش وجود على الموبايل أصلًا، فلو دخلوا في `complete` كل نسخة جهاز تبقى «ناقصة» والنسخة
+    // اليومية توقف. اللي بيقرا الملف يشوف القايمة دي ويعرف إنها على السيرفر بس.
+    server_only: unavailable,
     complete: missing.length === 0 && !pendingUnread,
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),

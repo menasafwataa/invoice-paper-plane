@@ -711,6 +711,30 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   return out;
 }
 
+/**
+ * رقم المشتريات لوحده، بمرور واحد مباشر على نوع الفاتورة.
+ *
+ * الشاشة كانت بتبني **تقرير كامل تاني** على كل الفواتير عشان رقم واحد: ٣٠.١ مللي من ٦٧.٨ على
+ * ١٠ آلاف فاتورة (٤٤٪ من الشاشة)، وعلى موبايل ٥-٨× أبطأ — يعني ~٢٠٠ مللي كل دوسة فلتر. الحساب
+ * هنا **نفس سطور `buildReport` بالحرف**: شراء يزيد، مرتجع شراء ينقص، والفترة بتحكم بالتاريخ
+ * ونفس `inRange` (بالـ`win`).
+ */
+export function purchasesInRange(
+  invoices: Invoice[],
+  range: ReportRange,
+  now = new Date(),
+  win?: RangeWindow | null,
+): number {
+  let n = 0;
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const total = Number(inv.total);
+    if (inv.invoice_type === "purchase") n += total;
+    else if (inv.invoice_type === "purchase_return") n -= total;
+  }
+  return n;
+}
+
 export function buildReport(
   invoices: Invoice[],
   expenses: Expense[],

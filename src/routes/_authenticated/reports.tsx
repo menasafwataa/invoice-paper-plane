@@ -11,7 +11,7 @@ import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, us
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
-import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
+import { buildReport, inRange, owedTotal, purchasesInRange, reportFromIso, type ReportRange,
   salesInMonth,
   salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
@@ -204,8 +204,8 @@ function Reports() {
   // عن الأصل أول ما القاعدة تتغيّر في مكان واحد. الفواتير كلها بتتمرّر (مش المفلترة على المبيعات)
   // لأن تاب المبيعات لازم يقول رقم المشتريات الحقيقي، والفلتر بتاع التاب مش بيشملها.
   const allPurchases = useMemo(
-    () => buildReport(allInvoices, [], products, range, now, [], win).purchases,
-    [allInvoices, products, range, now, win],
+    () => purchasesInRange(allInvoices, range, now, win),
+    [allInvoices, range, now, win],
   );
   const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   // The count has to be the documents its own link opens: شراء + مرتجع شراء. It used to count the
