@@ -10,7 +10,7 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, round2, formatPct } from "@/lib/format";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { marginPct, profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
@@ -277,7 +277,7 @@ function ProfitsLoaded() {
                 <p className="text-xs text-muted-foreground">
                   {t("المباع (وحدة أساسية):")} {formatQty(v.sold)}
                   {" · "}
-                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: marginPct(v.profit, v.sales)!.toFixed(1) })}
+                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(marginPct(v.profit, v.sales)!) })}
                 </p>
               </div>
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
@@ -291,7 +291,7 @@ function ProfitsLoaded() {
                 <p className="text-xs text-muted-foreground">
                   {t("بيع:")} <Money value={v.sales} settings={settings} />
                   {" · "}
-                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: marginPct(v.profit, v.sales)!.toFixed(1) })}
+                  {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(marginPct(v.profit, v.sales)!) })}
                 </p>
               </div>
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>

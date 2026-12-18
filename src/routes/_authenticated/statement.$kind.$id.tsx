@@ -69,15 +69,15 @@ function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; la
 }
 
 /**
- * The same two directions as buttons on the statement itself, with the short names a shop owner
- * uses: «سند قبض» and «سند دفع» on a customer, «سند صرف» and «سند قبض» on a supplier. Both are
- * visible without opening anything; the dialog keeps its longer wording for the direction itself.
+ * The same two directions as buttons on the statement itself, named by the money's direction and
+ * nothing else: «سند قبض» when money comes in, «سند صرف» when it goes out — on a customer and on a
+ * supplier alike. Both are visible without opening anything.
  */
 function voucherButtons(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
   return partyType === "customer"
     ? [
         { dir: "in", label: "سند قبض" },
-        { dir: "out", label: "سند دفع" },
+        { dir: "out", label: "سند صرف" },
       ]
     : [
         { dir: "out", label: "سند صرف" },
@@ -324,7 +324,7 @@ function Statement() {
     try {
       const { result } = await sharePdf(
         voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
-        `${payment.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
+        `${directionOf(payment) === "in" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
@@ -727,7 +727,7 @@ function Statement() {
       />
       <Dialog open={payOpen} onOpenChange={(o) => (o ? setPayOpen(true) : closeDialog())}>
         <DialogContent className="max-w-sm">
-          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : dir === "in" ? (isSupplier ? t("سند قبض من المورد") : t("سند قبض من العميل")) : isSupplier ? t("سند صرف للمورد") : t("سند دفع للعميل")}</DialogTitle></DialogHeader>
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : dir === "in" ? (isSupplier ? t("سند قبض من المورد") : t("سند قبض من العميل")) : isSupplier ? t("سند صرف للمورد") : t("سند صرف للعميل")}</DialogTitle></DialogHeader>
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary/40 p-1">
               {voucherChoices(partyType).map((choice) => (

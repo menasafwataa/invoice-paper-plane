@@ -1,7 +1,7 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
-import { remainingOf } from "./accounting";
+import { directionOf, remainingOf } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { savedTaxNumber } from "./tax";
 import { cairoDay, cairoStamp } from "./cairo-time";
@@ -949,7 +949,9 @@ export function voucherHtml(
 ): string {
   const id = identityOf(settings);
   const cur = escapeHtml(settings?.currency);
-  const isReceipt = payment.party_type === "customer";
+  // الورق بيتكلم عن اتجاه الفلوس: «استلمنا من» للسند القبض، «دفعنا إلى» للسند الصرف — بغض النظر
+  // عن نوع الطرف. سند صرف لعميل (مرتجع كاش) كان بيتطبع «سند قبض / استلمنا من» وهو فلوس خارجة.
+  const isReceipt = directionOf(payment) === "in";
   // The paper has to answer the question by itself: what the account stood at, what this payment
   // did, and where it left the account. A payment always moves the balance down by its own amount,
   // for a customer and for a supplier alike, so the opening figure is the closing one plus it.

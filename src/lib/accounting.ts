@@ -333,13 +333,14 @@ export function statementRows(
     // wrong side and made the closing balance disagree with the party balance.
     const effect = parts.reduce((sum, p) => sum + voucherEffect(partyType, p.direction, p.amount), 0);
     const isRefund = effect > 0;
+    // التسمية من اتجاه الفلوس مش من نوع الطرف: فلوس داخلة = «سند قبض»، خارجة = «سند صرف».
+    // (كانت على `isRefund` و`partyType`، فكل سندات المورد طلعت «سند دفع» وفرع «سند صرف» كان كود ميت.)
+    const moneyIn = parts.every((p) => directionOf(p) === "in");
     const base = isCheque
       ? `${t("تحصيل شيك")}${first.reference ? ` ${t("رقم {n}", { n: first.reference })}` : ""}`
-      : isRefund
-        ? t("سند دفع")
-        : partyType === "supplier"
-          ? t("سند صرف")
-          : t("سند قبض");
+      : moneyIn
+        ? t("سند قبض")
+        : t("سند صرف");
     return {
       date: parts.reduce((d, p) => (new Date(p.created_at) < new Date(d) ? p.created_at : d), first.created_at),
       label: methods.length > 1 ? `${base} — ${methods.join(" + ")}` : base,

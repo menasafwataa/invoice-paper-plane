@@ -226,7 +226,7 @@ function PaymentsPage() {
       const balanceAfter = await voucherBalance(parts);
       const { result } = await sharePdf(
         voucherHtml(settings, voucherView(parts), name, balanceAfter, paperParts(parts)),
-        `${p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
+        `${directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
@@ -276,7 +276,7 @@ function PaymentsPage() {
             {p.party_name || (p.party_id ? (p.party_type === "customer" ? t("عميل") : t("مورد")) : t("بدون عميل"))}
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {p.party_type === "customer" ? t("سند قبض") : t("سند صرف")}
+            {directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}
             {p.method ? ` • ${p.method}` : ""}
             {p.reference ? ` • ${p.reference}` : ""}
             {" • "}

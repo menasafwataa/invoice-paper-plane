@@ -5,21 +5,17 @@
  */
 export type Lang = (typeof LANGUAGES)[number]["code"];
 
+/**
+ * اللغات المعروضة في القايمة.
+ *
+ * الأربعتاشر لغة اللي كانت هنا كانت متغطية بنسبة ١٤٪ بس: المستخدم يختار English أو Français
+ * ويلاقي ٨٦٪ من الشاشة عربي. القرار (مينا، ١٨ ديسمبر ٢٠٢٦): القايمة تقتصر على اللي متغطي،
+ * والإنجليزي يرجع لما ترجمته توصل ١٠٠٪. ملفات الترجمة التانية سايبينها مكانها — ترجع بسطر واحد
+ * هنا لما تتم.
+ */
 export const LANGUAGES = [
   { code: "ar", name: "العربية", locale: "ar-EG-u-nu-latn", dir: "rtl" },
   { code: "en", name: "English", locale: "en-US", dir: "ltr" },
-  { code: "fr", name: "Français", locale: "fr-FR", dir: "ltr" },
-  { code: "es", name: "Español", locale: "es-ES", dir: "ltr" },
-  { code: "de", name: "Deutsch", locale: "de-DE", dir: "ltr" },
-  { code: "it", name: "Italiano", locale: "it-IT", dir: "ltr" },
-  { code: "pt", name: "Português", locale: "pt-BR", dir: "ltr" },
-  { code: "tr", name: "Türkçe", locale: "tr-TR", dir: "ltr" },
-  { code: "ru", name: "Русский", locale: "ru-RU", dir: "ltr" },
-  { code: "fa", name: "فارسی", locale: "fa-IR", dir: "rtl" },
-  { code: "ur", name: "اردو", locale: "ur-PK", dir: "rtl" },
-  { code: "hi", name: "हिन्दी", locale: "hi-IN", dir: "ltr" },
-  { code: "id", name: "Bahasa Indonesia", locale: "id-ID", dir: "ltr" },
-  { code: "zh", name: "中文", locale: "zh-CN", dir: "ltr" },
 ] as const;
 
 const STORAGE_KEY = "app-lang";
@@ -70,6 +66,16 @@ export function initLangFromDevice(): Promise<void> {
     saved = localStorage.getItem(STORAGE_KEY);
   } catch {
     /* ignore */
+  }
+  // لغة اتحفظت على الجهاز وبقت مش في القايمة (فرنساوي مثلاً): تتشال، والبرنامج يفتح عربي —
+  // بدل ما يفضل معلّق على لغة مش موجودة.
+  if (saved && !isLang(saved)) {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* private mode */
+    }
+    return Promise.resolve(applyDocument());
   }
   return isLang(saved) && saved !== current ? setLang(saved) : Promise.resolve(applyDocument());
 }

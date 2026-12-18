@@ -176,7 +176,7 @@ function ImportLegacyPage() {
             <div className="font-bold">{t("ملخص الملف")} {fileName ? `— ${fileName}` : ""}</div>
             <p className="text-xs text-muted-foreground">{plan.formatLabel}</p>
             <div className="grid grid-cols-2 gap-2 text-sm">
-              <Stat label={t("أصناف جديدة")} value={plan.stats.productsNew} extra={plan.stats.productsReused ? t("ومتطابق مع الموجود: ") + plan.stats.productsReused : undefined} />
+              <Stat label={t("أصناف جديدة")} value={plan.stats.productsNew} extra={plan.stats.productsReused ? `${t("ومتطابق مع الموجود:")} ` + plan.stats.productsReused : undefined} />
               <Stat label={t("عملاء وموردين جدد")} value={plan.stats.partiesNew} extra={plan.stats.partiesMatched ? `${t("ومتطابق مع الموجود:")} ${plan.stats.partiesMatched}` : undefined} />
               <Stat label={t("فواتير")} value={plan.stats.invoices} extra={`${plan.stats.cashInvoices} ${t("نقدي")} / ${plan.stats.creditInvoices} ${t("آجل")}`} />
               <Stat label={t("سندات قبض وصرف")} value={plan.stats.vouchers} />

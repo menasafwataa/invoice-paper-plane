@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Minus, Plus, ShoppingCart, Search, Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -110,10 +111,10 @@ function PublicOrderPage() {
   });
 
   if (catalog.isLoading) {
-    return <Center>لحظة…</Center>;
+    return <Center>{t("لحظة…")}</Center>;
   }
   if (catalog.isError || !catalog.data?.ok) {
-    return <Center>اللينك مش صحيح أو الشركة مش متاحة.</Center>;
+    return <Center>{t("اللينك مش صحيح أو الشركة مش متاحة.")}</Center>;
   }
 
   if (sent) {
@@ -123,9 +124,9 @@ function PublicOrderPage() {
           <div className="mx-auto grid size-14 place-items-center rounded-full bg-success/15 text-success">
             <Send className="size-7" />
           </div>
-          <p className="text-lg font-bold">وصل طلبك</p>
-          <p className="text-sm text-muted-foreground">رقم الطلب {sent}. المندوب هيراجعه ويبعتلك.</p>
-          <Button variant="outline" onClick={() => { setSent(null); setQty({}); setNote(""); }}>طلب تاني</Button>
+          <p className="text-lg font-bold">{t("وصل طلبك")}</p>
+          <p className="text-sm text-muted-foreground">{t("رقم الطلب {n}. المندوب هيراجعه ويبعتلك.", { n: String(sent) })}</p>
+          <Button variant="outline" onClick={() => { setSent(null); setQty({}); setNote(""); }}>{t("طلب تاني")}</Button>
         </div>
       </Center>
     );
@@ -134,30 +135,28 @@ function PublicOrderPage() {
   return (
     <div className="min-h-dvh bg-background pb-32">
       <header className="sticky top-0 z-10 border-b border-border bg-card px-4 py-3 shadow-card">
-        <p className="text-xs text-muted-foreground">طلب من</p>
+        <p className="text-xs text-muted-foreground">{t("طلب من")}</p>
         <h1 className="text-lg font-extrabold">{catalog.data.company || "المندوب"}</h1>
       </header>
 
       <div className="space-y-3 p-4">
         <div className="space-y-2 rounded-xl border border-border bg-card p-3 shadow-card">
           <div>
-            <Label htmlFor="po-name" className="text-xs font-bold">اسمك *</Label>
+            <Label htmlFor="po-name" className="text-xs font-bold">{t("اسمك *")}</Label>
             <Input id="po-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم المحل أو الشخص" />
           </div>
           <div>
-            <Label htmlFor="po-phone" className="text-xs font-bold">رقم الموبايل *</Label>
+            <Label htmlFor="po-phone" className="text-xs font-bold">{t("رقم الموبايل *")}</Label>
             <Input id="po-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" />
           </div>
           <div>
-            <Label htmlFor="po-note" className="text-xs font-bold">ملاحظات</Label>
+            <Label htmlFor="po-note" className="text-xs font-bold">{t("ملاحظات")}</Label>
             <Textarea id="po-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="أي حاجة تحب تقولها للمندوب" rows={2} />
           </div>
         </div>
         {cats.length > 0 && (
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <Button size="sm" variant={cat ? "outline" : "default"} className="shrink-0 rounded-full" onClick={() => setCat("")}>
-              الكل
-            </Button>
+            <Button size="sm" variant={cat ? "outline" : "default"} className="shrink-0 rounded-full" onClick={() => setCat("")}>{t("الكل")}</Button>
             {cats.map((c) => (
               <Button key={c} size="sm" variant={cat === c ? "default" : "outline"} className="shrink-0 rounded-full" onClick={() => setCat(c)}>
                 {c}
@@ -171,7 +170,7 @@ function PublicOrderPage() {
         </div>
 
         {items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">الشركة لسه مضافتش أصناف.</p>
+          <p className="py-10 text-center text-sm text-muted-foreground">{t("الشركة لسه مضافتش أصناف.")}</p>
         ) : (
           <ul className="space-y-2">
             {shownCat.map((i) => {
@@ -233,7 +232,7 @@ function PublicOrderPage() {
           <span className="text-muted-foreground">{lines.length ? `${lines.length} صنف` : "لسه مختارتش أصناف"}</span>
           {total > 0 ? <span className="font-bold"><Money value={total} settings={{ currency: catalog.data?.currency ?? null }} /></span> : null}
         </div>
-        <p className="mb-2 text-center text-xs text-muted-foreground">الأسعار هتتأكد مع المندوب</p>
+        <p className="mb-2 text-center text-xs text-muted-foreground">{t("الأسعار هتتأكد مع المندوب")}</p>
         <Button
           className="w-full"
           disabled={!!missing || submit.isPending}

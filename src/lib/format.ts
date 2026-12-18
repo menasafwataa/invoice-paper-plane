@@ -89,6 +89,12 @@ export function formatMoney(n: number | string | null | undefined): string {
  * A quantity, not money: 15 كرتونة, 3 قطع. Same digits as money, but it never takes a currency -
  * a number that counts boxes is not pounds. Screens say which one they mean by which they call.
  */
+/** نسبة مئوية بخانة عشرية واحدة، ومن غير «‑0.0»: أي قيمة بتقرّب لصفر بتتكتب 0.0. */
+export function formatPct(p: number): string {
+  const v = Number(p) || 0;
+  return (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
+}
+
 export function formatQty(n: number | string | null | undefined): string {
   return formatMoney(n);
 }

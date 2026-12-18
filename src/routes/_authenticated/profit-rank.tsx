@@ -7,7 +7,7 @@ import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
 import { emptyRankText, profitRanking, profitRankingByCustomer } from "@/lib/profit-rank";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
-import { formatDate, currencyOf } from "@/lib/format";
+import { formatDate, currencyOf, formatPct } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
@@ -182,7 +182,7 @@ function ProfitRankLoaded() {
                   <span className="block text-xs text-muted-foreground">
                     {t("باع لنا:")} <Money value={r.sales} settings={settings} /> · {t("{n} فاتورة", { n: String(r.invoices) })}
                     {" · "}
-                    {r.margin === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: r.margin.toFixed(1) })}
+                    {r.margin === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(r.margin) })}
                   </span>
                 </span>
                 <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>

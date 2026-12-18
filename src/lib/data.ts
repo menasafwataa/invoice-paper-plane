@@ -1496,13 +1496,17 @@ export async function warmLinesMirror(
   const fresh = !!existing && Date.now() - existing.savedAt < 12 * 60 * 60 * 1000;
   const wideEnough =
     !!existing && (existing.fromIso === null || Date.parse(existing.fromIso) <= wantFrom + 60 * 60 * 1000);
-  if (!force && fresh && wideEnough) return true;
+  if (!force && fresh && wideEnough) {
+    linesMirrorError = null;
+    return true;
+  }
   // A long window on a big account can be a slow query; a shorter one still covers the month the
   // reports open on, so a failure narrows the window instead of leaving nothing saved.
   // The cap decides the window, not the calendar: a company whose rows already used most of the
   // twenty megabytes starts at three months instead of trying a year it cannot finish.
   const spent = downloadBytesUsed();
   const startDays = spent > DOWNLOAD_CAP_BYTES * 0.6 ? 90 : days;
+  const reasons: string[] = [];
   for (const d of [startDays, 180, 90, 30, 7]) {
     try {
       const from = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
@@ -1539,12 +1543,27 @@ export async function warmLinesMirror(
       // stopped at the cap must not claim a year it never reached.
       const oldest = rows.length ? (rows[rows.length - 1]?.created_at ?? from) : from;
       await saveLinesFromQuery(rows, oldest, userId, token);
+      linesMirrorError = null;
       return true;
-    } catch {
+    } catch (e) {
       /* try a shorter window */
+      // السبب الحقيقي بيتسجل — «رجعت false» لوحدها مابتقولش للمستخدم ولا للمطوّر إيه اللي وقع.
+      const err = e as { message?: string; code?: string; status?: number } | null;
+      reasons.push(`${d}d: ${[err?.status ? `HTTP ${err.status}` : null, err?.code ?? null, err?.message ?? String(e)]
+        .filter(Boolean)
+        .join(" — ")}`);
     }
   }
+  // كل النوافذ وقعت. الدالة بترجع false زي عقدها الأصلي (الاختبارات والنداءات بتعتمد عليه)، والسبب
+  // الحقيقي بيتسجل هنا عشان الخطوة تقوله بدل «lines mirror not saved» الصامتة.
+  linesMirrorError = reasons.join(" · ") || "مفيش محاولة اتسجلت";
   return false;
+}
+
+/** آخر سبب فشل لنسخة البنود: بيمتلاش لما كل النوافذ تفشل، وبيتفضّى لما واحدة تنجح. */
+let linesMirrorError: string | null = null;
+export function lastLinesMirrorError(): string | null {
+  return linesMirrorError;
 }
 
 /**
@@ -2418,10 +2437,18 @@ function invoiceLines(items: InvoiceItem[]) {
   })) as never;
 }
 
-/** Net line total after the line discount percent. */
+/**
+ * Net line total after the line discount percent.
+ *
+ * السعر بيتقرّب خانتين **قبل** الضرب، زي السيرفر بالحرف (`v_price := round(price,2)` في
+ * `line_cost_freeze`): السعر 10.005 بيتحفظ 10.01، فالسطر لازم يتحسب من 10.01 مش من الرقم الخام —
+ * وإلا الشاشة تقول 20.01 والقاعدة تقول 20.02 على نفس السطر.
+ */
 export function lineTotal(qty: number, price: number, discountPct = 0): number {
   const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
-  return Math.round(qty * price * (1 - d / 100) * 100) / 100;
+  const q = Math.round((Number(qty) || 0) * 1000) / 1000;
+  const p = Math.round((Number(price) || 0) * 100) / 100;
+  return Math.round(q * p * (1 - d / 100) * 100) / 100;
 }
 
 /**

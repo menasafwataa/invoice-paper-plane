@@ -88,6 +88,16 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   if (!Array.isArray(saved)) return;
   const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
   await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+  // والقايمة نفسها: نسخة «صفحة الفواتير» المحفوظة كانت بتفضل من غير الصف الجديد، فبعد إعادة تحميل
+  // الصفحة الفاتورة تختفي لحد ما التنزيل يجيبها تاني — والمستخدم يفتكرها ضاعت ويعيد إدخالها.
+  for (const listName of ["invoices_page", "invoices_recent"]) {
+    const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
+    if (!Array.isArray(listCopy)) continue;
+    const listRows = [row, ...listCopy.filter((x) => x?.id !== row.id)].sort((a, b) =>
+      a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+    );
+    await writeOfflineEntry(userId, listName, { data: listRows, savedAt: Date.now(), queryKey: [listName] } as never);
+  }
   void markOfflineStale(["party_balances", "party_aging", "home_summary", "invoices_recent", "invoices_page"], userId).catch(() => undefined);
 }
 
