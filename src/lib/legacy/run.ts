@@ -85,6 +85,14 @@ function commitError(where: string, err: unknown): Error {
   if (e?.code === "PGRST202" || e?.code === "42883" || /could not find the function|does not exist/i.test(e?.message ?? "")) {
     return new Error("لازم تشغّل ملف الـ SQL الجديد (commit_legacy_chunk) في محرر Supabase الأول، وبعدها كمّل الاستيراد.");
   }
+  // **رسالة القاعدة الإنجليزية ما توصلش للمستخدم**: تصادم أرقام الفواتير كان بيطلع
+  // `duplicate key value violates unique constraint "invoices_company_number"` بالإنجليزي
+  // (١٨ ديسمبر ٢٠٢٦). بقى يتقال بالعربي مع الخطوة اللي يعملها.
+  if (e?.code === "23505" || /duplicate key value/i.test(e?.message ?? "")) {
+    return new Error(
+      "فيه أرقام فواتير في الحساب بنفس أرقام الاستيراد (ق-...). الاستيراد ما كتبش حاجة في الدفعة دي. امسح فواتير الاستيراد السابقة أو ابدأ من نسخة نضيفة، وبعدها جرّب تاني.",
+    );
+  }
   return describeError(where, err);
 }
 
