@@ -206,7 +206,7 @@ function ProfitsLoaded() {
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: uncosted })}</span>
-          <ChevronLeft className="size-4 shrink-0" />
+          <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">

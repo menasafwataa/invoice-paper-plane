@@ -90,7 +90,9 @@ begin
   --    stock_transfers و product_stock مش هنا: دول محتاجين مطابقة المخازن بالاسم، وشغلهم تحت.
   foreach t in array array[
     'cheques', 'quotations', 'customer_visits', 'price_lists', 'price_list_prices',
-    'product_categories', 'rep_advances', 'promotions', 'warehouses',
+    'product_categories', 'rep_advances', 'promotions',
+    -- warehouses **مش هنا**: المخازن بتتطابق بالاسم تحت. الكتابة المباشرة كانت بتضيف «المخزن الرئيسي»
+    -- تاني (الترigger بيعمله في الشركة الجديدة)، فيبقى مخزنين بنفس الاسم والمخزون بيتقسم بينهم.
     'orders', 'wanted_items', 'member_targets', 'activity_log', 'memberships', 'activation_requests',
     -- P70: الجدولين دول كانوا بيتصدّروا في النسخة ومالهمش طريق رجوع، فكانوا بيرجعوا lost بسكات.
     -- stock_movements مالهاش trigger بيلمس المخزون (شوف 20261214020000)، فهي سجل بيتكتب زي ما هو،
@@ -196,6 +198,61 @@ begin
         details := details || jsonb_build_array(jsonb_build_object('table', 'product_stock', 'rows', v_len, 'reason', v_err, 'kind', 'error'));
         errors := errors || jsonb_build_object('product_stock', v_len);
         error_reasons := error_reasons || jsonb_build_object('product_stock', v_err);
+      end;
+    end if;
+  end if;
+
+  -- 2.5) المخازن: بتتطابق **بالاسم**، مش بالإدخال المباشر.
+  --      الشركة الجديدة بتاخد «المخزن الرئيسي» من الترigger، فالإدخال المباشر كان بيضيف واحد تاني
+  --      بنفس الاسم — مخزنين بنفس الاسم والمخزون بيتقسم بينهم. الموجود بنفس الاسم بيتستخدم زي ما هو،
+  --      والاسم الجديد بس هو اللي بيتضاف (من غير `id` من الملف: المخزن اللي في الشركة القديمة مالوش
+  --      علاقة بالمخزن اللي في الجديدة).
+  if to_regclass('public.warehouses') is not null then
+    rows := coalesce(p_data -> 'warehouses', '[]'::jsonb);
+    if jsonb_typeof(rows) = 'array' and jsonb_array_length(rows) > 0 then
+      v_len := jsonb_array_length(rows);
+      begin
+        with src as (
+          select distinct on (btrim(w.name)) w.*
+            from jsonb_populate_recordset(null::public.warehouses, rows) w
+           where w.name is not null and btrim(w.name) <> ''
+           order by btrim(w.name)
+        ), fresh as (
+          select s2.* from src s2
+           where not exists (
+             select 1 from public.warehouses d
+              where d.company_id = cid and btrim(d.name) = btrim(s2.name))
+        )
+        select coalesce(jsonb_agg(to_jsonb(f) || v_over - 'id'), '[]'::jsonb)
+          into v_rows
+          from fresh f;
+
+        if jsonb_array_length(v_rows) > 0 then
+          select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into v_cols
+            from pg_attribute a
+           where a.attrelid = 'public.warehouses'::regclass
+             and a.attnum > 0 and not a.attisdropped
+             and a.attname <> 'id';
+          execute format(
+            'insert into public.warehouses (%1$s) select %1$s from jsonb_populate_recordset(null::public.warehouses, $1) r on conflict do nothing',
+            v_cols
+          ) using v_rows;
+          get diagnostics c2 = row_count;
+          n := n + c2;
+          applied := applied || jsonb_build_object('warehouses', c2);
+          if c2 < v_len then
+            already := already || jsonb_build_object('warehouses', v_len - c2);
+          end if;
+        else
+          already := already || jsonb_build_object('warehouses', v_len);
+        end if;
+      exception when others then
+        v_err := sqlerrm;
+        errors := errors || jsonb_build_object('warehouses', 1);
+        error_reasons := error_reasons || jsonb_build_object('warehouses', v_err);
+        lost := lost || jsonb_build_object('warehouses', v_len);
+        reasons := reasons || jsonb_build_object('warehouses', v_err);
+        details := details || jsonb_build_array(jsonb_build_object('table', 'warehouses', 'rows', v_len, 'reason', v_err, 'kind', 'error'));
       end;
     end if;
   end if;

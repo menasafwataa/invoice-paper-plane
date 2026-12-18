@@ -204,7 +204,7 @@ function CompaniesLoaded() {
                       {branchActive ? (
                         <Check className="size-4 shrink-0 text-success" />
                       ) : (
-                        <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+                        <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground ltr:rotate-180" />
                       )}
                     </button>
                   );

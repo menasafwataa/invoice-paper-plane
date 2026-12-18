@@ -147,7 +147,7 @@ function UncostedPage() {
                 {t("{n} بند", { n: String(r.lines) })} {"\u2022"} {t("المباع (وحدة أساسية):")} {formatQty(r.qty)} {"\u2022"} <Money value={r.sales} settings={settings} />
               </p>
             </div>
-            <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+            <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
           </Link>
         ))}
         {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}

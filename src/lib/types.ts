@@ -87,6 +87,9 @@ export interface Party {
   code?: string | null;
   phone: string | null;
   address: string | null;
+  /** لوكيشن الطرف على الخريطة. **nullable**: اللي مالوش لوكيشن ما بيظهرش على الخريطة. */
+  lat?: number | null;
+  lng?: number | null;
   opening_balance: number;
   created_at: string;
 }

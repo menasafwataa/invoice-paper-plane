@@ -498,7 +498,7 @@ function Reports() {
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) })}</span>
-          <ChevronLeft className="size-4 shrink-0" />
+          <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
       <div className="mt-3">
@@ -738,7 +738,7 @@ function UnknownProfitCard({ label, lines, search }: { label: string; lines: num
       </p>
       <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-[11px] font-bold text-primary-foreground">
         {t("سجّل سعر الشراء")}
-        <ChevronLeft className="size-3.5" />
+        <ChevronLeft className="size-3.5 ltr:rotate-180" />
       </Link>
     </div>
   );

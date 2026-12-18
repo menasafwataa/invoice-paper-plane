@@ -813,7 +813,7 @@ function SettingsPage() {
                     : t("بتفتح بالتفعيل — اضغط هنا")}
                 </span>
               </span>
-              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
             </Link>
             <Section
               icon={<Building2 className="size-5 text-primary" />}
@@ -1225,7 +1225,7 @@ function SettingsPage() {
               <span className="flex items-center gap-2 text-sm font-bold">
                 <Info className="size-5 text-primary" /> {t("عن البرنامج")}
               </span>
-              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+              <ChevronLeft className="size-4 ltr:rotate-180 text-muted-foreground" />
             </Link>
 
             <Section
@@ -1350,7 +1350,7 @@ function SettingsPage() {
                     <span className="text-muted-foreground">{t("الأجهزة")}</span>
                     <span className="flex items-center gap-1 text-xs tabular-nums" dir="ltr">
                       {deviceStats ? deviceStats.devices : "—"}
-                      <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+                      <ChevronLeft className="size-4 ltr:rotate-180 text-muted-foreground" />
                     </span>
                   </Link>
                 )}

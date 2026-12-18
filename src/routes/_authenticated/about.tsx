@@ -90,7 +90,7 @@ function AboutPage() {
               <span className="block text-sm font-bold">{t(l.name)}</span>
               <span className="block truncate text-xs text-muted-foreground">{t(l.handle)}</span>
             </span>
-            <ChevronLeft className="size-4 text-muted-foreground" />
+            <ChevronLeft className="size-4 text-muted-foreground ltr:rotate-180" />
           </button>
         ))}
       </div>
@@ -107,11 +107,11 @@ function AboutPage() {
               <BrandIcon brand={l.key} className="size-7 shrink-0 text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold">{t(l.name)}</span>
-                <span dir={l.handle.startsWith("@") ? "ltr" : undefined} className="block truncate text-right text-xs text-muted-foreground">
+                <span dir={l.handle.startsWith("@") ? "ltr" : undefined} className="block truncate text-end text-xs text-muted-foreground">
                   {t(l.handle)}
                 </span>
               </span>
-              <ChevronLeft className="size-4 text-muted-foreground" />
+              <ChevronLeft className="size-4 text-muted-foreground ltr:rotate-180" />
             </button>
           );
         })}

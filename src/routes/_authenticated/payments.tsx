@@ -411,7 +411,7 @@ function PaymentsPage() {
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
         <HandCoins className="size-4" /> {t("اضغط على اسم صاحب السند تفتح كشف حسابه.")}
-        <ChevronLeft className="size-3.5" />
+        <ChevronLeft className="size-3.5 ltr:rotate-180" />
       </div>
       <VoucherEditDialog payment={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog

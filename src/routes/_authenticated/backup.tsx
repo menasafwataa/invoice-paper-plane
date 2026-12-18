@@ -782,7 +782,7 @@ function BackupPage() {
             <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
               {t("بتفتح بالتفعيل — اضغط هنا")}
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </p>
           </div>
         </Link>
@@ -831,7 +831,7 @@ function BackupPage() {
             >
               <Lock className="size-3.5 shrink-0" />
               {t("التلقائي بيتفتح بالتفعيل — النسخة اليدوية شغالة")}
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </Link>
           )}
         </div>
