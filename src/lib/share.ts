@@ -805,6 +805,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
     ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
     ${rep ? `<div class="ft">${rep}</div>` : ""}
+    <div class="ft">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
     ${notes}
   </div>`;
 }
@@ -1643,8 +1644,14 @@ export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
 }
 
 /** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
-export async function sharePdf(inner: string, fileName: string, paper?: Paper): Promise<{ result: ShareResult; file: File }> {
-  paperOverride = paper ?? null;
+/**
+ * **«مشاركة PDF» بتطلع A4 دايمًا.** الافتراضي كان `undefined` → `paperOverride = null` → الورق
+ * من إعداد الجهاز، فجهاز مظبوط على ٨٠مم كان بيصدّر **فاتورة كاملة على رول ٨٠مم** (أعمدة مضغوطة
+ * وفوتر ناقص) واللي يستقبلها يفتحها على A4 فاضية من الجناب (١٨ ديسمبر ٢٠٢٦). الطباعة الحرارية
+ * بتطلب المقاس بنفسها، فمسار الـPDF كله A4 إلا لو حد قال غير كده.
+ */
+export async function sharePdf(inner: string, fileName: string, paper: Paper = "a4"): Promise<{ result: ShareResult; file: File }> {
+  paperOverride = paper;
   let file: File;
   try {
     file = await buildPdfFile(inner, fileName);

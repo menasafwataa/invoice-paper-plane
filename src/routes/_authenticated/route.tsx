@@ -49,6 +49,7 @@ import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
 import { lastNavigationAt } from "@/lib/nav-timing";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
 
@@ -353,10 +354,14 @@ function AppLayout() {
     setBannerScreen(unlocked === false ? "" : pathname);
   }, [pathname, unlocked]);
 
-  // سياسة الإعلانات مرة واحدة عند الفتح: نفس شرط الترخيص بيوصل للـnative، فإعلان فتح التطبيق
-  // ما يظهرش على جهاز الترخيص فيه شغال والشريط مخفي.
+  // سياسة الإعلانات مع **كل تغيير** في الترخيص، مش عند الفتح بس: نفس شرط الترخيص بيوصل للـnative،
+  // فإعلان فتح التطبيق ما يظهرش على جهاز الترخيص فيه شغال. قبل كده كانت بتتنادى مرة واحدة عند
+  // الفتح، فاللي بيدفع وهو جوه البرنامج كان لازم يقفل التطبيق ويفتحه عشان الإعلان يختفي — وده
+  // بالظبط اللي بيدفع عشانه (١٨ ديسمبر ٢٠٢٦). `subscribeLicense` بتنادي عند الحفظ والمسح
+  // والاسترجاع، فالاتجاهين متغطيين.
   useEffect(() => {
     applyAdsPolicy();
+    return subscribeLicense(() => applyAdsPolicy());
   }, []);
 
   // الطباعة نافذة نظام فوق التطبيق: الشريط يختفي وهي مفتوحة ويرجع بعدها.

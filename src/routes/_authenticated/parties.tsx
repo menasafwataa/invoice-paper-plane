@@ -74,6 +74,7 @@ import {
 
 import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapLoose, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
 import { partyHasFoldedData } from "@/lib/party-form";
@@ -535,7 +536,7 @@ function PartiesPage() {
   const list = useMemo(() => {
     const byName = (a: Party, b: Party) => collator.compare(a.name, b.name);
     const picked = s
-      ? rows.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
+      ? rows.filter((p) => normalizeArabicName(`${p.name} ${p.phone ?? ""}`).includes(normalizeArabicName(s)))
       : rows;
     const out = [...picked];
     if (sort === "name") out.sort(byName);

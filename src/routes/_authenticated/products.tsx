@@ -36,6 +36,7 @@ import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
@@ -352,7 +353,13 @@ function ProductsPage() {
   const s = search.trim().toLowerCase();
   const hasNoCat = products.some((p) => !p.category_id);
   const inCat = (p: Product) => !cat || (cat === "__none" ? !p.category_id : p.category_id === cat);
-  const list = products.filter((p) => inCat(p) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
+  // **البحث بالعربي بيتوحّد**: «كرتونة» و«كرتونه»، و«أحمد» و«احمد» — نفس المقارنة اللي
+  // في `party-search` (همزات/تاء مربوطة/ياء/تشكيل). قبل كده `toLowerCase().includes` كان
+  // بيرجّع «مفيش» على اسم مكتوب بدون همزة، والصنف يتعمل مرتين (١٨ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
+  const list = products.filter(
+    (p) => inCat(p) && (!ns || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns)),
+  );
   // The same way the other lists sort: by name, by how much is on the shelf, or by what that stock
   // is worth. The printed list keeps the order on screen, so the paper matches the phone.
   const shown = sortProducts(list, sort);

@@ -13,6 +13,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Invoice } from "@/lib/types";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 
 export const Route = createFileRoute("/_authenticated/item-search")({
   head: () => ({
@@ -48,7 +49,8 @@ function ItemSearch() {
   const [searched, setSearched] = useState(false);
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    // نفس توحيد البحث العربي (همزات/تاء مربوطة/ياء/تشكيل): «كرتونه» لازم تلاقي «كرتونة».
+    const q = normalizeArabicName(query);
     type Row = { key: string; name: string; qty: number; unit: string; price: number; total: number; invoice: Invoice };
     if (!q) return [] as Row[];
     const out: Row[] = [];
@@ -62,7 +64,7 @@ function ItemSearch() {
       // with the customer: sold 10 and returned 2 reads 8, not 10.
       const sign = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return" ? -1 : 1;
       for (const it of inv.invoice_items ?? []) {
-        if (!(it.product_name ?? "").toLowerCase().includes(q)) continue;
+        if (!normalizeArabicName(it.product_name ?? "").includes(q)) continue;
         out.push({
           key: `${inv.id}:${it.id ?? it.product_name}`,
           name: it.product_name ?? "",
