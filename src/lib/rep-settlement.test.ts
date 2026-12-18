@@ -36,7 +36,10 @@ describe("rep settlement", () => {
     expect(settlementSide(rows[0]!.difference)).toBe("even");
   });
 
-  it("adds cash sales, collections and custody, and takes expenses and returns out", () => {
+  // قرار مينا (١٨ ديسمبر ٢٠٢٦): **المرتجع ما بيخصمش من الكاش**؛ الفلوس اللي رجعت للعميل بتتحسب من
+  // سند الصرف بس. قبل كده كان مرتجع بإشعار دائن بيتخصم (مفيش كاش خرج)، والمرتجع الكاش اللي له سند
+  // كان بيتخصم مرتين.
+  it("adds cash sales, collections and custody, and takes expenses out", () => {
     const rows = settleReps(
       empty({
         advances: [
@@ -48,7 +51,8 @@ describe("rep settlement", () => {
           { id: "cash-1", invoice_type: "cash_sale", paid_amount: 300, total: 300, created_at: "2026-12-15T10:00:00+02:00", created_by: A },
           // 200 paid on a credit sale, 800 on the account
           { invoice_type: "credit_sale", paid_amount: 200, total: 1000, created_at: "2026-12-15T11:00:00+02:00", created_by: A },
-          // a return on that cash sale hands 50 back out of the till
+          // a return on that cash sale: the money that leaves the till is its payment voucher, not the
+          // return itself — so this row must not move the rep's cash
           { id: "ret-1", invoice_type: "sale_return", paid_amount: 0, total: 50, created_at: "2026-12-15T12:00:00+02:00", created_by: A, ref_invoice_id: "cash-1" },
           // a purchase never touches the rep's cash
           { invoice_type: "purchase", paid_amount: 0, total: 5000, created_at: "2026-12-15T13:00:00+02:00", created_by: A },
@@ -67,12 +71,13 @@ describe("rep settlement", () => {
     expect(a.custodyIn).toBe(1000);
     expect(a.custodyBack).toBe(400);
     expect(a.custodyOpen).toBe(600);
-    expect(a.cashSales).toBe(450); // 300 + 200 − 50
+    // 300 + 200: المرتجع ٥٠ ما بيخصمش (السند هو اللي بيخصم، وهو محسوب في `collected`)
+    expect(a.cashSales).toBe(500);
     expect(a.collected).toBe(120); // 150 − 30
     expect(a.spent).toBe(1069); // 70 مصاريف + 999 كاش لمورد
-    // 600 + 450 + 120 − 1069
-    expect(a.difference).toBe(101);
-    expect(settlementFigure(a.difference)).toEqual({ side: "on", amount: 101 });
+    // 600 + 500 + 120 − 1069
+    expect(a.difference).toBe(151);
+    expect(settlementFigure(a.difference)).toEqual({ side: "on", amount: 151 });
     // the other member keeps a clean zero row
     expect(settlementOf(rows, B)!.difference).toBe(0);
   });
@@ -121,8 +126,9 @@ describe("rep settlement", () => {
 
   it("reads one document's cash the same way in every screen", () => {
     expect(invoiceCash({ invoice_type: "cash_sale", paid_amount: 120, total: 120, created_at: "" })).toBe(120);
-    // مرتجع بيخصم من الكاش بس لو الأصل بيع نقدي (نفس قاعدة member_cash)
-    expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" }, { invoice_type: "cash_sale", paid_amount: 0, total: 0, created_at: "" })).toBe(-45);
+    // المرتجع مابيخصمش من الكاش — لا كاش ولا آجل، ولا بإشعار دائن ولا بسند (قرار مينا ١٨ ديسمبر).
+    // الفلوس اللي بتخرج بتتحسب من `paymentCash` على سند الصرف.
+    expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" }, { invoice_type: "cash_sale", paid_amount: 0, total: 0, created_at: "" })).toBe(0);
     expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" }, { invoice_type: "credit_sale", paid_amount: 0, total: 0, created_at: "" })).toBe(0);
     expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" })).toBe(0);
     expect(invoiceCash({ invoice_type: "purchase_return", paid_amount: 0, total: 45, created_at: "" })).toBe(0);
@@ -176,5 +182,21 @@ describe("بدون مندوب", () => {
   it("مفيش صف «بدون مندوب» لما مفيش حركة بلا مالك", () => {
     const rows = settleReps({ memberIds: ["rep-1"], day: null, invoices: [], payments: [], expenses: [], advances: [] } as never);
     expect(rows.some((r) => r.memberId === NO_REP_ID)).toBe(false);
+  });
+});
+
+describe("قفل اليوم تراكمي", () => {
+  it("مندوب اتسلّم ١٠٠٠ يوم ١٥ وحصّل ٥٠٠ يوم ١٦ — قفل ١٦ بيقول ١٥٠٠", () => {
+    const input = empty({
+      memberIds: [A],
+      advances: [{ member_id: A, kind: "give", amount: 1000, created_at: "2026-12-15T09:00:00+02:00" }],
+      payments: [{ party_type: "customer", amount: 500, created_at: "2026-12-16T10:00:00+02:00", created_by: A }],
+    });
+    const dayOnly = settlementOf(settleReps({ ...input, day: "2026-12-16" }), A)!;
+    const upTo = settlementOf(settleReps({ ...input, day: "2026-12-16", upToDay: true }), A)!;
+    // حركة اليوم لوحده
+    expect(dayOnly.difference).toBe(500);
+    // الكاش اللي في إيده فعلاً لحد آخر يوم ١٦
+    expect(upTo.difference).toBe(1500);
   });
 });

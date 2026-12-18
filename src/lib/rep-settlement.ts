@@ -44,6 +44,12 @@ export interface SettlementInput {
   advances: AdvanceLike[];
   /** يوم القاهرة (YYYY-MM-DD) لقفل يوم واحد، أو null/مسكوت لكل التاريخ. */
   day?: string | null;
+  /**
+   * `true`: الرقم **تراكمي لحد آخر اليوم المختار** (كل اللي قبله + هو)، مش حركة اليوم لوحده.
+   * ده اللي «قفل اليوم» لازم يعرضه: مندوب اتسلّم ١٠٠٠ يوم ١٥ وحصّل ٥٠٠ يوم ١٦، الكاش اللي في إيده
+   * يوم ١٦ هو ١٥٠٠ مش ٥٠٠.
+   */
+  upToDay?: boolean;
 }
 
 /**
@@ -60,7 +66,7 @@ export interface RepSettlement {
   custodyBack: number;
   /** العهدة المفتوحة عليه: تسليم − تسوية. */
   custodyOpen: number;
-  /** مبيعات نقدية وآجلة مدفوعة، ناقص المرتجعات. */
+  /** المدفوع على مبيعاته النقدية والآجلة. المرتجع ما بيخصمش هنا — سند الصرف هو اللي بيخصم. */
   cashSales: number;
   /** سندات تحصيل العملاء، ناقص السندات المعاكسة (فلوس رجعت للعميل). */
   collected: number;
@@ -78,6 +84,14 @@ function inDay(iso: string, day: string | null | undefined): boolean {
   return cairoDay(iso) === day;
 }
 
+/** داخل المدى: يوم واحد، أو كل ما لحد آخر اليوم المختار. */
+function within(iso: string, input: { day?: string | null; upToDay?: boolean }): boolean {
+  if (!input.day) return true;
+  const d = cairoDay(iso);
+  if (!d) return false;
+  return input.upToDay ? d <= input.day : d === input.day;
+}
+
 /**
  * كاش المبيعات من فاتورة: المدفوع على بيع، والمرتجع بيتخصم بقيمته **لو الأصل كان بيع نقدي**.
  *
@@ -93,7 +107,10 @@ export function invoiceCash(inv: InvoiceLike, original?: InvoiceLike | null): nu
     return Number(inv.paid_amount) || 0;
   }
   if (inv.invoice_type === "sale_return") {
-    return original?.invoice_type === "cash_sale" ? -(Number(inv.total) || 0) : 0;
+    // **المرتجع ما بيخصمش من الكاش هنا خالص**. الفلوس اللي رجعت للعميل بتتحسب من **سند الصرف** بس
+    // (`paymentCash`). قبل كده مرتجع بإشعار دائن (مفيش كاش خرج) كان بيتخصم من كاش المندوب، والمرتجع
+    // الكاش اللي ليه سند كان بيتخصم مرتين.
+    return 0;
   }
   return 0;
 }
@@ -145,7 +162,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
   for (const id of input.memberIds) row(id);
 
   for (const a of input.advances) {
-    if (!inDay(a.created_at, input.day)) continue;
+    if (!within(a.created_at, input)) continue;
     const r = row(a.member_id);
     if (a.kind === "give") r.custodyIn += Number(a.amount) || 0;
     else r.custodyBack += Number(a.amount) || 0;
@@ -160,20 +177,20 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     // صف بلا مندوب مش بيتشال: كان بيتخطى، ففاتورة ٥٠٠ بلا مالك كانت تختفي من التسوية وتفضل في
     // نقدي الشركة — التسوية عمرها ما تساوي الشركة. بتروح على صف «بدون مندوب» (مينا، 18 ديسمبر 2026).
     const owner = inv.created_by || NO_REP_ID;
-    if (!inDay(inv.created_at, input.day)) continue;
+    if (!within(inv.created_at, input)) continue;
     const ref = (inv as { ref_invoice_id?: string | null }).ref_invoice_id;
     row(owner).cashSales += invoiceCash(inv, ref ? byId.get(ref) ?? null : null);
   }
   for (const p of input.payments) {
     const owner = p.created_by || NO_REP_ID;
-    if (!inDay(p.created_at, input.day)) continue;
+    if (!within(p.created_at, input)) continue;
     // سند المورد فلوس خرجت من إيده، فبيتحسب في «اللي صرفه» — زي `member_cash` بالحرف.
     if (p.party_type === "supplier") row(owner).spent += supplierCash(p);
     else row(owner).collected += paymentCash(p);
   }
   for (const e of input.expenses) {
     const owner = e.created_by || NO_REP_ID;
-    if (!inDay(e.created_at, input.day)) continue;
+    if (!within(e.created_at, input)) continue;
     row(owner).spent += Number(e.amount) || 0;
   }
 

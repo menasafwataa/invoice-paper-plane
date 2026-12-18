@@ -20,7 +20,8 @@ import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost, remainingOf, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceRemaining } from "./invoices";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { invoiceHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -140,10 +141,12 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             <div className="mt-2 space-y-1 text-sm">
               <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
               <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
+                  قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
                 label={t("الباقي:")}
-                value={<Money value={remainingOf(header)} settings={null} />}
-                valueClass={remainingOf(header) > 0 ? "text-destructive" : ""}
+                value={<Money value={invoiceRemaining(header)} settings={null} />}
+                valueClass={invoiceRemaining(header) > 0 ? "text-destructive" : ""}
               />
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">

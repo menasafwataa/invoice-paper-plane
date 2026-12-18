@@ -1060,7 +1060,10 @@ function NewInvoice() {
   useEffect(() => {
     if (!lastPick?.id || !pickedLines?.length) return;
     const line = newestPurchaseLine(pickedLines, lastPick.id, lastPick.name);
-    const price = Number(line?.price) || 0;
+    // **السعر لكل وحدة أساس**: السطر اللي جاي من الشراء ممكن يكون بكرتونة (معامل ١٢)، والسطر هنا
+    // وحدة أساس. قبل كده كان الرقم بيتاخد زي ما هو، فالتكلفة تطلع ×١٢ والربح غلط لكل بيعة بعدها.
+    const factor = Number((line as { unit_factor?: number | null } | undefined)?.unit_factor) || 1;
+    const price = Math.round(((Number(line?.price) || 0) / factor) * 10000) / 10000;
     if (!line || !(price > 0)) return;
     const info = { price, supplier: line.party_name ?? "", at: line.created_at };
     const before = readStoredPurchasePrice(lastPick.id, selected?.name ?? null);
@@ -1541,8 +1544,13 @@ function NewInvoice() {
     if (!prod || !hasUnit2(prod)) return;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
-      const price =
-        Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod) * factor);
+      // **في الشراء السعر من سلسلة الشراء بس**: `unit2_price` سعر **بيع** الكرتونة، والسطر كان
+      // بياخده قبل سعر الشراء × المعامل — يعني فاتورة شراء بسعر بيع.
+      const price = isPurchase
+        ? round2(priceFor(prod) * factor)
+        : Number(prod.unit2_price) > 0
+          ? Number(prod.unit2_price)
+          : round2(priceFor(prod) * factor);
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx

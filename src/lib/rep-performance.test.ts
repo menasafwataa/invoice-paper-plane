@@ -42,9 +42,10 @@ describe("rep performance", () => {
     expect(a.netSales).toBe(1700);
     expect(a.invoiceCount).toBe(3);
     expect(a.avgInvoice).toBeCloseTo(566.67, 2);
-    // 300 + 200 + 0 paid on the invoices, minus the 100 return, plus 400 − 50 vouchers
-    expect(a.collected).toBe(750);
-    expect(a.collectionRate).toBeCloseTo(750 / 1700, 4);
+    // 300 + 200 + 0 paid on the invoices، زائد 400 − 50 سندات. المرتجع ١٠٠ ما بيخصمش من التحصيل:
+    // الفلوس اللي رجعت بتتحسب من سند الصرف بس (قرار مينا ١٨ ديسمبر ٢٠٢٦).
+    expect(a.collected).toBe(850);
+    expect(a.collectionRate).toBeCloseTo(850 / 1700, 4);
     expect(a.customers).toBe(2);
   });
 

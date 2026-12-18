@@ -135,7 +135,12 @@ function Custody() {
     [memberKey, invoices, payments, expenses, allAdvances, queuedDocs],
   );
   const rowsAll = useMemo(() => settleReps(settlementInput), [settlementInput]);
-  const rowsDay = useMemo(() => settleReps({ ...settlementInput, day: closeDate }), [settlementInput, closeDate]);
+  // **تراكمي لحد آخر اليوم**: الكاش اللي في إيد المندوب يوم ١٦ = اللي اتسلّمه يوم ١٥ + اللي حصّله
+  // يوم ١٦. قبل كده كان بيعرض حركة اليوم لوحده، فالسطر بيقول ٥٠٠ والفلوس في إيده ١٥٠٠.
+  const rowsDay = useMemo(
+    () => settleReps({ ...settlementInput, day: closeDate, upToDay: true }),
+    [settlementInput, closeDate],
+  );
   /** صف التسوية، أو null لو نسخة الجهاز ناقصة: الشاشة تقول «—» مش رقم مخترع. */
   const cashOf = (id: string, day?: string) => {
     if (!figuresReady) return null;

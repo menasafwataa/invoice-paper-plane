@@ -1676,6 +1676,8 @@ export interface PurchasePriceRow {
   unit: string;
   qty: number;
   price: number;
+  /** معامل الوحدة على السطر (١٢ للكرتونة). السعر بيتقسم عليه ليصبح سعر وحدة أساس. */
+  unit_factor?: number | null;
   invoice_id: string;
   invoices: { party_name: string | null; created_at: string };
 }
@@ -1700,6 +1702,7 @@ export async function purchasePricesFromDevice(name: string, userId?: string | n
         unit: it.unit ?? "",
         qty: it.qty,
         price: it.price,
+        unit_factor: Number(it.unit_factor) || 1,
         invoice_id: inv.id,
         invoices: { party_name: inv.party_name ?? null, created_at: String(inv.created_at ?? "") },
       });
@@ -1723,7 +1726,9 @@ export const purchasePriceItemsQuery = (name: string) =>
           supabase
             .from("invoice_items")
             .select(
-              "id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
+              // `unit_factor` لازم: السعر على السطر ممكن يكون لكرتونة (١٢)، وسعر «آخر سعر» بيتحسب
+              // لكل وحدة أساس. من غيره التكلفة تطلع ×١٢ والربح غلط لكل بيعة بعدها.
+              "id, product_name, unit, qty, price, unit_factor, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
             )
             .ilike("product_name", `%${q}%`)
             .eq("invoices.invoice_type", "purchase")

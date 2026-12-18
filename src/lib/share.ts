@@ -494,7 +494,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
         `<tr><td>${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyCell(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${moneyCell(it.price)}</td><td>${moneyCell(it.total)}</td></tr>`,
     )
     .join("");
-  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
   // الرقم الضريبي على الجهاز (قرار مينا ١٧ ديسمبر): بيطبع في هيدر الفاتورة لما يكون متسجل.
   const taxNo = savedTaxNumber();
@@ -546,7 +546,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
     <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
     </td></tr></tbody></table>
@@ -712,7 +712,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     )
     .join("");
 
-  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
 
   const extras = invoiceExtras(invoice);
@@ -796,7 +796,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <table>
       <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-        <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
+        <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
       </tbody>
     </table>
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
@@ -811,6 +811,17 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
  * document that is still on the device (an edit that has not reached the server yet), so the person
  * holding the paper is never told the books already have it.
  */
+/**
+ * مجموع الكميات **بس لو كل البنود بنفس الوحدة**. كرتونة + قطعة + كيس مش رقم، والجمع بينهم كان بيطبع
+ * «٧» على فاتورة ٢ كرتونة + ٥ قطع. غير كده «—».
+ */
+function totalQtyText(items: ReadonlyArray<{ qty?: unknown; unit?: string | null }>): string {
+  const units = new Set(items.map((it) => String(it.unit ?? "").trim()).filter((u) => u !== ""));
+  if (units.size > 1) return "—";
+  const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  return total % 1 === 0 ? String(total) : String(Math.round(total * 100) / 100);
+}
+
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {
   if (paper === "a4") return invoiceHtmlA4(invoice, items, settings, bal, note);
   return invoiceHtmlThermal(invoice, items, settings, bal, paper, note);
@@ -1131,7 +1142,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
         `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
-  const qtyTotal = (q.items ?? []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const qtyTotal = totalQtyText(q.items ?? []);
   const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
   const extras = q.extra_charges ?? [];
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
@@ -1154,7 +1165,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     </div>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
     <table class="acc"><tbody>${accRows.map((r) => row(r[0], r[1], r[2])).join("")}</tbody></table>
     <div class="ft">${foot}</div>
   </div>`;
@@ -1174,7 +1185,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
       money(it.price),
       money(it.total),
     ]),
-    ["", t("الإجمالي"), money(qtyTotal), "", money(subtotal)],
+    ["", t("الإجمالي"), qtyTotal, "", money(subtotal)],
     t("لا توجد بنود"),
   );
   const account = accRows.map(([k, v, hl]) => kvRow(k, hl ? `<b>${v}</b>` : v)).join("");
@@ -1661,7 +1672,7 @@ export function orderHtml(
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
   <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
   <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-  <tr class="tot"><td></td><td class="nm">${t("الإجمالي")}</td><td class="n">${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
+  <tr class="tot"><td></td><td class="nm">${t("الإجمالي")}</td><td class="n">${totalQtyText(items)}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
   ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
   <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
   </body></html>`;
