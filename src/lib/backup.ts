@@ -430,7 +430,12 @@ export function skippedTablesWarning(skipped: string[]): string | null {
 function backupName(when = new Date(), partial = false): string {
   // A file built without a connection is named as such: whoever opens it later can see at a glance
   // that it may be short.
-  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}${partial ? "-partial" : ""}.json.gz`;
+  //
+  // **التاريخ بتوقيت القاهرة، مش UTC.** نسخة ١:٣٠ ص يوم ١٩ بتوقيت القاهرة كانت بتتسمى ١٨ (UTC لسه
+  // ٢٢:٣٠)، فاسم الملف يقول يوم غير اللي المستخدم شافه على الشاشة — ونسختين في نفس اليوم بيتصادموا
+  // في الاسم (١٨ ديسمبر ٢٠٢٦). اليوم من `cairoDay`، والساعة من نفس اللحظة عشان الاسم يفضل فريد.
+  const clock = when.toISOString().slice(11, 19).replace(/[:]/g, "-");
+  return `sales-backup-${cairoDay(when)}T${clock}${partial ? "-partial" : ""}.json.gz`;
 }
 
 /**
