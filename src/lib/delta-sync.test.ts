@@ -165,3 +165,45 @@ describe("invoicesDelta", () => {
     expect(stored?.since).toBe("2026-01-03T00:00:00Z");
   });
 });
+
+/**
+ * الحالات اللي العدّاد فيها مطابق والفرق مابيبانش: حذف صف وإضافة صف تاني، وتعديل صف من غير ما
+ * العدد يتغيّر. دي أخطر من الإضافة العادية، لأن أي شرط «العدد زي ما هو = مفيش جديد» بيبلعها.
+ */
+describe("حذف + إضافة، وتعديل من غير تغيير العدد", () => {
+  it("حذف A وإضافة C بنفس العدد: B و C يفضلوا، A يمشي", async () => {
+    mark("2026-01-02T00:00:00Z");
+    const savedCopy = saved;
+    handler = (op) => {
+      if (op.select === "updated_at") return { data: [{ updated_at: "2026-01-04T00:00:00Z" }] };
+      if (op.head) return { count: 2 };
+      if (op.select === "id") return { data: [{ id: "b" }, { id: "c" }] };
+      return { data: [{ id: "c", created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" }] };
+    };
+    const out = await invoicesDelta(userId, savedCopy);
+    expect(out.kind).toBe("merged");
+    if (out.kind === "merged") {
+      expect(out.rows.map((r) => r.id).sort()).toEqual(["b", "c"]);
+      expect(out.removed).toBe(1);
+    }
+  });
+
+  it("تعديل صف موجود من غير تغيير العدد: التعديل بيوصل", async () => {
+    mark("2026-01-02T00:00:00Z");
+    const savedCopy = saved;
+    handler = (op) => {
+      if (op.select === "updated_at") return { data: [{ updated_at: "2026-01-05T00:00:00Z" }] };
+      if (op.head) return { count: 3 };
+      if (op.select === "id") return { data: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+      // a اتعدّل: نفس الـid، نفس العدد، وقت أحدث
+      return { data: [{ id: "a", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", total: 999 }] };
+    };
+    const out = await invoicesDelta(userId, savedCopy);
+    expect(out.kind).toBe("merged");
+    if (out.kind === "merged") {
+      const a = out.rows.find((r) => r.id === "a") as unknown as { total?: number };
+      expect(a.total).toBe(999);
+      expect(out.rows).toHaveLength(3);
+    }
+  });
+});

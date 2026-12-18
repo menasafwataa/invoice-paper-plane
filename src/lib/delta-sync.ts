@@ -239,8 +239,12 @@ export async function invoicesDelta(
   let rows = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 
   diag({ at: Date.now(), kind: "eval", col, saved: saved.length, count, fresh: fresh.length, added });
-  if (added === 0 && rows.length === count) {
-    // مفيش جديد ومفيش حذف: صفر بايت غير العدّاد.
+  if (added === 0 && fresh.length === 0 && rows.length === count) {
+    // مفيش جديد **ومفيش صف اتغيّر** ومفيش حذف: صفر بايت غير العدّاد.
+    //
+    // `fresh.length === 0` شرط أساسي: صف اتعدّل (سعر/كمية) بيوصل في `fresh` بنفس الـid، ف`added`
+    // بيفضل صفر والعدد زي ما هو — والنسخة القديمة كانت بترجّع «مفيش تغيير» وتسيب التعديل على الجهاز
+    // القديم للأبد.
     return { kind: "unchanged", rows, bytes: 0 };
   }
 
