@@ -4,6 +4,7 @@ import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
+import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
 /** Which way a voucher moves money for this party when nobody chose: the party's normal one. */
@@ -623,6 +624,19 @@ export type DocumentProfit = {
  * A return: the lines' profit is taken back and so is the share of the original invoice's discount
  * that the returned value represents. A return whose original is not at hand gets no share back.
  */
+/**
+ * الضريبة على الفاتورة: مجموع سطور الضريبة في `extra_charges`.
+ * سطر الضريبة اسمه «ضريبة ١٤%» — نفس الدالة اللي بتكتبه (`tax.ts`)، عشان الاسم والمبلغ ما يفترقوش.
+ */
+export function taxOnInvoice(inv: { extra_charges?: Array<{ name?: string | null; amount?: unknown }> | null }): number {
+  let sum = 0;
+  for (const c of inv.extra_charges ?? []) {
+    if (!isTaxLine(String(c?.name ?? ""))) continue;
+    sum += Number(c?.amount) || 0;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   const out: DocumentProfit = { total: 0, lines: [], uncostedLines: 0, uncostedSales: 0 };
   const isReturn = inv.invoice_type === "sale_return";
@@ -637,7 +651,11 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
     const origDiscount = orig ? invoiceDiscountOf(orig) : 0;
     if (orig && origDiscount > 0 && origValue > 0) adjust = origDiscount * Math.min(1, value / origValue);
   } else {
-    adjust = (Number(inv.extra_total) || 0) - invoiceDiscountOf(inv);
+    // **الضريبة مش إيراد**: هي سطر في `extra_charges`، ولو دخلت في الربح بيعة ١٠٠٠ بتكلفة صفر
+    // وضريبة ١٤٪ كانت تطلع ربح ١١٤٠، والمرتجع الكامل بيرجّع ربح البنود بس فيفضل ١٤٠ ربح وهمي.
+    // بتتشال من الربح وبتفضل جوه «المبيعات» زي ما هي.
+    const tax = taxOnInvoice(inv);
+    adjust = (Number(inv.extra_total) || 0) - invoiceDiscountOf(inv) - tax;
   }
   if (its.length === 0) {
     // An invoice with no lines — one imported from the old program — has no line revenue and no cost
