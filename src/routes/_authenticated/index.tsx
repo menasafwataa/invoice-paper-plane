@@ -429,6 +429,7 @@ function Home() {
             label={t("مستحقات العملاء")}
             value={customerTile.value}
             after={customerTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
@@ -447,6 +448,7 @@ function Home() {
             label={t("مستحقات الموردين")}
             value={supplierTile.value}
             after={supplierTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
