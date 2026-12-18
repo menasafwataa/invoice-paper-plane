@@ -141,7 +141,7 @@ describe("the screens open on the newest row", () => {
 
   it("the visits list puts the customer visited last on top", () => {
     const screen = read("src/routes/_authenticated/visits.tsx");
-    const at = screen.indexOf("const done = customers");
+    const at = screen.indexOf("const done = activeCustomers");
     expect(at).toBeGreaterThan(-1);
     const body = screen.slice(at, screen.indexOf("const doneNames", at));
     expect(body).toContain("lastVisitById.get(b.id)");
