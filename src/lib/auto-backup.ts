@@ -116,7 +116,11 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
   running = true;
   try {
     const built = await deviceBackupFile();
-    await saveLocalBackup(built.file);
+    // **النسخة الناقصة ما تاخدش مكان كاملة**: `saveLocalBackup` بيسيب آخر نسختين بس، فالنسخة
+    // التلقائية كانت بتكتب ملف ناقص (جداول مش منزّلة) فوق آخر نسخة كاملة — بعد يومين على موبايل
+    // من غير ما حد يلمس حاجة، **آخر نسخة كاملة تختفي**. الشاشة اليدوية بتحفظ لو `complete` بس،
+    // والتلقائية بقت زيها (١٨ ديسمبر ٢٠٢٦).
+    if (built.complete) await saveLocalBackup(built.file);
     try {
       localStorage.setItem(lastKey(userId), String(now));
     } catch {
