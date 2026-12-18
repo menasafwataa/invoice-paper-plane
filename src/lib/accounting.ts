@@ -1253,12 +1253,19 @@ export function returnAccountEffect(inv: { total?: number | null; refund_cash?: 
  * فاتورة آجلة ١٠٠٠ وسند ٤٠٠ مربوط بيها كانت تفضل «غير مدفوعة» في القايمة والفلتر وإكسل، واللي
  * دفعها كاملة يفضل في «غير المدفوع» بباقي ١٠٠٠ (١٨ ديسمبر ٢٠٢٦).
  */
-export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = []): number {
+export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = [], partyType: PartyType = "customer"): number {
+  // **الاتجاه لوحده مش إجابة** (مراجعة الفلوس، ١٩ ديسمبر ٢٠٢٦). «السند ده بيقلّل الدين؟» بتختلف
+  // حسب الطرف: العميل بيسدّد بسند `in`، والمورد بيسدّد بسند `out`. الفلتر القديم (`direction !== "out"`)
+  // كان مكتوب للعميل بس، فسند دفع المورد المربوط بفاتورة شراء كان بيتجاهَل: فاتورة شراء ٥٬٠٠٠
+  // مدفوع ٢٬٠٠٠ + سند ٢٬٠٠٠ مربوط بيها كانت تطبع «الباقي ٣٬٠٠٠» والصح ١٬٠٠٠.
+  // وسند الاسترداد (`out` للعميل، `in` للمورد) بيزوّد الباقي بدل ما يقلّله، فإشارته سالبة هنا.
+  const reduces = (p: Payment) => (partyType === "customer" ? p.direction !== "out" : p.direction === "out");
   return round2(
-    (payments ?? []).reduce(
-      (sum, p) => (p && p.invoice_id === invoiceId && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
-      0,
-    ),
+    (payments ?? []).reduce((sum, p) => {
+      if (!p || p.invoice_id !== invoiceId) return sum;
+      const amount = Number(p.amount) || 0;
+      return reduces(p) ? sum + amount : sum - amount;
+    }, 0),
   );
 }
 
@@ -1278,10 +1285,7 @@ export function invoiceBalance(
   // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
   // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
   // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
-  const linkedToInvoice = (payments ?? []).reduce(
-    (sum, p) => (p && p.invoice_id === invoice.id && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
-    0,
-  );
+  const linkedToInvoice = linkedPaidToInvoice(invoice.id, payments, partyType);
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
   const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
   const overpaid = Math.max(-net, 0);
