@@ -7,7 +7,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
-import { formatDateLong } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { amIPlatformAdmin, listActivationRequests, setRequestStatus, type ActivationRequest, type RequestStatus } from "@/lib/activation-requests";
 import { useDenied } from "@/components/app/NotAllowed";
 
@@ -35,11 +35,15 @@ const STATUS_STYLE: Record<RequestStatus, string> = {
   rejected: "bg-destructive/10 text-destructive",
 };
 
-/** When the request came in, on the shop's clock: day, then hour and minute. */
+/**
+ * وقت الطلب على ساعة الشركة: يوم القاهرة وساعتها، زي كل تاريخ في البرنامج.
+ *
+ * كان `new Date(iso).getHours()` — ساعة الموبايل — و`formatDateLong(iso.slice(0, 10))` — مفتاح يوم
+ * بيتقري UTC ويتطبع بتوقيت الجهاز، فموبايل غرب جرينتش بيعرض الطلب يوم قبل يومه (١٩ ديسمبر ٢٠٢٦).
+ * والوقت ده هو اللي بيتقارن بتحويل إنستابايم، فالغلط بيضيّع مطابقة الفلوس.
+ */
 function stamp(iso: string): string {
-  const d = new Date(iso);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${formatDateLong(iso.slice(0, 10))} — ${time}`;
+  return formatDateTime(iso);
 }
 
 /**
