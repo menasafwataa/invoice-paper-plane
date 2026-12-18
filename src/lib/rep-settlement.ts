@@ -180,6 +180,11 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     if (!within(inv.created_at, input)) continue;
     const ref = (inv as { ref_invoice_id?: string | null }).ref_invoice_id;
     row(owner).cashSales += invoiceCash(inv, ref ? byId.get(ref) ?? null : null);
+    // **شراء نقدي: الفلوس خرجت من إيده**. فاتورة الشراء مش بتكتب سند صرف (`new-invoice.tsx` بتبعث
+    // `payment = null`)، و`invoiceCash` بترجّع صفر لأي فاتورة شراء، فالمدفوع على الشراء كان ما
+    // بيتحسبش في «اللي صرفه» خالص: نفس الـ١٠٠٠ مدفوعة للمورد كفاتورة شراء كانت بتطلّع «صرفه ٠»
+    // والفرق ٠، وكمندوب كان بيتطالب بفلوس دفعها (مني، ١٨ ديسمبر ٢٠٢٦).
+    if (inv.invoice_type === "purchase") row(owner).spent += Number(inv.paid_amount) || 0;
   }
   for (const p of input.payments) {
     const owner = p.created_by || NO_REP_ID;

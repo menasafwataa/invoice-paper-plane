@@ -7,7 +7,7 @@ import { chequesQuery, collectedOn, partiesQuery, settingsQuery } from "@/lib/da
 import { parseNumber } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
-import { applyQueuedChequeWrites, usePendingWrites } from "@/lib/pending";
+import { applyQueuedChequeWrites, queuedCollectPaymentId, usePendingWrites } from "@/lib/pending";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
@@ -448,10 +448,14 @@ function ChequesLoaded() {
                     className="text-destructive"
                     disabled={busy === editing.id}
                     onClick={() => {
+                      // الدفعة اللي الشيك عملها بتتشال معاه — حتى لو التحصيل لسه في الطابور ومعندوش
+                      // `payment_id` على الصف: معرّفه بيتقرا من الطابور، وإلا الدفعة تفضل على حساب
+                      // العميل للأبد (مني، ١٨ ديسمبر ٢٠٢٦).
+                      const collectId = editing.payment_id ?? queuedCollectPaymentId(pendingWrites, editing.id) ?? undefined;
                       const bounced = { ...editing, status: "returned" as const, returned_at: new Date().toISOString(), collected_at: null, payment_id: null };
                       void act(
                         editing,
-                        { op: "cheque_return", args: { cheque: editing } },
+                        { op: "cheque_return", args: { cheque: editing, ...(collectId ? { paymentId: collectId } : {}) } },
                         t("اتسجل الشيك مرتجع، ورصيد العميل رجع زي ما كان"),
                         t("مقدرتش أسجل الارتجاع"),
                         (list) => list.map((x) => (x.id === editing.id ? bounced : x)),
@@ -489,7 +493,10 @@ function ChequesLoaded() {
           if (c)
             void act(
               c,
-              { op: "cheque_delete", args: { cheque: c } },
+              (() => {
+                const payId = c.payment_id ?? queuedCollectPaymentId(pendingWrites, c.id);
+                return { op: "cheque_delete", args: { cheque: c, ...(payId ? { paymentId: payId } : {}) } } as const;
+              })(),
               t("اتحذف الشيك"),
               t("مقدرتش أحذف الشيك"),
               (list) => list.filter((x) => x.id !== c.id),

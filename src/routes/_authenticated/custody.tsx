@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
-import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, pendingAsInvoices, pendingAsPayments, usePendingExpenses, usePendingQueue } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
@@ -77,8 +77,12 @@ function Custody() {
   // نسخة ناقصة معناها رقم غلط مش رقم تقريبي: الشاشة تقول «—» بدل ما تجمع نص المستندات.
   const figuresReady = !invoicesMissing && !paymentsMissing && !expensesMissing;
   // Money made on this phone and not sent yet is still this rep's money.
-  const queuedInvoices = usePendingInvoices();
-  const queuedPayments = usePendingPayments();
+  // الفواتير والسندات اللي على الجهاز مدموجة على السيرفر بنفس الدالة اللي كل الشاشات بتستخدمها:
+  // `applyQueued*` بتطبّق تعديلات الطابور وبتمسح الممسوح وبتصفّي بالـid. قبل كده العهدة كانت
+  // بتاخد الفواتير من السيرفر زي ما هي + الجديدة من الطابور، ففاتورة معدّلة كانت بتحسب بالقديم
+  // هنا وبالجديد في التحصيلات، والسند كان بيتحسب مرتين (نسخة الجهاز + الطابور) — «صرفه» ناقص ألف
+  // وتسوية المندوب غلط (مني، ١٨ ديسمبر ٢٠٢٦).
+  const pendingQueue = usePendingQueue();
   const queuedExpenses = usePendingExpenses();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -110,14 +114,31 @@ function Custody() {
   // كاش المندوب = العهدة المفتوحة + اللي حصّله − اللي صرفه. نفس معادلة member_cash() على السيرفر
   // بالحرف، بس محسوبة على الجهاز من المستندات المحفوظة (src/lib/rep-settlement.ts).
   // اللي اتعمل على الموبايل ولسه ما اتبعتش هو فلوس المندوب برضه، فبيتدخل الحساب.
+  // اللي اتعمل على الجهاز ده اتعمل بإيد اللي مسجّل دلوقتي — مفيش صاحب تاني ممكن يكون.
+  const mergedInvoices = useMemo(
+    () => applyQueuedInvoiceWrites(invoices ?? [], pendingQueue, pendingWrites),
+    [invoices, pendingQueue, pendingWrites],
+  );
+  const mergedPayments = useMemo(
+    () => applyQueuedPaymentWrites(payments ?? [], pendingWrites),
+    [payments, pendingWrites],
+  );
+  const queuedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const i of pendingAsInvoices(pendingQueue)) ids.add(i.id);
+    for (const x of pendingAsPayments(pendingWrites)) ids.add(x.id);
+    return ids;
+  }, [pendingQueue, pendingWrites]);
+  const ownedByMe = <T extends { id?: string; created_by?: string | null }>(doc: T): T =>
+    doc.id && queuedIds.has(doc.id) ? { ...doc, created_by: me?.user_id ?? null } : doc;
   const queuedDocs = useMemo(
     () => ({
-      // اللي في الطابور اتعمل على الجهاز ده، فصاحبه هو اللي مسجّل دلوقتي — مفيش صاحب تاني ممكن يكون.
-      invoices: queuedInvoices.map((i) => ({ ...i, created_by: me?.user_id ?? null })),
-      payments: queuedPayments.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
+      invoices: mergedInvoices.map(ownedByMe),
+      payments: mergedPayments.map(ownedByMe),
       expenses: queuedExpenses.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
     }),
-    [queuedInvoices, queuedPayments, queuedExpenses, me?.user_id],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mergedInvoices, mergedPayments, queuedExpenses, me?.user_id, queuedIds],
   );
   const whoList = members.filter((m) => isAdmin || m.user_id === me?.user_id);
   // المفاتيح نصّية عشان الـmemo ما يتحسبش من جديد كل رسمة بسبب مصفوفة جديدة بنفس القيم.
@@ -125,14 +146,14 @@ function Custody() {
   const settlementInput = useMemo(
     () => ({
       memberIds: memberKey ? memberKey.split(",") : [],
-      invoices: [...invoices, ...queuedDocs.invoices],
-      payments: [...payments, ...queuedDocs.payments],
+      invoices: queuedDocs.invoices,
+      payments: queuedDocs.payments,
       expenses: [...expenses, ...queuedDocs.expenses],
       // العهدة اللي لسه في الطابور داخلة زي المستندات التانية: قبل كده كانت `advances` (السيرفر بس)،
       // فالسطر بيقول رقم والكشف المطبوع يقول رقم تاني — والمندوب يبان مدين بفلوس اتسلّمت له.
       advances: allAdvances,
     }),
-    [memberKey, invoices, payments, expenses, allAdvances, queuedDocs],
+    [memberKey, expenses, allAdvances, queuedDocs],
   );
   const rowsAll = useMemo(() => settleReps(settlementInput), [settlementInput]);
   // **تراكمي لحد آخر اليوم**: الكاش اللي في إيد المندوب يوم ١٦ = اللي اتسلّمه يوم ١٥ + اللي حصّله

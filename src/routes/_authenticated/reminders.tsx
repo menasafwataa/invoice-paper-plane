@@ -13,7 +13,7 @@ import type { Invoice, Party, Payment } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { featureUnlocked } from "@/lib/license";
-import { applyQueuedInvoiceWrites, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
 import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
 import { t } from "@/lib/i18n";
@@ -49,14 +49,17 @@ function RemindersLoaded() {
   const paymentsRead = useQuery(paymentsQuery());
   const queue = usePendingQueue();
   const writes = usePendingWrites();
-  const pendingPayments = usePendingPayments();
   const invoices = useMemo(
     () => applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes),
     [queue, writes, invoicesRead.data],
   );
+  // **السند اللي على الجهاز ما يتحسبش مرتين**: `rememberLocalPayment` بيكتبه في نسخة الجهاز
+  // وبيحطه في الطابور كمان، فدمج القايمتين بـ`[...pending, ...server]` كان بيعدّه مرتين — عميل
+  // عليه ٥٠٠٠ وسند قبض ١٠٠٠ أوفلاين كان رصيده ٣٠٠٠ بدل ٤٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦).
+  // `applyQueuedPaymentWrites` بتصفّي بالـid وبتطبّق تعديلات ومسوح الطابور.
   const payments = useMemo(
-    () => [...pendingPayments, ...(paymentsRead.data ?? [])],
-    [pendingPayments, paymentsRead.data],
+    () => applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+    [writes, paymentsRead.data],
   );
   // القايمة والأرقام من الجهاز — الإشعار نفسه محلي، والعميل بيتكلم من غير نت.
   const rows = useMemo(() => {

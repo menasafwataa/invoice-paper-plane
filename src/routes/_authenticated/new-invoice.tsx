@@ -170,7 +170,7 @@ import { withServerBranch } from "@/lib/branch-pin";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
 import { activeBranchId } from "@/lib/scope";
-import { cairoDay } from "@/lib/cairo-time";
+import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 
@@ -2089,10 +2089,15 @@ function NewInvoice() {
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
         // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
+        // ولما المدفوع نفسه يتغيّر، التقسيم بيتحرك معاه بنفس القاعدة اللي بتحفظه على السيرفر
+        // (`partsAfterPaidChange`): طريقة واحدة بتفضل باسمها بالمبلغ الجديد، وأكتر من طريقة ما
+        // بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب «نقدي» على أي تعديل للمدفوع، فالشاشة
+        // توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
         ...(editing
-          ? editedPaid != null
-            ? { paid_parts: normalizePaidParts(null, paidToSave, { method: t(METHODS.find((m) => m.key === "cash")?.label ?? ""), amount: paidToSave }) }
-            : {}
+          ? (() => {
+              const parts = partsAfterPaidChange(editing.paid_parts, paidToSave);
+              return parts === undefined ? {} : { paid_parts: parts };
+            })()
           : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
@@ -2127,11 +2132,18 @@ function NewInvoice() {
             })()
           : {}),
         warehouse_id: warehouseId || null,
-        // The day on the screen is the day on the invoice. An edit sends it only when it changed,
-        // so a save that does not touch the date leaves the original timestamp alone.
+        // الفاتورة بتتسجل **بوقتها الحقيقي** زي السند، واليوم اللي على الشاشة هو التاريخ بس.
+        //
+        // كانت بتتسجل ١٢:٠٠ الضهر بالظبط. فسند تحصيل الساعة ٣ كان بيقع بعد فاتورة الساعة ٤ في
+        // كشف الحساب، و«الحساب السابق» على الورق بيطلع ناقص بمقدار تحصيل اليوم: عميل حصّلت منه
+        // ١٠٠٠ الساعة ٣ واشترى آجل ١٥٠٠ الساعة ٤ → الورق «سابق ٠ / حالي ١٥٠٠» والقايمة ٥٠٠
+        // (مني، ١٨ ديسمبر 2026). وبعد ما بقى ليها وقتها، فاتورتين في نفس اليوم بقى ليهم ترتيب
+        // ثابت كمان (`invoice-order.ts` بيفصلهم بالرقم) — كانوا بيترتبوا بالـuuid، فـ«الحساب
+        // السابق» بيتغيّر بين طبعة وطبعة.
+        // التعديل بيبعت التاريخ بس لو اليوم اتغيّر، فحفظة مش لمست التاريخ بتسيب وقتها الأصلي.
         ...(editing && invDate === originalDay.current
           ? {}
-          : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
+          : { created_at: cairoSameTimeOn(invDate) }),
       };
       // A new invoice gets its final number here, on the device, from the block the server reserved
       // for this user: the paper that prints carries the number the server will keep, and nothing

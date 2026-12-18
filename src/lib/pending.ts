@@ -5,6 +5,7 @@ import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
+import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync } from "./local-payments";
@@ -172,7 +173,23 @@ export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice
       const q = updates.get(i.id);
       return q ? asEditedInvoice(i, q) : i;
     });
-  return [...pendingAsInvoices(queue), ...rows];
+  // **الفاتورة اللي وصلت السيرفر وردّها ضاع ما تتحسبش مرتين**: الطابور بيفضل شايلها (الرد ما وصلش،
+  // فمفيش حاجة تقول إنها نزلت)، والسيرفر بقى فيه صفها — فالقايمة كانت بتعرضها مرتين والرصيد
+  // بيخصمها مرتين (مني، ١٨ ديسمبر 2026). رقم الفاتورة هو المفتاح اللي الجهاز والسيرفر بيتفقوا
+  // عليه: الجهاز بياخده من البلوك المحجوز قبل الطباعة، والسيرفر بيحفظه زي ما هو.
+  const landed = new Set<string>();
+  for (const r of server ?? []) {
+    if (!r) continue;
+    if (r.id) landed.add(`id:${r.id}`);
+    const tail = numberTail(r.number);
+    if (tail !== null) landed.add(`n:${tail}`);
+  }
+  const fresh = pendingAsInvoices(queue).filter((p) => {
+    if (landed.has(`id:${p.id}`)) return false;
+    const tail = numberTail(p.number);
+    return tail === null || !landed.has(`n:${tail}`);
+  });
+  return [...fresh, ...rows];
 }
 
 /** Vouchers with the queued edits applied and the queued deletes taken out. */
@@ -186,13 +203,35 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
     if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
     else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
+  // شيك اتحصّل أوفلاين واترجّع/اتمسح أوفلاين: التحصيل بيتشال معاه.
+  // `returnCheque`/`deleteCheque` بيمسحوا الدفعة **بس لو `payment_id` موجود**، والتحصيل اللي لسه
+  // في الطابور معندوش صف على السيرفر — فكانت الدفعة بتفضل على حساب العميل للأبد (الرصيد ٧٠٠٠
+  // بدل ١٠٠٠٠، والكشف بيوري «تحصيل شيك» لشيك مرتجع). مني، ١٨ ديسمبر ٢٠٢٦.
+  const cancelledCollections = new Set<string>();
+  for (const w of writes) {
+    if (!w || !w.args) continue;
+    if (w.op !== "cheque_return" && w.op !== "cheque_delete") continue;
+    const cheque = (w.args as { cheque?: { id?: string; payment_id?: string | null } }).cheque;
+    if (!cheque?.id) continue;
+    for (const c of writes) {
+      if (!c || c.op !== "cheque_collect") continue;
+      const collected = (c.args as { cheque?: { id?: string }; paymentId?: string }).cheque;
+      if (collected?.id === cheque.id) cancelledCollections.add((c.args as { paymentId?: string }).paymentId ?? cheque.payment_id ?? "");
+    }
+    if (cheque.payment_id) cancelledCollections.add(cheque.payment_id);
+  }
+  cancelledCollections.delete("");
   const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
-  const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
+  const created = pendingAsPayments(writes)
+    .filter((p) => !deleted.has(p.id) && !cancelledCollections.has(p.id))
+    .map(withPatch);
   // A voucher that has just landed is on the device and on the server at the same time for a
   // moment: the entry stays until the row is written down, so the same voucher must not be
   // counted twice while both are there.
   const onDevice = new Set(created.map((p) => p.id));
-  const rows = (server ?? []).filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  const rows = (server ?? [])
+    .filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id) && !cancelledCollections.has(p.id))
+    .map(withPatch);
   return [...created, ...rows];
 }
 
@@ -599,6 +638,21 @@ export function usePendingPayments(): Payment[] {
 }
 
 /**
+ * معرّف الدفعة اللي اتعملت لما الشيك ده اتحصّل على الجهاز ولسه في الطابور.
+ *
+ * الشيك اللي اتحصّل أوفلاين صفه على السيرفر لسه «تحت التحصيل» ومعندوش `payment_id`، فالارتجاع
+ * أو الحذف بعده كان بيدور على دفعة مش موجودة ويسيبها على حساب العميل (مني، ١٨ ديسمبر ٢٠٢٦).
+ */
+export function queuedCollectPaymentId(writes: QueuedWrite[], chequeId: string): string | undefined {
+  for (const w of writes) {
+    if (!w || w.op !== "cheque_collect") continue;
+    const a = w.args as unknown as { cheque?: { id?: string }; paymentId?: string };
+    if (a?.cheque?.id === chequeId && a.paymentId) return a.paymentId;
+  }
+  return undefined;
+}
+
+/**
  * الشيكات اللي لسه على الجهاز، مدموجة على اللي على السيرفر.
  *
  * الشيك بيتسجل على الجهاز الأول (زي أي مستند)، بس القايمة كانت بتقرا من السيرفر بس — فشيك
@@ -632,6 +686,24 @@ export function applyQueuedChequeWrites(server: Cheque[], writes: QueuedWrite[])
     } else if (w.op === "cheque_delete") {
       const a = w.args as unknown as { cheque?: { id?: string } };
       if (a?.cheque?.id) deleted.add(a.cheque.id);
+    } else if (w.op === "cheque_collect") {
+      // **التحصيل الأوفلاين كان مش بيتطبّق على صف السيرفر**: الشيك يفضل «تحت التحصيل» والدفعة
+      // محسوبة في الرصيد، فزرار «اتحصل» بيرجع يظهر والضغطة التانية بتخصم تاني — عميل عليه ١٠٠٠٠
+      // وشيك ٣٠٠٠ بقى ٤٠٠٠ بعد الضغطتين (مني، ١٨ ديسمبر ٢٠٢٦).
+      const a = w.args as unknown as { cheque?: Cheque; paymentId?: string };
+      const c = a?.cheque;
+      if (c?.id) {
+        patches.set(c.id, {
+          status: "collected",
+          collected_at: c.collected_at ?? chequeDay(cairoDay(new Date(w.createdAt))),
+          returned_at: null,
+          payment_id: a.paymentId ?? c.payment_id ?? null,
+        });
+      }
+    } else if (w.op === "cheque_return") {
+      const a = w.args as unknown as { cheque?: Cheque };
+      const c = a?.cheque;
+      if (c?.id) patches.set(c.id, { status: "returned", returned_at: new Date(w.createdAt).toISOString(), collected_at: null, payment_id: null });
     }
   }
   const rows = server

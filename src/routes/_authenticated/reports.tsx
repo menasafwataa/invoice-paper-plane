@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
-import { applyQueuedInvoiceWrites, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
@@ -122,7 +122,6 @@ function Reports() {
   // ضد مستندات على الجهاز. دلوقتي المستندات هي المصدر، والسيرفر فضل نسخة احتياطية لباقي العملاء.
   const owedInvoices = useQuery(invoicesQuery());
   const owedPayments = useQuery(paymentsQuery());
-  const pendingPayments = usePendingPayments();
   const owedNow = useMemo(
     () =>
       owedTotal({
@@ -132,11 +131,12 @@ function Reports() {
         // بينما المصروفات والسندات فوق مفلترين. (شركة بفرعين: 1500 كانت بتظهر لفرع أ وفرع ب،
         // والصح 1000 و500.)
         invoices: filterByBranch(applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes), branchView),
-        payments: filterByBranch([...pendingPayments, ...(owedPayments.data ?? [])], branchView),
+        // السند اللي على الجهاز مرة واحدة بالـid (كان بيتحسب مرتين: نسخة الجهاز + الطابور).
+        payments: filterByBranch(applyQueuedPaymentWrites(owedPayments.data ?? [], writes), branchView),
         partyType: "customer",
         serverAvailable: false,
       }),
-    [customers, queue, writes, pendingPayments, owedInvoices.data, owedPayments.data, branchView],
+    [customers, queue, writes, owedInvoices.data, owedPayments.data, branchView],
   );
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");

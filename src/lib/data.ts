@@ -211,11 +211,14 @@ export const INVOICE_DOWNLOAD_COLS =
   "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
- * ties it to its invoice and product. `promo_id/kind`, `created_at` (the invoice carries the date) and
- * `unit_factor` are not read on the device, and together they were ١.١ ميجا of a ١٤ ميجا download.
+ * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
+ * are not read on the device, and together they were ١.١ ميجا of a ١٤ ميجا download.
  */
 export const ITEM_DOWNLOAD_COLS =
-  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount";
+  // **`unit_factor` لازم**: كل `documentProfit` و`productMovements` بيقروا `unit_factor`؛ من غيره
+  // بيرجع ١ لكل سطر — فصنف الكرتونة ١٢ كان بيطلع «مباع ٦» بدل ٧٢ و«رصيد أول ٧٨» بدل ١٤٤، على
+  // الشاشات والتقارير **أونلاين وأوفلاين** (المرايا بتستخدم نفس الأعمدة). بايت واحد في الصف.
+  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,unit_factor";
 export const PRODUCT_DOWNLOAD_COLS =
   "id,name,code,category_id,unit,unit2_name,unit2_factor,unit2_price,sale_price,cost_price,qty,min_qty,stopped_at,created_at";
 
@@ -297,7 +300,7 @@ export function resetRoleCache(): void {
  * balance of the account. `select *` also carried the plumbing nobody reads.
  */
 export const PARTY_DOWNLOAD_COLS =
-  "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,created_at";
+  "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,active,created_at";
 
 /** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
 export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
@@ -1890,12 +1893,23 @@ export async function collectCheque(c: Cheque, paymentId?: string) {
     .select("id");
   if (error && String((error as { code?: string }).code ?? "") !== "23505") throw error;
   const paymentId2 = (data as Array<{ id?: string }> | null)?.[0]?.id ?? paymentId ?? null;
-  await updateCheque(c.id, {
-    status: "collected",
-    collected_at: day,
-    returned_at: null,
-    payment_id: paymentId2,
-  });
+  // **الشرط على الحالة**: جهازين ضغطوا «اتحصل» في نفس اللحظة كانوا بيسجّلوا وصلتين قبض لنفس الشيك
+  // والعميل بيتخصم مرتين (مني، ١٨ ديسمبر ٢٠٢٦). الشيك «تحت التحصيل» بس هو اللي بيتحول.
+  const { data: moved, error: moveErr } = await fromAny("cheques")
+    .update({ status: "collected", collected_at: day, returned_at: null, payment_id: paymentId2 })
+    .eq("id", c.id)
+    .eq("status", "pending")
+    .select("id");
+  if (moveErr) throw moveErr;
+  if (!moved || (moved as unknown[]).length === 0) {
+    // مفيش صف اتحرك: يا إحنا اللي حصّلناه قبل كده (محاولة تانية بعد رد ضاع)، يا حد تاني حصّله.
+    const { data: now } = await fromAny("cheques").select("id,status,payment_id").eq("id", c.id).limit(1);
+    const row = (now as Array<{ status?: string; payment_id?: string | null }> | null)?.[0];
+    if (row?.status === "collected" && row.payment_id && row.payment_id === paymentId2) return;
+    // وصل قبض بتاعنا مالوش لازمة: الشيك اتحصّل على جهاز تاني.
+    if (paymentId2) await fromAny("payments").delete().eq("id", paymentId2).then(() => undefined, () => undefined);
+    throw new NotAllowedError("already collected");
+  }
 }
 
 /**
@@ -1921,9 +1935,12 @@ export async function editCheque(c: Cheque, patch: ChequeDraft) {
 }
 
 /** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
-export async function returnCheque(c: Cheque) {
-  if (c.payment_id) {
-    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+export async function returnCheque(c: Cheque, paymentId?: string) {
+  // الدفعة بتتشال بالـ`payment_id` أو بالمعرّف اللي اتعمل على الجهاز وقت التحصيل: الشيك اللي
+  // اتحصّل أوفلاين لسه معندوش `payment_id` في الصف، فالدفعة كانت بتفضل على حساب العميل للأبد.
+  const payId = c.payment_id ?? paymentId ?? null;
+  if (payId) {
+    const { error } = await fromAny("payments").delete().eq("id", payId);
     if (error) throw error;
   }
   await updateCheque(c.id, {
@@ -1934,9 +1951,10 @@ export async function returnCheque(c: Cheque) {
   });
 }
 
-export async function deleteCheque(c: Cheque) {
-  if (c.payment_id) {
-    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+export async function deleteCheque(c: Cheque, paymentId?: string) {
+  const payId = c.payment_id ?? paymentId ?? null;
+  if (payId) {
+    const { error } = await fromAny("payments").delete().eq("id", payId);
     if (error) throw error;
   }
   const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
@@ -2882,6 +2900,19 @@ export async function upsertParty(
         .insert((clientId ? { id: clientId, ...payload } : payload) as never)
         .select("id");
   if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+/**
+ * إيقاف/تشغيل طرف — بديل الحذف.
+ *
+ * الطرف اللي عليه فواتير أو سندات ما بيتحذفش (حارس في القاعدة، ميجريشن 20261219093000)، فالطريق
+ * المسدود كان لازم يكون له مخرج: يتوقف، يختفي من القوايم الجديدة، وتاريخه يفضل زي ما هو.
+ */
+export async function setPartyActive(kind: PartyKind, id: string, active: boolean) {
+  const { data, error } = await supabase.from(kind).update({ active } as never).eq("id", id).select("id");
+  if (error) throw explain(error);
+  // مفيش صف راجع = مفيش صلاحية (RLS بترجّع نجاح بصفر صفوف)، مش إن الحفظ تم.
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 

@@ -24,7 +24,7 @@ import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-s
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { applyQueuedInvoiceWrites, usePartyBalanceMap, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMap, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
@@ -88,14 +88,17 @@ function CollectionsLoaded() {
   });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
-  const pendingPayments = usePendingPayments();
   const invoices = useMemo(
     () => applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes),
     [queue, writes, invoicesRead.data],
   );
+  // **السند اللي على الجهاز ما يتحسبش مرتين**: `rememberLocalPayment` بيكتبه في نسخة الجهاز
+  // وبيحطه في الطابور كمان، فدمج القايمتين بـ`[...pending, ...server]` كان بيعدّه مرتين — عميل
+  // عليه ٥٠٠٠ وسند قبض ١٠٠٠ أوفلاين كان رصيده ٣٠٠٠ بدل ٤٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦).
+  // `applyQueuedPaymentWrites` بتصفّي بالـid وبتطبّق تعديلات ومسوح الطابور.
   const payments = useMemo(
-    () => [...pendingPayments, ...(paymentsRead.data ?? [])],
-    [pendingPayments, paymentsRead.data],
+    () => applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+    [writes, paymentsRead.data],
   );
   // الأرصدة من الجهاز كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
   const balMap = usePartyBalanceMap();

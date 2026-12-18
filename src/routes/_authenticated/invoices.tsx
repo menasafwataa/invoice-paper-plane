@@ -144,9 +144,14 @@ function InvoicesPage() {
     // the full history that falls inside that window but is not in the page was deleted: a copy of
     // the history kept on the device (or one that failed to refresh) must not bring it back.
     const windowStart = page.length >= FIRST_PAGE ? page[page.length - 1]!.created_at : "";
+    // الحد **حاسم**: الصفوف الأقدم من أقدم صف في الصفحة بتتاخد من التاريخ، والصفوف اللي **بنفس
+    // اللحظة** بتتاخد كمان. الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر، فـ٤٠٠ فاتورة في يوم واحد
+    // كانت الصفحة (٣٠٠) تقف عند ١٢:٠٠ والباقي بيتشال معاها: الشاشة كانت تعرض ٣٧٦ فاتورة وصافي
+    // البيع ٣٧٦٠٠٠ بدل ٤٠٠٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦). الحذف اللي بيتحامى منه الفلتر بقى صفه أقدم
+    // من الحد (الفواتير الجديدة ليها وقتها الحقيقي)، فمفيش فاتورة متمسوحة بترجع.
     for (const row of allInvoices ?? []) {
       if (seen.has(row.id)) continue;
-      if (row.created_at >= windowStart) continue;
+      if (windowStart && row.created_at > windowStart) continue;
       seen.add(row.id);
       merged.push(row);
     }
@@ -205,8 +210,13 @@ function InvoicesPage() {
         const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
         if (partySide === "customers" && supplierSide) return false;
         if (partySide === "suppliers" && !supplierSide) return false;
-        if (payKind === "cash" && inv.invoice_type !== "cash_sale") return false;
-        if (payKind === "credit" && inv.invoice_type !== "credit_sale") return false;
+        // «نقدي/آجل» هو المدفوع مش نوع المستند: المشتريات نوعها `purchase` والفرق في المدفوع،
+        // فالفلتر كان بيخفي كل مشترى نقدي (مني، ١٨ ديسمبر ٢٠٢٦). للبيع النوع هو الصح، وللشراء
+        // المتبقي هو اللي بيقول.
+        const purchaseRow = supplierSide;
+        const cashRow = purchaseRow ? invoiceRemaining(inv) <= 0.004 : inv.invoice_type === "cash_sale";
+        if (payKind === "cash" && !cashRow) return false;
+        if (payKind === "credit" && cashRow) return false;
         if (!s) return true;
         return (searchText.get(inv.id) ?? "").includes(s);
       }),

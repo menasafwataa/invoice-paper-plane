@@ -55,7 +55,7 @@ BEGIN
       SELECT p.party_id AS pid,
              CASE WHEN p.direction = 'in' THEN -p.amount ELSE p.amount END AS delta
       FROM public.payments p
-      WHERE p.company_id = cid AND p.party_id IS NOT NULL
+      WHERE p.company_id = cid AND p.party_id IS NOT NULL AND p.party_type = 'customer'
       UNION ALL
       SELECT c.id AS pid, coalesce(c.opening_balance, 0) AS delta
       FROM public.customers c
@@ -84,7 +84,7 @@ BEGIN
       SELECT p.party_id AS pid,
              CASE WHEN p.direction = 'out' THEN -p.amount ELSE p.amount END AS delta
       FROM public.payments p
-      WHERE p.company_id = cid AND p.party_id IS NOT NULL
+      WHERE p.company_id = cid AND p.party_id IS NOT NULL AND p.party_type = 'supplier'
       UNION ALL
       SELECT s.id AS pid, coalesce(s.opening_balance, 0) AS delta
       FROM public.suppliers s

@@ -91,6 +91,8 @@ export interface Party {
   lat?: number | null;
   lng?: number | null;
   opening_balance: number;
+  /** العميل/المورد متوقف: بيختفي من القوايم الجديدة وتاريخه بيفضل (بديل الحذف). */
+  active?: boolean | null;
   created_at: string;
 }
 

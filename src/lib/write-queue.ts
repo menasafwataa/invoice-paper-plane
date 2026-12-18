@@ -99,8 +99,8 @@ export type WriteOp =
   /** Cleared at the bank: one payment (its id made here) and the cheque's state, in one entry. */
   | { op: "cheque_collect"; args: { cheque: Cheque; paymentId: string } }
   /** Bounced: the payment that cheque added comes back off, then the cheque reads «مرتجع». */
-  | { op: "cheque_return"; args: { cheque: Cheque } }
-  | { op: "cheque_delete"; args: { cheque: Cheque } }
+  | { op: "cheque_return"; args: { cheque: Cheque; paymentId?: string } }
+  | { op: "cheque_delete"; args: { cheque: Cheque; paymentId?: string } }
   | { op: "promotion"; args: Parameters<typeof savePromotion>[0] }
   | { op: "price_list"; args: { name: string; id?: string } }
   /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
@@ -311,11 +311,11 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // The payment carries the id made when this was queued: a replay writes the same receipt.
     case "cheque_collect": return collectCheque(w.args.cheque, w.args.paymentId);
     // Taking the payment off twice is harmless: the second delete finds nothing to delete.
-    case "cheque_return": return returnCheque(w.args.cheque);
+    case "cheque_return": return returnCheque(w.args.cheque, w.args.paymentId);
     // A delete replayed after an answer was lost finds no cheque left, which is done.
     case "cheque_delete":
       try {
-        return await deleteCheque(w.args.cheque);
+        return await deleteCheque(w.args.cheque, w.args.paymentId);
       } catch (e) {
         if (replay && e instanceof NotAllowedError) return;
         throw e;

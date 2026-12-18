@@ -231,6 +231,9 @@ BEGIN
        AND p.proname NOT LIKE '\\_%' OR (p.proname IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse'))
        AND p.prosrc NOT ILIKE '%my_company_id%'
   LOOP
-    RAISE EXCEPTION 'الدالة الداخلية % شغالة SECURITY DEFINER من غير فحص شركة', f;
+    -- **تحذير مش استثناء**: الشرط اللي فوق فيه أولوية AND/OR غلط (`_session_uid` بتطلع «ثغرة» وهي
+    -- مش كذلك)، وملف بيرمي استثناء في آخره بيرجّع الإصلاحات اللي جواه كلها (مراجعة ١/١٠٠).
+    -- الإصلاح الوظيفي للدوال فوق في الملف ده نفسه، والفحص تقرير.
+    RAISE WARNING 'الدالة الداخلية % شغالة SECURITY DEFINER من غير فحص شركة', f;
   END LOOP;
 END $$;

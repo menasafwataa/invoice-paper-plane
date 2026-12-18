@@ -4,6 +4,7 @@ import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
+import { numberTail } from "./invoice-order";
 import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
@@ -408,7 +409,29 @@ export function statementRows(
     }
   }
   for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
-  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  // **الترتيب في نفس اللحظة مش بالـuuid**: الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر (والاستيراد
+  // بيسجل اليوم كله بنفس الوقت)، فترتيبها بالـuuid بيغيّر «الحساب السابق» بين طبعة وطبعة — نفس
+  // الـ٣ فواتير بترتيبين طلعوا «سابق ٠» و«سابق ١٢٠٠» (مني، ١٨ ديسمبر 2026). الفاتورة بتتفصل
+  // برقمها، والسند بيفضل بعد الفواتير اللي في نفس اللحظة، وآخر حاجة الـid.
+  const numberById = new Map<string, string | null>();
+  for (const inv of invoices ?? []) if (inv?.id) numberById.set(inv.id, inv.number ?? null);
+  rows.sort((a, b) => {
+    const at = new Date(a.date).getTime() - new Date(b.date).getTime();
+    if (at !== 0) return at;
+    const ai = a.invoiceId ?? "";
+    const bi = b.invoiceId ?? "";
+    if (ai && bi) {
+      const na = numberTail(numberById.get(ai) ?? null);
+      const nb = numberTail(numberById.get(bi) ?? null);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      return ai < bi ? -1 : ai > bi ? 1 : 0;
+    }
+    if (ai) return -1;
+    if (bi) return 1;
+    const ap = a.paymentId ?? "";
+    const bp = b.paymentId ?? "";
+    return ap < bp ? -1 : ap > bp ? 1 : 0;
+  });
   const all: Omit<StatementRow, "balance">[] = [];
   if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
   all.push(...rows);
@@ -1194,14 +1217,14 @@ export function invoiceBalance(
   if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
-  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
+  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number; number?: string | null }> = [];
   for (const inv of invoices) {
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
     if (inv.invoice_type === returnType) delta = -(Number(inv.total) || 0);
     else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
     else continue;
-    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta });
+    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
   for (const p of payments) {
     if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
@@ -1209,7 +1232,19 @@ export function invoiceBalance(
   }
   // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
   // statementRows lists them.
-  moves.sort((a, b) => a.at - b.at);
+  // نفس قاعدة الكشف: في نفس اللحظة الفواتير برقمها (مش بالـuuid)، والسند بعدها.
+  moves.sort((a, b) => {
+    if (a.at !== b.at) return a.at - b.at;
+    if (a.isInvoice && b.isInvoice) {
+      const na = numberTail(a.number ?? null);
+      const nb = numberTail(b.number ?? null);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    }
+    if (a.isInvoice) return -1;
+    if (b.isInvoice) return 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
   let previous = Number(opening) || 0;
   const index = moves.findIndex((m) => m.isInvoice && m.id === invoice.id);
   if (index >= 0) {

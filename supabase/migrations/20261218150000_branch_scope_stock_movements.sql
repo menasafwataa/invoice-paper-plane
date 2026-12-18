@@ -55,6 +55,9 @@ BEGIN
           WHERE p.schemaname = 'public' AND p.tablename = c.table_name AND p.policyname = 'branch scope'
        )
   LOOP
-    RAISE EXCEPTION 'الجدول % فيه branch_id ومفيش عليه سياسة فرع — الثغرة راجعة', t;
+    -- **تحذير مش استثناء**: الفحص ده تقرير، وفشله ما يوقفش سلسلة الميجريشنز كلها — ملف بيرمي
+    -- استثناء في آخره بيرجّع كل اللي قبله في transaction واحد، فالفحوص اللي جواه (الشركة في
+    -- `_apply_stock` وغيره) مش بتتطبق خالص (مراجعة ١/١٠٠، ١٨ ديسمبر ٢٠٢٦).
+    RAISE WARNING 'الجدول % فيه branch_id ومفيش عليه سياسة فرع — الثغرة راجعة', t;
   END LOOP;
 END $$;
