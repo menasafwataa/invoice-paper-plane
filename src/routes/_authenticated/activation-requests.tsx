@@ -93,6 +93,10 @@ function ActivationRequestsScreen() {
         <p className="mt-6 text-center text-sm text-muted-foreground">{t("بيتحمّل…")}</p>
       ) : admin.data !== true ? (
         <EmptyState>{t("الشاشة دي لصاحب البرنامج — الحساب اللي داخل مش من حسابات صاحب البرنامج.")}</EmptyState>
+      ) : list.isError && rows.length === 0 ? (
+        <EmptyState>
+          {t("مش قادر أقرأ الطلبات — جرّب «تحديث» فوق.")}
+        </EmptyState>
       ) : rows.length === 0 ? (
         <EmptyState>{t("مفيش طلبات لسه. أول ما حد يبعت طلب تفعيل هيظهر هنا.")}</EmptyState>
       ) : (
