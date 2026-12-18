@@ -18,7 +18,7 @@ import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
-import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
+import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
 import type { StockMovement } from "./local-ledger";
 import type { Cheque, Payment } from "./types";
@@ -757,6 +757,15 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
           sent++;
           continue;
         }
+      }
+      // فشل الشبكة (أو جلسة محتاجة تسجيل دخول) **مش** رفض للسند: ما بيعدّش محاولة فاشلة، وما
+      // بيعلمش السند «محتاج تدخل منك». قبل كده أي خطأ مش أوفلاين كان بيزوّد العدّاد، فسند على نت
+      // ضعيف كان بيوصل ٥ محاولات ويطلع إنذار أحمر «السبب مش معروف» ومفيش حاجة غلط.
+      // طابور الفواتير بيعمل كده بالظبط (offline-queue) — القاعدة بقت واحدة.
+      if (isNetworkFailure(e) || isSessionProblem(e)) {
+        if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
+        if (isNetworkFailure(e)) break;
+        continue;
       }
       failed++;
       // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.

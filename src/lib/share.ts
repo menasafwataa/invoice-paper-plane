@@ -583,9 +583,12 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
 const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const p2 = (n: number) => String(n).padStart(2, "0");
-const pdate = (value: string | Date) => cairoDay(value);
+// الورق بيطبع التاريخ زي الشاشة: 18/12/2026 (و18/12/2026 11:01 ص لو محتاج وقت)، مش ISO.
+// رقم على الورق لازم يتقري زي نفس الرقم في البرنامج.
+const pdate = (value: string | Date) =>
+  formatDate(value instanceof Date ? value.toISOString() : value);
 const pstamp = (value: string | Date = new Date()) =>
-  `<span style="direction:ltr;unicode-bidi:isolate">${cairoStamp(value)}</span>`;
+  `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(value instanceof Date ? value.toISOString() : value)}</span>`;
 
 /** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
 const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
@@ -1088,7 +1091,8 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   const p2 = (n: number) => String(n).padStart(2, "0");
   const stamp = (d: Date) => cairoStamp(d);
   const day = new Date(q.created_at);
-  const iso = cairoDay(q.created_at);
+  // الورق بتاريخ زي الشاشة (18/12/2026)، مش ISO: الرقم اللي على الورق لازم يتقري زي اللي في البرنامج.
+  const iso = formatDate(q.created_at);
   const rows = (q.items ?? [])
     .map(
       (it, i) =>
@@ -1619,7 +1623,7 @@ export function orderHtml(
   .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
   </style></head><body>
   <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${latinDigits(info.deliveryDate)}` : ""}</p>
+  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${formatDate(info.deliveryDate)}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
   <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
   <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
