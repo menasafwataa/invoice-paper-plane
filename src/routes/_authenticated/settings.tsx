@@ -97,7 +97,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney, formatDateLong } from "@/lib/format";
+import { formatMoney, formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
@@ -505,7 +505,10 @@ function SettingsPageBody() {
       if (!raw) return "";
       const d = JSON.parse(raw) as { at?: number; kind?: string; reason?: string; saved?: number; count?: number | null; added?: number };
       if (!d || typeof d.at !== "number") return "";
-      const when = new Date(d.at).toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      // تاريخ وساعة المزامنة بنفس شكل باقي البرنامج: القاهرة وأرقام لاتينية. `toLocaleString("ar-EG")`
+      // كان بيرجّع ٠١٢٣ (أرقام عربية) وبيقرا الوقت بتوقيت الموبايل، فالسطر الوحيد ده كان بيخالف كل
+      // سطر تاريخ تاني في الشاشة — والفرق اللي بيتقرا هنا هو اللي بيقول إن فيه قايمة ناقصة (١٩ ديسمبر ٢٠٢٦).
+      const when = formatDateTime(new Date(d.at).toISOString());
       const what =
         d.kind === "unchanged"
           ? t("فرق — مفيش جديد")

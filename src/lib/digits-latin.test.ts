@@ -66,3 +66,18 @@ describe("a money box opens empty", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("the digits a person reads", () => {
+  it("are never asked for in Arabic-Indic digits", () => {
+    // `toLocaleString("ar-EG")` answers ٠١٢٣. The settings screen printed the last-sync time that way,
+    // in Arabic digits, on a screen where every other date and amount is Latin (19 December 2026).
+    // Any locale used for formatting must ask for Latin digits: `ar-EG-u-nu-latn`.
+    const offenders: string[] = [];
+    for (const file of walk("src")) {
+      for (const { line, at } of codeLines(readFileSync(file, "utf8"))) {
+        if (/toLocale(?:Date|Time)?String\(\s*"ar-EG"(?!-u-nu-latn)/.test(line)) offenders.push(`${file}:${at}: ${line.trim().slice(0, 60)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
