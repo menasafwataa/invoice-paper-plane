@@ -224,6 +224,9 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
         if (!has(key)) continue;
         const p = num(cellOf(row, key), label(key), places);
         if (p.bad) bad.push(p.bad);
+        // **الكمية السالبة مش كمية**: كانت بتدخل زي ما هي (qty: -5) والمخزون يقل بدل ما يزيد
+        // (١٨ ديسمبر ٢٠٢٦). الصف بيتعلّم خطأ عشان يتصلح في الملف، مش يتصلّح بالسكوت.
+        else if (key === "qty" && typeof p.value === "number" && p.value < 0) bad.push(`الكمية «${p.value}» سالبة — اكتبها بالموجب أو صفر`);
         else if (p.value !== undefined) values[key] = fix(p.value);
       }
       for (const key of ["code", "unit", "unit2_name", "category"]) {
