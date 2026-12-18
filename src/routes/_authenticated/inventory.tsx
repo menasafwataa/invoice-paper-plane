@@ -71,7 +71,7 @@ export const Route = createFileRoute("/_authenticated/inventory")({
  * المخزون: صلاحية «المخزون».
  */
 function Inventory() {
-  const denied = useDenied("stock");
+  const denied = useDenied("stock", "المخزون");
   if (denied) return denied;
   return <InventoryBody />;
 }

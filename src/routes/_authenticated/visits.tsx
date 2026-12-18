@@ -53,7 +53,7 @@ export const Route = createFileRoute("/_authenticated/visits")({
  * الزيارات: صلاحية «الزيارات».
  */
 function Visits() {
-  const denied = useDenied("visits");
+  const denied = useDenied("visits", "الزيارات");
   if (denied) return denied;
   return <VisitsBody />;
 }

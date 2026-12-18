@@ -127,7 +127,7 @@ const SORTS: Array<[PartySort, string]> = [
  */
 function PartiesPage() {
   const { kind } = Route.useSearch();
-  const denied = useDenied(kind === "suppliers" ? "suppliers" : "customers");
+  const denied = useDenied(kind === "suppliers" ? "suppliers" : "customers", kind === "suppliers" ? "الموردين" : "العملاء");
   if (denied) return denied;
   return <PartiesBody />;
 }

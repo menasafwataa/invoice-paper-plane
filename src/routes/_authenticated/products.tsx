@@ -115,7 +115,7 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
  * الأصناف: صلاحية «الأصناف».
  */
 function ProductsPage() {
-  const denied = useDenied("products");
+  const denied = useDenied("products", "الأصناف");
   if (denied) return denied;
   return <ProductsPageBody />;
 }

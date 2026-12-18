@@ -51,7 +51,7 @@ export function useAllowedKey(key: string): boolean | null {
 export function NotAllowed({ title, back = true }: { title?: string; back?: boolean }): ReactNode {
   return (
     <div>
-      <PageHeader back={back} title={title ?? t("الصلاحيات")} />
+      <PageHeader back={back} title={title ? t(title) : t("مش متاح لك")} />
       <div
         className="mx-auto mt-6 max-w-sm rounded-xl border border-border bg-card p-6 text-center shadow-card"
         role="status"
@@ -74,7 +74,7 @@ export function NotAllowed({ title, back = true }: { title?: string; back?: bool
  * بتتحط في مكوّن غلاف (سطر واحد) عشان الشاشة الأصلية تفضل زي ما هي وما يحصلش تغيير في ترتيب
  * الـhooks: `if (useDenied("reports")) return <NotAllowed/>;`
  */
-export function useDenied(key: PermissionKey): ReactNode | null {
+export function useDenied(key: PermissionKey, title?: string): ReactNode | null {
   const allowed = useAllowed(key);
-  return allowed === false ? <NotAllowed /> : null;
+  return allowed === false ? <NotAllowed title={title} /> : null;
 }

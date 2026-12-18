@@ -56,7 +56,7 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
  * قوايم الأسعار: صلاحية «قوايم الأسعار».
  */
 function PriceListsPage() {
-  const denied = useDenied("price_lists");
+  const denied = useDenied("price_lists", "قوايم الأسعار");
   if (denied) return denied;
   return <PriceListsPageBody />;
 }

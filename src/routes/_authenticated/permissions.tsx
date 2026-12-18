@@ -367,7 +367,7 @@ function PermissionsBody({
             </section>
           )}
 
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-start text-[11px] leading-relaxed text-muted-foreground">
             {t("إيقاف الحساب بيقفله في السيرفر على طول: ما يدخلش، وبياناته ما تنزلش على جهازه. مفيش حاجة بتتمسح — أول ما تشغّله يرجع زي ما كان.")}
           </p>
         </TabsContent>
@@ -454,6 +454,7 @@ function RolesTab({
               <span className="text-sm leading-tight">{t(row.label)}</span>
               <span className="grid place-items-center">
                 <Switch
+                  dir="ltr"
                   checked={values.manager[row.key as PermissionKey] ?? true}
                   onCheckedChange={() => toggle("manager", row.key)}
                   disabled={busy}
@@ -462,6 +463,7 @@ function RolesTab({
               </span>
               <span className="grid place-items-center">
                 <Switch
+                  dir="ltr"
                   checked={values.rep[row.key as PermissionKey] ?? true}
                   onCheckedChange={() => toggle("rep", row.key)}
                   disabled={busy}
@@ -630,6 +632,7 @@ function PermissionTable({
               {own && <span className="ms-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{t("مخصص")}</span>}
             </span>
             <Switch
+              dir="ltr"
               checked={isKey(row.key) ? values[key] : true}
               onCheckedChange={(v) => isKey(row.key) && onChange(key, v)}
               disabled={disabled}
@@ -713,7 +716,7 @@ function AddUser({
           </div>
 
           <Button className="w-full" disabled={!name.trim()} onClick={() => onNext()}>
-            {t("التالي: الصلاحيات")} <ArrowRight className="size-4 ltr:rotate-180" />
+            {t("التالي: الصلاحيات")} <ArrowRight className="size-4 rtl:rotate-180" />
           </Button>
         </div>
       </div>

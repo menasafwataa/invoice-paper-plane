@@ -85,7 +85,7 @@ function formatSize(bytes: number): string {
  * النسخة الاحتياطية: صلاحية «النسخ الاحتياطي والاستعادة».
  */
 function BackupPage() {
-  const denied = useDenied("backup");
+  const denied = useDenied("backup", "النسخ الاحتياطي");
   if (denied) return denied;
   return <BackupPageBody />;
 }

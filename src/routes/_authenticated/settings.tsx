@@ -370,7 +370,7 @@ function NotifySection() {
  * الإعدادات: صلاحية «الإعدادات».
  */
 function SettingsPage() {
-  const denied = useDenied("settings");
+  const denied = useDenied("settings", "الإعدادات");
   if (denied) return denied;
   return <SettingsPageBody />;
 }

@@ -51,7 +51,7 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
  * المخازن: صلاحية «المخزون».
  */
 function WarehousesPage() {
-  const denied = useDenied("stock");
+  const denied = useDenied("stock", "المخازن");
   if (denied) return denied;
   return <WarehousesPageBody />;
 }

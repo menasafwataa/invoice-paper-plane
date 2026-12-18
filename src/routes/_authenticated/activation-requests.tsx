@@ -54,7 +54,7 @@ function stamp(iso: string): string {
  * طلبات التفعيل: صلاحية «طلبات التفعيل».
  */
 function ActivationRequestsScreen() {
-  const denied = useDenied("activations");
+  const denied = useDenied("activations", "طلبات التفعيل");
   if (denied) return denied;
   return <ActivationRequestsScreenBody />;
 }

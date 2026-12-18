@@ -162,7 +162,7 @@ describe("الشاشات بتسأل القاعدة، مش بتخفي حاجة ل
       ["products", "products"],
     ] as const) {
       const src = read(`src/routes/_authenticated/${file}.tsx`);
-      expect(src, file).toContain(`useDenied("${key}")`);
+      expect(src, file).toContain(`useDenied("${key}"`);
     }
   });
 

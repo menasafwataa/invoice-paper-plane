@@ -61,7 +61,7 @@ export const Route = createFileRoute("/_authenticated/expenses")({
  * المصروفات: صلاحية «المصروفات».
  */
 function ExpensesPage() {
-  const denied = useDenied("expenses");
+  const denied = useDenied("expenses", "المصروفات");
   if (denied) return denied;
   return <ExpensesPageBody />;
 }

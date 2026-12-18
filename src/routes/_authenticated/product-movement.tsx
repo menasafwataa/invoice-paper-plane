@@ -68,7 +68,7 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
  * حركة الصنف: صلاحية «المخزون».
  */
 function ProductMovement() {
-  const denied = useDenied("stock");
+  const denied = useDenied("stock", "حركة الصنف");
   if (denied) return denied;
   return <ProductMovementBody />;
 }

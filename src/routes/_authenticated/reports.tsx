@@ -75,7 +75,7 @@ export const Route = createFileRoute("/_authenticated/reports")({
  * التقارير: صلاحية «التقارير».
  */
 function Reports() {
-  const denied = useDenied("reports");
+  const denied = useDenied("reports", "التقارير");
   if (denied) return denied;
   return <ReportsBody />;
 }

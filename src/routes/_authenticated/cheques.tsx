@@ -93,7 +93,7 @@ const EMPTY: Form = { customer_id: "", customer_name: "", amount: "", cheque_num
  * الشيكات: صلاحية «الشيكات».
  */
 function ChequesPage() {
-  const denied = useDenied("cheques");
+  const denied = useDenied("cheques", "الشيكات");
   if (denied) return denied;
   return <ChequesPageBody />;
 }

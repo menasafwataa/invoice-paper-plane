@@ -415,7 +415,7 @@ function CollectionsLoaded() {
  * التحصيلات: صلاحية «التحصيلات».
  */
 function Collections() {
-  const denied = useDenied("collections");
+  const denied = useDenied("collections", "التحصيلات");
   if (denied) return denied;
   return <CollectionsBody />;
 }

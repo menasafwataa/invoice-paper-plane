@@ -126,7 +126,7 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
  * الطلبات: صلاحية «الطلبات».
  */
 function Orders() {
-  const denied = useDenied("orders");
+  const denied = useDenied("orders", "الطلبات");
   if (denied) return denied;
   return <OrdersBody />;
 }
