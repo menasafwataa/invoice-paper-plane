@@ -1240,7 +1240,9 @@ function fullDoc(inner: string, paper: Paper = getPaper()): string {
   // No @page here: the page size needs the height of the receipt, which is only known once it is laid out.
   const width = printableWidthMm(paper);
   return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
+  <!-- الخطوط من البيلد مش من الشبكة: الورق بيتطبع من نفس البرنامج، وطلب Google Fonts وقت الطباعة
+       كان بيبطّأ الفتح على نت ضعيف. لو المستند اتفتح بره البرنامج، الخط بيرجع للخط الافتراضي. -->
+  <style>@import url('/fonts.css');</style>
   <style>${PRINT_CSS}${
     paper === "a4"
       ? // The boxed sheet on a full page: same design, type scaled for a sheet instead of a roll.

@@ -136,13 +136,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/icon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap",
-        crossOrigin: "anonymous",
-      },
+      // الخطوط بقت جوّه البيلد (`public/fonts` + `src/fonts.css`): كانت بتنزّل ٢٩٠ كيلوبايت من
+      // Google Fonts قبل ما ترسم نص، وكل فتحة على نت ضعيف كانت بتستنى الشبكة.
     ],
   }),
   shellComponent: RootShell,
