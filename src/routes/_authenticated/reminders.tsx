@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { featureUnlocked } from "@/lib/license";
 import { applyQueuedInvoiceWrites, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
+import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
 import { t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/reminders")({
@@ -82,8 +83,22 @@ function RemindersLoaded() {
     return out;
   }, [customers, invoices, payments]);
   const list = useMemo(() => todayReminders(rows), [rows]);
-  const prefs = readPrefs();
+  const [prefs, setPrefs] = useState(readPrefs);
   const unlocked = featureUnlocked("advancedReports");
+
+  // المنبّه اليومي بيتظبط بالعدد الحالي كل ما الشاشة تفتح — عشان الإشعار ما يقولش رقم قديم،
+  // وما ينفعش يطلع إشعار فاضي (العدد صفر = مفيش إشعار).
+  useEffect(() => {
+    if (!unlocked) return;
+    void syncDailyReminder(list.length, prefs.hour).then((state) => {
+      if (state === "denied") setPrefs(readPrefs());
+    });
+  }, [list.length, prefs.hour, unlocked]);
+
+  // البرنامج اتفتح من الإشعار؟
+  useEffect(() => {
+    void consumeReminderOpen();
+  }, []);
 
   const remind = (row: ReminderRow) => {
     if (!row.phone) return;
@@ -121,9 +136,17 @@ function RemindersLoaded() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
+            onClick={async () => {
               const next = savePrefs({ hour: (prefs.hour + 1) % 24 });
-              toast.success(t("الإشعار هيوصل الساعة {h}:00", { h: String(next.hour).padStart(2, "0") }));
+              setPrefs(next);
+              // أول مرة: إذن الإشعارات. لو رفض، القايمة بتفتح لوحدها بدل الإشعار.
+              const allowed = await requestNotificationPermission();
+              const state = await syncDailyReminder(list.length, next.hour);
+              toast.success(
+                allowed || state === "scheduled"
+                  ? t("الإشعار هيوصل الساعة {h}:00", { h: String(next.hour).padStart(2, "0") })
+                  : t("من غير إذن الإشعارات، القايمة دي هتفتح لوحدها أول ما البرنامج يفتح"),
+              );
             }}
           >
             <Bell className="size-4" /> {String(prefs.hour).padStart(2, "0")}:00

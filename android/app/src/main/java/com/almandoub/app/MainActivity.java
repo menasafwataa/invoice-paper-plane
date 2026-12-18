@@ -1,5 +1,6 @@
 package com.almandoub.app;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
@@ -10,6 +11,21 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // دوس على إشعار التذكير والبرنامج شغال: نعلّم الويب إنه يفتح «تذكيرات النهاردة».
+        try {
+            getSharedPreferences(RemindersPlugin.PREFS, MODE_PRIVATE).edit().putBoolean("open", true).apply();
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('reminder-open'))", null);
+            }
+        } catch (Throwable ignored) {
+            // البرنامج هيفتح عادي على آخر شاشة — الإشعار ما بيكسرش حاجة.
+        }
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         // Plugins written for this app are registered before the bridge starts.
         registerPlugin(NativePrintPlugin.class);
@@ -19,6 +35,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppSignaturePlugin.class);
         registerPlugin(LicenseStorePlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(RemindersPlugin.class);
         super.onCreate(savedInstanceState);
 
         // The app's own pages come from https://localhost while the data lives on another host, so

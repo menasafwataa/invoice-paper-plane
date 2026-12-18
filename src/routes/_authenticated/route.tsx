@@ -278,6 +278,16 @@ function AppLayout() {
    */
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // دوس على إشعار التذكير والبرنامج شغال: المنبّه الأندرويدي بيبعت الحدث ده.
+    const onReminder = () => {
+      if (!window.location.pathname.startsWith("/reminders")) window.location.assign("/reminders");
+    };
+    window.addEventListener("reminder-open", onReminder);
+    return () => window.removeEventListener("reminder-open", onReminder);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     if (window.location.pathname.startsWith("/reminders")) return;
     if (!shouldAutoOpen()) return;
     markAutoOpened();
