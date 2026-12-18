@@ -516,7 +516,7 @@ export async function buildDeviceBackup(
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "branches") missing.push(t);
+    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
     else unavailable.push(t);
     done += 1;
     onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });

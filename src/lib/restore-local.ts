@@ -93,9 +93,8 @@ export async function restoreToDevice(
     } catch {
       missing.push("branches");
     }
-  } else {
-    missing.push("branches");
   }
+  // ملف قديم بلا فروع مش «ناقص»: الفروع مرآة جهاز مش قايمة، والاسترجاع بيشتغل من غيرها.
 
   const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
   for (const table of Object.keys(data)) {

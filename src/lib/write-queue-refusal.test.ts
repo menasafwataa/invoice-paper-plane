@@ -46,7 +46,7 @@ describe("a refused write", () => {
     localStorage.clear();
   });
 
-  it("leaves the queue at once and says why", async () => {
+  it("stays in the queue and says why", async () => {
     const { writeOrQueue, readWrites } = await import("./write-queue");
     const heard: string[] = [];
     const onRefused = (e: Event) => heard.push(String((e as CustomEvent).detail?.message ?? ""));
@@ -55,7 +55,10 @@ describe("a refused write", () => {
     expect(await writeOrQueue(pay as never)).toBe("queued");
     await new Promise((r) => setTimeout(r, 10));
     window.removeEventListener("owrite-refused", onRefused);
-    expect(readWrites("u1")).toHaveLength(0);
+    // **قرار مينا**: المرفوض يفضل في الطابور بـ`lastError` — سند الفلوس ما يختفيش من البرنامج.
+    const kept = readWrites("u1");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.lastError).toContain("row-level security");
     expect(heard.join(" ")).toContain("row-level security");
   });
 
