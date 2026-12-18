@@ -250,13 +250,26 @@ export async function setServerBranch(companyId: string, branchId: string): Prom
   await switchOnServer(companyId, branchId);
 }
 
-export async function createBranch(name: string, phone?: string | null, address?: string | null): Promise<void> {
+/**
+ * فرع جديد في الشركة اللي الكارت بتاعها — مش الشركة النشطة.
+ *
+ * `companyId` كان بيتوه: الشاشة بتنادي `addBranch(companyId)` والنداء بيتبعت للـRPC من غير
+ * المعرّف، والدالة بتاخد الشركة النشطة — فـ«فرع جديد» على كارت شركة تانية كان يتعمل في الشغالة
+ * (١٨ ديسمبر ٢٠٢٦).
+ */
+export async function createBranch(
+  name: string,
+  phone?: string | null,
+  address?: string | null,
+  companyId?: string | null,
+): Promise<void> {
   const { error } = await (
     supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }> }
   ).rpc("create_branch", {
     p_name: name,
     p_phone: phone ?? null,
     p_address: address ?? null,
+    p_company_id: companyId ?? null,
   });
   if (error) throw error;
 }

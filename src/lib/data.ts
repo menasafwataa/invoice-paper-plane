@@ -2428,6 +2428,17 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
     );
     if (error) throw error;
   }
+  // **اسم الشركة في مكان واحد**: الإعدادات بتكتب `company_settings.store_name` (اللي بيطبع)،
+  // وشاشة الفريق بتكتب `companies.name` (اللي في شاشة الشركات **ولينك الطلبية اللي العميل
+  // بيفتحه**). فحساب جديد يكتب اسمه في الإعدادات كان يفضل `companies.name = ""`، وصفحة الطلب
+  // تطلع «المندوب» وشاشة الشركات تقول «شركة بدون اسم» (١٨ ديسمبر ٢٠٢٦).
+  if (cid && typeof patch.store_name === "string") {
+    const name = patch.store_name.trim();
+    if (name) {
+      const { error } = await fromAny("companies").update({ name }).eq("id", cid);
+      if (error) throw error;
+    }
+  }
 }
 
 export interface NewInvoice {

@@ -113,7 +113,8 @@ function CompaniesLoaded() {
     if (!v) return;
     setBusy("new-branch");
     try {
-      await createBranch(v);
+      // الشركة اللي الكارت بتاعها، مش الشغالة (كان الفرع بيتعمل في الشركة الغلط).
+      await createBranch(v, null, null, companyId);
       setName("");
       setNewBranchFor(null);
       load();
