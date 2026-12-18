@@ -71,10 +71,17 @@ function ImportLegacyPage() {
   const importCompany = useRef<string | null>(companyId);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // **حالة الاستئناف محفوظة كـ`uploaded`/`committed` مش `stage`**: الشرط القديم كان بيدور على
+  // `stage` اللي الحالة ما بتحفظهوش، فلافتة «هيكمل من حيث توقف» وزرار إلغاء الاستيراد المتوقف
+  // ما كانوش بيظهروا أبداً (١٨ ديسمبر ٢٠٢٦).
   const savedProgress = (() => {
     try {
-      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-      return s && s.stage > 0 && s.stage < 6 ? s : null;
+      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null") as
+        | { batchId?: string; uploaded?: Record<string, number>; committed?: Record<string, number> }
+        | null;
+      if (!s?.batchId) return null;
+      const moved = Object.keys(s.uploaded ?? {}).length + Object.keys(s.committed ?? {}).length;
+      return moved > 0 ? s : null;
     } catch {
       return null;
     }
@@ -323,7 +330,7 @@ function ImportLegacyPage() {
               <li>{t("الفواتير القديمة بتتسجل بتاريخها الأصلي ومن غير ما تأثر على المخزون.")}</li>
               <li>{t("أرقام الفواتير المستوردة تبدأ بـ ق- وبعدها ترقيم فواتيرك الجديدة يكمل بعد آخر رقم مستورد.")}</li>
               <li>{t("الأصناف بسعر آخر بيع، وسعر الشراء والمخزون صفر — تكملهم براحتك بعدين.")}</li>
-              <li>{t("مفيش حاجة بتظهر في التطبيق غير لما كل الصفوف تتسجل مرة واحدة: يا كلها يا ولا حاجة.")}</li>
+              <li>{t("الصفوف بتتسجل على دفعات: لو النت اتقطع في النص، جزء ممكن يكون اتسجل فعلاً. كمّل من نفس الملف — بيكمل من مكانه وما بيكررش أي صف.")}</li>
               <li>{t("لو اتقطع النت في النص، كمّل من نفس الملف — بيكمل من مكانه ومش هيتكرر أي صف.")}</li>
             </ul>
             {savedProgress && <p className="font-semibold text-info">{t("هيكمل من حيث توقف الاستيراد السابق.")}</p>}
@@ -338,7 +345,7 @@ function ImportLegacyPage() {
               className="w-full text-xs text-muted-foreground"
               onClick={async () => {
                 await discardImport(storageKey);
-                toast.success(t("اتلغى الاستيراد المتوقف — مفيش حاجة اتسجلت"));
+                toast.success(t("اتلغى الاستيراد المتوقف — الصفوف المرفوعة للسيرفر اتمسحت. أي صف كان اتثبت في الحساب قبل الإلغاء باقي زي ما هو."));
                 setPlan(null);
                 setPhase("pick");
               }}
