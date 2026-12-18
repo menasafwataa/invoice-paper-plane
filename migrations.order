@@ -107,3 +107,4 @@ supabase/migrations/20261218170000_invoice_item_expiry.sql
 supabase/migrations/20261218180000_party_location.sql
 supabase/migrations/20261218190000_harden_internal_helpers.sql
 supabase/migrations/20261218200000_restore_delete_invoice_guards.sql
+supabase/migrations/20261218210000_updated_at_for_delta.sql
