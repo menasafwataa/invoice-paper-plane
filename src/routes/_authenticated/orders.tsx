@@ -193,10 +193,13 @@ function OrdersBody() {
     counts[orderState(o)] += 1;
     if (orderState(o) === "open" && owesStock(o)) counts.purchase += 1;
   }
+  // البحث بالعربي بيتوحّد زي كل شاشة تانية: «احمد» بيلاقي «أحمد» (كان `.toLowerCase().includes`
+  // بس، فطلبية باسم فيه همزة ما كانتش بتطلع في البحث — ١٩ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
   const list = orders.filter((o) => {
     if (filter === "purchase") return false;
     if (filter !== "all" && orderState(o) !== filter) return false;
-    return !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s);
+    return !s || normalizeArabicName(`${invoiceNo(o.number)} ${o.customer_name ?? ""}`).includes(ns);
   });
 
   const shown = sortOrders(list, sort);
@@ -218,7 +221,7 @@ function OrdersBody() {
       }
     }
     return [...byItem.values()]
-      .filter((r) => !s || `${r.name} ${r.people.map((x) => x.name).join(" ")}`.toLowerCase().includes(s))
+      .filter((r) => !s || normalizeArabicName(`${r.name} ${r.people.map((x) => x.name).join(" ")}`).includes(ns))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [orders, productsById, productsByName, s, productsMissing]);
 
@@ -675,7 +678,7 @@ function OrderEditor({
             <Input className="h-11" value={customerName} onChange={(e) => { setCustomerName(e.target.value); setCustomerId(null); }} placeholder={t("اسم العميل")} />
             {customerName.trim() && !customerId ? (
               <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-                {customers.filter((c) => c.name.toLowerCase().includes(customerName.trim().toLowerCase())).slice(0, 5).map((c) => (
+                {customers.filter((c) => normalizeArabicName(c.name).includes(normalizeArabicName(customerName.trim()))).slice(0, 5).map((c) => (
                   <button key={c.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => { setCustomerId(c.id); setCustomerName(c.name); setCustomerPhone(c.phone ?? null); }}>
                     {c.name}
                   </button>

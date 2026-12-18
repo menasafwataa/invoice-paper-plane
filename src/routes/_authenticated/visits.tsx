@@ -22,6 +22,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { visitsCount } from "@/lib/visits-count";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
@@ -127,7 +128,12 @@ function VisitsBody() {
   for (const v of today) noteVisit(v.customer_id, v.visited_at);
   for (const i of invoiceVisits) noteVisit(i.party_id, i.created_at);
   const s = search.trim().toLowerCase();
-  const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
+  // البحث بالعربي بيتوحّد زي شاشة العملاء والأصناف: «احمد» بيلاقي «أحمد» و«فاطمه» بيلاقي «فاطمة».
+  // كان `.toLowerCase().includes` على الحروف زي ما هي، فالاسم المكتوب من غير همزة ما بيلاقيش صاحبه
+  // والعميل بيدخل تاني في «الباقي» (١٩ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
+  const matches = (name: string | null | undefined, phone?: string | null) =>
+    !s || normalizeArabicName(`${name ?? ""} ${phone ?? ""}`).includes(ns);
   // **العميل الموقوف مش في قايمة الزيارات**: «مش شغال معاه» معناه ما يتزارش ولا يتطلب منه فلوس
   // (١٨ ديسمبر ٢٠٢٦).
   const activeCustomers = customers.filter((c) => (c as { active?: boolean | null }).active !== false);
