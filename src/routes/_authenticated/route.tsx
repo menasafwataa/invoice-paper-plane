@@ -217,6 +217,22 @@ function AppLayout() {
    * نسخة الشركة اللي على الموبايل بتتمسح وتتنزّل تاني باللي من حقه بس. من غير ده، موبايل كان
    * لمدير واتسلّم لمندوب بيفضل شايل شغل الشركة كله أوفلاين (انظر src/lib/role-scope.ts).
    */
+  /**
+   * **رفض السيرفر بعد الحفظ بيظهر هنا، مرة واحدة لكل شاشة** (١٨ ديسمبر ٢٠٢٦).
+   *
+   * الحفظ على الجهاز أولًا، ومحاولة سيرفر واحدة في الخلفية: لو رجعت رفض حقيقي (صلاحية أو تحقق)
+   * المستخدم لازم يعرف في وقته — قبل كده كان السبب يستنى ٥ محاولات (٧٫٥ دقيقة على الأقل) والحركة
+   * تفضل في الطابور تعيد المحاولة على الفاضي.
+   */
+  useEffect(() => {
+    const onRefused = (e: Event) => {
+      const reason = String((e as CustomEvent).detail?.message ?? "").trim();
+      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: reason || undefined });
+    };
+    window.addEventListener("owrite-refused", onRefused);
+    return () => window.removeEventListener("owrite-refused", onRefused);
+  }, [t]);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
