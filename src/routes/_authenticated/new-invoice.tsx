@@ -705,14 +705,6 @@ function NewInvoice() {
    * including a copy and a return started from an old invoice: copying a sale from last month is a
    * sale made now, and it used to open on the original's date.
    */
-  // الترقيم مش متاح (السيرفر رفض الحجز أو النت قطع): الفاتورة بتتحفظ من غير رقم، والمستخدم لازم
-  // يعرف — كان الخطأ بيتشال في `refillNumbers` والورقة تطبع بلا رقم من غير أي كلام (١٨ ديسمبر ٢٠٢٦).
-  useEffect(() => {
-    const onFail = () => toast.error(t("الترقيم مش متاح دلوقتي — الفاتورة هتتحفظ من غير رقم لحد ما الاتصال يرجع"));
-    window.addEventListener("invoice-number-refill-failed", onFail);
-    return () => window.removeEventListener("invoice-number-refill-failed", onFail);
-  }, [t]);
-
   const [invDate, setInvDate] = useState<string>(() => {
     const src = editing?.created_at;
     if (!src) return today;

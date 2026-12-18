@@ -726,6 +726,10 @@ export function buildReport(
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
+  const invoiceById = new Map<string, Invoice>();
+  for (const inv of invoices) invoiceById.set(inv.id, inv);
+  for (const inv of refInvoices) if (!invoiceById.has(inv.id)) invoiceById.set(inv.id, inv);
   for (const inv of invoices) {
     if (!inRange(inv.created_at, range, now, win)) continue;
     const total = Number(inv.total);
@@ -760,7 +764,7 @@ export function buildReport(
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
       const orig = inv.ref_invoice_id
-        ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
+        ? invoiceById.get(inv.ref_invoice_id)
         : undefined;
       const pr = documentProfit(inv, orig);
       r.grossProfit += pr.total;

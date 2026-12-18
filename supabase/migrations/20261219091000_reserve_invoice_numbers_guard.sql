@@ -28,7 +28,10 @@ BEGIN
   UPDATE public.companies
     SET invoice_counter = greatest(invoice_counter,
       coalesce((
-        SELECT max(NULLIF(regexp_replace(number, '^.*-', '', 'g'), '')::bigint)
+        -- **الأرقام اللي في آخر الرقم** مش «كل اللي بعد آخر شرطة»: `ABC123` كان بيعدّي الفلتر
+        -- وبيفشل في التحويل (`invalid input syntax for type bigint: "ABC123"`) والحجز كله يقف.
+        -- substring(from '([0-9]+)$') بيدي: 1→1 · CS-10667→10667 · ABC123→123 · INV-ABC→NULL.
+        SELECT max(substring(number from '([0-9]+)$')::bigint)
           FROM public.invoices
          -- **الأرقام اللي آخرها رقم بس**: رقم زي «INV-ABC» أو «2026/12/ABC» كان بيوقف الحجز كله
          -- (invalid input syntax for type integer)، والفواتير الأوفلاين تتخزن من غير رقم.

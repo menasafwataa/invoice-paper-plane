@@ -1,5 +1,7 @@
 import type { InvoiceType } from "./types";
 import { readQueue, setQueuedNumber } from "./offline-queue";
+import { t } from "./i18n";
+import { toast } from "sonner";
 
 /**
  * Invoice numbers taken on the device, from a block the server reserved for this user. The number is
@@ -118,13 +120,10 @@ export async function refillNumbers(userId: string, reserve: (count: number) => 
     // Offline or refused: the numbers it already has stay, and the next call tries again.
     // **بس مش في سر**: الرقم اللي مبيوصلش معناه فاتورة بتطبع من غير رقم، وكان الخطأ بيتشال هنا
     // وخلاص (مراجعة ١/١٠٠، ١٨ ديسمبر ٢٠٢٦). الشاشة بتسمع الحدث وبتقول للمستخدم.
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("invoice-number-refill-failed", {
-          detail: { message: String((e as { message?: string } | null)?.message ?? e ?? "") },
-        }),
-      );
-    }
+    // **الإشعار من هنا مش من الشاشة**: شاشات تحويل العرض/الطلبية لفاتورة ما كانتش بتسمع الحدث،
+    // والرسالة اللي كانت بتوصل نص إنجليزي خام من القاعدة. الرسالة عربية وواحدة، وبتظهر في أي شاشة
+    // بتعمل فاتورة (مني، ١٨ ديسمبر ٢٠٢٦).
+    toast.error(t("الترقيم مش متاح دلوقتي — الفاتورة هتتحفظ من غير رقم لحد ما الاتصال يرجع"));
   } finally {
     refilling = false;
   }
