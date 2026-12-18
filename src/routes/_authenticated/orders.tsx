@@ -142,6 +142,10 @@ function Orders() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
+  // **قايمة الأصناف مش على الجهاز ≠ كل طلبية محتاجة شراء**: `waitingOnStock` بترجع `true`
+  // لأي سطر مالقاش صنفه، فكل الطلبيات كانت بتطلع «محتاج شراء» وقايمة المشتريات مليانة بنود
+  // وهمية (١٨ ديسمبر ٢٠٢٦).
+  const productsMissing = useNotLoaded("products");
   // A sale invoiced with no signal is already invoiced: its order waits for the queue, not for him.
   const pendingOrderIds = usePendingOrderIds();
   const qc = useQueryClient();
@@ -170,7 +174,8 @@ function Orders() {
     return m;
   }, [products]);
   /** One order still owes stock when any of its lines is waiting on it. */
-  const owesStock = (o: Order) => (o.items ?? []).some((it) => waitingOnStock(it, productsById, productsByName));
+  const owesStock = (o: Order) =>
+    !productsMissing && (o.items ?? []).some((it) => waitingOnStock(it, productsById, productsByName));
 
   const counts = { all: orders.length, open: 0, done: 0, canceled: 0, purchase: 0 };
   for (const o of orders) {
@@ -188,6 +193,7 @@ function Orders() {
   // What still has to be bought, gathered from every open order and grouped by item: one list to
   // take to the supplier, with who asked for it and how much.
   const shopping = useMemo(() => {
+    if (productsMissing) return [];
     const byItem = new Map<string, { name: string; unit: string | null; qty: number; people: Array<{ name: string; qty: number }> }>();
     for (const o of orders) {
       if (orderState(o) !== "open") continue;
@@ -203,7 +209,7 @@ function Orders() {
     return [...byItem.values()]
       .filter((r) => !s || `${r.name} ${r.people.map((x) => x.name).join(" ")}`.toLowerCase().includes(s))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [orders, productsById, productsByName, s]);
+  }, [orders, productsById, productsByName, s, productsMissing]);
 
   /** The number the order is sent to: the one saved with the order, else the customer's own. */
   const phoneFor = (o: Order) => o.customer_phone || customers.find((c) => c.id === o.customer_id)?.phone || null;
@@ -338,7 +344,11 @@ function Orders() {
               </div>
             ))}
             {shopping.length === 0 ? (
-              <EmptyState>{t("مفيش حاجة محتاجة شراء — كل أصناف الطلبيات موجودة")}</EmptyState>
+              productsMissing ? (
+                <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
+              ) : (
+                <EmptyState>{t("مفيش حاجة محتاجة شراء — كل أصناف الطلبيات موجودة")}</EmptyState>
+              )
             ) : null}
           </div>
         ) : null}
