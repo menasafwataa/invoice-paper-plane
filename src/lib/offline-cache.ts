@@ -865,6 +865,29 @@ export async function markAllOfflineStale(userId: string): Promise<void> {
  * القايمة كاملة زي ما التطبيق بيقراها في كل مكان (نفس قارئ التخزين، مش تنسيق تاني): بس النسخة
  * المحفوظة تحت اسم القايمة نفسه. نسخة «invoices_page» نافذة ناقصة، فما ينفعش تتحسب قايمة كاملة.
  */
+/**
+ * النسخة المحفوظة لأي اسم تحت المفتاح ده.
+ *
+ * القايمة المحفوظة بتتسمى `invoices:<scope>` (المفتاح كامل)، فقراءة `invoices` بالاسم المجرد
+ * بترجع فاضي — واللي بيقراها كان بيحسب إن الجهاز ما عليهوش نسخة ويرجع لتنزيل التاريخ كله.
+ */
+export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | undefined> {
+  try {
+    const userId = storedUserId() ?? (await lastUser());
+    const snap = await read(userId);
+    let best: T[] | undefined;
+    for (const [name, entry] of Object.entries(snap)) {
+      if (name !== key && !name.startsWith(`${key}:`)) continue;
+      if (Array.isArray(entry?.data) && (!best || (entry.data as unknown[]).length > best.length)) {
+        best = entry.data as T[];
+      }
+    }
+    return best;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
   try {
     const userId = storedUserId() ?? (await lastUser());
@@ -1820,6 +1843,16 @@ export async function withOfflineFallback<T>(
  * that has never stamped one, proves nothing - the figures in it may describe a company that no
  * longer exists, and a wrong number believed to be right is worse than a dash.
  */
+/**
+ * القايمة دي جه ردها من السيرفر (مزامنة فرق): تتعلّم إنها لايف، والعلامة «من نسخة محفوظة» تتشال —
+ * من غير ما نمسح نسخة الجهاز.
+ */
+export function markListLive(key: OfflineKey): void {
+  clearServed(key);
+  clearNotLoaded(key);
+  markLive();
+}
+
 export function recordCopyFreshness(userId: string, epoch: string | null): void {
   const stored = storedDataEpoch(userId);
   copyProvablyCurrent = epoch ? stored === epoch : stored !== null;

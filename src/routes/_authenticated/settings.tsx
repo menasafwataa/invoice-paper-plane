@@ -483,6 +483,29 @@ function SettingsPage() {
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const build = buildInfo();
+  /**
+   * «كاملة» أو «فرق» + العدد — من `delta-diag` اللي المزامنة بتكتبه على الجهاز.
+   * الفرق اللي بيتكتب في الإعدادات عمدًا: أي شك في قايمة ناقصة يتقرا من الموبايل نفسه.
+   */
+  const lastSyncLabel = () => {
+    try {
+      const raw = localStorage.getItem("delta-diag:v1");
+      if (!raw) return "";
+      const d = JSON.parse(raw) as { at?: number; kind?: string; reason?: string; saved?: number; count?: number | null; added?: number };
+      if (!d || typeof d.at !== "number") return "";
+      const when = new Date(d.at).toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const what =
+        d.kind === "unchanged"
+          ? t("فرق — مفيش جديد")
+          : d.kind === "merged"
+            ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
+            : t("كاملة");
+      const rows = typeof d.count === "number" ? ` · ${d.count}` : d.saved ? ` · ${d.saved}` : "";
+      return `${when} · ${what}${rows}`;
+    } catch {
+      return "";
+    }
+  };
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
   // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
@@ -1341,6 +1364,14 @@ function SettingsPage() {
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
+                </div>
+                {/* آخر مزامنة للفواتير: كاملة ولا فرق. لو حاجة ضاعت، ده السطر اللي بيقول من الجهاز
+                    نفسه — مش محتاجين نوصل للسيرفر ولا نشوف لوج. */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
+                  <span className="text-xs" dir="rtl">
+                    {lastSyncLabel() || t("غير معروف")}
+                  </span>
                 </div>
                 {canSeeDevices && (
                   <Link

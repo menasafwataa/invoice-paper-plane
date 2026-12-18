@@ -15,6 +15,7 @@ import {
   downloadModeOn,
   storedDataEpoch,
   isOfflineNow,
+  markListLive,
   markServedFromDevice,
   readLinesMirror,
   linesToken,
@@ -25,7 +26,7 @@ import {
   withOfflineFallback,
   writeLinesMirror,
 } from "./offline-cache";
-import {
+import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
   NETWORK_WAIT_MS,
@@ -78,6 +79,7 @@ import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
+import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -727,7 +729,38 @@ async function countOfTable(table: string): Promise<number> {
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices", scopeKey()],
+    /**
+     * ممنوع التاريخ كله يتنزّل تاني مع كل شاشة.
+     *
+     * staleTime الافتراضي ٣٠ ثانية: كل شاشة بتقرا الفواتير (الأرصدة، التقارير، الإعدادات) كانت
+     * بتلاقي القايمة «قديمة» مع كل تنقلة فتبعت قراءة للتاريخ كله — ٢٠ ميجا على حسابه، على ٦ كيلو/ث.
+     * القياس (١٨ ديسمبر، 1.9.4): /rest/v1/invoices بيتطلب في كل تنقلة، والشاشة بترسم من الجهاز
+     * فمش بتستنى، لكن الرابط بيفضل مشغول بالتنزيل.
+     *
+     * خمس دقايق: الفاتورة اللي بتتعمل على الجهاز بتتحط في الكاش فورًا (adoptSavedInvoice /
+     * rememberInvoice)، واللي بتوصل من جهاز تاني بتظهر خلال الدقايق دي أو مع أي قراءة بعدها.
+     */
+    // ٣٠ ثانية زي باقي البرنامج: إعادة القراءة بقت رخيصة (طلب عدّاد) لأن الفرق هو اللي بينزل.
+    staleTime: 0,
     queryFn: async () => {
+      // فرق الأول: العدّاد الخفيف، والجديد بس. لو مش ممكن (جهاز جديد، علامة ضايعة، حذف مش
+      // متطابق) بنرجع للقراءة الكاملة اللي تحت — من غير أي انتظار على الشاشة.
+      const uid = storedUserId() ?? "";
+      if (uid && isOnline()) {
+        const scope = await repScopeNow();
+        const saved = await savedInvoices().catch(() => [] as Invoice[]);
+        const delta = await invoicesDelta(uid, saved, undefined, scope.filtering ? scope.userId ?? uid : null).catch(
+          () => ({ kind: "full" as const, reason: "threw" }),
+        );
+        if (delta.kind !== "full") {
+          markListComplete("invoices", delta.rows.length);
+          void stampDeltaMark(uid, "invoices", delta.rows, delta.rows.length);
+          void confirmStoredCopy("invoices", delta.rows.length);
+          // الرد جه من السيرفر دلوقتي: القايمة دي مش «نسخة قديمة».
+          markListLive("invoices");
+          return filterRowsForRep(delta.rows, await repScopeNow());
+        }
+      }
       const rows = await withOfflineFallback(
         "invoices",
         async (signal) => {
@@ -743,6 +776,8 @@ export const invoicesQuery = () =>
       // ممنوع الانتظار هنا: الشاشات اللي بتقرا القايمة دي بتعلّق على الكويري (suspense)، وأي
       // انتظار جوه الدالة دي بيبقى شاشة فاضية على جهاز حقيقي. التحقق بيمشي في الخلفية.
       void confirmStoredCopy("invoices", rows.length);
+      // العلامة بعد قراءة كاملة: المرة الجاية بتنزّل الجديد بس.
+      if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
       return filterRowsForRep(rows, await repScopeNow());
     },
@@ -1543,6 +1578,7 @@ export function lastLinesMirrorError(): string | null {
 export const invoiceItemsQuery = () =>
   queryOptions({
     queryKey: ["invoice_items"],
+    // نفس السبب: بنود سنة كاملة ما تتنزّلش مع كل شاشة (الـstaleTime اللي تحت ١٠ دقايق أصلًا).
     queryFn: () =>
       withOfflineFallback(
         "invoice_items",

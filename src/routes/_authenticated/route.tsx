@@ -3,7 +3,7 @@ import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { storedUserId } from "@/lib/auth-session";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
-import { useInvoicesWithPending } from "@/lib/pending";
+import { countPendingDocuments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { markAutoOpened, shouldAutoOpen } from "@/lib/reminders";
@@ -34,18 +34,19 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
 import { enforceRoleScope } from "@/lib/role-scope";
-import { scheduleWarmUp } from "@/lib/warmup";
+import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
-import type { AppSettings, Payment } from "@/lib/types";
+import type { AppSettings, Invoice, Payment } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
+import { lastNavigationAt } from "@/lib/nav-timing";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
@@ -157,7 +158,24 @@ function AppLayout() {
   useAutoBackup(user?.id);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
-  const documentsOnDevice = useInvoicesWithPending().length;
+  // كان `useInvoicesWithPending().length` = `useSuspenseQuery(invoicesQuery())`: الغلاف معلّق على
+  // تاريخ الفواتير كله، فكل شاشة تستناه وكل تنقلة تعيد تنزيله لما نسخته مش في الكاش (مينا،
+  // ١٨ ديسمبر ٢٠٢٦). الغلاف محتاج عدد بس، والجهاز شايله: بيقراه من نسخة الجهاز ومش بيسأل السيرفر.
+  const [savedInvoices, setSavedInvoices] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void readOfflineEntry<Invoice[]>("invoices", user?.id ?? "")
+      .then((entry) => {
+        const rows = Array.isArray(entry) ? entry : [];
+        if (alive) setSavedInvoices(rows.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]);
+  const documentsOnDevice =
+    savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
   const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
   const { pathname } = useLocation();
@@ -395,6 +413,8 @@ function AppLayout() {
   useEffect(() => {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
+      // ممنوع تنزيل بنود الفواتير وهو بيتنقل: الطلب ده بياكل الرابط كله.
+      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
       void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
     }, 8000);
     return () => clearTimeout(timer);
@@ -406,6 +426,7 @@ function AppLayout() {
   useEffect(() => {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
+      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
       void warmLinesMirror(user.id).catch(() => undefined);
     }, 3000);
     // Coming back online is the best moment to fill it, before the next trip out of coverage.

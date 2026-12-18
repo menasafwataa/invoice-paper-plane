@@ -68,52 +68,147 @@ END;
 $$;
 
 
--- ٤) `transfer_stock`: كانت بتتحقق إن المخزنين للشركة، **لكن مش إن الصنف للشركة** — أي مستخدم يقدر
---    ينقل صنف شركة تانية بين مخازنه، والاسم بيتسجل في `stock_transfers` (تسريب اسم صنف).
+-- ٤) `transfer_stock`: الجسم الحقيقي (من `20261201170000_batch7.sql`) مع فحص أن **الصنف** للشركة.
 CREATE OR REPLACE FUNCTION public.transfer_stock(p_from uuid, p_to uuid, p_product uuid, p_qty numeric)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   uid uuid := auth.uid();
   cid uuid := public.my_company_id();
-  v_from public.warehouses;
-  v_to public.warehouses;
+  v_have numeric;
+  v_name text;
 BEGIN
-  IF uid IS NULL OR cid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF uid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF cid IS NULL THEN RAISE EXCEPTION 'no company'; END IF;
+  IF p_qty <= 0 THEN RAISE EXCEPTION 'quantity must be greater than zero'; END IF;
+  IF p_from = p_to THEN RAISE EXCEPTION 'cannot transfer to the same warehouse'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.warehouses WHERE id = p_from AND company_id = cid)
+     OR NOT EXISTS (SELECT 1 FROM public.warehouses WHERE id = p_to AND company_id = cid) THEN
+    RAISE EXCEPTION 'invalid warehouse';
+  END IF;
+  -- **الصنف لازم يكون للشركة**: قبل كده كان ممكن ننقل صنف شركة تانية بين مخازنها، والاسم بيتسجل
+  -- في `stock_transfers` (تسريب اسم صنف).
   IF NOT EXISTS (SELECT 1 FROM public.products WHERE id = p_product AND company_id = cid) THEN
     RAISE EXCEPTION 'invalid product';
   END IF;
-  SELECT * INTO v_from FROM public.warehouses WHERE id = p_from AND company_id = cid;
-  SELECT * INTO v_to FROM public.warehouses WHERE id = p_to AND company_id = cid;
-  IF v_from.id IS NULL OR v_to.id IS NULL THEN RAISE EXCEPTION 'invalid warehouse'; END IF;
-  IF p_from = p_to THEN RAISE EXCEPTION 'same warehouse'; END IF;
-  IF p_qty IS NULL OR p_qty <= 0 THEN RAISE EXCEPTION 'invalid quantity'; END IF;
-  -- المندوب بينقل من مخزن عربيته هو بس، وإلى مخزن في فرعه.
-  IF NOT public.is_company_admin(cid) THEN
-    IF v_from.kind <> 'vehicle' OR v_from.member_id <> uid THEN RAISE EXCEPTION 'not your warehouse'; END IF;
-    IF v_to.branch_id IS DISTINCT FROM public.my_branch_id() THEN RAISE EXCEPTION 'not your branch'; END IF;
+  -- A rep moves stock only out of their own vehicle; admins move between any warehouses.
+  IF NOT public.is_company_admin(cid) AND NOT EXISTS (
+    SELECT 1 FROM public.warehouses WHERE id = p_from AND company_id = cid AND kind = 'vehicle' AND member_id = uid
+  ) THEN
+    RAISE EXCEPTION 'only a manager can transfer from this warehouse';
   END IF;
+  SELECT coalesce(qty, 0) INTO v_have FROM public.product_stock WHERE product_id = p_product AND warehouse_id = p_from;
+  IF coalesce(v_have, 0) < p_qty THEN RAISE EXCEPTION 'not enough stock in the source warehouse'; END IF;
   PERFORM public._apply_stock(p_product, p_from, -p_qty);
   PERFORM public._apply_stock(p_product, p_to, p_qty);
+  SELECT name INTO v_name FROM public.products WHERE id = p_product;
   INSERT INTO public.stock_transfers (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty)
-  SELECT cid, uid, p_from, p_to, p_product, p.name, p_qty FROM public.products p WHERE p.id = p_product;
+  VALUES (cid, uid, p_from, p_to, p_product, v_name, p_qty);
 END;
 $$;
 
--- ٥) `_write_invoice_items`: كانت بتتحقق من الشركة بس، **مش من مالك الفاتورة** — مندوب يعرف id
---    فاتورة زميله يقدر يضيف عليها سطور ويحرّك مخزون.
-CREATE OR REPLACE FUNCTION public._write_invoice_items(p_invoice uuid)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+-- ٥) `_write_invoice_items`: الجسم الحقيقي (من `20261206030000_line_cost_freeze.sql`) مع
+--    فحص ملكية الفاتورة في أوله. النسخة الأولى من الميجريشن دي كانت بتحط فحص بس **وتلغي كتابة
+--    البنود وتحديث `cost_price`** — ومسكها حارس `cost-write-guard`.
+CREATE OR REPLACE FUNCTION public._write_invoice_items(p_inv uuid, p_type text, p_items jsonb, p_warehouse uuid DEFAULT NULL)
+RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
+  uid uuid := auth.uid();
   cid uuid := public.my_company_id();
+  v_sign integer := public.invoice_stock_sign(p_type);
+  v_is_purchase boolean := p_type IN ('purchase','purchase_return');
+  it jsonb;
+  v_pid uuid; v_name text; v_qty numeric; v_price numeric; v_cost numeric; v_given numeric;
+  v_disc numeric; v_line numeric; v_subtotal numeric := 0;
+  v_factor numeric;
+  v_promo uuid; v_promo_name text; v_promo_kind text; v_promo_disc numeric; v_cap numeric; v_sale_price numeric;
 BEGIN
-  IF cid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF uid IS NULL OR NOT EXISTS (SELECT 1 FROM public.company_members WHERE company_id = cid AND user_id = uid) THEN
+    RAISE EXCEPTION 'not a member';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.invoices i WHERE i.id = p_inv AND i.company_id = cid) THEN
+    RAISE EXCEPTION 'invoice not found';
+  END IF;
+  -- **ملكية الفاتورة**: مندوب يعرف id فاتورة زميله ما يقدرش يضيف عليها سطور ولا يحرّك مخزون.
   IF NOT EXISTS (
     SELECT 1 FROM public.invoices i
-     WHERE i.id = p_invoice AND i.company_id = cid
-       AND (i.created_by = auth.uid() OR public.is_company_admin(cid))
+     WHERE i.id = p_inv AND i.company_id = cid
+       AND (i.created_by = uid OR public.is_company_admin(cid))
   ) THEN
-    RAISE EXCEPTION 'invalid invoice';
+    RAISE EXCEPTION 'not your invoice';
   END IF;
+  PERFORM set_config('app.skip_stock_sync', '1', true);
+  FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    v_qty := round(coalesce((it->>'qty')::numeric, 0), 3);
+    v_price := round(coalesce((it->>'price')::numeric, 0), 2);
+    v_name := btrim(coalesce(it->>'product_name', ''));
+    v_factor := coalesce((it->>'unit_factor')::numeric, 1);
+    IF v_factor <= 0 THEN v_factor := 1; END IF;
+    IF v_qty <= 0 THEN RAISE EXCEPTION 'quantity must be greater than zero'; END IF;
+    IF v_price < 0 THEN RAISE EXCEPTION 'price cannot be negative'; END IF;
+    v_disc := least(greatest(coalesce((it->>'discount')::numeric, 0), 0), 100);
+    v_line := round(v_qty * v_price * (1 - v_disc / 100), 2);
+    v_pid := NULL;
+    IF NULLIF(it->>'product_id','') IS NOT NULL THEN
+      SELECT p.id INTO v_pid FROM public.products p WHERE p.id = (it->>'product_id')::uuid AND p.company_id = cid;
+    END IF;
+    IF v_pid IS NULL AND v_name <> '' THEN
+      SELECT p.id INTO v_pid FROM public.products p WHERE p.company_id = cid AND lower(p.name) = lower(v_name) LIMIT 1;
+      IF v_pid IS NULL THEN
+        INSERT INTO public.products (user_id, company_id, created_by, name, unit, cost_price, sale_price, qty, min_qty)
+        VALUES (uid, cid, uid, v_name, coalesce(NULLIF(it->>'unit',''), 'قطعة'),
+                CASE WHEN v_is_purchase THEN v_price ELSE 0 END, CASE WHEN v_is_purchase THEN 0 ELSE v_price END, 0, 0)
+        RETURNING id INTO v_pid;
+      END IF;
+    END IF;
+    -- Quantity promotion bookkeeping (sales only): what the offer gave away on this line.
+    v_promo := NULL; v_promo_name := NULL; v_promo_kind := NULL; v_promo_disc := 0;
+    IF p_type IN ('cash_sale','credit_sale') AND NULLIF(it->>'promo_name','') IS NOT NULL THEN
+      v_promo_name := left(btrim(it->>'promo_name'), 120);
+      v_promo_kind := CASE WHEN it->>'promo_kind' IN ('percent','amount','bonus') THEN it->>'promo_kind' ELSE 'percent' END;
+      IF NULLIF(it->>'promo_id','') IS NOT NULL THEN
+        SELECT pr.id INTO v_promo FROM public.promotions pr WHERE pr.id = (it->>'promo_id')::uuid AND pr.company_id = cid;
+      END IF;
+      SELECT coalesce(sale_price, 0) * v_factor INTO v_sale_price FROM public.products WHERE id = v_pid;
+      v_cap := v_qty * CASE WHEN v_price = 0 THEN coalesce(v_sale_price, 0) ELSE v_price END;
+      v_promo_disc := round(least(greatest(coalesce((it->>'promo_discount')::numeric, 0), 0), v_cap), 2);
+    END IF;
+    IF v_pid IS NOT NULL THEN
+      SELECT cost_price INTO v_cost FROM public.products WHERE id = v_pid;
+      -- Cost of one sold unit on this line (base-unit cost x the line's unit factor).
+      v_cost := coalesce(v_cost, 0) * v_factor;
+    ELSE
+      v_cost := 0;
+    END IF;
+    -- The phone can freeze the cost it actually used on the line (a return carries the cost of the
+    -- sale it returns). A cost it sends wins over today's card price; purchases stay at their price.
+    v_given := coalesce((it->>'unit_cost')::numeric, 0);
+    IF v_given > 0 AND NOT v_is_purchase THEN v_cost := round(v_given, 4); END IF;
+    -- A return with no cost sent: take the cost frozen on the sale line it returns, so returning a
+    -- sale takes back exactly the profit it made, even if the item's price changed since.
+    IF coalesce(v_cost, 0) = 0 AND p_type = 'sale_return' AND v_pid IS NOT NULL THEN
+      SELECT pc.unit_cost INTO v_cost
+        FROM public.invoice_items pc
+        JOIN public.invoices r ON r.ref_invoice_id = pc.invoice_id
+       WHERE r.id = p_inv AND pc.product_id = v_pid AND coalesce(pc.unit_cost, 0) > 0
+       ORDER BY pc.id DESC LIMIT 1;
+      v_cost := coalesce(v_cost, 0);
+    END IF;
+    -- unit_cost stays per sold unit (profit = total - qty * unit_cost); products.cost_price is per base unit.
+    IF p_type = 'purchase' AND v_price > 0 THEN v_cost := v_price; END IF;
+    INSERT INTO public.invoice_items (user_id, company_id, created_by, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, discount, unit_factor, promo_id, promo_name, promo_kind, promo_discount)
+    VALUES (uid, cid, uid, p_inv, v_pid, v_name, coalesce(NULLIF(it->>'unit',''), 'قطعة'), v_qty, v_price, v_line, v_cost, v_disc, v_factor, v_promo, v_promo_name, v_promo_kind, v_promo_disc);
+    v_subtotal := v_subtotal + v_line;
+    IF v_pid IS NOT NULL THEN
+      UPDATE public.products
+        SET qty = qty + v_sign * v_qty * v_factor,
+            cost_price = CASE WHEN p_type = 'purchase' AND v_price > 0 THEN v_price / v_factor ELSE cost_price END
+        WHERE id = v_pid AND company_id = cid;
+      IF p_warehouse IS NOT NULL THEN
+        PERFORM public._apply_stock(v_pid, p_warehouse, v_sign * v_qty * v_factor);
+      END IF;
+    END IF;
+  END LOOP;
+  RETURN v_subtotal;
 END;
 $$;
 
