@@ -31,6 +31,14 @@ const REFS: Ref[] = [
   { table: "payments", column: "party_id", targets: ["customers", "suppliers"] },
   { table: "cheques", column: "customer_id", targets: ["customers"] },
   { table: "cheques", column: "payment_id", targets: ["payments"] },
+  // التحويلات كانت بتضيع في أي استرجاع على حساب تاني: المخازن بتاخد معرّفات جديدة والتحويلة تفضل
+  // على القديمة → `{"lost":{"stock_transfers":1},"reason":"المخزن الجاي أو الرايح مش موجود"}`.
+  { table: "stock_transfers", column: "from_warehouse", targets: ["warehouses"] },
+  { table: "stock_transfers", column: "to_warehouse", targets: ["warehouses"] },
+  { table: "stock_transfers", column: "product_id", targets: ["products"] },
+  { table: "stock_movements", column: "warehouse_id", targets: ["warehouses"] },
+  { table: "stock_movements", column: "product_id", targets: ["products"] },
+  { table: "payments", column: "invoice_id", targets: ["invoices"] },
   { table: "customer_visits", column: "customer_id", targets: ["customers"] },
   { table: "orders", column: "customer_id", targets: ["customers"] },
   { table: "orders", column: "invoice_id", targets: ["invoices"] },

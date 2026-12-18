@@ -615,13 +615,16 @@ function NewInvoice() {
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
   const [payOpen, setPayOpen] = useState(false);
+  // **المرتجع بياخد الخصم والضريبة والمصاريف من الفاتورة الأصلية**: `source` كان ناقص من السلسلة،
+  // فمرتجع على فاتورة عليها خصم ١٠٠ وضريبة ١٤٪ كان بيرجّع ٥٧٠ بدل ٥١٣، والربح شايف ٤٥٠ والفلوس
+  // رجعت ٥٧٠ (١٨ ديسمبر ٢٠٢٦). سلسلة واحدة للتلاتة.
   const [discount, setDiscount] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting;
+    const src = editing ?? copying ?? quoting ?? source;
     return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
   });
   const [discountPct, setDiscountPct] = useState(false);
   const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
-    const src = editing ?? copying ?? quoting;
+    const src = editing ?? copying ?? quoting ?? source;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
   /**
@@ -629,7 +632,7 @@ function NewInvoice() {
    * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
    */
   const [taxRate, setTaxRate] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting;
+    const src = editing ?? copying ?? quoting ?? source;
     const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
     return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
   });

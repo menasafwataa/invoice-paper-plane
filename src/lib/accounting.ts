@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { numberTail } from "./invoice-order";
 import { isTaxLine } from "./tax";
-import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
+import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
 /** Which way a voucher moves money for this party when nobody chose: the party's normal one. */
 export function normalDirection(partyType: PartyType): PaymentDirection {
@@ -485,7 +485,10 @@ export type RangeWindow = { from: string; to: string };
 /** Local midnight of a YYYY-MM-DD, as a Date. */
 // نص الليل **بتوقيت القاهرة**، مش بتوقيت الموبايل: موبايل بتوقيت تاني كان بيعدّ حركة الصنف في يوم
 // غير اللي التقارير والشاشات بتعدّ فيه.
-export const dayStart = (day: string) => new Date(`${day}T00:00:00+02:00`);
+// **فرق القاهرة من المنطقة مش `+02:00` مكتوبة**: مصر بترجع التوقيت الصيفي (+٣) من آخر أبريل
+// لآخر أكتوبر، فبداية اليوم كانت بتطلع ١:٠٠ ص بالقاهرة في الصيف: حركة ١٢:٣٠ ص يوم ١ يوليو كانت
+// تظهر في ٣٠ يونيو، وشاشة حركة الصنف تقول ٠ حركة والختامي ١٠٠ (١٨ ديسمبر ٢٠٢٦).
+export const dayStart = (day: string) => new Date(cairoInstant(day, "00:00"));
 
 /** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

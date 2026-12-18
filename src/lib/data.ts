@@ -44,7 +44,7 @@ import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyC
 import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { scopeKey } from "./rep-scope";
-import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
+import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { t } from "./i18n";
 import type {
   ActivityEntry,
@@ -2469,7 +2469,10 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
   const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
   const q = Math.round((Number(qty) || 0) * 1000) / 1000;
   const p = Math.round((Number(price) || 0) * 100) / 100;
-  return Math.round(q * p * (1 - d / 100) * 100) / 100;
+  // **نفس تقريب Postgres** (`round(v_qty * v_price * (1 - v_disc/100), 2)`): `Math.round(x*100)/100`
+  // بيسيب قرش أقل في حالات زي 19.5×53.91 (ورق 1,051.24 · قاعدة 1,051.25) — والفاتورة المطبوعة
+  // بإجمالي غير المحفوظ، وأوفلاين الرقم بيتغيّر قرش بصمت لحظة المزامنة (١٨ ديسمبر ٢٠٢٦).
+  return round2(q * p * (1 - d / 100));
 }
 
 /**

@@ -210,7 +210,12 @@ function Reports() {
   const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   // The count has to be the documents its own link opens: شراء + مرتجع شراء. It used to count the
   // purchase invoices alone while the link opened both, so «٧ فواتير» opened a list of ٩.
-  const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase" || i.invoice_type === "purchase_return").length;
+  // **مفلتر بنفس الفترة** زي `r.count`: كان بيعد كل مستندات الشراء من أول يوم والمبلغ جنبه مفلتر،
+  // واللينك تحته بيفتح القايمة مفلترة (٢٥ مستند مقابل ٣ في المبلغ) — والرقم بيتكتب في ملخص
+  // الواتساب كمان (١٨ ديسمبر ٢٠٢٦).
+  const purchaseCount = invoices.filter(
+    (i) => (i.invoice_type === "purchase" || i.invoice_type === "purchase_return") && inRange(i.created_at, range, now, win),
+  ).length;
   // مرتجع الشراء من نفس دالة التقرير (نفس فلتر الفترة) — مش حساب تاني في الشاشة.
   const purchaseReturns = r.purchaseReturns;
 
