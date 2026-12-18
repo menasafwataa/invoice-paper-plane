@@ -87,7 +87,12 @@ export interface Party {
   code?: string | null;
   phone: string | null;
   address: string | null;
+  /** لوكيشن الطرف على الخريطة. **nullable**: اللي مالوش لوكيشن ما بيظهرش على الخريطة. */
+  lat?: number | null;
+  lng?: number | null;
   opening_balance: number;
+  /** العميل/المورد متوقف: بيختفي من القوايم الجديدة وتاريخه بيفضل (بديل الحذف). */
+  active?: boolean | null;
   created_at: string;
 }
 
@@ -102,6 +107,11 @@ export interface InvoiceItem {
   total: number;
   /** Line discount percent (0-100). */
   discount?: number | null;
+  /**
+   * تاريخ انتهاء البند (YYYY-MM-DD) — بيتدخل على بند الشراء. **nullable**: بند قديم مالهوش تاريخ،
+   * وما بنخترعش تاريخ له عشان ما يطلعش تنبيه كداب.
+   */
+  expiry_date?: string | null;
   /** Base units per one unit on this line (1 for the base unit, e.g. 12 for a carton). */
   unit_factor?: number | null;
   /** Quantity promotion applied to this line (name, kind, and the amount it gave away). */
@@ -134,7 +144,15 @@ export interface Invoice {
   party_name: string | null;
   party_phone: string | null;
   subtotal: number;
+  /**
+   * الخصم على الفاتورة **بالجنيه** دايمًا — ده الرقم اللي بيتطبع وبيتحسب منه الإجمالي.
+   * لما `discount_kind = 'percent'`، الرقم ده محسوب من `discount_pct` وبيفضل هو المصدر للمبلغ.
+   */
   discount: number;
+  /** الخصم مدخل بأي شكل: مبلغ (`amount`) أو نسبة (`percent`). الافتراضي `amount`. */
+  discount_kind?: "amount" | "percent" | null;
+  /** النسبة اللي المستخدم كتبها (0-100) — للعرض وإعادة الحساب بس، مش للمبلغ. */
+  discount_pct?: number | null;
   /** Named extra charges (loading, packing, delivery...) added on top of the items. */
   extra_charges?: ExtraCharge[] | null;
   extra_total?: number | null;
@@ -494,7 +512,13 @@ export type StockAlert = "out" | "low" | null;
  * An item nobody ever bought is neither: it was never stocked, and counting those made the alert
  * fire for 393 of 401 items and mean nothing.
  */
-export function stockAlert(p: Pick<Product, "qty" | "min_qty" | "cost_price">): StockAlert {
+export function stockAlert(
+  p: Pick<Product, "qty" | "min_qty" | "cost_price"> & { stopped_at?: string | null },
+): StockAlert {
+  // **الصنف المتوقف مش «خلص»**: كان بيتعدّ في تنبيه الرئيسية وفي بلاطة «أصناف منخفضة» وفي `?low=1`،
+  // فشركة عندها صنفين متوقفين رصيدهم صفر كانت تقرا «٢ صنف خلص من المخزون» ومفيش تصرف على شاشة
+  // المخزون ينزّل العدّاد (١٨ ديسمبر ٢٠٢٦). المتوقف بيطلع من التنبيه، وشارته «متوقف» في الأصناف.
+  if (p.stopped_at) return null;
   const qty = Number(p.qty) || 0;
   const min = Number(p.min_qty) || 0;
   const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;

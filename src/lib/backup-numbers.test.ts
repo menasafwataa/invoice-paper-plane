@@ -39,9 +39,12 @@ describe("أرقام النسخة", () => {
     expect(n.money["stock_movements.delta"]).toBe(8.5);
   });
 
-  it("ما بيجمعش أعمدة مش فلوس وما بيقعش على قيمة مش رقم", () => {
-    const n = backupNumbers({ products: [{ qty: 10, cost_price: 5 }, { qty: "x" }] });
-    expect(n.money["products.cost_price"]).toBeUndefined();
+  // **تغيير متعمد (١٨ ديسمبر ٢٠٢٦)**: التكلفة وأسعار البيع بقت داخلة في التحقق. قبل كده ملف
+  // صفّر التكلفة (٥,٢٥٠ ج) والأسعار كان بيطلع «النسخة مطابقة».
+  it("بيجمع التكلفة وأسعار البيع، وما بيقعش على قيمة مش رقم", () => {
+    const n = backupNumbers({ products: [{ qty: 10, cost_price: 5, sale_price: 9 }, { qty: "x" }] });
+    expect(n.money["products.cost_price"]).toBe(5);
+    expect(n.money["products.sale_price"]).toBe(9);
     expect(n.money["products.qty"]).toBe(10);
   });
 

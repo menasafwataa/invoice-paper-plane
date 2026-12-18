@@ -67,6 +67,7 @@ export const OFFLINE_KEYS = [
   "orders",
   "wanted",
   "products",
+  "product_categories",
   "customers",
   "suppliers",
   "invoices",
@@ -780,18 +781,24 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
     return;
   }
   const prefix = entryPrefix(userId);
-  const keys = await entryKeys(db, prefix);
-  if (keys.length === 0) return;
-  const snap: OfflineSnapshot = {};
-  for (const key of keys) {
-    const entry = await entryGet(db, key);
-    if (!entry) continue;
-    snap[key.slice(prefix.length)] = entry;
-    hydrateEntry(qc, key.slice(prefix.length), entry);
-    // نفس المهمة لكل السجلات هي اللي كانت بتقفل الشاشة؛ دور للرسم بينهم.
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
+  // قراءة واحدة لكل السجلات بدل معاملة لكل سجل: على حساب فيه ٥٥١ سجل ده كان ٥٥١ معاملة
+  // IndexedDB و٥٥١ دورة في الـevent loop قبل ما الشاشة تخلص — وهو اللي كان بيتحسب في بروفايل
+  // شاشة العملاء (٢٥٦ + ١٨٧ + ١٠٨). القراءة نفسها رخيصة؛ اللي كان غالي هو العدد.
+  const snap = await entriesRead(db, prefix);
+  if (!snap || Object.keys(snap).length === 0) return;
+  // والحقن في الكاش على دفعات: الشاشة بتاخد دورها بين كل دفعة والتانية، مش بعد كل سجل.
+  const names = Object.keys(snap);
+  const CHUNK = 40;
+  for (let i = 0; i < names.length; i += CHUNK) {
+    for (const name of names.slice(i, i + CHUNK)) {
+      const entry = snap[name];
+      if (entry) hydrateEntry(qc, name, entry);
+    }
+    if (i + CHUNK < names.length) {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
 }
@@ -858,6 +865,29 @@ export async function markAllOfflineStale(userId: string): Promise<void> {
  * القايمة كاملة زي ما التطبيق بيقراها في كل مكان (نفس قارئ التخزين، مش تنسيق تاني): بس النسخة
  * المحفوظة تحت اسم القايمة نفسه. نسخة «invoices_page» نافذة ناقصة، فما ينفعش تتحسب قايمة كاملة.
  */
+/**
+ * النسخة المحفوظة لأي اسم تحت المفتاح ده.
+ *
+ * القايمة المحفوظة بتتسمى `invoices:<scope>` (المفتاح كامل)، فقراءة `invoices` بالاسم المجرد
+ * بترجع فاضي — واللي بيقراها كان بيحسب إن الجهاز ما عليهوش نسخة ويرجع لتنزيل التاريخ كله.
+ */
+export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | undefined> {
+  try {
+    const userId = storedUserId() ?? (await lastUser());
+    const snap = await read(userId);
+    let best: T[] | undefined;
+    for (const [name, entry] of Object.entries(snap)) {
+      if (name !== key && !name.startsWith(`${key}:`)) continue;
+      if (Array.isArray(entry?.data) && (!best || (entry.data as unknown[]).length > best.length)) {
+        best = entry.data as T[];
+      }
+    }
+    return best;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
   try {
     const userId = storedUserId() ?? (await lastUser());
@@ -1349,8 +1379,22 @@ export function resetOfflineCacheForTests(): void {
   liveAttempts.clear();
 }
 
+/**
+ * «مفيش نت دلوقتي» — **بما فيهم «متصل والنت ميت»**.
+ *
+ * `navigator.onLine` بيفضل true على شبكة موجودة ومش بتوصل (واي فاي بلا إنترنت، بيانات مقطوعة من
+ * المزوّد). في الحالة دي الشاشة كانت بتحاول الشبكة الأول وتستنى المهلة قبل ما ترجع للجهاز — وده
+ * بالظبط اللي مينا بيحسّه «تقيل مع النت». دلوقتي: لو آخر محاولة فشلت في آخر ٢٠ ثانية
+ * (`linkIsDown`)، الشاشة بتاخد نسخة الجهاز على طول من غير ما تستنى.
+ */
+/** للاختبارات: بيسجّل إن رابط الشبكة وقع دلوقتي (نفس اللي بيحصل بعد فشل قراءة). */
+export function noteLinkDownForTests(): void {
+  linkDown();
+}
+
 export function isOfflineNow(): boolean {
-  return typeof navigator !== "undefined" && !navigator.onLine;
+  if (typeof navigator === "undefined") return false;
+  return !navigator.onLine || linkIsDown();
 }
 
 /* ---- figures and lists that came from the device copy instead of the server ---- */
@@ -1813,6 +1857,16 @@ export async function withOfflineFallback<T>(
  * that has never stamped one, proves nothing - the figures in it may describe a company that no
  * longer exists, and a wrong number believed to be right is worse than a dash.
  */
+/**
+ * القايمة دي جه ردها من السيرفر (مزامنة فرق): تتعلّم إنها لايف، والعلامة «من نسخة محفوظة» تتشال —
+ * من غير ما نمسح نسخة الجهاز.
+ */
+export function markListLive(key: OfflineKey): void {
+  clearServed(key);
+  clearNotLoaded(key);
+  markLive();
+}
+
 export function recordCopyFreshness(userId: string, epoch: string | null): void {
   const stored = storedDataEpoch(userId);
   copyProvablyCurrent = epoch ? stored === epoch : stored !== null;

@@ -49,9 +49,11 @@ describe("نطاق الشاشة", () => {
 describe("الصف ظاهر ولا مخفي", () => {
   const rep = computeRepScope("rep", ME);
 
-  it("صف من غير مالك مسجّل يفضل ظاهر (فاتورة لسه في الطابور، أو محفوظة قبل العمود)", () => {
-    expect(rowVisibleToRep({}, rep)).toBe(true);
-    expect(rowVisibleToRep({ created_by: null }, rep)).toBe(true);
+  it("صف من غير مالك مسجّل مخفي عن المندوب (قرار مينا، 18 ديسمبر 2026)", () => {
+    // القاعدة اتقلبت: «المندوب ما يشوفش مبيعات مش بتاعته». الفواتير المستوردة والقديمة (بلا
+    // created_by) كانت بتظهر للكل؛ بقت للمالك والمدير بس.
+    expect(rowVisibleToRep({}, rep)).toBe(false);
+    expect(rowVisibleToRep({ created_by: null }, rep)).toBe(false);
   });
 
   it("صف المندوب نفسه ظاهر", () => {
@@ -74,9 +76,9 @@ describe("الصف ظاهر ولا مخفي", () => {
     expect(filterRowsForRep([advance], rep)).toEqual([]);
   });
 
-  it("القايمة كلها: بيفضل اللي ليه واللي مش معروف، وبيتخفي بتاع غيره", () => {
+  it("القايمة كلها: بيفضل اللي ليه بس — وغير المالك وبتاع غيره بيتخفوا", () => {
     const rows = [{ created_by: ME }, { created_by: OTHER }, {}, { created_by: null }];
-    expect(filterRowsForRep(rows, rep)).toEqual([{ created_by: ME }, {}, { created_by: null }]);
+    expect(filterRowsForRep(rows, rep)).toEqual([{ created_by: ME }]);
   });
 });
 

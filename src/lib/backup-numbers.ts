@@ -9,7 +9,6 @@
 /** الأعمدة اللي مجموعها بيفرق: أعمدة الفلوس والكميات، مش أي عمود رقمي. */
 export const MONEY_COLUMNS: Record<string, string[]> = {
   invoices: ["total", "paid_amount", "subtotal", "discount"],
-  invoice_items: ["total", "price"],
   payments: ["amount"],
   expenses: ["amount"],
   quotations: ["total"],
@@ -18,7 +17,10 @@ export const MONEY_COLUMNS: Record<string, string[]> = {
   orders: ["total"],
   stock_movements: ["delta"],
   product_stock: ["qty"],
-  products: ["qty"],
+  // **التكلفة وأسعار البيع**: كان التحقق بيعدّ الكمية بس، فملف صفّر التكلفة (٥,٢٥٠ ج) والأسعار
+  // كان بيطلع «النسخة مطابقة» — وربح كل فاتورة بيتحسب من `unit_cost`.
+  products: ["qty", "cost_price", "sale_price"],
+  invoice_items: ["total", "price", "unit_cost"],
 };
 
 export interface BackupNumbers {

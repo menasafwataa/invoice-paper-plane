@@ -3,15 +3,16 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
-import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
-import { remainingOf } from "@/lib/accounting";
+import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { searchTextFor } from "@/lib/invoice-search-text";
+import { normalizeArabicName } from "@/lib/party-search";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
@@ -35,10 +36,14 @@ import { BranchBadge, BranchChoiceChips, BranchNote } from "@/components/app/Bra
 
 export const Route = createFileRoute("/_authenticated/invoices")({
   // Arriving from a number elsewhere in the app: the invoice types it was built from, and the days.
-  validateSearch: (s: Record<string, unknown>): { types?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { types?: string | undefined; from?: string | undefined; to?: string | undefined; branch?: string | undefined } => ({
     types: typeof s["types"] === "string" ? s["types"] : undefined,
     from: typeof s["from"] === "string" ? s["from"] : undefined,
     to: typeof s["to"] === "string" ? s["to"] : undefined,
+    // كارت الرئيسية بيجمع كل الفروع، فلازم يفتح القايمة على «كل الفروع» مش على فرع واحد.
+    branch: typeof s["branch"] === "string" ? s["branch"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -78,10 +83,16 @@ export const TYPE_BADGE: Record<InvoiceType, string> = {
   purchase_return: "bg-badge-purchase-return",
 };
 
-/** Unpaid remainder; returns and fully-paid invoices have none. */
-export function invoiceRemaining(inv: Invoice): number {
+/**
+ * Unpaid remainder; returns and fully-paid invoices have none.
+ *
+ * `linked` is what vouchers tied to this invoice already collected (`payments.invoice_id`) — the
+ * screen's own «الباقي» and the paper both subtract it. Without it a fully-paid credit invoice kept
+ * showing its whole total in the list, the «غير المدفوع» filter and the Excel export.
+ */
+export function invoiceRemaining(inv: Invoice, linked = 0): number {
   if (inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return") return 0;
-  return remainingOf(inv);
+  return Math.max(round2(remainingOf(inv) - linked), 0);
 }
 
 /**
@@ -99,7 +110,7 @@ const FIRST_PAGE = 300;
 function InvoicesPage() {
   const navigate = useNavigate();
   const { data: settings } = useQuery(settingsQuery());
-  const { types: typesParam, from: fromParam, to: toParam } = Route.useSearch();
+  const { types: typesParam, from: fromParam, to: toParam, branch: branchParam } = Route.useSearch();
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
   // Not a suspense read: the screen paints from the copy on the device at once and fills in behind
@@ -144,9 +155,14 @@ function InvoicesPage() {
     // the full history that falls inside that window but is not in the page was deleted: a copy of
     // the history kept on the device (or one that failed to refresh) must not bring it back.
     const windowStart = page.length >= FIRST_PAGE ? page[page.length - 1]!.created_at : "";
+    // الحد **حاسم**: الصفوف الأقدم من أقدم صف في الصفحة بتتاخد من التاريخ، والصفوف اللي **بنفس
+    // اللحظة** بتتاخد كمان. الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر، فـ٤٠٠ فاتورة في يوم واحد
+    // كانت الصفحة (٣٠٠) تقف عند ١٢:٠٠ والباقي بيتشال معاها: الشاشة كانت تعرض ٣٧٦ فاتورة وصافي
+    // البيع ٣٧٦٠٠٠ بدل ٤٠٠٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦). الحذف اللي بيتحامى منه الفلتر بقى صفه أقدم
+    // من الحد (الفواتير الجديدة ليها وقتها الحقيقي)، فمفيش فاتورة متمسوحة بترجع.
     for (const row of allInvoices ?? []) {
       if (seen.has(row.id)) continue;
-      if (row.created_at >= windowStart) continue;
+      if (windowStart && row.created_at > windowStart) continue;
       seen.add(row.id);
       merged.push(row);
     }
@@ -157,7 +173,7 @@ function InvoicesPage() {
   }, [allInvoices, firstPage, queue, writes]);
   // Owners and managers: the branch on screen by default, or another one, or all of them.
   const branchView = useBranchView();
-  const [branchChoice, setBranchChoice] = useState<BranchChoice>("active");
+  const [branchChoice, setBranchChoice] = useState<BranchChoice>(branchParam === "all" ? "all" : "active");
   const shownView = viewForChoice(branchView, branchChoice);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [sort, setSort] = useState<InvoiceSort>("newest");
@@ -177,6 +193,25 @@ function InvoicesPage() {
   const [priceOpen, setPriceOpen] = useState(false);
   const [priceQuery, setPriceQuery] = useState("");
 
+  /**
+   * اللي اتحصّل بسندات مربوطة بالفواتير. مش `useSuspenseQuery`: القايمة لازم ترسم حتى لو السندات
+   * لسه بتوصل، والباقي بيتظبط لما تنزل. من غيرها الفاتورة المسدّدة كاملة كانت تفضل في «غير المدفوع»
+   * وبباقيها في إكسل (١٨ ديسمبر ٢٠٢٦).
+   */
+  const paymentsRead = useQuery({ ...paymentsQuery(), staleTime: 30_000 });
+  const linkedPaid = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of paymentsRead.data ?? []) {
+      if (!p.invoice_id || p.direction === "out") continue;
+      map.set(p.invoice_id, (map.get(p.invoice_id) ?? 0) + (Number(p.amount) || 0));
+    }
+    return map;
+  }, [paymentsRead.data]);
+  const remainingWithLinked = useCallback(
+    (inv: Invoice) => invoiceRemaining(inv, linkedPaid.get(inv.id) ?? 0),
+    [linkedPaid],
+  );
+
   const s = search.trim().toLowerCase();
   // A link from another screen names the invoice types it counted, e.g. cash_sale,credit_sale.
   const allowedTypes = useMemo(() => (typesParam ? new Set(typesParam.split(",").filter(Boolean)) : null), [typesParam]);
@@ -187,7 +222,7 @@ function InvoicesPage() {
   // seconds on a phone, so the field looked like it was not accepting typing at all.
   const searchText = useMemo(() => {
     const map = new Map<string, string>();
-    for (const inv of invoices) map.set(inv.id, searchTextFor(inv));
+    for (const inv of invoices) map.set(inv.id, normalizeArabicName(searchTextFor(inv)));
     return map;
   }, [invoices]);
 
@@ -201,14 +236,19 @@ function InvoicesPage() {
         if (toParam && day > toParam) return false;
         if (from && day < from) return false;
         if (to && day > to) return false;
-        if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
+        if (unpaidOnly && remainingWithLinked(inv) <= 0.004) return false;
         const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
         if (partySide === "customers" && supplierSide) return false;
         if (partySide === "suppliers" && !supplierSide) return false;
-        if (payKind === "cash" && inv.invoice_type !== "cash_sale") return false;
-        if (payKind === "credit" && inv.invoice_type !== "credit_sale") return false;
+        // «نقدي/آجل» هو المدفوع مش نوع المستند: المشتريات نوعها `purchase` والفرق في المدفوع،
+        // فالفلتر كان بيخفي كل مشترى نقدي (مني، ١٨ ديسمبر ٢٠٢٦). للبيع النوع هو الصح، وللشراء
+        // المتبقي هو اللي بيقول.
+        const purchaseRow = supplierSide;
+        const cashRow = purchaseRow ? remainingWithLinked(inv) <= 0.004 : inv.invoice_type === "cash_sale";
+        if (payKind === "cash" && !cashRow) return false;
+        if (payKind === "credit" && cashRow) return false;
         if (!s) return true;
-        return (searchText.get(inv.id) ?? "").includes(s);
+        return (searchText.get(inv.id) ?? "").includes(normalizeArabicName(s));
       }),
     [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
   );
@@ -263,7 +303,7 @@ function InvoicesPage() {
         Number(inv.extra_total) || 0,
         Number(inv.total),
         Number(inv.paid_amount),
-        invoiceRemaining(inv),
+        remainingWithLinked(inv),
         inv.notes ?? "",
       ]),
     ]);

@@ -2,10 +2,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
   deviceBackupFile,
+  repBackupFile,
+  repOmittedCount,
+  type BackupProgress,
   backupTableLabel,
   inspectBackup,
   listCloudBackups,
@@ -77,6 +81,9 @@ function formatSize(bytes: number): string {
 
 function BackupPage() {
   const { user } = Route.useRouteContext();
+  // المندوب بياخد نسخة **من شغله هو** — مش نسخة الشركة الكاملة (أرصدة عملاء تانيين وتكاليف).
+  // قرار مينا ١٨ ديسمبر ٢٠٢٦: «نسخة من شغلك انت — مش فيها بيانات الشركة».
+  const repScope = !deviceAllows(user?.id ?? null, COMPANY_ADMIN);
   const qc = useQueryClient();
   const driveKey = `last-drive-backup:${user.id}`;
   const paid = isPaid();
@@ -125,6 +132,8 @@ function BackupPage() {
   // The phone has never downloaded a whole table: the copy is short, and the server one is offered
   // as a separate, explicit button. It is never taken behind his back.
   const [serverCopy, setServerCopy] = useState(false);
+  /** عدد الحركات القديمة اللي مالهاش مالك ومش داخلة في نسخة المندوب. */
+  const [omitted, setOmitted] = useState(0);
   // How much of the paper the phone actually holds: invoices with lines out of all invoices. The
   // file says the same thing, but he must see it before he takes the copy, not after.
   const [lines, setLines] = useState<{ covered: number; total: number } | null>(null);
@@ -203,14 +212,23 @@ function BackupPage() {
     }
   }, [refresh]);
 
+  /** الملف اللي بيتعمل: نسخة الشركة للمالك/المدير، ونسخة المندوب لشغله هو بس. */
+  const buildForScope = useCallback(
+    (onProgress: (p: BackupProgress) => void) =>
+      repScope && user?.id ? repBackupFile(user.id, onProgress) : deviceBackupFile(onProgress),
+    [repScope, user?.id],
+  );
+
   /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const { file, skipped, device, missing, pendingUnread, complete } = await deviceBackupFile((p) =>
+      const { file, skipped, device, missing, pendingUnread, complete } = await buildForScope((p) =>
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
       );
       setServerCopy(!complete);
+      // شفافية نسخة المندوب: الصفوف اللي اتشالت لأنها مالهاش مالك بتتقال بالرقم، مش بتختفي في صمت.
+      if (repScope) setOmitted(await repOmittedCount(file));
       // A table this account does not have is left out of the file. That is said here, loudly,
       // instead of being left in _meta where nobody reads it.
       const warning = skippedTablesWarning(skipped);
@@ -222,6 +240,14 @@ function BackupPage() {
         await saveLocalBackup(file);
         await refresh(true);
         toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+        // «كاملة» هنا معناها كاملة **لبيانات الموبايل**. جداول الشركة والأعضاء وسجل النشاط
+        // مالهاش وجود على الموبايل، فبتتقال بالاسم بدل ما حد يفتكر إن الملف رجّع الشركة
+        // وأعضاءها (١٨ ديسمبر ٢٠٢٦).
+        if (!repScope) {
+          toast.info(t("النسخة كاملة لبيانات الموبايل. بيانات الشركة والأعضاء على السيرفر مش في نسخة الموبايل."), {
+            duration: 10_000,
+          });
+        }
       } else {
         // Nothing is saved over a complete copy: this file is short, and the phone's list must not
         // lose the last good backup to it. He is told exactly what is short, in the street, instead
@@ -522,7 +548,7 @@ function BackupPage() {
         toast.warning(
           t("اتخطى {n} سجل كان موجود عندك بالفعل{inv}", {
             n: String(skippedTotal),
-            inv: invoices > 0 ? t(" — منهم {n} فاتورة", { n: String(invoices) }) : "",
+            inv: invoices > 0 ? ` — ${t("منهم {n} فاتورة", { n: String(invoices) })}` : "",
           }),
           { duration: 12_000 },
         );
@@ -581,9 +607,20 @@ function BackupPage() {
   }, [newest?.id]);
   const driveOn = !!drive?.connected;
 
+  // بوابة الدور: المندوب ما بياخدش نسخة كاملة ولا بيرجّعها. الزرار بيتقفل هنا **قبل** ما يتدوس،
+  // والدور المش معروف = مقفول (مش مفتوح).
   return (
     <div>
-      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={repScope ? t("نسخة من شغلك انت") : t("على جهازك أو درايف")} />
+
+      {repScope && (
+        <div className="mb-2 rounded-xl border border-info/50 bg-info/10 p-3" role="status">
+          <p className="text-sm font-bold text-info">{t("دي نسخة من شغلك انت")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("فيها فواتيرك وسنداتك ومصروفاتك وعهدتك وعملاؤك اللي تعاملت معاهم — ومش فيها بيانات الشركة ولا عملاء تانيين.")}
+          </p>
+        </div>
+      )}
 
       {/* The phone's own mirror is the source of the lines when there is no connection, so the
           backup is complete offline. What is left here is the fact, and a repair button for a copy
@@ -662,6 +699,12 @@ function BackupPage() {
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
+        </p>
+      )}
+
+      {omitted > 0 && (
+        <p className="mt-2 rounded-lg bg-muted px-2 py-1.5 text-[11px] text-muted-foreground" role="status">
+          {t("{n} حركة قديمة مالهاش مالك مش داخلة في نسختك", { n: String(omitted) })}
         </p>
       )}
 
@@ -747,7 +790,7 @@ function BackupPage() {
             <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
               {t("بتفتح بالتفعيل — اضغط هنا")}
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </p>
           </div>
         </Link>
@@ -796,7 +839,7 @@ function BackupPage() {
             >
               <Lock className="size-3.5 shrink-0" />
               {t("التلقائي بيتفتح بالتفعيل — النسخة اليدوية شغالة")}
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </Link>
           )}
         </div>

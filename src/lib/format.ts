@@ -128,7 +128,11 @@ export function formatDateTime(iso: string): string {
 
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */
 export function round2(n: number): number {
-  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  // نفس قاعدة round() في Postgres: النصف بيبعد عن الصفر، على الموجب والسالب. `Math.round` لوحدها
+  // بتقرّب ناحية +∞، فـ-1.005 كانت بتطلع -1.00 والسيرفر بيقول -1.01 — قرش في كل سند صرف ومرتجع.
+  const v = Number(n) || 0;
+  const sign = v < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(v) + Number.EPSILON) * 100)) / 100;
 }
 
 /**
@@ -139,10 +143,20 @@ export function parseNumber(text: string): number {
   let v = String(text ?? "")
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/٬/g, ",")
+    // الفاصلة العربية (٬) فاصلة آلاف — **بتتشال**، مش بتتحوّل لفاصلة عادية. التحويل كان بيخلّي
+    // «٬٥٠٠» و«٬1٬500» يتقرّوا كسور (٠٫٥ و٠٫١٥) بدل أرقام صحيحة.
+    .replace(/٬/g, "")
     .replace(/٫/g, ".")
     .replace(/\s/g, "");
-  const neg = /^-/.test(v);
+  // فاصلة في الطرف (من لزق مستند أو مسافة) مش فاصلة آلاف.
+  v = v.replace(/^,+|,+$/g, "");
+  // **الإشارة بتتشال قبل اختبار فاصلة الآلاف**: `-1,500` كان بيفشل الاختبار فالفاصلة بتتحوّل نقطة
+  // عشرية → **−1.5** بدل −1500، ونفس الدالة شغالة في كل خانة فلوس في البرنامج (`NumberField`).
+  // رصيد افتتاحي سالب −1500 كان بيتسجل −1.5 = فرق ١,٤٩٨٫٥٠ ج على حساب العميل (١٨ ديسمبر ٢٠٢٦).
+  // الأقواس كمان: `(1,500)` = −1500.
+  const paren = /^\(.*\)$/.test(v);
+  const neg = /^-/.test(v) || paren;
+  v = v.replace(/^-/, "").replace(/^\((.*)\)$/, "$1");
   if (v.includes(".")) {
     // a dot is the decimal point; commas are thousands separators
     v = v.replace(/,/g, "");

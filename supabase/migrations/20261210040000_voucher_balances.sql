@@ -40,7 +40,9 @@ CREATE OR REPLACE FUNCTION public.party_balances()
 AS $function$
   WITH cid AS (SELECT public.my_company_id() AS id),
   deltas AS (
-    SELECT CASE WHEN i.invoice_type IN ('credit_sale', 'cash_sale') THEN 'customer' ELSE 'supplier' END AS ptype,
+    -- **مرتجع البيع على العميل مش على المورد**: كان بيقع في فرع ELSE فبيطلع صف مورد وهمي بنفس
+    -- رقم العميل والقايمة تقول ١,٥٠٠ والكشف ١,٤٥٠ (١٨ ديسمبر ٢٠٢٦). `party_balances_full` كان صح.
+    SELECT CASE WHEN i.invoice_type IN ('credit_sale', 'cash_sale', 'sale_return') THEN 'customer' ELSE 'supplier' END AS ptype,
            i.party_id AS pid,
            CASE
              WHEN i.invoice_type IN ('credit_sale', 'cash_sale') THEN i.total - i.paid_amount

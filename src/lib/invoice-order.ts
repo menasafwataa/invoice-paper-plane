@@ -4,9 +4,13 @@ import type { Invoice } from "./types";
  * The number of an invoice as something that can be ordered: the digits at the end of it
  * («ق-00012» is 12, «10632» is 10632). null when there are none.
  */
-function numberOf(inv: Pick<Invoice, "number">): number | null {
-  const m = /(\d+)\s*$/.exec(String(inv.number ?? ""));
+export function numberTail(number: string | number | null | undefined): number | null {
+  const m = /(\d+)\s*$/.exec(String(number ?? ""));
   return m ? Number(m[1]) : null;
+}
+
+export function numberOf(inv: Pick<Invoice, "number">): number | null {
+  return numberTail(inv.number);
 }
 
 /**

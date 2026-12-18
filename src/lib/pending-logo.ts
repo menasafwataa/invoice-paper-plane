@@ -33,13 +33,19 @@ function openDb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
-export async function putPendingLogo(userId: string, file: File): Promise<boolean> {
+/**
+ * الصورة المنتظرة **لكل شركة**: كانت بمفتاح المستخدم بس، فصورة اختارها في شركة «أ» أوفلاين
+ * واترفعت بعد التبديل لـ«ب» كانت تتحفظ على شعار «ب» (١٨ ديسمبر ٢٠٢٦).
+ */
+const storeKey = (userId: string, companyId?: string | null) => (companyId ? `${userId}:${companyId}` : userId);
+
+export async function putPendingLogo(userId: string, file: File, companyId?: string | null): Promise<boolean> {
   const db = await openDb();
   if (!db) return false;
   return new Promise<boolean>((resolve) => {
     try {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(file, userId);
+      tx.objectStore(STORE).put(file, storeKey(userId, companyId));
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
       tx.onabort = () => resolve(false);
@@ -49,13 +55,13 @@ export async function putPendingLogo(userId: string, file: File): Promise<boolea
   });
 }
 
-export async function getPendingLogo(userId: string): Promise<File | null> {
+export async function getPendingLogo(userId: string, companyId?: string | null): Promise<File | null> {
   const db = await openDb();
   if (!db) return null;
   return new Promise<File | null>((resolve) => {
     try {
       const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(userId);
+      const req = tx.objectStore(STORE).get(storeKey(userId, companyId));
       req.onsuccess = () => resolve((req.result as File | undefined) ?? null);
       req.onerror = () => resolve(null);
     } catch {
@@ -64,13 +70,13 @@ export async function getPendingLogo(userId: string): Promise<File | null> {
   });
 }
 
-export async function dropPendingLogo(userId: string): Promise<void> {
+export async function dropPendingLogo(userId: string, companyId?: string | null): Promise<void> {
   const db = await openDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(userId);
+      tx.objectStore(STORE).delete(storeKey(userId, companyId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
-import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, pendingAsInvoices, pendingAsPayments, usePendingExpenses, usePendingQueue } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
@@ -26,7 +26,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { t } from "@/lib/i18n";
 import { defaultCustodyMember } from "@/lib/custody-default";
 import { capabilities, roleOf } from "@/lib/permissions";
-import { settleReps, settlementFigure, settlementOf, settlementRows } from "@/lib/rep-settlement";
+import { NO_REP_ID, settleReps, settlementFigure, settlementOf, settlementRows } from "@/lib/rep-settlement";
 import { writeOrQueue } from "@/lib/write-queue";
 import { usePendingWrites } from "@/lib/pending";
 import { advanceBalances, advancesWithQueued } from "@/lib/queued-advances";
@@ -77,8 +77,12 @@ function Custody() {
   // نسخة ناقصة معناها رقم غلط مش رقم تقريبي: الشاشة تقول «—» بدل ما تجمع نص المستندات.
   const figuresReady = !invoicesMissing && !paymentsMissing && !expensesMissing;
   // Money made on this phone and not sent yet is still this rep's money.
-  const queuedInvoices = usePendingInvoices();
-  const queuedPayments = usePendingPayments();
+  // الفواتير والسندات اللي على الجهاز مدموجة على السيرفر بنفس الدالة اللي كل الشاشات بتستخدمها:
+  // `applyQueued*` بتطبّق تعديلات الطابور وبتمسح الممسوح وبتصفّي بالـid. قبل كده العهدة كانت
+  // بتاخد الفواتير من السيرفر زي ما هي + الجديدة من الطابور، ففاتورة معدّلة كانت بتحسب بالقديم
+  // هنا وبالجديد في التحصيلات، والسند كان بيتحسب مرتين (نسخة الجهاز + الطابور) — «صرفه» ناقص ألف
+  // وتسوية المندوب غلط (مني، ١٨ ديسمبر ٢٠٢٦).
+  const pendingQueue = usePendingQueue();
   const queuedExpenses = usePendingExpenses();
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -110,14 +114,31 @@ function Custody() {
   // كاش المندوب = العهدة المفتوحة + اللي حصّله − اللي صرفه. نفس معادلة member_cash() على السيرفر
   // بالحرف، بس محسوبة على الجهاز من المستندات المحفوظة (src/lib/rep-settlement.ts).
   // اللي اتعمل على الموبايل ولسه ما اتبعتش هو فلوس المندوب برضه، فبيتدخل الحساب.
+  // اللي اتعمل على الجهاز ده اتعمل بإيد اللي مسجّل دلوقتي — مفيش صاحب تاني ممكن يكون.
+  const mergedInvoices = useMemo(
+    () => applyQueuedInvoiceWrites(invoices ?? [], pendingQueue, pendingWrites),
+    [invoices, pendingQueue, pendingWrites],
+  );
+  const mergedPayments = useMemo(
+    () => applyQueuedPaymentWrites(payments ?? [], pendingWrites),
+    [payments, pendingWrites],
+  );
+  const queuedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const i of pendingAsInvoices(pendingQueue)) ids.add(i.id);
+    for (const x of pendingAsPayments(pendingWrites)) ids.add(x.id);
+    return ids;
+  }, [pendingQueue, pendingWrites]);
+  const ownedByMe = <T extends { id?: string; created_by?: string | null }>(doc: T): T =>
+    doc.id && queuedIds.has(doc.id) ? { ...doc, created_by: me?.user_id ?? null } : doc;
   const queuedDocs = useMemo(
     () => ({
-      // اللي في الطابور اتعمل على الجهاز ده، فصاحبه هو اللي مسجّل دلوقتي — مفيش صاحب تاني ممكن يكون.
-      invoices: queuedInvoices.map((i) => ({ ...i, created_by: me?.user_id ?? null })),
-      payments: queuedPayments.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
+      invoices: mergedInvoices.map(ownedByMe),
+      payments: mergedPayments.map(ownedByMe),
       expenses: queuedExpenses.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
     }),
-    [queuedInvoices, queuedPayments, queuedExpenses, me?.user_id],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mergedInvoices, mergedPayments, queuedExpenses, me?.user_id, queuedIds],
   );
   const whoList = members.filter((m) => isAdmin || m.user_id === me?.user_id);
   // المفاتيح نصّية عشان الـmemo ما يتحسبش من جديد كل رسمة بسبب مصفوفة جديدة بنفس القيم.
@@ -125,15 +146,22 @@ function Custody() {
   const settlementInput = useMemo(
     () => ({
       memberIds: memberKey ? memberKey.split(",") : [],
-      invoices: [...invoices, ...queuedDocs.invoices],
-      payments: [...payments, ...queuedDocs.payments],
+      invoices: queuedDocs.invoices,
+      payments: queuedDocs.payments,
       expenses: [...expenses, ...queuedDocs.expenses],
-      advances,
+      // العهدة اللي لسه في الطابور داخلة زي المستندات التانية: قبل كده كانت `advances` (السيرفر بس)،
+      // فالسطر بيقول رقم والكشف المطبوع يقول رقم تاني — والمندوب يبان مدين بفلوس اتسلّمت له.
+      advances: allAdvances,
     }),
-    [memberKey, invoices, payments, expenses, advances, queuedDocs],
+    [memberKey, expenses, allAdvances, queuedDocs],
   );
   const rowsAll = useMemo(() => settleReps(settlementInput), [settlementInput]);
-  const rowsDay = useMemo(() => settleReps({ ...settlementInput, day: closeDate }), [settlementInput, closeDate]);
+  // **تراكمي لحد آخر اليوم**: الكاش اللي في إيد المندوب يوم ١٦ = اللي اتسلّمه يوم ١٥ + اللي حصّله
+  // يوم ١٦. قبل كده كان بيعرض حركة اليوم لوحده، فالسطر بيقول ٥٠٠ والفلوس في إيده ١٥٠٠.
+  const rowsDay = useMemo(
+    () => settleReps({ ...settlementInput, day: closeDate, upToDay: true }),
+    [settlementInput, closeDate],
+  );
   /** صف التسوية، أو null لو نسخة الجهاز ناقصة: الشاشة تقول «—» مش رقم مخترع. */
   const cashOf = (id: string, day?: string) => {
     if (!figuresReady) return null;
@@ -200,6 +228,42 @@ function Custody() {
       logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
     );
+  /** ورقة «بدون مندوب»: نفس أرقام الصف اللي على الشاشة — الورق ما ينقصش رقم. */
+  const noRepSheet = () => {
+    const row = settlementOf(rowsAll, NO_REP_ID);
+    if (!row) return [];
+    return settlementRows(
+      row,
+      {
+        custody: t("العهدة اللي معاه"),
+        collected: t("اللي حصّله"),
+        spent: t("اللي صرفه"),
+        returned: t("اللي رجّعه"),
+        difference: t("الفرق"),
+        on: t("عليه"),
+        for: t("ليه"),
+        even: t("مطابق"),
+      },
+      (n) => moneyWithCurrency(n, settings),
+    );
+  };
+  const noRepDoc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("كشف تسوية — {name}", { name: t("بدون مندوب") }),
+      noRepSheet(),
+      currencyOf(settings),
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  const noRepPdf = async () => {
+    try {
+      const { result } = await sharePdf(noRepDoc(), `${t("تسوية")}-${t("بدون مندوب")}-${localDay(new Date().toISOString())}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
   const settlementPdf = async (id: string) => {
     try {
       const { result } = await sharePdf(settlementDoc(id), `${t("تسوية")}-${nameOf(id)}-${localDay(new Date().toISOString())}.pdf`);
@@ -324,6 +388,37 @@ function Custody() {
       </div>
 
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("كشف تسوية المندوب")}</h2>
+      {/* الحركة اللي مالهاش مندوب (فواتير وسندات مستوردة أو قديمة) كانت بتختفي من التسوية وتفضل في
+          نقدي الشركة من غير تفسير. بقت صف ظاهر باسم واضح بدل ما تفضل في الأرض. */}
+      {(() => {
+        const orphan = rowsAll.find((r) => r.memberId === NO_REP_ID);
+        if (!orphan || !figuresReady) return null;
+        return (
+          <div className="mb-2 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-warning">{t("بدون مندوب — حركة مش محسوبة على حد")}</p>
+              <span className="flex gap-1">
+                <Button size="icon" variant="ghost" aria-label={t("طباعة كشف التسوية")} disabled={!figuresReady} onClick={() => void printDoc(noRepDoc())}><Printer className="size-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label={t("مشاركة كشف التسوية PDF")} disabled={!figuresReady} onClick={() => void noRepPdf()}><FileDown className="size-4" /></Button>
+              </span>
+            </div>
+            <dl className="mt-1 space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <dt>{t("مبيعات نقدية")}</dt>
+                <dd>{moneyWithCurrency(orphan.cashSales + orphan.collected, settings)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt>{t("مصروفات")}</dt>
+                <dd>{moneyWithCurrency(orphan.spent, settings)}</dd>
+              </div>
+              <div className="flex items-center justify-between font-semibold">
+                <dt>{t("الفرق")}</dt>
+                <dd>{moneyWithCurrency(orphan.difference, settings)}</dd>
+              </div>
+            </dl>
+          </div>
+        );
+      })()}
       <div className="space-y-2">
         {whoList.map((m) => {
           const row = settlementOf(rowsAll, m.user_id);

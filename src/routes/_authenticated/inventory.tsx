@@ -35,6 +35,7 @@ import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 type StockSort = "newest" | "name" | "qtyAsc" | "qtyDesc";
@@ -165,6 +166,8 @@ function Inventory() {
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();
+  // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
+  const ns = normalizeArabicName(s);
   /**
    * A count is written as the item's company quantity, so it is only taken with the whole company on
    * screen. In a branch view it switches the screen to «كل الفروع» and says why, instead of letting a
@@ -194,7 +197,7 @@ function Inventory() {
     return [...rows].sort(byName);
   };
   const filtered = sorted(
-    shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s))),
+    shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
   );
   const low = shownProducts.filter(isLowStock);
   const stockCounts = stockAlertCounts(shownProducts);
@@ -205,14 +208,18 @@ function Inventory() {
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
   const uncostedStock = shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
 
-  const reportRows = () => sorted(shownProducts).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  // **الطباعة بتطبع اللي على الشاشة**: كانت بتطبع `shownProducts` كلها، فورقة «محتاج إعادة طلب»
+  // تطلع فيها كل الأصناف (سكر وشاي، إجمالي ٧٠٠) والقايمة تحتها صنف واحد (١٠٠) — نفس الفلتر،
+  // رقمين (١٨ ديسمبر ٢٠٢٦). `filtered` هي القايمة اللي بعد البحث والترتيب والفلتر.
+  const reportRows = () => filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
   const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings));
   const whatsapp = () => {
-    const total = round2(shownProducts.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
+    // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
+    const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
     openWhatsapp(
       `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
-        shownProducts.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
-        `\n------------------------\n${t("عدد الأصناف")}: ${shownProducts.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
+        filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
+        `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
     );
   };
   const pdf = async () => {

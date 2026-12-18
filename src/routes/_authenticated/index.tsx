@@ -406,14 +406,16 @@ function Home() {
       <div className="grid grid-cols-2 gap-2.5">
         <Link
           to="/invoices"
-          search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey }}
+          // الكارت بيجمع كل الفروع، فالقايمة تفتح على «كل الفروع» (كانت تفتح على الفرع الحالي:
+          // كارت ١٥٠٠ وقايمة ١٠٠٠ على نفس الشاشة — ١٨ ديسمبر ٢٠٢٦).
+          search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
           <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
         </Link>
         <Link
           to="/invoices"
-          search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey }}
+          search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
           <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />

@@ -11,6 +11,7 @@ import {
   priceListsQuery,
   partiesQuery,
   partyBalancesQuery,
+  categoriesQuery,
   paymentsQuery,
   productsQuery,
   recentInvoicesQuery,
@@ -44,6 +45,7 @@ import {
 import type { OfflineKey } from "./offline-cache";
 import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
 import { t } from "./i18n";
+import { lastNavigationAt } from "./nav-timing";
 
 /**
  * Filling the device on purpose, instead of hoping he opens every screen once while online.
@@ -85,6 +87,9 @@ export interface WarmStep {
 export const WARM_STEPS: WarmStep[] = [
   { key: "settings", label: "الإعدادات", ensure: (qc) => qc.ensureQueryData(settingsQuery()) },
   { key: "products", label: "الأصناف", ensure: (qc) => qc.ensureQueryData(productsQuery()) },
+  // شاشة الاستيراد بتقراها بـ`useSuspenseQuery`، فمن غير الخطوة دي جهاز جديد أوفلاين بيفتحها فاضية
+  // (نفس حكاية party_aging وactivity).
+  { key: "product_categories", label: "أقسام الأصناف", ensure: (qc) => qc.ensureQueryData(categoriesQuery()) },
   {
     key: "customers",
     label: "العملاء",
@@ -241,6 +246,13 @@ export interface WarmState {
  * (Mena, 14 December 2026). Past this limit the step counts as failed, by name, and the walk goes on.
  */
 const STEP_LIMIT_MS = 180_000;
+
+/**
+ * قد إيه لازم يعدي من غير تنقل قبل ما قايمة كبيرة تتنزّل في الخلفية (٢٠ ثانية)، وقايمة واحدة كبيرة
+ * في المرة: اتنين معناهم إن الرابط ما بيفضاش لأي شاشة.
+ */
+export const HEAVY_QUIET_MS = 20_000;
+let heavyRunning = 0;
 
 /** How many lists download at the same time. */
 const WARM_CONCURRENCY = 4;
@@ -490,10 +502,19 @@ export async function startWarmUp(
     let stepFailed = false;
     // A big download on a weak link does not run while he is using the app: it never finishes, and
     // it takes the bandwidth of the screen he is on with it.
-    if (slow && step.heavy) {
-      deferred += 1;
-      setState({ ...state, done: state.done + 1 });
-      return;
+    //
+    // وحتى على شبكة سريعة: القايمة الكبيرة ما بتشتغلش وهو بيتنقل. طلب واحد منها ٢٠ ميجا، وعلى
+    // ٦ كيلو/ث بياكل الرابط كله دقايق — وده اللي بيخلي الشاشة الجديدة تستنى وراه. بنستنى سكون
+    // حقيقي، ومحاولة كبيرة واحدة في المرة (قياس ١٨ ديسمبر: /rest/v1/invoices و
+    // /rest/v1/invoice_items شغالين في كل نافذة تنقل).
+    if (step.heavy && !opts.force) {
+      const quietFor = Date.now() - lastNavigationAt();
+      if (slow || heavyRunning > 0 || quietFor < HEAVY_QUIET_MS) {
+        deferred += 1;
+        setState({ ...state, done: state.done + 1 });
+        return;
+      }
+      heavyRunning += 1;
     }
     setState({ ...state, label: step.label });
     // ensureQueryData hands back whatever is in the cache without asking the server (query-core
@@ -503,7 +524,10 @@ export async function startWarmUp(
     // entry is what makes this step a real download; the copy on the device is untouched, so a
     // failed read still falls back to it.
     for (const key of step.covers?.length ? step.covers : [step.key]) {
-      if (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key)) {
+      // ممنوع نمسح قايمة شاشة مفتوحة قدامه: المسح ده كان بيمسح invoices و invoice_items مع كل
+      // إعادة محاولة، فالغلاف (اللي كان معلّق على قائمة الفواتير) كان بيرجع ينزّل التاريخ كله.
+      const observed = qc.getQueryCache().find({ queryKey: [key] })?.getObserversCount() ?? 0;
+      if (observed === 0 && (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key))) {
         qc.removeQueries({ queryKey: [key] });
       }
     }
@@ -550,6 +574,7 @@ export async function startWarmUp(
         : msg;
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
+    if (step.heavy && !opts.force) heavyRunning = Math.max(0, heavyRunning - 1);
     traces.push({
       key: step.key,
       label: step.label,

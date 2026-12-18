@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { settingsQuery } from "@/lib/data";
 import { Money } from "@/components/app/Money";
 import { formatQty } from "@/lib/format";
@@ -78,7 +79,10 @@ function UncostedPage() {
   const savedInvoices = filterByBranch(allSavedInvoices, branchView);
   // Unsent sales count here too, so this list adds up to the number on the profits banner.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  // **فواتير الطابور بتتفلتر على الفرع كمان**: كانت بتضاف زي ما هي، فشاشة على «فرع ب» تعرض
+  // بنود فاتورة اتعملت في «فرع أ» — والبانر اللي فتحها يقول صفر. نفس `filterByBranch` اللي
+  // التقارير والأرباح بيستخدموها بعد الطابور (١٨ ديسمبر ٢٠٢٦).
+  const invoices = pending.length ? filterByBranch([...pending, ...allSavedInvoices], branchView) : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
   // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرقام تحت ناقصة ومش أصفار حقيقية.
   const productsMissing = useNotLoaded("products");
@@ -87,7 +91,11 @@ function UncostedPage() {
   const [sort, setSort] = useState<UncostedSort>("name");
   const costFill = useCostBackfill();
 
-  const rows = uncostedItems(invoices, products, rangeKey, new Date(), win);
+  // الحساب بيمشي على كل فاتورة وكل بند (عند مينا ١٠ آلاف فاتورة و٦٠ ألف بند): من غير `useMemo`
+  // كان بيعيد المشي في كل رندر — كل حرف في البحث، وكل ضغطة «اعرض أكتر». نفس قاعدة تقرير الأرباح
+  // في `reports.tsx`. «دلوقتي» بتتقري مرة عند فتح الشاشة، فالحدود ما بتتحركش تحت إيده.
+  const now = useMemo(() => new Date(), []);
+  const rows = useMemo(() => uncostedItems(invoices, products, rangeKey, now, win), [invoices, products, rangeKey, now, win]);
   const s = search.trim().toLowerCase();
   const list = sortUncosted(rows.filter((r) => !s || r.name.toLowerCase().includes(s)), sort);
   const lines = rows.reduce((n, r) => n + r.lines, 0);
@@ -142,7 +150,7 @@ function UncostedPage() {
                 {t("{n} بند", { n: String(r.lines) })} {"\u2022"} {t("المباع (وحدة أساسية):")} {formatQty(r.qty)} {"\u2022"} <Money value={r.sales} settings={settings} />
               </p>
             </div>
-            <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+            <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
           </Link>
         ))}
         {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}

@@ -1,15 +1,12 @@
+import { importNorm } from "../import-norm";
 import { legacyUuid } from "./uuid";
 import type { NormalizedImport, ImportedInvoice } from "./model";
 import { round2 } from "../format";
 
 /** Normalized Arabic name for matching (dedupe against existing rows). */
 export function normalizeName(name: string): string {
-  return name
-    .trim()
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+  // نسخة `import_norm` في القاعدة بالحرف (شوف `import-norm.ts`).
+  return importNorm(name);
 }
 
 export interface ExistingParty {
@@ -31,13 +28,9 @@ export interface ExistingData {
 
 /** Same normalization the SQL import uses (public.import_norm): no hamza forms, no taa marbuta. */
 export function matchKey(name: string): string {
-  return name
-    .trim()
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+  // كانت بتحوّل ى لـا (والكومنت بيقول مطابق للقاعدة وهو مش): «مصطفى» عندها = «مصطفا»،
+  // و«مصطفي» عند القاعدة. تطبيع واحد في كل حتة دلوقتي.
+  return importNorm(name);
 }
 
 export interface PartyMatch {
@@ -353,7 +346,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const partyId = party?.id ?? null;
     const partyName = party?.name ?? inv.partyName ?? null;
     const net = round2(inv.subtotal - inv.discount);
-    const paidOnInvoice = inv.kind === "cash" ? net : Math.min(Math.max(round2(inv.paid), 0), net);
+    // **المدفوع على الفاتورة ما يزيدش عن إجماليها — نقدي أو آجل**. كان النقدي بيتثبت على الإجمالي
+    // (`net`) والزيادة ما بتتبنهاش سند، ففاتورة ٢٠٠ مدفوعها ١٢٠٠ كانت تفقد ١٠٠٠ من رصيد العميل
+    // والاستيراد يقول «تم» (١٨ ديسمبر ٢٠٢٦).
+    const paidOnInvoice = Math.min(Math.max(round2(inv.paid), 0), net);
     const id = legacyUuid(`${companyId}|invoice:${inv.ref}`);
     const createdAt = new Date(inv.dateMs).toISOString();
     invoices.push({
@@ -415,7 +411,8 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
 
     // Overpay with the invoice: the excess settles old debt, saved as a payment.
     const over = round2(inv.paid - net);
-    if (inv.kind === "credit" && over > RECON_TOLERANCE && partyId && party) {
+    // الزيادة بتتبني سند **لأي نوع فاتورة**، مش للآجل بس.
+    if (over > RECON_TOLERANCE && partyId && party) {
       payments.push({
         id: legacyUuid(`${companyId}|overpay:${inv.ref}`),
         user_id: userId,
@@ -461,15 +458,25 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   }
 
   // --- Balance reconciliation per party against the source balances.
+  /**
+   * **المطابقة بتحسب اللي هيتكتب فعلاً، مش أرقام الملف الخام.**
+   *
+   * كانت بتجمع `subtotal − discount − paid` من الملف مباشرة، فأي حاجة الخطة بتغيّرها (مدفوع
+   * مقيّد على الإجمالي، سند زيادة مابناش، سند اتخطى لطرف غامض) **مش بتبان** — والمطابقة تقول
+   * «متطابقة» والرصيد بعد الاستيراد حاجة تانية خالص (١٨ ديسمبر ٢٠٢٦).
+   */
+  const refById = new Map<string, string>();
+  for (const [ref, p] of partyIdByRef) refById.set(p.id, ref);
   const computed = new Map<string, number>();
-  for (const inv of sorted) {
-    if (!inv.partyRef || ambiguousRefs.has(inv.partyRef)) continue;
-    const net = round2(inv.subtotal - inv.discount);
-    computed.set(inv.partyRef, round2((computed.get(inv.partyRef) ?? 0) + net - inv.paid));
+  for (const inv of invoices) {
+    const ref = inv.party_id ? refById.get(inv.party_id) : undefined;
+    if (!ref || ambiguousRefs.has(ref)) continue;
+    computed.set(ref, round2((computed.get(ref) ?? 0) + round2(Number(inv.total) - Number(inv.paid_amount))));
   }
-  for (const v of data.vouchers) {
-    if (!v.partyRef || ambiguousRefs.has(v.partyRef)) continue;
-    computed.set(v.partyRef, round2((computed.get(v.partyRef) ?? 0) - v.amount));
+  for (const pay of payments) {
+    const ref = pay.party_id ? refById.get(pay.party_id) : undefined;
+    if (!ref || ambiguousRefs.has(ref)) continue;
+    computed.set(ref, round2((computed.get(ref) ?? 0) - Number(pay.amount)));
   }
   // Parties left out for an ambiguous name are listed separately and none of their rows are
   // imported, so they are not reconciled here either.

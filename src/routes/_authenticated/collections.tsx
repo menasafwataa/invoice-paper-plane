@@ -24,10 +24,11 @@ import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-s
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { applyQueuedInvoiceWrites, usePartyBalanceMap, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMap, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -88,14 +89,17 @@ function CollectionsLoaded() {
   });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
-  const pendingPayments = usePendingPayments();
   const invoices = useMemo(
     () => applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes),
     [queue, writes, invoicesRead.data],
   );
+  // **السند اللي على الجهاز ما يتحسبش مرتين**: `rememberLocalPayment` بيكتبه في نسخة الجهاز
+  // وبيحطه في الطابور كمان، فدمج القايمتين بـ`[...pending, ...server]` كان بيعدّه مرتين — عميل
+  // عليه ٥٠٠٠ وسند قبض ١٠٠٠ أوفلاين كان رصيده ٣٠٠٠ بدل ٤٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦).
+  // `applyQueuedPaymentWrites` بتصفّي بالـid وبتطبّق تعديلات ومسوح الطابور.
   const payments = useMemo(
-    () => [...pendingPayments, ...(paymentsRead.data ?? [])],
-    [pendingPayments, paymentsRead.data],
+    () => applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+    [writes, paymentsRead.data],
   );
   // الأرصدة من الجهاز كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
   const balMap = usePartyBalanceMap();
@@ -166,7 +170,7 @@ function CollectionsLoaded() {
   const s = search.trim().toLowerCase();
   // A picked bucket shows only the parties who owe inside it; tapping it again shows everyone.
   const inBucket = (r: (typeof owing)[number]) => !bucket || r.aging[bucket] > 0.004;
-  const list = owing.filter(inBucket).filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+  const list = owing.filter(inBucket).filter((r) => !s || normalizeArabicName(`${r.party.name} ${r.party.phone ?? ""}`).includes(normalizeArabicName(s)));
   const bucketLabel = bucket ? t(BUCKETS.find(([k]) => k === bucket)?.[1] ?? "") : "";
 
   // The headline is the sum of the buckets by construction, so the four tiles always add up to it.
@@ -177,7 +181,8 @@ function CollectionsLoaded() {
     key,
     label,
     cls,
-    value: localListsMissing ? null : (totalsByBucket.find((b) => b.key === key)?.value ?? 0),
+    // الرقم بيتعرض من اللي على الموبايل حتى لو القوايم ناقصة — والنقص بيتقال في سطر فوق.
+    value: totalsByBucket.find((b) => b.key === key)?.value ?? 0,
   }));
   const totalOwed = headlineTotal(owing.map((r) => r.aging));
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
@@ -248,7 +253,8 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {partiesListMissing || localListsMissing ? t("غير متاح") : <Money value={totalOwed} settings={settings} />}
+          {/* الرقم بيتعرض دايمًا من اللي على الموبايل؛ الناقص بيتقال في السطر تحته. */}
+          <Money value={totalOwed} settings={settings} />
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         {!partiesListMissing && (invoicesCopyAt || lastSyncedAt) ? (
@@ -266,6 +272,16 @@ function CollectionsLoaded() {
       </div>
 
       {agingUnlocked ? (
+      <Link to="/reminders" className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <MessageCircle className="size-4 shrink-0 text-primary" />
+          <span className="truncate text-sm font-bold">{t("تذكيرات النهاردة")}</span>
+        </span>
+        <ChevronLeft className="size-4 shrink-0 text-primary ltr:rotate-180" />
+      </Link>
+      ) : null}
+
+      {agingUnlocked ? (
       <div className="mt-3 grid min-w-0 grid-cols-4 gap-2">
         {tiles.map((b) => (
           <button
@@ -277,7 +293,7 @@ function CollectionsLoaded() {
           >
             <p className="truncate text-[10px] text-muted-foreground">{t(b.label)}</p>
             <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${moneyTone(b.value ?? 0, b.cls)}`}>
-              {b.value === null ? t("غير متاح") : <Money value={b.value} settings={settings} />}
+              <Money value={b.value ?? 0} settings={settings} />
             </p>
           </button>
         ))}
@@ -289,7 +305,7 @@ function CollectionsLoaded() {
             <Lock className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">{t("أعمار الديون (30 / 60 / 90+ يوم)")}</p>
-              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — والتذكير التلقائي. اتفتح بالتفعيل.")}</p>
+              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. اتفتح بالتفعيل.")}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 جنيه في الشهر")}</p>
             </div>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
@@ -320,7 +336,7 @@ function CollectionsLoaded() {
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
                   {agingUnlocked ? t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays }) : null}
-                  {aging.credit > 0.004 ? t(" — رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) }) : ""}
+                  {aging.credit > 0.004 ? ` — ${t("رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) })}` : ""}
                 </p>
               </Link>
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} search={{ pay: true }}>

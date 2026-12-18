@@ -12,6 +12,7 @@ import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { useNotLoaded } from "@/lib/offline-status";
 import { PageHeader } from "@/components/app/PageHeader";
+import { deviceAllows } from "@/lib/role-gate";
 
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
@@ -34,6 +35,7 @@ export const Route = createFileRoute("/_authenticated/accounts")({
 });
 
 function Accounts() {
+  const { user } = Route.useRouteContext();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.
   // هوك على يمين `||` بيتنداه مرة ويتخطى مرة، فترتيب الهوكس يتغيّر بين رندر ورندر. الاتنين بيتندوا
@@ -44,6 +46,8 @@ function Accounts() {
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
   const balMap = usePartyBalanceMap();
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  // القدرة اللي `permissions.ts` معرّفها للفلوس: المالك والمدير بس. المندوب بيشوف لافتة.
+  const canSeeCompanyBalances = deviceAllows(user?.id ?? null, "seeCompanyBalances");
   const summary = () => {
     // Nothing rather than a wrong number: the printed sheet leaves the section out when the figure
     // and the party list are not equally fresh, instead of printing a mixed total.
@@ -80,6 +84,13 @@ function Accounts() {
   return (
     <div>
       <PageHeader title={t("الحسابات")} />
+      {/* رصيد المندوب هو **شغله هو** (مستنداته + رصيد افتتاحي صفر)، مش حساب العميل الكامل. قبل كده
+          كان بيشوف نص الحساب من غير ما حد يقول له. */}
+      {!canSeeCompanyBalances && (
+        <p className="mt-2 rounded-xl border border-info/50 bg-info/10 p-2.5 text-xs font-semibold text-info" role="status">
+          {t("الأرقام دي رصيد شغلك إنت — الحساب الكامل عند صاحب الحساب.")}
+        </p>
+      )}
       {partiesMissing && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام والقوايم تحت ناقصة، مش صفر.")}

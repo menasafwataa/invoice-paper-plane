@@ -85,3 +85,19 @@ describe("السقف بيشتغل فعلًا، مش مكتوب بس", () => {
     expect(took).toBeLessThan(500);
   });
 });
+
+describe("«متصل والنت ميت» مش استنى", () => {
+  it("isOfflineNow بترجّع true بعد فشل شبكة حتى لو navigator.onLine = true", async () => {
+    const { isOfflineNow, noteLinkDownForTests } = await import("./offline-cache");
+    const original = navigator.onLine;
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    try {
+      expect(isOfflineNow()).toBe(false);
+      // محاولة شبكة فشلت للتوّ: الرابط واقع ٢٠ ثانية
+      noteLinkDownForTests();
+      expect(isOfflineNow()).toBe(true);
+    } finally {
+      Object.defineProperty(navigator, "onLine", { value: original, configurable: true });
+    }
+  });
+});

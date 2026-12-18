@@ -125,7 +125,7 @@ function ActivityPage() {
             <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive" : e.action === "update" ? "text-warning" : "text-success"}`}>
               {t(ACTION_LABEL[e.action])}
             </span>
-            {target ? <ChevronLeft className="size-4 shrink-0 text-muted-foreground" /> : null}
+            {target ? <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" /> : null}
             </>
           );
           if (!target) return <div key={e.id} className={rowClass}>{body}</div>;

@@ -3,9 +3,10 @@ import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { storedUserId } from "@/lib/auth-session";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
-import { useInvoicesWithPending } from "@/lib/pending";
+import { countPendingDocuments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { markAutoOpened, shouldAutoOpen } from "@/lib/reminders";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
@@ -33,20 +34,22 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
 import { enforceRoleScope } from "@/lib/role-scope";
-import { scheduleWarmUp } from "@/lib/warmup";
+import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
-import type { AppSettings, Payment } from "@/lib/types";
+import type { AppSettings, Invoice, Payment } from "@/lib/types";
 import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
+import { lastNavigationAt } from "@/lib/nav-timing";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
 
@@ -156,7 +159,24 @@ function AppLayout() {
   useAutoBackup(user?.id);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
-  const documentsOnDevice = useInvoicesWithPending().length;
+  // كان `useInvoicesWithPending().length` = `useSuspenseQuery(invoicesQuery())`: الغلاف معلّق على
+  // تاريخ الفواتير كله، فكل شاشة تستناه وكل تنقلة تعيد تنزيله لما نسخته مش في الكاش (مينا،
+  // ١٨ ديسمبر ٢٠٢٦). الغلاف محتاج عدد بس، والجهاز شايله: بيقراه من نسخة الجهاز ومش بيسأل السيرفر.
+  const [savedInvoices, setSavedInvoices] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void readOfflineEntry<Invoice[]>("invoices", user?.id ?? "")
+      .then((entry) => {
+        const rows = Array.isArray(entry) ? entry : [];
+        if (alive) setSavedInvoices(rows.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]);
+  const documentsOnDevice =
+    savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
   const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
   const { pathname } = useLocation();
@@ -198,6 +218,22 @@ function AppLayout() {
    * نسخة الشركة اللي على الموبايل بتتمسح وتتنزّل تاني باللي من حقه بس. من غير ده، موبايل كان
    * لمدير واتسلّم لمندوب بيفضل شايل شغل الشركة كله أوفلاين (انظر src/lib/role-scope.ts).
    */
+  /**
+   * **رفض السيرفر بعد الحفظ بيظهر هنا، مرة واحدة لكل شاشة** (١٨ ديسمبر ٢٠٢٦).
+   *
+   * الحفظ على الجهاز أولًا، ومحاولة سيرفر واحدة في الخلفية: لو رجعت رفض حقيقي (صلاحية أو تحقق)
+   * المستخدم لازم يعرف في وقته — قبل كده كان السبب يستنى ٥ محاولات (٧٫٥ دقيقة على الأقل) والحركة
+   * تفضل في الطابور تعيد المحاولة على الفاضي.
+   */
+  useEffect(() => {
+    const onRefused = (e: Event) => {
+      const reason = String((e as CustomEvent).detail?.message ?? "").trim();
+      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: reason || undefined });
+    };
+    window.addEventListener("owrite-refused", onRefused);
+    return () => window.removeEventListener("owrite-refused", onRefused);
+  }, [t]);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -271,6 +307,28 @@ function AppLayout() {
     setShowOnboarding(!onboardingDone());
   }, [unlockKey]);
 
+  /**
+   * الإشعار مرفوض؟ القايمة تفتح لوحدها أول ما البرنامج يفتح في اليوم — مرة واحدة بس، عشان الميزة
+   * ما تبقاش وعد من غير تنفيذ. لو الإشعار شغال، الإشعار نفسه هو اللي بيوديه للقايمة.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    // دوس على إشعار التذكير والبرنامج شغال: المنبّه الأندرويدي بيبعت الحدث ده.
+    const onReminder = () => {
+      if (!window.location.pathname.startsWith("/reminders")) window.location.assign("/reminders");
+    };
+    window.addEventListener("reminder-open", onReminder);
+    return () => window.removeEventListener("reminder-open", onReminder);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.pathname.startsWith("/reminders")) return;
+    if (!shouldAutoOpen()) return;
+    markAutoOpened();
+    window.location.replace("/reminders");
+  }, []);
+
   // A session the server has really dropped ends here, with the login screen and a reason. A session
   // that only lost its connection keeps the app exactly where it is, so nothing about being offline
   // can sign the rep out.
@@ -296,10 +354,14 @@ function AppLayout() {
     setBannerScreen(unlocked === false ? "" : pathname);
   }, [pathname, unlocked]);
 
-  // سياسة الإعلانات مرة واحدة عند الفتح: نفس شرط الترخيص بيوصل للـnative، فإعلان فتح التطبيق
-  // ما يظهرش على جهاز الترخيص فيه شغال والشريط مخفي.
+  // سياسة الإعلانات مع **كل تغيير** في الترخيص، مش عند الفتح بس: نفس شرط الترخيص بيوصل للـnative،
+  // فإعلان فتح التطبيق ما يظهرش على جهاز الترخيص فيه شغال. قبل كده كانت بتتنادى مرة واحدة عند
+  // الفتح، فاللي بيدفع وهو جوه البرنامج كان لازم يقفل التطبيق ويفتحه عشان الإعلان يختفي — وده
+  // بالظبط اللي بيدفع عشانه (١٨ ديسمبر ٢٠٢٦). `subscribeLicense` بتنادي عند الحفظ والمسح
+  // والاسترجاع، فالاتجاهين متغطيين.
   useEffect(() => {
     applyAdsPolicy();
+    return subscribeLicense(() => applyAdsPolicy());
   }, []);
 
   // الطباعة نافذة نظام فوق التطبيق: الشريط يختفي وهي مفتوحة ويرجع بعدها.
@@ -372,6 +434,8 @@ function AppLayout() {
   useEffect(() => {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
+      // ممنوع تنزيل بنود الفواتير وهو بيتنقل: الطلب ده بياكل الرابط كله.
+      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
       void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
     }, 8000);
     return () => clearTimeout(timer);
@@ -383,6 +447,7 @@ function AppLayout() {
   useEffect(() => {
     if (!navigator.onLine) return undefined;
     const timer = setTimeout(() => {
+      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
       void warmLinesMirror(user.id).catch(() => undefined);
     }, 3000);
     // Coming back online is the best moment to fill it, before the next trip out of coverage.

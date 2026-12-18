@@ -3,13 +3,14 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { chequeDay, chequesQuery, partiesQuery, settingsQuery } from "@/lib/data";
+import { chequesQuery, collectedOn, partiesQuery, settingsQuery } from "@/lib/data";
 import { parseNumber } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
-import { applyQueuedChequeWrites, usePendingWrites } from "@/lib/pending";
+import { applyQueuedChequeWrites, queuedCollectPaymentId, usePendingWrites } from "@/lib/pending";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -27,7 +28,7 @@ import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
-import { cairoDay } from "@/lib/cairo-time";
+import { cairoDay, cairoMonth } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
@@ -87,6 +88,7 @@ type Form = { customer_id: string; customer_name: string; amount: string; cheque
 const EMPTY: Form = { customer_id: "", customer_name: "", amount: "", cheque_number: "", bank: "", due_date: "", notes: "" };
 
 function ChequesPage() {
+  const { user } = Route.useRouteContext();
   const { data: settings } = useQuery(settingsQuery());
   if (!settings) {
     return (
@@ -108,6 +110,7 @@ function ChequesPage() {
 }
 
 function ChequesLoaded() {
+  const { user } = Route.useRouteContext();
   const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
   const { data: allCheques } = useSuspenseQuery(chequesQuery());
@@ -150,7 +153,9 @@ function ChequesLoaded() {
     return {
       pending: sum(groups.pending),
       overdue: sum(groups.overdue),
-      collected: sum(groups.collected.filter((c) => (c.collected_at ?? "").slice(0, 7) === month)),
+      // **شهر القاهرة مش UTC**: `collected_at` UTC، وشيك اتحصّل ١ ديسمبر ٠٠:٣٠ القاهرة = ٣٠ نوفمبر
+      // UTC — كان بيتحسب في نوفمبر ويغيب عن «محصل الشهر ده» (١٨ ديسمبر ٢٠٢٦).
+      collected: sum(groups.collected.filter((c) => c.collected_at && cairoMonth(c.collected_at) === month)),
     };
   }, [groups, today]);
 
@@ -290,6 +295,8 @@ function ChequesLoaded() {
     );
 
   const showPending = filter === "all" || filter === "pending";
+  // الدور من الجهاز (أوفلاين) — نفس `capabilities()` اللي السيرفر بيحكم بيها.
+  const canAddCheque = deviceAllows(user?.id ?? null, COMPANY_ADMIN);
 
   return (
     <div>
@@ -297,9 +304,12 @@ function ChequesLoaded() {
         title={t("الشيكات")}
         back
         actions={
+          // بوابة الدور: تسجيل شيك جديد بيمسك فلوس — مالك أو مدير. المندوب بيشوف الشيكات اللي عليه بس.
+          canAddCheque ? (
           <Button size="sm" onClick={startNew}>
             <Plus className="size-4" /> {t("شيك جديد")}
           </Button>
+          ) : undefined
         }
       />
       <BranchLine view={branchView} />
@@ -418,7 +428,10 @@ function ChequesLoaded() {
                     disabled={busy === editing.id}
                     onClick={() => {
                       const paymentId = newId();
-                      const collected = { ...editing, payment_id: paymentId, status: "collected" as const, collected_at: chequeDay(editing.due_date), returned_at: null };
+                      // يوم التحصيل هو النهاردة، مش يوم الاستحقاق المكتوب على الشيك — نفس `collectedOn()` اللي
+                      // السيرفر بيكتب بيها الدفعة (`data.ts:1824`). كان الشيك بيتعلم «محصل» بتاريخ
+                      // الاستحقاق لحد ما الليستة ترجع من السيرفر، وأوفلاين كان التاريخ الغلط بيفضل.
+                      const collected = { ...editing, payment_id: paymentId, status: "collected" as const, collected_at: collectedOn(), returned_at: null };
                       void act(
                         editing,
                         { op: "cheque_collect", args: { cheque: collected, paymentId } },
@@ -437,10 +450,14 @@ function ChequesLoaded() {
                     className="text-destructive"
                     disabled={busy === editing.id}
                     onClick={() => {
+                      // الدفعة اللي الشيك عملها بتتشال معاه — حتى لو التحصيل لسه في الطابور ومعندوش
+                      // `payment_id` على الصف: معرّفه بيتقرا من الطابور، وإلا الدفعة تفضل على حساب
+                      // العميل للأبد (مني، ١٨ ديسمبر ٢٠٢٦).
+                      const collectId = editing.payment_id ?? queuedCollectPaymentId(pendingWrites, editing.id) ?? undefined;
                       const bounced = { ...editing, status: "returned" as const, returned_at: new Date().toISOString(), collected_at: null, payment_id: null };
                       void act(
                         editing,
-                        { op: "cheque_return", args: { cheque: editing } },
+                        { op: "cheque_return", args: { cheque: editing, ...(collectId ? { paymentId: collectId } : {}) } },
                         t("اتسجل الشيك مرتجع، ورصيد العميل رجع زي ما كان"),
                         t("مقدرتش أسجل الارتجاع"),
                         (list) => list.map((x) => (x.id === editing.id ? bounced : x)),
@@ -478,7 +495,10 @@ function ChequesLoaded() {
           if (c)
             void act(
               c,
-              { op: "cheque_delete", args: { cheque: c } },
+              (() => {
+                const payId = c.payment_id ?? queuedCollectPaymentId(pendingWrites, c.id);
+                return { op: "cheque_delete", args: { cheque: c, ...(payId ? { paymentId: payId } : {}) } } as const;
+              })(),
               t("اتحذف الشيك"),
               t("مقدرتش أحذف الشيك"),
               (list) => list.filter((x) => x.id !== c.id),

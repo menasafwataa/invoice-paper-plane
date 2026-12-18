@@ -34,9 +34,18 @@ export function resetPin() {
  * existed) runs as it always did. A failure to tell the server (no connection) throws before `fn`
  * runs, so the write stays queued and is retried; it is never sent into the wrong branch.
  */
-export function withServerBranch<T>(branchId: string | null | undefined, fn: () => Promise<T>, deps: PinDeps = REAL): Promise<T> {
+export function withServerBranch<T>(
+  branchId: string | null | undefined,
+  fn: () => Promise<T>,
+  deps: PinDeps = REAL,
+  /**
+   * الشركة اللي الحركة اتسجلت فيها. كانت بتتقرا من **الشركة النشطة وقت الإرسال**، فشغل متراكم
+   * أوفلاين في شركة «أ» واتبع بعد التبديل لـ«ب» كان بيتكتب على «ب» (١٨ ديسمبر ٢٠٢٦).
+   */
+  companyId?: string | null,
+): Promise<T> {
   const run = async (): Promise<T> => {
-    const company = deps.company();
+    const company = companyId ?? deps.company();
     const pin = branchId && company ? branchId : null;
     if (pin && company && told !== pin) {
       try {

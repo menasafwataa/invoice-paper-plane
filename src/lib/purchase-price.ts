@@ -34,7 +34,13 @@ export function lastSupplierPurchasePrices(
       if (!it.product_id) continue;
       const price = Number(it.price);
       if (!(price > 0)) continue; // a free line is not a price
-      map.set(it.product_id, { price, at: inv.created_at });
+      // **السعر لكل وحدة أساس**: المورد سلّم كراتين (١٢٠ للكرتونة، معامل ١٢)، والسطر الجديد كان
+      // بياخد ١٢٠ للقطعة → التكلفة ×١٢ وربح كل بيعة بعدها غلط.
+      const factor = Number(it.unit_factor) || 1;
+      // **خصم السطر جزء من التكلفة**: شراء ١٠ × ١٠٠ بخصم ١٠٪ = ٩٠ للوحدة، والسعر المقترح كان
+      // ١٠٠ — التكلفة أعلى من الحقيقة بـ١٠ لكل وحدة وربح كل بيعة أقل (١٨ ديسمبر ٢٠٢٦).
+      const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      map.set(it.product_id, { price: Math.round(((price * (1 - disc / 100)) / factor) * 10000) / 10000, at: inv.created_at });
     }
   return map;
 }
@@ -46,6 +52,8 @@ export type PurchaseLine = {
   price: number;
   created_at: string;
   party_name: string | null;
+  /** معامل الوحدة على السطر (١٢ للكرتونة) — السعر لازم يتقسم عليه قبل ما يبقى سعر وحدة أساس. */
+  unit_factor?: number | null;
 };
 
 /** The newest purchase line for one product in a list already ordered newest first. */

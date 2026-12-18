@@ -105,8 +105,18 @@ export function navReport(list: NavEntry[]): string {
 let pending: NavEntry[] | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * آخر لحظة اتنقل فيها بين شاشتين. التنزيل في الخلفية بيقرا الرقم ده عشان ما يشتغلش وهو بيتنقل:
+ * على شبكة الموبايل طلب واحد كبير بياكل الرابط كله.
+ */
+let lastNavAt = 0;
+export function lastNavigationAt(): number {
+  return lastNavAt;
+}
+
 /** تسجيل تنقل واحد. الكتابة بتتأجل شوية عشان مجموعة تنقلات تتكتب مرة واحدة. */
 export function recordNav(from: string, to: string, ms: number): void {
+  lastNavAt = Date.now();
   const entry: NavEntry = { at: Date.now(), from: screenOf(from), to, ms: Math.round(ms) };
   pending = pushNav(pending ?? readNavList(), entry);
   if (timer !== null) return;

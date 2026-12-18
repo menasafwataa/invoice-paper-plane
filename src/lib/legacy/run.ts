@@ -345,3 +345,24 @@ export async function discardImport(storageKey: string): Promise<void> {
     }
   }
 }
+
+/**
+ * بصمة الملف اللي بيتستورد: SHA-256 لأول ميجا + الطول الكلي.
+ *
+ * مفتاح الاستئناف كان للشركة بس، والبصمة كانت ملخص أرقام — فملفين مختلفين بنفس الإحصائيات
+ * (نفس عدد الفواتير والإجمالي والفترة) كانوا يكمّلوا على نفس الحالة ويخلطوا البيانات. البصمة دي
+ * بتخص الملف نفسه، والاستئناف بيبقى ليه معنى واحد: نفس الملف، بعد انقطاع.
+ */
+export async function fileFingerprint(buffer: ArrayBuffer): Promise<string> {
+  const head = buffer.slice(0, Math.min(buffer.byteLength, 1024 * 1024));
+  const c = (globalThis as { crypto?: Crypto }).crypto;
+  if (c?.subtle) {
+    const digest = await c.subtle.digest("SHA-256", head);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  }
+  // متصفح قديم بلا SubtleCrypto: طول الملف + بصمة بايتات بسيطة.
+  let h = 0;
+  const view = new Uint8Array(head);
+  for (let i = 0; i < view.length; i += 97) h = (h * 31 + view[i]!) | 0;
+  return `${buffer.byteLength}-${(h >>> 0).toString(16)}`;
+}

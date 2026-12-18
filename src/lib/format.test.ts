@@ -166,3 +166,25 @@ describe("money with a currency", () => {
     expect(moneyWithCurrency(1500, { currency: "ر.س" })).toBe("1,500 ر.س");
   });
 });
+
+/**
+ * السالب بفاصلة آلاف — كان بيتقري ربع الرقم (`-1,500` → −1.5) في **كل خانة فلوس** في البرنامج،
+ * لأن اختبار فاصلة الآلاف كان بيتم على النص وهو لسه فيه الإشارة (١٨ ديسمبر ٢٠٢٦).
+ */
+describe("parseNumber with a negative thousands number", () => {
+  it("keeps the thousands separator on a negative number", () => {
+    expect(parseNumber("-1,500")).toBe(-1500);
+    expect(parseNumber("-2,000.50")).toBe(-2000.5);
+    expect(parseNumber("-١٬٥٠٠")).toBe(-1500);
+  });
+
+  it("reads an accounting negative in parentheses", () => {
+    expect(parseNumber("(1,500)")).toBe(-1500);
+  });
+
+  it("still reads plain numbers the same way", () => {
+    expect(parseNumber("1,500")).toBe(1500);
+    expect(parseNumber("12,5")).toBe(12.5);
+    expect(parseNumber("-50")).toBe(-50);
+  });
+});

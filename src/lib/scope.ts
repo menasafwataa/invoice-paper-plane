@@ -199,7 +199,12 @@ async function switchOnServer(companyId: string, branchId: string | null) {
  * the app reloads rather than trying to unstitch a screen's worth of cached numbers: the next paint
  * is built from the new company only.
  */
-export async function switchScope(companyId: string, branchId: string | null): Promise<void> {
+export async function switchScope(
+  companyId: string,
+  branchId: string | null,
+  /** لما التبديل يبقى فرع جوه نفس الشركة: امسح الكاش وارجع للرئيسية بدل إعادة تحميل الصفحة. */
+  afterBranchSwitch?: () => void,
+): Promise<void> {
   const userId = await currentUserId();
   if (!userId) throw new Error("not signed in");
   const sameCompany = readStored(userId)?.company_id === companyId;
@@ -217,6 +222,13 @@ export async function switchScope(companyId: string, branchId: string | null): P
   } else {
     await switchOnServer(companyId, branchId);
     writeStored(userId, { company_id: companyId, branch_id: branchId });
+  }
+  if (sameCompany) {
+    // فرع تاني جوه نفس الشركة: مفيش داعي لإعادة تحميل الصفحة. البرنامج كان بيعمل `reload()` في
+    // الحالتين، فكل تبديل فرع (وبيحصل كل يوم) كان cold start كامل وفقدان لحالة الشاشة (مراجعة ٤٥).
+    // اللي بيمسح الكاش ويودّي الشاشة للرئيسية هو المستدعي — هو اللي ماسك الـqueryClient والراوتر.
+    afterBranchSwitch?.();
+    return;
   }
   if (typeof window !== "undefined") window.location.reload();
 }
@@ -238,13 +250,26 @@ export async function setServerBranch(companyId: string, branchId: string): Prom
   await switchOnServer(companyId, branchId);
 }
 
-export async function createBranch(name: string, phone?: string | null, address?: string | null): Promise<void> {
+/**
+ * فرع جديد في الشركة اللي الكارت بتاعها — مش الشركة النشطة.
+ *
+ * `companyId` كان بيتوه: الشاشة بتنادي `addBranch(companyId)` والنداء بيتبعت للـRPC من غير
+ * المعرّف، والدالة بتاخد الشركة النشطة — فـ«فرع جديد» على كارت شركة تانية كان يتعمل في الشغالة
+ * (١٨ ديسمبر ٢٠٢٦).
+ */
+export async function createBranch(
+  name: string,
+  phone?: string | null,
+  address?: string | null,
+  companyId?: string | null,
+): Promise<void> {
   const { error } = await (
     supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }> }
   ).rpc("create_branch", {
     p_name: name,
     p_phone: phone ?? null,
     p_address: address ?? null,
+    p_company_id: companyId ?? null,
   });
   if (error) throw error;
 }

@@ -1,5 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Building2, Check, ChevronLeft, Loader2, Lock, Plus, Store } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -58,6 +59,8 @@ function CompaniesPage() {
 }
 
 function CompaniesLoaded() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const [companies, setCompanies] = useState<CompanyOption[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [newCompany, setNewCompany] = useState(false);
@@ -80,7 +83,12 @@ function CompaniesLoaded() {
     if (companyId === active && !branchId) return;
     setBusy(branchId ?? companyId);
     try {
-      await switchScope(companyId, branchId);
+      // فرع جوه نفس الشركة: مفيش reload. الكاش بيتمسح والشاشة بترجع للرئيسية، والفرع الجديد
+      // بيقرا مفاتيحه من الأول (كل المفاتيح مربوطة بـscopeKey).
+      await switchScope(companyId, branchId, () => {
+        qc.clear();
+        void navigate({ to: "/" });
+      });
       toast.success(t("اتحوّلت إلى {name}", { name: label }));
     } catch {
       setBusy(null);
@@ -105,7 +113,8 @@ function CompaniesLoaded() {
     if (!v) return;
     setBusy("new-branch");
     try {
-      await createBranch(v);
+      // الشركة اللي الكارت بتاعها، مش الشغالة (كان الفرع بيتعمل في الشركة الغلط).
+      await createBranch(v, null, null, companyId);
       setName("");
       setNewBranchFor(null);
       load();
@@ -196,7 +205,7 @@ function CompaniesLoaded() {
                       {branchActive ? (
                         <Check className="size-4 shrink-0 text-success" />
                       ) : (
-                        <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+                        <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground ltr:rotate-180" />
                       )}
                     </button>
                   );

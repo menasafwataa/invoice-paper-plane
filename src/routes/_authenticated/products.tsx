@@ -36,6 +36,7 @@ import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
@@ -160,6 +161,14 @@ function ProductsPage() {
 
   const openNew = (code = "") => { setMore(false); setEditing(null); setForm({ ...EMPTY, code: code || nextItemCode(products), category_id: cat && cat !== "__none" ? cat : "" }); setOpen(true); };
   const openEdit = (p: Product) => {
+    // **التعديل للمالك/المدير بس** (RLS `products` UPDATE). الزرار كان جوه `isAdmin`، لكن
+    // `openEdit` كان بيتنادى كمان من نتيجة البحث بالباركود (toast «تعديل») ومن مسار تاني —
+    // فالمندوب كان يفتح الشاشة، يعدّل، والشاشة تقول «اتحفظ على الجهاز وبيتبعت لوحده» والكتابة
+    // تترفض على السيرفر وتفضل مرفوضة (١٨ ديسمبر ٢٠٢٦). الحارس هنا بيسدّ كل المسارات.
+    if (!isAdmin) {
+      toast.error(t("تعديل الأصناف للمالك أو المدير بس"));
+      return;
+    }
     setEditing(p);
     setMore(Boolean(p.code || p.cost_price || p.min_qty || p.unit2_name || p.category_id || (p.unit && p.unit !== "قطعة")));
     setForm({ category_id: p.category_id ?? "", name: p.name, code: p.code ?? "", unit: p.unit, cost_price: String(p.cost_price), sale_price: String(p.sale_price), qty: String(serverQty.get(p.id) ?? p.qty), min_qty: String(p.min_qty), unit2_name: p.unit2_name ?? "", unit2_factor: p.unit2_factor ? String(p.unit2_factor) : "", unit2_price: p.unit2_price ? String(p.unit2_price) : "" });
@@ -344,7 +353,13 @@ function ProductsPage() {
   const s = search.trim().toLowerCase();
   const hasNoCat = products.some((p) => !p.category_id);
   const inCat = (p: Product) => !cat || (cat === "__none" ? !p.category_id : p.category_id === cat);
-  const list = products.filter((p) => inCat(p) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s)));
+  // **البحث بالعربي بيتوحّد**: «كرتونة» و«كرتونه»، و«أحمد» و«احمد» — نفس المقارنة اللي
+  // في `party-search` (همزات/تاء مربوطة/ياء/تشكيل). قبل كده `toLowerCase().includes` كان
+  // بيرجّع «مفيش» على اسم مكتوب بدون همزة، والصنف يتعمل مرتين (١٨ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
+  const list = products.filter(
+    (p) => inCat(p) && (!ns || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns)),
+  );
   // The same way the other lists sort: by name, by how much is on the shelf, or by what that stock
   // is worth. The printed list keeps the order on screen, so the paper matches the phone.
   const shown = sortProducts(list, sort);
@@ -550,7 +565,7 @@ function ProductsPage() {
                 <p className="text-xs text-muted-foreground">{t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></p>
                 <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
-                  {stockText(p, branchView, branchStock)}{alert ? t(" — {what}", { what: stockAlertLabel(alert) }) : ""}
+                  {stockText(p, branchView, branchStock)}{alert ? ` — ${stockAlertLabel(alert)}` : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatQty(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${moneyWithCurrency(Number(p.unit2_price), settings)}` : ""}` : ""}
                 </p>
               </div>

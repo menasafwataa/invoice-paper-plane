@@ -119,12 +119,15 @@ function ProfitsLoaded() {
       const pr = documentProfit(inv, orig);
       uncosted += pr.uncostedLines;
       for (const l of pr.lines) {
-        const cur = byItem.get(l.item.product_name) ?? { sold: 0, profit: 0, sales: 0 };
+        // المفتاح `product_id` مش الاسم — نفس سبب `profit-rank`: صنفين بنفس الاسم ما يتجمّعوش، وصنف
+        // اتغيّر اسمه ما يتقسمش.
+        const itemKey = l.item.product_id ?? `name:${l.item.product_name}`;
+        const cur = byItem.get(itemKey) ?? { sold: 0, profit: 0, sales: 0 };
         cur.sold += l.qty;
         cur.profit += l.profit;
         // المبيعات هي أساس الهامش: ربح البند ÷ اللي اتباع بيه (بعد خصم السطر).
         cur.sales += sign * Number(l.item.total);
-        byItem.set(l.item.product_name, cur);
+        byItem.set(itemKey, cur);
       }
       // Two customers with one name are two customers: the id decides, the name is only shown.
       const key = inv.party_id ? `id:${inv.party_id}` : `name:${inv.party_name || ""}`;
@@ -206,7 +209,7 @@ function ProfitsLoaded() {
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: uncosted })}</span>
-          <ChevronLeft className="size-4 shrink-0" />
+          <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">

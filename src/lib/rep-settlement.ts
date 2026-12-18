@@ -22,7 +22,30 @@ import { cairoDay } from "./cairo-time";
 import type { Advance, Expense, Invoice, Payment } from "./types";
 
 /** أقل حقول محتاجينها من كل مستند — نفس الأعمدة اللي في نسخة الجهاز. */
+/**
+ * هل الفلوس دي **كاش في إيد المندوب** فعلاً؟
+ *
+ * إنستا باي/فيزا/محفظة/تحويل بنكي/شيك مش نقدية في جيبه: بتروح على الحساب أو البنك. الحساب كان
+ * بيعدّها كلها كاش، فمندوب حصّل ١,٠٠٠ إنستا باي و٢,٠٠٠ كاش وسند ٥٠٠ فيزا كان بيتطالب بـ٣,٥٠٠
+ * والكاش الحقيقي ٢,٠٠٠ (١٨ ديسمبر ٢٠٢٦). والشيك «تحت التحصيل» ما يتحسبش كاش (قرار مينا).
+ */
+const CASH_WORDS = new Set(["", "نقدي", "cash", "كاش"]);
+
+function isCashMethod(method: string | null | undefined): boolean {
+  return CASH_WORDS.has(String(method ?? "").trim());
+}
+
+/** المدفوع كاش على فاتورة: من تقسيم الطرق لو موجود، وإلا المبلغ كله لو الطريقة نقدي. */
+function cashPaid(paid: number, parts: Array<{ method?: string | null; amount?: number }> | null | undefined): number {
+  if (!parts || parts.length === 0) return paid;
+  let cash = 0;
+  for (const p of parts) if (isCashMethod(p.method)) cash += Number(p.amount) || 0;
+  return Math.round(cash * 100) / 100;
+}
+
 type InvoiceLike = Pick<Invoice, "invoice_type" | "paid_amount" | "total" | "created_at"> & {
+  /** تقسيم المدفوع على الطرق: الكاش بس هو اللي في إيد المندوب. */
+  paid_parts?: Array<{ method?: string | null; amount?: number }> | null;
   created_by?: string | null;
   /** The original invoice a return points at: a return on a cash sale takes cash out of the till. */
   id?: string;
@@ -31,6 +54,8 @@ type InvoiceLike = Pick<Invoice, "invoice_type" | "paid_amount" | "total" | "cre
 type PaymentLike = Pick<Payment, "party_type" | "amount" | "created_at"> & {
   created_by?: string | null;
   direction?: Payment["direction"];
+  /** طريقة القبض: الشيك والإنستا باي مش كاش في إيده. */
+  method?: string | null;
 };
 type ExpenseLike = Pick<Expense, "amount" | "created_at"> & { created_by?: string | null };
 type AdvanceLike = Pick<Advance, "member_id" | "kind" | "amount" | "created_at">;
@@ -44,7 +69,19 @@ export interface SettlementInput {
   advances: AdvanceLike[];
   /** يوم القاهرة (YYYY-MM-DD) لقفل يوم واحد، أو null/مسكوت لكل التاريخ. */
   day?: string | null;
+  /**
+   * `true`: الرقم **تراكمي لحد آخر اليوم المختار** (كل اللي قبله + هو)، مش حركة اليوم لوحده.
+   * ده اللي «قفل اليوم» لازم يعرضه: مندوب اتسلّم ١٠٠٠ يوم ١٥ وحصّل ٥٠٠ يوم ١٦، الكاش اللي في إيده
+   * يوم ١٦ هو ١٥٠٠ مش ٥٠٠.
+   */
+  upToDay?: boolean;
 }
+
+/**
+ * معرّف صف «بدون مندوب»: الحركة اللي مالهاش مالك (المستوردة والقديمة) بتتحسب على صف واحد باسم
+ * واضح، بدل ما تختفي من التسوية وتفضل في نقدي الشركة من غير تفسير.
+ */
+export const NO_REP_ID = "__no_rep__";
 
 export interface RepSettlement {
   memberId: string;
@@ -54,7 +91,7 @@ export interface RepSettlement {
   custodyBack: number;
   /** العهدة المفتوحة عليه: تسليم − تسوية. */
   custodyOpen: number;
-  /** مبيعات نقدية وآجلة مدفوعة، ناقص المرتجعات. */
+  /** المدفوع على مبيعاته النقدية والآجلة. المرتجع ما بيخصمش هنا — سند الصرف هو اللي بيخصم. */
   cashSales: number;
   /** سندات تحصيل العملاء، ناقص السندات المعاكسة (فلوس رجعت للعميل). */
   collected: number;
@@ -72,6 +109,14 @@ function inDay(iso: string, day: string | null | undefined): boolean {
   return cairoDay(iso) === day;
 }
 
+/** داخل المدى: يوم واحد، أو كل ما لحد آخر اليوم المختار. */
+function within(iso: string, input: { day?: string | null; upToDay?: boolean }): boolean {
+  if (!input.day) return true;
+  const d = cairoDay(iso);
+  if (!d) return false;
+  return input.upToDay ? d <= input.day : d === input.day;
+}
+
 /**
  * كاش المبيعات من فاتورة: المدفوع على بيع، والمرتجع بيتخصم بقيمته **لو الأصل كان بيع نقدي**.
  *
@@ -84,10 +129,14 @@ function inDay(iso: string, day: string | null | undefined): boolean {
  */
 export function invoiceCash(inv: InvoiceLike, original?: InvoiceLike | null): number {
   if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
-    return Number(inv.paid_amount) || 0;
+    // الكاش بس: البيع المدفوع إنستا باي مش فلوس في إيده.
+    return cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
   }
   if (inv.invoice_type === "sale_return") {
-    return original?.invoice_type === "cash_sale" ? -(Number(inv.total) || 0) : 0;
+    // **المرتجع ما بيخصمش من الكاش هنا خالص**. الفلوس اللي رجعت للعميل بتتحسب من **سند الصرف** بس
+    // (`paymentCash`). قبل كده مرتجع بإشعار دائن (مفيش كاش خرج) كان بيتخصم من كاش المندوب، والمرتجع
+    // الكاش اللي ليه سند كان بيتخصم مرتين.
+    return 0;
   }
   return 0;
 }
@@ -95,6 +144,7 @@ export function invoiceCash(inv: InvoiceLike, original?: InvoiceLike | null): nu
 /** تحصيل العميل من سند: موجب داخل، سالب لو فلوس رجعت للعميل. */
 export function paymentCash(p: PaymentLike): number {
   if (p.party_type !== "customer") return 0;
+  if (!isCashMethod(p.method)) return 0;
   return -voucherEffect(p.party_type, p.direction, p.amount);
 }
 
@@ -107,6 +157,7 @@ export function paymentCash(p: PaymentLike): number {
  */
 export function supplierCash(p: PaymentLike): number {
   if (p.party_type !== "supplier") return 0;
+  if (!isCashMethod(p.method)) return 0;
   return -voucherEffect(p.party_type, p.direction, p.amount);
 }
 
@@ -139,7 +190,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
   for (const id of input.memberIds) row(id);
 
   for (const a of input.advances) {
-    if (!inDay(a.created_at, input.day)) continue;
+    if (!within(a.created_at, input)) continue;
     const r = row(a.member_id);
     if (a.kind === "give") r.custodyIn += Number(a.amount) || 0;
     else r.custodyBack += Number(a.amount) || 0;
@@ -151,25 +202,37 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     if (id) byId.set(id, inv);
   }
   for (const inv of input.invoices) {
-    if (!inv.created_by) continue;
-    if (!inDay(inv.created_at, input.day)) continue;
+    // صف بلا مندوب مش بيتشال: كان بيتخطى، ففاتورة ٥٠٠ بلا مالك كانت تختفي من التسوية وتفضل في
+    // نقدي الشركة — التسوية عمرها ما تساوي الشركة. بتروح على صف «بدون مندوب» (مينا، 18 ديسمبر 2026).
+    const owner = inv.created_by || NO_REP_ID;
+    if (!within(inv.created_at, input)) continue;
     const ref = (inv as { ref_invoice_id?: string | null }).ref_invoice_id;
-    row(inv.created_by).cashSales += invoiceCash(inv, ref ? byId.get(ref) ?? null : null);
+    row(owner).cashSales += invoiceCash(inv, ref ? byId.get(ref) ?? null : null);
+    // **شراء نقدي: الفلوس خرجت من إيده**. فاتورة الشراء مش بتكتب سند صرف (`new-invoice.tsx` بتبعث
+    // `payment = null`)، و`invoiceCash` بترجّع صفر لأي فاتورة شراء، فالمدفوع على الشراء كان ما
+    // بيتحسبش في «اللي صرفه» خالص: نفس الـ١٠٠٠ مدفوعة للمورد كفاتورة شراء كانت بتطلّع «صرفه ٠»
+    // والفرق ٠، وكمندوب كان بيتطالب بفلوس دفعها (مني، ١٨ ديسمبر ٢٠٢٦).
+    if (inv.invoice_type === "purchase") row(owner).spent += cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
   }
   for (const p of input.payments) {
-    if (!p.created_by) continue;
-    if (!inDay(p.created_at, input.day)) continue;
+    const owner = p.created_by || NO_REP_ID;
+    if (!within(p.created_at, input)) continue;
     // سند المورد فلوس خرجت من إيده، فبيتحسب في «اللي صرفه» — زي `member_cash` بالحرف.
-    if (p.party_type === "supplier") row(p.created_by).spent += supplierCash(p);
-    else row(p.created_by).collected += paymentCash(p);
+    if (p.party_type === "supplier") row(owner).spent += supplierCash(p);
+    else row(owner).collected += paymentCash(p);
   }
   for (const e of input.expenses) {
-    if (!e.created_by) continue;
-    if (!inDay(e.created_at, input.day)) continue;
-    row(e.created_by).spent += Number(e.amount) || 0;
+    const owner = e.created_by || NO_REP_ID;
+    if (!within(e.created_at, input)) continue;
+    row(owner).spent += Number(e.amount) || 0;
   }
 
   const out = input.memberIds.map((id) => row(id));
+  // صف «بدون مندوب» بيظهر بس لما يكون فيه حركة فعلية — مفيش سطر فاضي في التسوية.
+  const orphan = byMember.get(NO_REP_ID);
+  if (orphan && (orphan.cashSales || orphan.collected || orphan.spent || orphan.custodyIn || orphan.custodyBack)) {
+    out.push(orphan);
+  }
   for (const r of out) {
     r.custodyIn = round2(r.custodyIn);
     r.custodyBack = round2(r.custodyBack);

@@ -5,6 +5,8 @@ import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
+import { numberTail } from "./invoice-order";
+import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync } from "./local-payments";
 import {
@@ -17,7 +19,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { pendingMovementRows, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import { lineTotalOf, pendingMovementRows, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -83,7 +85,7 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     // timestamp is only when it was made, and using it put an offline invoice on today's list and
     // then moved it to another day the moment it synced.
     created_at: q.invoice.created_at ?? new Date(q.createdAt).toISOString(),
-    invoice_items: q.items.map((it) => ({ ...it, total: Number(it.total) || Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) / 100 })),
+    invoice_items: q.items.map((it) => ({ ...it, total: lineTotalOf(it) })),
   }));
 }
 
@@ -132,12 +134,17 @@ export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice 
     extra_charges: extras,
     extra_total: extras.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
     total,
-    // A cash sale is paid in full by definition; anything else keeps what the edit says. The excess
-    // paid over the invoice is a payment on the account, counted here too, so the balance on the
-    // device is already right while that voucher is still waiting to be sent.
+    // المدفوع بييجي من التعديل زي ما هو: `invoice-edit-save.ts` هو اللي بيقرر المدفوع الصح (نقدي
+    // بيتبع الإجمالي، والزيادة اللي اتدفعت فوق الفاتورة بتفضل). قبل كده الشاشة كانت بتفرض
+    // `paid = total` لأي فاتورة نقدي، ففاتورة ١٠٠٠ اتدفع فيها ١٢٠٠ واتعدّلت لـ١١٠٠ كانت الزيادة
+    // بتختفي من رصيد العميل على الجهاز والورق بيقول رقم غير اللي السيرفر هيحفظه.
+    // الرجوع لـ`total` بس لما التعديل ما جابش مدفوع خالص.
     paid_amount:
-      (edited.invoice_type === "cash_sale" ? total : Number(edited.paid_amount) || 0) +
-      (q.extraPayment?.amount ?? 0),
+      (edited.paid_amount === undefined || edited.paid_amount === null
+        ? edited.invoice_type === "cash_sale"
+          ? total
+          : 0
+        : Number(edited.paid_amount) || 0) + (q.extraPayment?.amount ?? 0),
     notes: edited.notes ?? null,
     ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
     warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,
@@ -166,7 +173,23 @@ export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice
       const q = updates.get(i.id);
       return q ? asEditedInvoice(i, q) : i;
     });
-  return [...pendingAsInvoices(queue), ...rows];
+  // **الفاتورة اللي وصلت السيرفر وردّها ضاع ما تتحسبش مرتين**: الطابور بيفضل شايلها (الرد ما وصلش،
+  // فمفيش حاجة تقول إنها نزلت)، والسيرفر بقى فيه صفها — فالقايمة كانت بتعرضها مرتين والرصيد
+  // بيخصمها مرتين (مني، ١٨ ديسمبر 2026). رقم الفاتورة هو المفتاح اللي الجهاز والسيرفر بيتفقوا
+  // عليه: الجهاز بياخده من البلوك المحجوز قبل الطباعة، والسيرفر بيحفظه زي ما هو.
+  const landed = new Set<string>();
+  for (const r of server ?? []) {
+    if (!r) continue;
+    if (r.id) landed.add(`id:${r.id}`);
+    const tail = numberTail(r.number);
+    if (tail !== null) landed.add(`n:${tail}`);
+  }
+  const fresh = pendingAsInvoices(queue).filter((p) => {
+    if (landed.has(`id:${p.id}`)) return false;
+    const tail = numberTail(p.number);
+    return tail === null || !landed.has(`n:${tail}`);
+  });
+  return [...fresh, ...rows];
 }
 
 /** Vouchers with the queued edits applied and the queued deletes taken out. */
@@ -180,13 +203,35 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
     if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
     else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
+  // شيك اتحصّل أوفلاين واترجّع/اتمسح أوفلاين: التحصيل بيتشال معاه.
+  // `returnCheque`/`deleteCheque` بيمسحوا الدفعة **بس لو `payment_id` موجود**، والتحصيل اللي لسه
+  // في الطابور معندوش صف على السيرفر — فكانت الدفعة بتفضل على حساب العميل للأبد (الرصيد ٧٠٠٠
+  // بدل ١٠٠٠٠، والكشف بيوري «تحصيل شيك» لشيك مرتجع). مني، ١٨ ديسمبر ٢٠٢٦.
+  const cancelledCollections = new Set<string>();
+  for (const w of writes) {
+    if (!w || !w.args) continue;
+    if (w.op !== "cheque_return" && w.op !== "cheque_delete") continue;
+    const cheque = (w.args as { cheque?: { id?: string; payment_id?: string | null } }).cheque;
+    if (!cheque?.id) continue;
+    for (const c of writes) {
+      if (!c || c.op !== "cheque_collect") continue;
+      const collected = (c.args as { cheque?: { id?: string }; paymentId?: string }).cheque;
+      if (collected?.id === cheque.id) cancelledCollections.add((c.args as { paymentId?: string }).paymentId ?? cheque.payment_id ?? "");
+    }
+    if (cheque.payment_id) cancelledCollections.add(cheque.payment_id);
+  }
+  cancelledCollections.delete("");
   const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
-  const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
+  const created = pendingAsPayments(writes)
+    .filter((p) => !deleted.has(p.id) && !cancelledCollections.has(p.id))
+    .map(withPatch);
   // A voucher that has just landed is on the device and on the server at the same time for a
   // moment: the entry stays until the row is written down, so the same voucher must not be
   // counted twice while both are there.
   const onDevice = new Set(created.map((p) => p.id));
-  const rows = (server ?? []).filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  const rows = (server ?? [])
+    .filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id) && !cancelledCollections.has(p.id))
+    .map(withPatch);
   return [...created, ...rows];
 }
 
@@ -343,7 +388,7 @@ export function pendingPurchaseCosts(
   pending: Array<{
     invoice_type: InvoiceType;
     created_at?: string | null;
-    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null }> | null;
+    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null; discount?: number | null }> | null;
   }>,
 ): Map<string, number> {
   const newest = new Map<string, { at: string; cost: number }>();
@@ -356,7 +401,14 @@ export function pendingPurchaseCosts(
       const price = Number(it.price) || 0;
       if (!(price > 0)) continue;
       const factor = Number(it.unit_factor) || 1;
-      const cost = factor > 0 ? price / factor : price;
+      // **التكلفة بعد خصم السطر** — نفس اللي السيرفر بيكتبه في `_write_invoice_items`
+      // (`price * (1 - disc/100) / factor`). الطابور كان بيقسم السعر **قبل** الخصم، فشراء
+      // ١٠ كراتين × ٦٠٠ بخصم ١٠٪ (المدفوع ٥٬٤٠٠) كان بيسجّل ١٢ للقطعة بدل ١٠٫٨: الربح على
+      // بيعة كرتونة بـ٧٠٠ يطلع ١٠٠ بدل ١٦٠، وسعر الشراء على الكارت يتغيّر لوحده لما الطابور
+      // يتزامن (١٨ ديسمبر ٢٠٢٦).
+      const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      // ٤ خانات زي السيرفر بالحرف (round(...,4)): الرقم اللي على الكارت هو اللي بيحسب الربح.
+      const cost = factor > 0 ? Math.round(((price * (1 - disc / 100)) / factor) * 10000) / 10000 : price;
       const prev = newest.get(id);
       if (!prev || at >= prev.at) newest.set(id, { at, cost });
     }
@@ -520,7 +572,10 @@ export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
           reference: c.cheque_number,
           notes: c.notes ?? null,
           branch_id: w.branchId ?? null,
-          created_at: chequeDay(c.due_date),
+          // يوم التحصيل هو يوم ما اتسجل على الجهاز، مش يوم الاستحقاق المكتوب على الشيك. السيرفر
+          // بيحط `collectedOn()` (النهاردة، `data.ts:1824`)، فكان الشيك المعلّق أوفلاين بيدخل في
+          // كاش يوم تاني، ولما يتزامن الرقم ينتقل ليوم مختلف.
+          created_at: chequeDay(cairoDay(new Date(w.createdAt))),
         };
       }
       return {
@@ -590,6 +645,21 @@ export function usePendingPayments(): Payment[] {
 }
 
 /**
+ * معرّف الدفعة اللي اتعملت لما الشيك ده اتحصّل على الجهاز ولسه في الطابور.
+ *
+ * الشيك اللي اتحصّل أوفلاين صفه على السيرفر لسه «تحت التحصيل» ومعندوش `payment_id`، فالارتجاع
+ * أو الحذف بعده كان بيدور على دفعة مش موجودة ويسيبها على حساب العميل (مني، ١٨ ديسمبر ٢٠٢٦).
+ */
+export function queuedCollectPaymentId(writes: QueuedWrite[], chequeId: string): string | undefined {
+  for (const w of writes) {
+    if (!w || w.op !== "cheque_collect") continue;
+    const a = w.args as unknown as { cheque?: { id?: string }; paymentId?: string };
+    if (a?.cheque?.id === chequeId && a.paymentId) return a.paymentId;
+  }
+  return undefined;
+}
+
+/**
  * الشيكات اللي لسه على الجهاز، مدموجة على اللي على السيرفر.
  *
  * الشيك بيتسجل على الجهاز الأول (زي أي مستند)، بس القايمة كانت بتقرا من السيرفر بس — فشيك
@@ -612,7 +682,7 @@ export function applyQueuedChequeWrites(server: Cheque[], writes: QueuedWrite[])
         cheque_number: (d["cheque_number"] as string | null) ?? null,
         bank: (d["bank"] as string | null) ?? null,
         due_date: String(d["due_date"] ?? ""),
-        status: "open" as Cheque["status"],
+        status: "pending" as Cheque["status"],
         notes: (d["notes"] as string | null) ?? null,
         created_at: new Date(w.createdAt).toISOString(),
         branch_id: null,
@@ -623,6 +693,24 @@ export function applyQueuedChequeWrites(server: Cheque[], writes: QueuedWrite[])
     } else if (w.op === "cheque_delete") {
       const a = w.args as unknown as { cheque?: { id?: string } };
       if (a?.cheque?.id) deleted.add(a.cheque.id);
+    } else if (w.op === "cheque_collect") {
+      // **التحصيل الأوفلاين كان مش بيتطبّق على صف السيرفر**: الشيك يفضل «تحت التحصيل» والدفعة
+      // محسوبة في الرصيد، فزرار «اتحصل» بيرجع يظهر والضغطة التانية بتخصم تاني — عميل عليه ١٠٠٠٠
+      // وشيك ٣٠٠٠ بقى ٤٠٠٠ بعد الضغطتين (مني، ١٨ ديسمبر ٢٠٢٦).
+      const a = w.args as unknown as { cheque?: Cheque; paymentId?: string };
+      const c = a?.cheque;
+      if (c?.id) {
+        patches.set(c.id, {
+          status: "collected",
+          collected_at: c.collected_at ?? chequeDay(cairoDay(new Date(w.createdAt))),
+          returned_at: null,
+          payment_id: a.paymentId ?? c.payment_id ?? null,
+        });
+      }
+    } else if (w.op === "cheque_return") {
+      const a = w.args as unknown as { cheque?: Cheque };
+      const c = a?.cheque;
+      if (c?.id) patches.set(c.id, { status: "returned", returned_at: new Date(w.createdAt).toISOString(), collected_at: null, payment_id: null });
     }
   }
   const rows = server
@@ -1029,14 +1117,39 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
       if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
     }
   }
-  // A voucher written on the device lowers the balance the same way it will once it is sent.
-  // مصدرين لنفس السند (الطابور + الصف المحلي): بيتحسبوا مرة واحدة بالـid.
+  /**
+   * A voucher written on the device lowers the balance the same way it will once it is sent.
+   *
+   * **مرة واحدة بس، وبين القايمتين كمان**: السند اللي اتحفظ أوفلاين بيتكتب في مرآة `payments`
+   * (فيدخل في `serverPayments`) **وكمان** بيرجع من الطابور. الفلتر بالـid كان **جوه**
+   * `pendingVouchers` بس، مش بينها وبين الأساس — فالسند كان بيتخصم مرتين: العميل اللي عليه ٥٬٠٠٠
+   * وسند ١٬٠٠٠ كان يبان ٣٬٠٠٠ في القايمة و٤٬٠٠٠ في التحصيلات، على نفس الشاشة. والشيك اللي
+   * اترجّع أوفلاين كان يفضل محسوب كأنه اتحصّل (١٨ ديسمبر ٢٠٢٦).
+   */
+  const serverIds = new Set((serverPayments ?? []).map((p) => p?.id).filter(Boolean) as string[]);
+  const cancelled = new Set<string>();
+  for (const w of writes) {
+    if (!w?.args) continue;
+    if (w.op !== "cheque_return" && w.op !== "cheque_delete") continue;
+    const cheque = (w.args as { cheque?: { id?: string; payment_id?: string | null } }).cheque;
+    if (!cheque?.id) continue;
+    for (const c of writes) {
+      if (!c || c.op !== "cheque_collect") continue;
+      if ((c.args as { cheque?: { id?: string } }).cheque?.id === cheque.id) {
+        cancelled.add((c.args as { paymentId?: string }).paymentId ?? "");
+      }
+    }
+    if (cheque.payment_id) cancelled.add(cheque.payment_id);
+  }
+  cancelled.delete("");
   const pendingVouchers = [...(input.localPayments ?? []), ...pendingAsPayments(writes)];
   const seenVoucher = new Set<string>();
   for (const pay of pendingVouchers) {
     if (pay?.id) {
       if (seenVoucher.has(pay.id)) continue;
       seenVoucher.add(pay.id);
+      // موجود على السيرفر أو ملغي = مش بيتحسب تاني.
+      if (serverIds.has(pay.id) || cancelled.has(pay.id)) continue;
     }
     if (!pay.party_id) continue;
     add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));

@@ -21,6 +21,7 @@
 import { verifyAsync } from "@noble/ed25519";
 import { foreignBuild } from "./app-signature";
 import { formatDateLong } from "./format";
+import { effectiveNow, serverFloor } from "./license-floor";
 
 /** الميزات اللي بتتفتح بالدفع — الخمسة اللي حددهم بنفسه، ومفيش غيرهم. */
 export const PAID_FEATURES = [
@@ -399,12 +400,18 @@ export function savedLicense(): License | null {
 export function activeLicense(): License | null {
   const lic = savedLicense();
   if (!lic) return null;
-  if (new Date(`${lic.expires}T23:59:59`).getTime() < Date.now()) return null;
+  // تاريخ الانتهاء بيتقارن بـ`max(ساعة الجهاز, أرضية السيرفر)`: الأرضية مابتنزلش، فمش بينفع ترجّع
+  // ساعة الموبايل لورا وتفتح كود منتهي (ومسح بيانات التطبيق مابيصفّرهاش).
+  if (new Date(`${lic.expires}T23:59:59`).getTime() < effectiveNow()) return null;
   return lic;
 }
 
+/**
+ * المدفوع مفتوح لو فيه كود سليم **ومفيش سبب قفل**. قبل كده `activeLicense` لوحدها كانت بترجّع
+ * الكود حتى مع مشكلة ساعة — يعني القفل ما كانش بيمنع حاجة.
+ */
 export function isPaid(): boolean {
-  return activeLicense() !== null;
+  return problem === null && activeLicense() !== null;
 }
 
 export function featureUnlocked(feature: PaidFeature): boolean {
@@ -578,11 +585,15 @@ export async function verifyStoredLicense(): Promise<boolean> {
     saveLicense(checked.license);
   }
   // ٤) ساعة الموبايل ما ترجعش لورا (ده اللي بيخلّي كود منتهي يفضل شغّال).
+  //
+  // الأرضية بقت **أعلى وقت سيرفر شفناه** مش آخر مرة البرنامج اتفتح بس: مسح بيانات التطبيق كان
+  // بيصفّر `license-seen-at`، فالواحد يظبط الساعة قبل الانتهاء ويدخل. والأرضية دي مابتنزلش.
   const now = Date.now();
-  const seen = await readSeenAt();
+  const seen = Math.max(await readSeenAt(), serverFloor());
   if (seen > 0 && now < seen - CLOCK_TOLERANCE_MS) {
+    // **مش بنمسح الكود**: عميل دافع ظبط ساعته غلط ما يصحّش يخسر تفعيله. القفل مؤقت، وأول ما
+    // الساعة تصح البرنامج يفتح لوحده (ومعاه `isPaid()` بترجّع false طول ما `problem` موجود).
     problem = "clock";
-    clearLicense();
     return false;
   }
   if (now > seen) await writeSeenAt(now);
@@ -598,7 +609,7 @@ export function licenseProblemText(kind: LicenseProblem): string {
     case "expired":
       return "الاشتراك انتهى. جدّد وهنبعتلك كود جديد، وكل بياناتك زي ما هي.";
     case "clock":
-      return "تاريخ الموبايل متأخر عن آخر مرة البرنامج اتفتح فيها، فالتفعيل اتقفل. ظبط التاريخ من إعدادات الموبايل وافتح البرنامج تاني.";
+      return "ساعة الجهاز غلط — ظبط التاريخ والوقت من إعدادات الموبايل وافتح البرنامج تاني. تفعيلك زي ما هو، ومش محتاج كود جديد.";
     case "foreign-build":
       return "النسخة دي من البرنامج مش النسخة الأصلية. نزّل النسخة من صفحة التحميل الرسمية، وتفعيلك هيرجع زي ما هو.";
     case "tampered":

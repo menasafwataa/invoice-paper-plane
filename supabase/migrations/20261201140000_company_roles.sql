@@ -590,10 +590,18 @@ BEGIN
   SELECT company_id INTO v_own FROM public.company_members WHERE user_id = uid;
   IF v_own = v_target THEN RETURN v_role; END IF;
   IF v_own IS NOT NULL THEN
+    -- **كل الجداول مش أربعة**: شركة فيها مصروفات أو شيكات أو عروض كانت بتتمسح بصفوفها اليتيمة
+    -- (مفيش FK على company_id) فالمستخدم بيفقدها بالكامل (١٨ ديسمبر ٢٠٢٦).
     IF EXISTS (SELECT 1 FROM public.invoices WHERE company_id = v_own)
       OR EXISTS (SELECT 1 FROM public.products WHERE company_id = v_own)
       OR EXISTS (SELECT 1 FROM public.customers WHERE company_id = v_own)
-      OR EXISTS (SELECT 1 FROM public.suppliers WHERE company_id = v_own) THEN
+      OR EXISTS (SELECT 1 FROM public.suppliers WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.payments WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.expenses WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.cheques WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.quotations WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.orders WHERE company_id = v_own)
+      OR EXISTS (SELECT 1 FROM public.stock_movements WHERE company_id = v_own) THEN
       RAISE EXCEPTION 'you already have a company with data';
     END IF;
     DELETE FROM public.companies WHERE id = v_own AND owner_id = uid;

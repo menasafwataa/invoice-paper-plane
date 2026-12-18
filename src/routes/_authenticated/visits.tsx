@@ -113,8 +113,11 @@ function Visits() {
   for (const i of invoiceVisits) noteVisit(i.party_id, i.created_at);
   const s = search.trim().toLowerCase();
   const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
-  const remaining = customers.filter((c) => !visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
-  const done = customers
+  // **العميل الموقوف مش في قايمة الزيارات**: «مش شغال معاه» معناه ما يتزارش ولا يتطلب منه فلوس
+  // (١٨ ديسمبر ٢٠٢٦).
+  const activeCustomers = customers.filter((c) => (c as { active?: boolean | null }).active !== false);
+  const remaining = activeCustomers.filter((c) => !visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
+  const done = activeCustomers
     .filter((c) => visitedIds.has(c.id))
     .filter((c) => matches(c.name, c.phone))
     // الأحدث فوق (P55): آخر عميل اتزار هو أول واحد في القايمة، واللي زاره من زمان تحت.

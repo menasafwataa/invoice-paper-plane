@@ -48,7 +48,9 @@ export function statementPaymentsFor(
     byId.set(row.id, row);
   }
   for (const row of ownOrCompany) {
-    if (!row || !row.id) continue;
+    // فلتر الطرف جوه اللوب: الكولر بيفلتر بعدها، فأي شاشة تانية كانت هتجيب سندات كل العملاء في كشف
+    // عميل واحد.
+    if (!row || !row.id || row.party_id !== partyId) continue;
     if (!byId.has(row.id)) byId.set(row.id, row);
   }
   return [...byId.values()];

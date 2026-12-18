@@ -8,6 +8,7 @@ import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tans
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  Ban,
   FileSpreadsheet,
   FileText,
   MessageCircle,
@@ -15,12 +16,15 @@ import {
   Phone,
   Plus,
   Printer,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
+import type { Cheque } from "@/lib/types";
 import {
   DuplicateNameError,
   NotAllowedError,
   docCountsQuery,
+  chequesQuery,
   invoicesQuery,
   partiesQuery,
   partyBalancesQuery,
@@ -28,6 +32,7 @@ import {
   priceListsQuery,
   settingsQuery,
   teamQuery,
+  setPartyActive,
   upsertParty,
 } from "@/lib/data";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
@@ -69,6 +74,7 @@ import {
 
 import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapLoose, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
 import { partyHasFoldedData } from "@/lib/party-form";
@@ -412,7 +418,44 @@ function PartiesPage() {
     }
   };
 
+  /**
+   * **مفيش مسح لطرف عليه فواتير أو سندات** (مينا، ١٨ ديسمبر ٢٠٢٦).
+   *
+   * مديونية ١٩٥٠ بقت ٩٥٠ بعد ما اتحذف عميل: الحذف كان بيمسح الطرف وسايب مستنداته بلا صاحب.
+   * الفحص هنا على مستندات الجهاز (أسرع من السيرفر وبيشتغل أوفلاين)، وحارس القاعدة بيمنع المسار
+   * التاني لو المستندات مش منزّلة على الجهاز ده.
+   */
+  const documentsOf = (partyId: string) => {
+    const invoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
+    const payments = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? [];
+    const cheques = qc.getQueryData<Cheque[]>(chequesQuery().queryKey) ?? [];
+    return (
+      invoices.filter((i) => i.party_id === partyId).length +
+      payments.filter((x) => x.party_id === partyId).length +
+      cheques.filter((c) => c.customer_id === partyId).length
+    );
+  };
+  const hasDocumentsMessage = (p: Party) =>
+    t("مش هينفع تمسح {name} — عليه فواتير/سندات. لو مش شغال معاه، استخدم إيقاف بدل الحذف.", { name: p.name });
+
+  const toggleActive = async (p: Party) => {
+    const next = !(p.active ?? true);
+    try {
+      await setPartyActive(kind, p.id, next);
+      await qc.invalidateQueries({ queryKey: [kind] });
+      toast.success(next ? t("اتشغّل تاني") : t("اتوقف — تاريخه باقي ومش بيظهر في القوايم الجديدة"));
+    } catch (e) {
+      toast.error(
+        e instanceof NotAllowedError ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب") : isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"),
+      );
+    }
+  };
+
   const remove = async (p: Party) => {
+    if (documentsOf(p.id) > 0) {
+      toast.error(hasDocumentsMessage(p));
+      return;
+    }
     try {
       const outcome = await writeOrQueue({ op: "party_delete", args: { kind, id: p.id } });
       if (outcome === "queued") {
@@ -424,6 +467,11 @@ function PartiesPage() {
       refreshAfterMoneyChange(qc);
       toast.success(t("تم الحذف"));
     } catch (e) {
+      // الحارس في القاعدة رفض: الطرف عنده مستندات مش منزّلة على الجهاز ده.
+      if (String((e as { message?: string } | null)?.message ?? "").includes("PARTY_HAS_DOCUMENTS")) {
+        toast.error(hasDocumentsMessage(p));
+        return;
+      }
       toast.error(
         e instanceof NotAllowedError
           ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب")
@@ -488,7 +536,7 @@ function PartiesPage() {
   const list = useMemo(() => {
     const byName = (a: Party, b: Party) => collator.compare(a.name, b.name);
     const picked = s
-      ? rows.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
+      ? rows.filter((p) => normalizeArabicName(`${p.name} ${p.phone ?? ""}`).includes(normalizeArabicName(s)))
       : rows;
     const out = [...picked];
     if (sort === "name") out.sort(byName);
@@ -763,6 +811,14 @@ function PartiesPage() {
                     onClick={() => openEdit(p)}
                   >
                     <Pencil className="text-muted-foreground" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={(p.active ?? true) ? t("إيقاف") : t("تشغيل")}
+                    onClick={() => void toggleActive(p)}
+                  >
+                    {(p.active ?? true) ? <Ban className="text-muted-foreground" /> : <RotateCcw className="text-success" />}
                   </Button>
                   <Button
                     variant="ghost"

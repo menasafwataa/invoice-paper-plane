@@ -40,6 +40,7 @@ import {applyQueuedInvoiceWrites,
   usePendingQueue,
   usePendingWrites,
   usePartiesWithPending,
+  usePendingPayments,
 } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { cairoDay } from "@/lib/cairo-time";
@@ -144,6 +145,7 @@ function Statement() {
   const { data: companyInvoices = null } = useQuery({ ...invoicesQuery(), enabled: false });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
+  const pendingPayments = usePendingPayments();
   // Queued creates, edits and deletes count here at once: the statement moves with the phone.
   const invoices = useMemo(
     () =>
@@ -178,9 +180,14 @@ function Statement() {
     qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
     params.id,
   );
+  // **السند اللي لسه في الطابور جزء من الكشف**: مرتجع كاش أوفلاين بيسجّل سند، والكشف كان بيقرا
+  // السيرفر بس — فالعميل يبان عليه ١٠٠٠ في القايمة و٨٠٠ في كشفه، وتذكير الواتساب يبعت الرقم الغلط.
   const payments = useMemo(
-    () => applyQueuedPaymentWrites(statementPaysAll ?? [], writes).filter((p) => p.party_id === params.id),
-    [statementPaysAll, writes, params.id],
+    () =>
+      [...applyQueuedPaymentWrites(statementPaysAll ?? [], writes), ...pendingPayments]
+        .filter((p) => p.party_id === params.id)
+        .filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
+    [statementPaysAll, writes, pendingPayments, params.id],
   );
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.
@@ -281,7 +288,10 @@ function Statement() {
     [rows, pendingHere, pendingProblem],
   );
   // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
-  const balance: number | null = paymentsUnknown ? null : (rows.at(-1)?.balance ?? 0);
+  // **آخر حركة مش آخر سطر**: «شيك تحت التحصيل» سطر ملاحظة في آخر القايمة ورصيده صفر، فالكشف كان
+  // بيقول «الرصيد النهائي: ٠» لأي عميل عنده شيك تحت التحصيل (فاتورة ٥٠٠٠ + شيك ١٥٠٠ → ٠).
+  const lastMovement = [...rows].reverse().find((r) => !(r as { info?: boolean }).info);
+  const balance: number | null = paymentsUnknown ? null : (lastMovement?.balance ?? 0);
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
   const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
   // The sheet carries the store name on its own line, so the printed title is just the document type.
@@ -589,7 +599,22 @@ function Statement() {
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
+            {/* **«المستحق» ليبل غلط لما فيه «إلى تاريخ»**: الرقم ساعتها رصيد **آخر الفترة**، والعميل
+                اللي سدد بعدها يبان عليه فلوس (فاتورة ٥٠٠٠ في نوفمبر وسند ٥٠٠٠ في ديسمبر، «إلى ٣٠/١١»
+                كانت تقول «٥٠٠٠ مستحق على العميل» والرصيد الحقيقي صفر — ١٨ ديسمبر ٢٠٢٦). */}
+            <p className="text-sm text-muted-foreground">
+              {to
+                ? isSupplier
+                  ? t("رصيد آخر الفترة (لنا عنده)")
+                  : t("رصيد آخر الفترة (عليه)")
+                : balance < -0.004
+                  ? isSupplier
+                    ? t("رصيد لنا عند المورد")
+                    : t("رصيد للعميل (له)")
+                  : isSupplier
+                    ? t("المستحق للمورد")
+                    : t("المستحق على العميل")}
+            </p>
             <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
           </>
         )}

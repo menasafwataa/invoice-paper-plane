@@ -85,6 +85,8 @@ describe("مستند بيخلص مهلته ما يوقفش الطابور", () =
     // مهلة المستند في الطابور قصيرة في الاختبار، والقصد هو الترتيب مش الرقم.
     expect(FLUSH_ENTRY_WAIT_MS).toBe(60_000);
     const { writeOrQueue } = await import("./write-queue");
+    // الشبكة واقعة عشان الحركتين يفضلوا في الطابور (المحاولة الخلفية بعد الحفظ بتفشل بالشبكة).
+    behaviour = { payment: "network", advance: "network" };
     await writeOrQueue(pay as never);
     await writeOrQueue(adv as never);
     behaviour = { payment: "slow" };

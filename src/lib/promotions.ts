@@ -76,7 +76,12 @@ export function applyPromotions(items: InvoiceItem[], promos: Promotion[], units
 
 function lineTotalPct(qty: number, price: number, pct: number): number {
   const d = Math.min(Math.max(pct || 0, 0), 100);
-  return Math.round(qty * price * (1 - d / 100) * 100) / 100;
+  // **نفس تقريب Postgres**: `round(qty*price*(1-disc/100), 2)` على `numeric` — دقيق. الحساب
+  // بالـfloat بيدّي 476.42499999999995 لـ10 × 50.15 بخصم ٥٪، فيقرّب لتحت 476.42، والسيرفر يطلع
+  // 476.43 — الشاشة والفاتورة بعد الحفظ برقمين (١٨ ديسمبر ٢٠٢٦). التنظيف قبل التقريب بيمنع ضوضاء
+  // الـfloat بس، ومش بيغيّر أي رقم حقيقي.
+  const raw = Number((qty * price * (1 - d / 100)).toFixed(6));
+  return Math.round(raw * 100) / 100;
 }
 
 /** The nearest offer a line has not reached yet (for the "add N more" hint). */
@@ -84,9 +89,13 @@ export function nextPromo(it: InvoiceItem, promos: Promotion[], today: string): 
   if (!it.product_id || it.promo_name) return null;
   const base = (Number(it.qty) || 0) * (Number(it.unit_factor) || 1);
   let best: { promo: Promotion; missing: number } | null = null;
+  // **الوحدة اللي السطر مكتوب بيها**: العرض «٢٤+ هدية» وصنف الكرتونة ١٢ — كتب ١ كرتونة، فالناقص
+  // ١٢ وحدة أساس = **كرتونة واحدة**. قبل كده الرسالة كانت بتقول «أضف ١٢ كمان» والرقم قدامه بالكراتين.
+  const factor = Math.max(Number(it.unit_factor) || 1, 1);
   for (const p of promos) {
     if (p.product_id !== it.product_id || !promoActive(p, today) || base >= Number(p.min_qty)) continue;
-    const missing = Number(p.min_qty) - base;
+    const missingBase = Number(p.min_qty) - base;
+    const missing = Math.max(Math.ceil(missingBase / factor), 1);
     if (!best || missing < best.missing) best = { promo: p, missing };
   }
   return best;

@@ -140,14 +140,22 @@ begin
   -- 3) الفواتير: المخزن معاها، والمرجع بيتظبط بعد ما كلها تكون دخلت.
   select count(*) into v_in from jsonb_populate_recordset(null::public.invoices, coalesce(p_data -> 'invoices', '[]'::jsonb)) r
    where r.invoice_type in ('cash_sale', 'credit_sale', 'purchase', 'sale_return', 'purchase_return');
+  -- **الفرع وتفصيل الدفع والخصم بالنوع**: الاسترجاع كان بيرمي `branch_id` (NOT NULL DEFAULT
+  -- my_branch_id()) فالمستندات ترجع على فرع اللي بيعمل الاسترجاع، و`paid_parts` و`discount_kind`
+  -- فضاعوا: فاتورة ٦٠٠ نقدي + ٤٠٠ إنستا باي ترجع من غير تفصيل، وخصم ١٠٪ يرجع «خصم ١٠٠ ج».
   insert into public.invoices (id, user_id, company_id, created_by, number, invoice_type, party_id, party_name, party_phone,
-                               subtotal, discount, extra_charges, extra_total, total, paid_amount, notes, stock_applied,
-                               warehouse_id, created_at, refund_kind, refund_cash)
+                               subtotal, discount, discount_kind, discount_pct, extra_charges, extra_total, total,
+                               paid_amount, paid_parts, notes, stock_applied,
+                               warehouse_id, branch_id, created_at, refund_kind, refund_cash)
   select coalesce(r.id, gen_random_uuid()), uid, cid, uid, r.number, r.invoice_type, r.party_id, r.party_name, r.party_phone,
-         coalesce(r.subtotal, 0), coalesce(r.discount, 0), coalesce(r.extra_charges, '[]'::jsonb), coalesce(r.extra_total, 0),
-         coalesce(r.total, 0), coalesce(r.paid_amount, 0), r.notes, coalesce(r.stock_applied, false),
+         coalesce(r.subtotal, 0), coalesce(r.discount, 0), r.discount_kind, r.discount_pct,
+         coalesce(r.extra_charges, '[]'::jsonb), coalesce(r.extra_total, 0),
+         coalesce(r.total, 0), coalesce(r.paid_amount, 0), r.paid_parts, r.notes, coalesce(r.stock_applied, false),
          case when r.warehouse_id is not null and exists (select 1 from public.warehouses w where w.id = r.warehouse_id and w.company_id = cid)
               then r.warehouse_id else null end,
+         -- فرع المستند زي ما هو في الملف، وبس لو هو فرع من فروع الشركة دي.
+         case when r.branch_id is not null and exists (select 1 from public.branches b where b.id = r.branch_id and b.company_id = cid)
+              then r.branch_id else public.my_branch_id() end,
          coalesce(r.created_at, now()),
          r.refund_kind, r.refund_cash
   from jsonb_populate_recordset(null::public.invoices, coalesce(p_data -> 'invoices', '[]'::jsonb)) r

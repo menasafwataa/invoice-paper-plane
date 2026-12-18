@@ -12,6 +12,20 @@ vi.mock("./data", async (importOriginal) => {
   return { ...actual, warmLinesMirror: vi.fn(async () => true) };
 });
 
+/**
+ * عميل استعلام وهمي: بعد باتش المزامنة التفاضلية بقى `runStep` بيسأل `getQueryCache()` قبل ما يمسح
+ * قايمة، فالموك لازم يوفّرها — من غيرها الشاشة كانت هتقع في التست مش في البرنامج.
+ */
+function mockClient(over: Record<string, unknown>): QueryClient {
+  return {
+    ...over,
+    getQueryCache: () => ({ find: () => undefined }),
+    setQueryData: () => undefined,
+    getQueryData: () => undefined,
+    invalidateQueries: async () => undefined,
+  } as unknown as QueryClient;
+}
+
 describe("filling the device", () => {
   beforeEach(() => localStorage.clear());
 
@@ -33,10 +47,10 @@ describe("filling the device", () => {
   });
 
   it("remembers that a finished run left something, and forgets it after a complete run", async () => {
-    const qc = { ensureQueryData: async () => { throw new Error("down"); } } as unknown as QueryClient;
+    const qc = mockClient({ ensureQueryData: async () => { throw new Error("down"); } });
     await startWarmUp(qc, "u-9");
     expect(leftUndone("u-9")).toBe(true);
-    const ok = { ensureQueryData: async () => [] } as unknown as QueryClient;
+    const ok = mockClient({ ensureQueryData: async () => [] });
     await startWarmUp(ok, "u-9", { force: true });
     expect(leftUndone("u-9")).toBe(false);
   });
@@ -49,12 +63,12 @@ describe("filling the device", () => {
     Object.defineProperty(navigator, "connection", { value: { effectiveType: "2g" }, configurable: true });
     try {
       const seen: string[] = [];
-      const qc = {
+      const qc = mockClient({
         ensureQueryData: async (opts: { queryKey: unknown[] }) => {
           seen.push(String(opts.queryKey[0]));
           return [];
         },
-      } as unknown as QueryClient;
+      });
 
       await startWarmUp(qc, "u-1");
 
@@ -73,9 +87,7 @@ describe("filling the device", () => {
   });
 
   it("marks the device filled only when nothing was deferred and nothing failed", async () => {
-    const qc = {
-      ensureQueryData: async () => [],
-    } as unknown as QueryClient;
+    const qc = mockClient({ ensureQueryData: async () => [] });
 
     await startWarmUp(qc, "u-1");
 
@@ -85,14 +97,14 @@ describe("filling the device", () => {
 
   it("walks every step, keeps going after one fails, and marks the device filled", async () => {
     const seen: string[] = [];
-    const qc = {
+    const qc = mockClient({
       ensureQueryData: async (opts: { queryKey: unknown[] }) => {
         const key = String(opts.queryKey[0]);
         seen.push(key);
         if (key === "products") throw new Error("refused");
         return [];
       },
-    } as unknown as QueryClient;
+    });
 
     await startWarmUp(qc, "u-1");
 
@@ -116,14 +128,14 @@ describe("filling the device", () => {
 describe("filling the phone without being asked", () => {
   const setLink = (up: boolean) => Object.defineProperty(navigator, "onLine", { value: up, configurable: true });
   const client = (seen: string[], failOn?: () => string | null) =>
-    ({
+    mockClient({
       ensureQueryData: async (opts: { queryKey: unknown[] }) => {
         const key = String(opts.queryKey[0]);
         if (failOn?.() === key) throw new Error("down");
         seen.push(key);
         return [];
       },
-    }) as unknown as QueryClient;
+    });
 
   beforeEach(() => {
     localStorage.clear();
@@ -209,13 +221,13 @@ describe("a list the device answered with nothing", () => {
     resetServedCopies();
     markServedFromDevice("customers", Date.now());
     const dropped: string[] = [];
-    const qc = {
+    const qc = mockClient({
       removeQueries: (filters: { queryKey: unknown[] }) => {
         dropped.push(String(filters.queryKey[0]));
         return undefined;
       },
       ensureQueryData: async () => [],
-    } as unknown as QueryClient;
+    });
 
     await startWarmUp(qc, "u-11", { force: true });
 
@@ -225,13 +237,13 @@ describe("a list the device answered with nothing", () => {
   it("is left alone when the server answered it", async () => {
     resetServedCopies();
     const dropped: string[] = [];
-    const qc = {
+    const qc = mockClient({
       removeQueries: (filters: { queryKey: unknown[] }) => {
         dropped.push(String(filters.queryKey[0]));
         return undefined;
       },
       ensureQueryData: async () => [],
-    } as unknown as QueryClient;
+    });
 
     await startWarmUp(qc, "u-12", { force: true });
 
@@ -259,10 +271,10 @@ describe("the device copy before the phone is called filled", () => {
     vi.resetModules();
     localStorage.clear();
     const mod = await import("./warmup");
-    const qc = {
+    const qc = mockClient({
       ensureQueryData: async () => [],
       getQueryCache: () => ({ getAll: () => [] }),
-    } as unknown as QueryClient;
+    });
     const realMark = mod.needsWarmUp;
     await mod.startWarmUp(qc, "u-13", { force: true });
     order.push(mod.needsWarmUp("u-13") ? "not-marked" : "marked");

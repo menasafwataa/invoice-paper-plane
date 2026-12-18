@@ -1,7 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { activeSessionState, claimIfNobodyYet, setKicked } from "@/lib/active-session";
 import { isOnline } from "@/lib/offline-errors";
+import { readQueue } from "@/lib/offline-queue";
+import { readWrites } from "@/lib/write-queue";
+import { supabase } from "@/integrations/supabase/client";
+import { t } from "@/lib/i18n";
 
 /**
  * بيراقب جلسة الحساب: لو جهاز تاني سجّل دخول، الجهاز ده يسجّل خروج ويقول للمستخدم السبب.
@@ -11,6 +15,8 @@ import { isOnline } from "@/lib/offline-errors";
  */
 export function ActiveSessionGuard() {
   const signOut = useSignOut();
+  /** عدد المستندات اللي لسه ما اترفعتش — الطرد بيستنى لحد ما ترفع. */
+  const [pending, setPending] = useState(0);
 
   useEffect(() => {
     let stopped = false;
@@ -22,6 +28,15 @@ export function ActiveSessionGuard() {
       try {
         const state = await activeSessionState();
         if (state !== "other" || stopped) return;
+        // **الطرد قبل رفع الطابور = ضياع مستندات**: مندوب عنده ٥ فواتير لسه ما اترفعتش، فتح البرنامج
+        // على موبايل تاني → الموبايل الأول بيتطرد والطابور يفضل في `localStorage` ومحدش هيرفعه،
+        // والورق بتاعها مطبوع ومسلّم. بنمنع الطرد ونقول له، والطرد يتم أول ما الطابور يفضى.
+        const uid = (await supabase.auth.getSession()).data.session?.user.id ?? null;
+        const waiting = uid ? readQueue(uid).length + readWrites(uid).length : 0;
+        if (waiting > 0) {
+          setPending(waiting);
+          return;
+        }
         stopped = true;
         setKicked(true);
         await signOut();
@@ -50,5 +65,17 @@ export function ActiveSessionGuard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (pending > 0) {
+    return (
+      <div className="fixed inset-x-2 bottom-2 z-50 rounded-xl border border-warning/60 bg-warning/10 p-3 text-center shadow-card" role="alert">
+        <p className="text-sm font-bold text-warning">
+          {t("فيه {n} مستند لسه ما اترفعش", { n: String(pending) })}
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {t("الحساب اتفتح على جهاز تاني، بس مش هنسجّل خروج قبل ما المستندات دي توصل — سيب النت شغال شوية.")}
+        </p>
+      </div>
+    );
+  }
   return null;
 }

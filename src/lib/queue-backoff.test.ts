@@ -83,6 +83,8 @@ beforeEach(clear);
 describe("الرفض له وقت، وبعدها بيطلب تدخّل", () => {
   it("المستند المرفوض بيستنى بدل ما يسأل كل ١٥ ثانية", async () => {
     const { writeOrQueue } = await import("./write-queue");
+    // الشبكة واقعة: الحركة تفضل في الطابور (المحاولة الخلفية بعد الحفظ بتفشل بالشبكة).
+    behaviour = { payment: "network" };
     await writeOrQueue(pay as never);
     behaviour = { payment: "refuse" };
     await flushWrites("u1", () => true);
@@ -99,6 +101,7 @@ describe("الرفض له وقت، وبعدها بيطلب تدخّل", () => {
 
   it("وبعد ٥ رفضات بقى stuck والسبب على المستند", async () => {
     const { writeOrQueue } = await import("./write-queue");
+    behaviour = { payment: "network" };
     await writeOrQueue(pay as never);
     behaviour = { payment: "refuse" };
     for (let i = 0; i < WRITE_MAX_ATTEMPTS; i++) {

@@ -15,6 +15,7 @@ import {
   downloadModeOn,
   storedDataEpoch,
   isOfflineNow,
+  markListLive,
   markServedFromDevice,
   readLinesMirror,
   linesToken,
@@ -25,7 +26,7 @@ import {
   withOfflineFallback,
   writeLinesMirror,
 } from "./offline-cache";
-import {
+import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
   NETWORK_WAIT_MS,
@@ -34,7 +35,7 @@ import {
   withDeadline,
 } from "./offline-errors";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
-import { belowCostLines } from "./accounting";
+import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { currentUserId } from "./session";
@@ -43,7 +44,7 @@ import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyC
 import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { scopeKey } from "./rep-scope";
-import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
+import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { t } from "./i18n";
 import type {
   ActivityEntry,
@@ -78,6 +79,7 @@ import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
+import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -209,11 +211,14 @@ export const INVOICE_DOWNLOAD_COLS =
   "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
- * ties it to its invoice and product. `promo_id/kind`, `created_at` (the invoice carries the date) and
- * `unit_factor` are not read on the device, and together they were ١.١ ميجا of a ١٤ ميجا download.
+ * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
+ * are not read on the device, and together they were ١.١ ميجا of a ١٤ ميجا download.
  */
 export const ITEM_DOWNLOAD_COLS =
-  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount";
+  // **`unit_factor` لازم**: كل `documentProfit` و`productMovements` بيقروا `unit_factor`؛ من غيره
+  // بيرجع ١ لكل سطر — فصنف الكرتونة ١٢ كان بيطلع «مباع ٦» بدل ٧٢ و«رصيد أول ٧٨» بدل ١٤٤، على
+  // الشاشات والتقارير **أونلاين وأوفلاين** (المرايا بتستخدم نفس الأعمدة). بايت واحد في الصف.
+  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,unit_factor";
 export const PRODUCT_DOWNLOAD_COLS =
   "id,name,code,category_id,unit,unit2_name,unit2_factor,unit2_price,sale_price,cost_price,qty,min_qty,stopped_at,created_at";
 
@@ -295,7 +300,7 @@ export function resetRoleCache(): void {
  * balance of the account. `select *` also carried the plumbing nobody reads.
  */
 export const PARTY_DOWNLOAD_COLS =
-  "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,created_at";
+  "id,name,phone,address,code,opening_balance,credit_limit,price_list_id,active,created_at";
 
 /** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
 export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
@@ -727,7 +732,38 @@ async function countOfTable(table: string): Promise<number> {
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices", scopeKey()],
+    /**
+     * ممنوع التاريخ كله يتنزّل تاني مع كل شاشة.
+     *
+     * staleTime الافتراضي ٣٠ ثانية: كل شاشة بتقرا الفواتير (الأرصدة، التقارير، الإعدادات) كانت
+     * بتلاقي القايمة «قديمة» مع كل تنقلة فتبعت قراءة للتاريخ كله — ٢٠ ميجا على حسابه، على ٦ كيلو/ث.
+     * القياس (١٨ ديسمبر، 1.9.4): /rest/v1/invoices بيتطلب في كل تنقلة، والشاشة بترسم من الجهاز
+     * فمش بتستنى، لكن الرابط بيفضل مشغول بالتنزيل.
+     *
+     * خمس دقايق: الفاتورة اللي بتتعمل على الجهاز بتتحط في الكاش فورًا (adoptSavedInvoice /
+     * rememberInvoice)، واللي بتوصل من جهاز تاني بتظهر خلال الدقايق دي أو مع أي قراءة بعدها.
+     */
+    // ٣٠ ثانية زي باقي البرنامج: إعادة القراءة بقت رخيصة (طلب عدّاد) لأن الفرق هو اللي بينزل.
+    staleTime: 0,
     queryFn: async () => {
+      // فرق الأول: العدّاد الخفيف، والجديد بس. لو مش ممكن (جهاز جديد، علامة ضايعة، حذف مش
+      // متطابق) بنرجع للقراءة الكاملة اللي تحت — من غير أي انتظار على الشاشة.
+      const uid = storedUserId() ?? "";
+      if (uid && isOnline()) {
+        const scope = await repScopeNow();
+        const saved = await savedInvoices().catch(() => [] as Invoice[]);
+        const delta = await invoicesDelta(uid, saved, undefined, scope.filtering ? scope.userId ?? uid : null).catch(
+          () => ({ kind: "full" as const, reason: "threw" }),
+        );
+        if (delta.kind !== "full") {
+          markListComplete("invoices", delta.rows.length);
+          void stampDeltaMark(uid, "invoices", delta.rows, delta.rows.length);
+          void confirmStoredCopy("invoices", delta.rows.length);
+          // الرد جه من السيرفر دلوقتي: القايمة دي مش «نسخة قديمة».
+          markListLive("invoices");
+          return filterRowsForRep(delta.rows, await repScopeNow());
+        }
+      }
       const rows = await withOfflineFallback(
         "invoices",
         async (signal) => {
@@ -743,6 +779,8 @@ export const invoicesQuery = () =>
       // ممنوع الانتظار هنا: الشاشات اللي بتقرا القايمة دي بتعلّق على الكويري (suspense)، وأي
       // انتظار جوه الدالة دي بيبقى شاشة فاضية على جهاز حقيقي. التحقق بيمشي في الخلفية.
       void confirmStoredCopy("invoices", rows.length);
+      // العلامة بعد قراءة كاملة: المرة الجاية بتنزّل الجديد بس.
+      if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
       return filterRowsForRep(rows, await repScopeNow());
     },
@@ -835,39 +873,6 @@ export interface MemberCashRow {
   handed: number;
 }
 
-export const memberCashQuery = (day: string | null) =>
-  queryOptions({
-    queryKey: ["member_cash", day ?? "all"],
-    queryFn: () =>
-      withOfflineFallback(
-        "member_cash",
-        async (): Promise<{ rows: MemberCashRow[]; unavailable: boolean }> => {
-          const { data, error } = await supabase.rpc(
-            "member_cash" as never,
-            (day ? { p_day: day } : {}) as never,
-          );
-          if (error) {
-            if (
-              error.code === "PGRST202" ||
-              error.code === "42883" ||
-              /could not find the function|does not exist/i.test(error.message ?? "")
-            ) {
-              return { rows: [], unavailable: true };
-            }
-            throw error;
-          }
-          return { rows: (data ?? []) as MemberCashRow[], unavailable: false };
-        },
-        { rows: [], unavailable: false } as { rows: MemberCashRow[]; unavailable: boolean },
-      ),
-    staleTime: 30_000,
-  });
-
-/**
- * The company's data epoch: a timestamp that changes when the data itself is replaced (an import
- * from the old program, or "delete my data"). A snapshot saved under a different epoch was written
- * against data that no longer exists, so it is thrown away instead of shown as current.
- */
 export const dataEpochQuery = () =>
   queryOptions({
     queryKey: ["data_epoch"],
@@ -1576,6 +1581,7 @@ export function lastLinesMirrorError(): string | null {
 export const invoiceItemsQuery = () =>
   queryOptions({
     queryKey: ["invoice_items"],
+    // نفس السبب: بنود سنة كاملة ما تتنزّلش مع كل شاشة (الـstaleTime اللي تحت ١٠ دقايق أصلًا).
     queryFn: () =>
       withOfflineFallback(
         "invoice_items",
@@ -1673,6 +1679,8 @@ export interface PurchasePriceRow {
   unit: string;
   qty: number;
   price: number;
+  /** معامل الوحدة على السطر (١٢ للكرتونة). السعر بيتقسم عليه ليصبح سعر وحدة أساس. */
+  unit_factor?: number | null;
   invoice_id: string;
   invoices: { party_name: string | null; created_at: string };
 }
@@ -1697,6 +1705,7 @@ export async function purchasePricesFromDevice(name: string, userId?: string | n
         unit: it.unit ?? "",
         qty: it.qty,
         price: it.price,
+        unit_factor: Number(it.unit_factor) || 1,
         invoice_id: inv.id,
         invoices: { party_name: inv.party_name ?? null, created_at: String(inv.created_at ?? "") },
       });
@@ -1720,7 +1729,9 @@ export const purchasePriceItemsQuery = (name: string) =>
           supabase
             .from("invoice_items")
             .select(
-              "id, product_name, unit, qty, price, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
+              // `unit_factor` لازم: السعر على السطر ممكن يكون لكرتونة (١٢)، وسعر «آخر سعر» بيتحسب
+              // لكل وحدة أساس. من غيره التكلفة تطلع ×١٢ والربح غلط لكل بيعة بعدها.
+              "id, product_name, unit, qty, price, unit_factor, invoice_id, invoices!inner(invoice_type, party_name, created_at)",
             )
             .ilike("product_name", `%${q}%`)
             .eq("invoices.invoice_type", "purchase")
@@ -1882,12 +1893,27 @@ export async function collectCheque(c: Cheque, paymentId?: string) {
     .select("id");
   if (error && String((error as { code?: string }).code ?? "") !== "23505") throw error;
   const paymentId2 = (data as Array<{ id?: string }> | null)?.[0]?.id ?? paymentId ?? null;
-  await updateCheque(c.id, {
-    status: "collected",
-    collected_at: day,
-    returned_at: null,
-    payment_id: paymentId2,
-  });
+  // **الشرط على الحالة**: جهازين ضغطوا «اتحصل» في نفس اللحظة كانوا بيسجّلوا وصلتين قبض لنفس الشيك
+  // والعميل بيتخصم مرتين (مني، ١٨ ديسمبر ٢٠٢٦). الشيك «تحت التحصيل» بس هو اللي بيتحول.
+  // **الشيك المرتجع بيتحصّل تاني**: الزرار بيظهر لأي شيك مش `collected` (يعني `returned` كمان)،
+  // لكن الشرط كان `pending` بس → صفر صفوف → الكود يمسح وصل القبض اللي لسه مُنشأ ويرمي
+  // «already collected» (رسالة غلط، محدش حصّله)، والشيك يفضل مرتجع والرصيد على العميل
+  // (١٨ ديسمبر ٢٠٢٦). الحالتين اللي بيتحصلوا: تحت التحصيل، والمرتجع.
+  const { data: moved, error: moveErr } = await fromAny("cheques")
+    .update({ status: "collected", collected_at: day, returned_at: null, payment_id: paymentId2 })
+    .eq("id", c.id)
+    .in("status", ["pending", "returned"])
+    .select("id");
+  if (moveErr) throw moveErr;
+  if (!moved || (moved as unknown[]).length === 0) {
+    // مفيش صف اتحرك: يا إحنا اللي حصّلناه قبل كده (محاولة تانية بعد رد ضاع)، يا حد تاني حصّله.
+    const { data: now } = await fromAny("cheques").select("id,status,payment_id").eq("id", c.id).limit(1);
+    const row = (now as Array<{ status?: string; payment_id?: string | null }> | null)?.[0];
+    if (row?.status === "collected" && row.payment_id && row.payment_id === paymentId2) return;
+    // وصل قبض بتاعنا مالوش لازمة: الشيك اتحصّل على جهاز تاني.
+    if (paymentId2) await fromAny("payments").delete().eq("id", paymentId2).then(() => undefined, () => undefined);
+    throw new NotAllowedError("already collected");
+  }
 }
 
 /**
@@ -1913,10 +1939,19 @@ export async function editCheque(c: Cheque, patch: ChequeDraft) {
 }
 
 /** Bounced: take back the payment the cheque had added, so the balance tells the truth again. */
-export async function returnCheque(c: Cheque) {
-  if (c.payment_id) {
-    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+export async function returnCheque(c: Cheque, paymentId?: string) {
+  // الدفعة بتتشال بالـ`payment_id` أو بالمعرّف اللي اتعمل على الجهاز وقت التحصيل: الشيك اللي
+  // اتحصّل أوفلاين لسه معندوش `payment_id` في الصف، فالدفعة كانت بتفضل على حساب العميل للأبد.
+  const payId = c.payment_id ?? paymentId ?? null;
+  if (payId) {
+    // **`select("id")`**: الـRLS بترجّع نجاح بصفر صفوف، فالوصل كان بيفضل على حساب العميل
+    // والشيك يتعلّم «مرتجع» — الشركة تخسر ١٢,٠٠٠ من حساب عميل (١٨ ديسمبر ٢٠٢٦).
+    const { data: gone, error } = await fromAny("payments").delete().eq("id", payId).select("id");
     if (error) throw error;
+    if (!gone || (gone as unknown[]).length === 0) {
+      const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
+      if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
+    }
   }
   await updateCheque(c.id, {
     status: "returned",
@@ -1926,10 +1961,17 @@ export async function returnCheque(c: Cheque) {
   });
 }
 
-export async function deleteCheque(c: Cheque) {
-  if (c.payment_id) {
-    const { error } = await fromAny("payments").delete().eq("id", c.payment_id);
+export async function deleteCheque(c: Cheque, paymentId?: string) {
+  const payId = c.payment_id ?? paymentId ?? null;
+  if (payId) {
+    // **`select("id")`**: الـRLS بترجّع نجاح بصفر صفوف، فالوصل كان بيفضل على حساب العميل
+    // والشيك يتعلّم «مرتجع» — الشركة تخسر ١٢,٠٠٠ من حساب عميل (١٨ ديسمبر ٢٠٢٦).
+    const { data: gone, error } = await fromAny("payments").delete().eq("id", payId).select("id");
     if (error) throw error;
+    if (!gone || (gone as unknown[]).length === 0) {
+      const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
+      if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
+    }
   }
   const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
   if (error) throw error;
@@ -2115,13 +2157,8 @@ export async function liveInvoice(id: string): Promise<Invoice | null | undefine
 
 /** Line totals for an invoice that was typed on the phone, worked out the same way the server does. */
 function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
-  return items.map((it) => ({
-    ...it,
-    total:
-      Number(it.total) ||
-      Math.round(Number(it.qty) * Number(it.price) * (1 - (Number(it.discount) || 0) / 100) * 100) /
-        100,
-  }));
+  // صيغة واحدة مع `pending.ts` — الاتنين بينادوا `lineTotalOf` بدل ما كل واحد يكتب المعادلة.
+  return items.map((it) => ({ ...it, total: lineTotalOf(it) }));
 }
 
 /** An invoice saved on the phone that has not reached the server yet: no number, but its lines are here. */
@@ -2351,7 +2388,14 @@ export const settingsQuery = () =>
     },
   });
 
-export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
+/**
+ * `companyId`: الشركة اللي الحركة اتسجلت فيها، مش الشركة النشطة لحظة الإرسال.
+ *
+ * الإعدادات بتتحفظ أوفلاين وتتبعت بعدين، وكانت بتاخد `activeCompanyId()` وقت الإرسال — فحساب
+ * فيه شركتين: حفظ اسم لشركة «أ» أوفلاين، وتبديل لـ«ب» قبل ما يتبعت ⇒ **اسم «ب» بقى اسم «أ»**،
+ * و«أ» ما استلمتش، والطابور اتمسح (١٨ ديسمبر ٢٠٢٦).
+ */
+export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>, companyId?: string | null) {
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
   // Who is signed in is read from the device: asking the auth API is a network round trip in the
@@ -2376,13 +2420,24 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>)
     if (error) throw error;
   }
 
-  const cid = activeCompanyId();
+  const cid = companyId ?? activeCompanyId();
   if (cid && Object.keys(companyPatch).length > 0) {
     const { error } = await fromAny("company_settings").upsert(
       { company_id: cid, ...companyPatch },
       { onConflict: "company_id" },
     );
     if (error) throw error;
+  }
+  // **اسم الشركة في مكان واحد**: الإعدادات بتكتب `company_settings.store_name` (اللي بيطبع)،
+  // وشاشة الفريق بتكتب `companies.name` (اللي في شاشة الشركات **ولينك الطلبية اللي العميل
+  // بيفتحه**). فحساب جديد يكتب اسمه في الإعدادات كان يفضل `companies.name = ""`، وصفحة الطلب
+  // تطلع «المندوب» وشاشة الشركات تقول «شركة بدون اسم» (١٨ ديسمبر ٢٠٢٦).
+  if (cid && typeof patch.store_name === "string") {
+    const name = patch.store_name.trim();
+    if (name) {
+      const { error } = await fromAny("companies").update({ name }).eq("id", cid);
+      if (error) throw error;
+    }
   }
 }
 
@@ -2392,6 +2447,13 @@ export interface NewInvoice {
   party_name: string;
   subtotal: number;
   discount: number;
+  /**
+   * How the discount was typed: an amount, or a percent of the subtotal. `discount` stays the money
+   * either way (it is what prints and what the total is built from); these two say how he entered
+   * it, so the invoice comes back showing «١٠٪» and not «١٠٠ ج.م».
+   */
+  discount_kind?: "amount" | "percent" | null;
+  discount_pct?: number | null;
   extra_charges?: ExtraCharge[];
   total: number;
   paid_amount: number;
@@ -2448,7 +2510,10 @@ export function lineTotal(qty: number, price: number, discountPct = 0): number {
   const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
   const q = Math.round((Number(qty) || 0) * 1000) / 1000;
   const p = Math.round((Number(price) || 0) * 100) / 100;
-  return Math.round(q * p * (1 - d / 100) * 100) / 100;
+  // **نفس تقريب Postgres** (`round(v_qty * v_price * (1 - v_disc/100), 2)`): `Math.round(x*100)/100`
+  // بيسيب قرش أقل في حالات زي 19.5×53.91 (ورق 1,051.24 · قاعدة 1,051.25) — والفاتورة المطبوعة
+  // بإجمالي غير المحفوظ، وأوفلاين الرقم بيتغيّر قرش بصمت لحظة المزامنة (١٨ ديسمبر ٢٠٢٦).
+  return round2(q * p * (1 - d / 100));
 }
 
 /**
@@ -2506,7 +2571,7 @@ function explain(error: { code?: string | null; message?: string | null; details
  */
 export async function savePaidParts(invoiceId: string, parts: PaidPart[] | null | undefined): Promise<void> {
   const value = parts && parts.length ? parts : null;
-  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId);
+  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId).select("id");
   if (error) throw error;
 }
 
@@ -2595,7 +2660,9 @@ export async function alertBelowCost(invoice: Invoice, items: InvoiceItem[]): Pr
   if (already && (already as unknown[]).length > 0) return;
   let rep: string | null = null;
   if (invoice.created_by) {
-    const { data: who } = await fromAny("memberships")
+    // `memberships` مش موجودة على القاعدة — الجدول الصح `company_members` (الميجريشنز بتعمله).
+    // القراءة من جدول مش موجود كانت بترجع null في صمت.
+    const { data: who } = await fromAny("company_members")
       .select("display_name")
       .eq("user_id", invoice.created_by)
       .limit(1);
@@ -2814,7 +2881,8 @@ export async function createProducts(
 /** قسم جديد أو تعديل اسم قسم. بيرجع المعرّف. */
 /** The company this session works in. One company per account today; RLS scopes everything else. */
 async function myCompanyId(): Promise<string | null> {
-  const { data, error } = await fromAny("memberships").select("company_id").limit(1);
+  // نفس الحكاية: `company_members` مش `memberships`.
+  const { data, error } = await fromAny("company_members").select("company_id").limit(1);
   if (error) return null;
   return ((data ?? []) as Array<{ company_id: string }>)[0]?.company_id ?? null;
 }
@@ -2876,6 +2944,19 @@ export async function upsertParty(
         .insert((clientId ? { id: clientId, ...payload } : payload) as never)
         .select("id");
   if (error) throw explain(error);
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+}
+
+/**
+ * إيقاف/تشغيل طرف — بديل الحذف.
+ *
+ * الطرف اللي عليه فواتير أو سندات ما بيتحذفش (حارس في القاعدة، ميجريشن 20261219093000)، فالطريق
+ * المسدود كان لازم يكون له مخرج: يتوقف، يختفي من القوايم الجديدة، وتاريخه يفضل زي ما هو.
+ */
+export async function setPartyActive(kind: PartyKind, id: string, active: boolean) {
+  const { data, error } = await supabase.from(kind).update({ active } as never).eq("id", id).select("id");
+  if (error) throw explain(error);
+  // مفيش صف راجع = مفيش صلاحية (RLS بترجّع نجاح بصفر صفوف)، مش إن الحفظ تم.
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
@@ -2950,8 +3031,10 @@ export async function updateExpense(
   id: string,
   patch: Partial<Omit<Expense, "id" | "created_at">>,
 ) {
-  const { error } = await fromAny("expenses").update(patch).eq("id", id);
+  // `select("id")`: RLS بترجّع «نجاح» بصفر صفوف، فالشاشة كانت بتقول «تم الحفظ» والمصروف ما اتغيّرش.
+  const { data, error } = await fromAny("expenses").update(patch).eq("id", id).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /* ---- Batch 7: warehouses, transfers, activity, notifications, receipts ---- */
@@ -2984,15 +3067,35 @@ export async function addWarehouse(name: string, memberId: string | null, id?: s
   if (error) throw error;
 }
 
-/** The counted quantity of one product, from an approved stocktake. */
-export async function setProductQty(id: string, qty: number, base?: number) {
+/**
+ * هل الجرد ده وصل القاعدة قبل كده؟
+ *
+ * صف حركة المخزون بيتكتب بنفس معرّف الطابور (`client_id`)، فوجود الصف معناه إن الجرد اتطبق والرد
+ * هو اللي ضاع — مش إن الكتابة محتاجة تتعاد. من غير السؤال ده، إعادة إرسال جرد أوفلاين بتطبّق
+ * الفرق مرتين: الكمية بتتغيّر بالفرق تاني، والرصيد بيبعد عن الواقع من غير أي رسالة.
+ */
+export async function stockCountLanded(clientId: string): Promise<boolean> {
+  const { data, error } = await fromAny("stock_movements").select("id").eq("client_id", clientId).limit(1);
+  // الخطأ بيتطلّع: ما ينفعش نطبّق الجرد وإحنا مش عارفين إذا كان وصل.
+  if (error) throw error;
+  return Array.isArray(data) && data.length > 0;
+}
+
+/**
+ * الكمية المعدودة لصنف واحد من جرد معتمد، وبيرجّع الحركة اللي اتطبقت فعلاً (قبل/بعد) —
+ * مش الرقمين اللي اتكتبوا في الشاشة، لأن حركة تانية ممكن تكون عدّت في النص.
+ */
+export async function setProductQty(id: string, qty: number, base?: number): Promise<{ before: number; after: number }> {
   // No base (an older queued count): the number is written as it is.
   if (base === undefined) {
+    const { data: beforeRow, error: beforeError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
+    if (beforeError) throw beforeError;
+    const before = Number((beforeRow as { qty?: number } | null)?.qty) || 0;
     const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
     if (error) throw error;
     // A server that refuses the row answers with no error and no rows: that is not a saved count.
     if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
-    return;
+    return { before, after: qty };
   }
   // A count is a difference against the quantity it was taken from, so a sale or a purchase that
   // landed since then survives. The write only goes through if the quantity is still the one just
@@ -3005,7 +3108,7 @@ export async function setProductQty(id: string, qty: number, base?: number) {
     const target = Math.round((qty + (now - base)) * 1000) / 1000;
     const { data, error } = await fromAny("products").update({ qty: target }).eq("id", id).eq("qty", now).select("id");
     if (error) throw error;
-    if (data && (data as unknown[]).length > 0) return;
+    if (data && (data as unknown[]).length > 0) return { before: now, after: target };
   }
   throw new Error("stock moved while counting");
 }
@@ -3264,8 +3367,10 @@ export async function receiptUrl(path: string): Promise<string | null> {
 export async function updateSalePrices(prices: Record<string, number>) {
   let failed = 0;
   for (const [id, price] of Object.entries(prices)) {
-    const { error } = await supabase.from("products").update({ sale_price: price }).eq("id", id);
-    if (error) failed++;
+    // `select("id")` + صف راجع: RLS بترجّع نجاح بصفر صفوف، والشاشة كانت بتقول «تم الحفظ» والسعر
+    // ما اتغيّرش خالص (مراجعة ٢/١٠٠، ١٨ ديسمبر ٢٠٢٦). الصفر صفوف بقى فشل، مش نجاح.
+    const { data, error } = await supabase.from("products").update({ sale_price: price }).eq("id", id).select("id");
+    if (error || !data || (data as unknown[]).length === 0) failed++;
   }
   return failed;
 }
@@ -3402,7 +3507,7 @@ export async function deleteOrder(id: string) {
 
 /** A cancelled order keeps its place in the list but stops counting as work still waiting. */
 export async function cancelOrder(id: string) {
-  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id);
+  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id).select("id");
   if (error) throw error;
 }
 
@@ -3420,7 +3525,7 @@ export async function markOrderInvoiced(orderId: string, invoiceId: string) {
 
 /** A quotation that became an invoice remembers which one, so it is never converted twice. */
 export async function markQuotationInvoiced(quotationId: string, invoiceId: string) {
-  const { error } = await fromAny("quotations").update({ invoice_id: invoiceId }).eq("id", quotationId);
+  const { error } = await fromAny("quotations").update({ invoice_id: invoiceId }).eq("id", quotationId).select("id");
   if (error) throw error;
 }
 
@@ -3460,7 +3565,7 @@ export async function addWantedItem(w: {
 }
 
 export async function setWantedStatus(id: string, status: WantedItem["status"]): Promise<void> {
-  const { error } = await fromAny("wanted_items").update({ status }).eq("id", id);
+  const { error } = await fromAny("wanted_items").update({ status }).eq("id", id).select("id");
   if (error) throw error;
 }
 
@@ -3752,8 +3857,9 @@ export async function joinCompany(code: string): Promise<MemberRole> {
 }
 
 export async function renameCompany(companyId: string, name: string) {
-  const { error } = await fromAny("companies").update({ name }).eq("id", companyId);
+  const { data, error } = await fromAny("companies").update({ name }).eq("id", companyId).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
@@ -3787,8 +3893,9 @@ export async function ensureJoinCodes(): Promise<{
 }
 
 export async function setMemberRole(userId: string, role: MemberRole) {
-  const { error } = await fromAny("company_members").update({ role }).eq("user_id", userId);
+  const { data, error } = await fromAny("company_members").update({ role }).eq("user_id", userId).select("user_id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
@@ -3801,8 +3908,9 @@ export async function assignMemberBranch(userId: string, branchId: string) {
 }
 
 export async function removeMember(userId: string) {
-  const { error } = await fromAny("company_members").delete().eq("user_id", userId);
+  const { data, error } = await fromAny("company_members").delete().eq("user_id", userId).select("user_id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 export async function transferOwnership(userId: string) {

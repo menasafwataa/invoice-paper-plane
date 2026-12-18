@@ -84,6 +84,8 @@ beforeEach(clear);
 describe("صورة الإيصال بترتفع بره الدورة", () => {
   it("صورة مش بترتفع ما تمنعش المصروف ولا اللي بعده", async () => {
     const { writeOrQueue } = await import("./write-queue");
+    // الشبكة واقعة: الحركتين تفضلوا في الطابور (المحاولة الخلفية بعد الحفظ بتفشل بالشبكة).
+    behaviour = { payment: "network", expense: "network" };
     await writeOrQueue({ op: "expense", args: { amount: 100, category: "نقل", notes: null, receipt_path: null, spent_at: "2026-12-16" }, receiptKey: "r1" } as never);
     await writeOrQueue(pay as never);
     behaviour = { receipt: "network" };

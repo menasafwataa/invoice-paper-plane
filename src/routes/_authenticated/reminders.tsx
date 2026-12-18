@@ -1,0 +1,207 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff } from "lucide-react";
+import { toast } from "sonner";
+import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { agingBuckets, type Aging } from "@/lib/accounting";
+import { Money } from "@/components/app/Money";
+import { currencyOf, moneyWithCurrency } from "@/lib/format";
+import { openWhatsapp } from "@/lib/share";
+import { cairoDay } from "@/lib/cairo-time";
+import type { Invoice, Party, Payment } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { featureUnlocked } from "@/lib/license";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
+import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
+import { t } from "@/lib/i18n";
+
+export const Route = createFileRoute("/_authenticated/reminders")({
+  head: () => ({
+    meta: [
+      { title: "تذكيرات النهاردة — المندوب" },
+      { name: "description", content: "عملاء عليهم آجل مستحق، وكل واحد برسالة واتساب جاهزة." },
+      { property: "og:title", content: "تذكيرات النهاردة — المندوب" },
+      { property: "og:type", content: "website" },
+    ],
+  }),
+  component: RemindersPage,
+});
+
+/** الرسالة اللي بتفتح في واتساب: الاسم والمبلغ وأيام التأخير. نفس نص التحصيلات. */
+function reminderText(row: ReminderRow, store: string, owed: string): string {
+  return t(
+    "عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nمضى على أقدم مستحق {days} يوم.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.",
+    { name: row.name, store, owed: owed, days: String(row.daysLate) },
+  );
+}
+
+function RemindersPage() {
+  return <RemindersLoaded />;
+}
+
+function RemindersLoaded() {
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const invoicesRead = useQuery(invoicesQuery());
+  const paymentsRead = useQuery(paymentsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const invoices = useMemo(
+    () => applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes),
+    [queue, writes, invoicesRead.data],
+  );
+  // **السند اللي على الجهاز ما يتحسبش مرتين**: `rememberLocalPayment` بيكتبه في نسخة الجهاز
+  // وبيحطه في الطابور كمان، فدمج القايمتين بـ`[...pending, ...server]` كان بيعدّه مرتين — عميل
+  // عليه ٥٠٠٠ وسند قبض ١٠٠٠ أوفلاين كان رصيده ٣٠٠٠ بدل ٤٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦).
+  // `applyQueuedPaymentWrites` بتصفّي بالـid وبتطبّق تعديلات ومسوح الطابور.
+  const payments = useMemo(
+    () => applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+    [writes, paymentsRead.data],
+  );
+  // القايمة والأرقام من الجهاز — الإشعار نفسه محلي، والعميل بيتكلم من غير نت.
+  const rows = useMemo(() => {
+    const invByParty = new Map<string, Invoice[]>();
+    for (const inv of invoices) {
+      if (!inv.party_id) continue;
+      const list = invByParty.get(inv.party_id);
+      if (list) list.push(inv);
+      else invByParty.set(inv.party_id, [inv]);
+    }
+    const payByParty = new Map<string, Payment[]>();
+    for (const pay of payments) {
+      if (!pay.party_id) continue;
+      const list = payByParty.get(pay.party_id);
+      if (list) list.push(pay);
+      else payByParty.set(pay.party_id, [pay]);
+    }
+    const out: Array<Omit<ReminderRow, "lastReminded">> = [];
+    for (const p of customers as Party[]) {
+      // **العميل الموقوف ما بيتبعتلوش مطالبة بفلوس**: كان بيتزار وبيتبعتله تذكير زي أي حد (١٨ ديسمبر ٢٠٢٦).
+      if ((p as { active?: boolean | null }).active === false) continue;
+      const aging: Aging = agingBuckets(p.id, p.opening_balance, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
+      if (aging.owed <= 0) continue;
+      out.push({ id: p.id, name: p.name, phone: p.phone ?? null, owed: aging.owed, daysLate: aging.oldestDays });
+    }
+    return out;
+  }, [customers, invoices, payments]);
+  const list = useMemo(() => todayReminders(rows), [rows]);
+  const [prefs, setPrefs] = useState(readPrefs);
+  const unlocked = featureUnlocked("advancedReports");
+
+  // المنبّه اليومي بيتظبط بالعدد الحالي كل ما الشاشة تفتح — عشان الإشعار ما يقولش رقم قديم،
+  // وما ينفعش يطلع إشعار فاضي (العدد صفر = مفيش إشعار).
+  useEffect(() => {
+    if (!unlocked) return;
+    void syncDailyReminder(list.length, prefs.hour).then((state) => {
+      if (state === "denied") setPrefs(readPrefs());
+    });
+  }, [list.length, prefs.hour, unlocked]);
+
+  // البرنامج اتفتح من الإشعار؟
+  useEffect(() => {
+    void consumeReminderOpen();
+  }, []);
+
+  const remind = (row: ReminderRow) => {
+    if (!row.phone) return;
+    // **المبلغ نفسه مش رمز العملة**: كان بيتبعت `currencyOf(settings)` في خانة المبلغ، فكل تذكير
+    // كان بيطلع «الرصيد المستحق: ج.م.» من غير رقم (١٨ ديسمبر ٢٠٢٦).
+    openWhatsapp(
+      reminderText(row, settings.store_name || t("مبيعاتي"), moneyWithCurrency(row.owed, settings)),
+      row.phone,
+      settings.whatsapp_country_code,
+    );
+    // التسجيل بعد الفتح: لو واتساب ما فتحش، العميل ما يتحسبش إنه اتكلمنا معاه.
+    markReminded(row.id);
+    toast.success(t("اتسجل تذكير {name} النهاردة", { name: row.name }));
+  };
+
+  if (!unlocked) {
+    return (
+      <div>
+        <PageHeader back title={t("تذكيرات النهاردة")} />
+        <div className="rounded-xl border border-dashed border-border bg-card p-4 text-center">
+          <Lock className="mx-auto size-6 text-muted-foreground" />
+          <p className="mt-2 text-sm font-bold">{t("تذكيرات النهاردة في المدفوع")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("إشعار يومي بعملاء عليهم آجل، وكل واحد برسالة واتساب جاهزة. التذكير اليدوي من شاشة التحصيلات مجاني.")}
+          </p>
+          <Link to="/settings" search={{ sec: "general" }} className="mt-3 inline-block text-xs font-semibold text-primary">
+            {t("اتفتح بالتفعيل")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        back
+        title={t("تذكيرات النهاردة")}
+        subtitle={t("{n} عميل — {day}", { n: String(list.length), day: cairoDay(new Date()) })}
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              const next = savePrefs({ hour: (prefs.hour + 1) % 24 });
+              setPrefs(next);
+              // أول مرة: إذن الإشعارات. لو رفض، القايمة بتفتح لوحدها بدل الإشعار.
+              const allowed = await requestNotificationPermission();
+              const state = await syncDailyReminder(list.length, next.hour);
+              toast.success(
+                allowed || state === "scheduled"
+                  ? t("الإشعار هيوصل الساعة {h}:00", { h: String(next.hour).padStart(2, "0") })
+                  : t("من غير إذن الإشعارات، القايمة دي هتفتح لوحدها أول ما البرنامج يفتح"),
+              );
+            }}
+          >
+            <Bell className="size-4" /> {String(prefs.hour).padStart(2, "0")}:00
+          </Button>
+        }
+      />
+      {list.length === 0 ? (
+        <EmptyState>
+          <p className="font-bold">{t("مفيش حد يستاهل تذكير النهاردة")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("اللي اتكلمت معاه النهاردة أو امبارح ما بيظهرش تاني — عشان ما يبقاش إزعاج.")}</p>
+        </EmptyState>
+      ) : (
+        <div className="space-y-2">
+          {list.map((row) => (
+            <div key={row.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
+              <Link to="/statement/$kind/$id" params={{ kind: "customer", id: row.id }} className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{row.name}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("متأخر {d} يوم", { d: String(row.daysLate) })}
+                  {row.lastReminded ? ` · ${t("آخر تذكير {d}", { d: row.lastReminded })}` : ` · ${t("عمره ما اتذكّر")}`}
+                </p>
+              </Link>
+              <span className="shrink-0 text-base font-bold tabular-nums">
+                <Money value={row.owed} settings={settings} />
+              </span>
+              {row.phone ? (
+                <Button variant="whatsapp" size="icon" aria-label={t("تذكير واتساب")} onClick={() => remind(row)}>
+                  <MessageCircle className="size-5" />
+                </Button>
+              ) : (
+                <Button variant="outline" size="icon" disabled aria-label={t("مفيش رقم مسجل")} title={t("مفيش رقم مسجل للعميل")}>
+                  <MessageCircleOff className="size-5" />
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 text-[11px] text-muted-foreground">
+        {t("الإشعار بيوصل مرة واحدة في اليوم. واتساب ما بيسمحش لتطبيق يبعت بداله — بتدوس على العميل فتفتح الرسالة جاهزة، وتبعتها انت.")}
+      </p>
+      <Link to="/collections" className="mt-2 flex items-center justify-center gap-1 text-xs font-semibold text-primary">
+        {t("كل التحصيلات")} <ChevronLeft className="size-3.5 ltr:rotate-180" />
+      </Link>
+    </div>
+  );
+}

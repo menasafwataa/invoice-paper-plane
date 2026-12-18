@@ -7,11 +7,11 @@ import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
-import { applyQueuedInvoiceWrites, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
-import { buildReport, inRange, owedTotal, reportFromIso, type ReportRange,
+import { buildReport, inRange, owedTotal, purchasesInRange, reportFromIso, type ReportRange,
   salesInMonth,
   salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
@@ -122,7 +122,6 @@ function Reports() {
   // ضد مستندات على الجهاز. دلوقتي المستندات هي المصدر، والسيرفر فضل نسخة احتياطية لباقي العملاء.
   const owedInvoices = useQuery(invoicesQuery());
   const owedPayments = useQuery(paymentsQuery());
-  const pendingPayments = usePendingPayments();
   const owedNow = useMemo(
     () =>
       owedTotal({
@@ -132,11 +131,12 @@ function Reports() {
         // بينما المصروفات والسندات فوق مفلترين. (شركة بفرعين: 1500 كانت بتظهر لفرع أ وفرع ب،
         // والصح 1000 و500.)
         invoices: filterByBranch(applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes), branchView),
-        payments: filterByBranch([...pendingPayments, ...(owedPayments.data ?? [])], branchView),
+        // السند اللي على الجهاز مرة واحدة بالـid (كان بيتحسب مرتين: نسخة الجهاز + الطابور).
+        payments: filterByBranch(applyQueuedPaymentWrites(owedPayments.data ?? [], writes), branchView),
         partyType: "customer",
         serverAvailable: false,
       }),
-    [customers, queue, writes, pendingPayments, owedInvoices.data, owedPayments.data, branchView],
+    [customers, queue, writes, owedInvoices.data, owedPayments.data, branchView],
   );
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
@@ -204,13 +204,18 @@ function Reports() {
   // عن الأصل أول ما القاعدة تتغيّر في مكان واحد. الفواتير كلها بتتمرّر (مش المفلترة على المبيعات)
   // لأن تاب المبيعات لازم يقول رقم المشتريات الحقيقي، والفلتر بتاع التاب مش بيشملها.
   const allPurchases = useMemo(
-    () => buildReport(allInvoices, [], products, range, now, [], win).purchases,
-    [allInvoices, products, range, now, win],
+    () => purchasesInRange(allInvoices, range, now, win),
+    [allInvoices, range, now, win],
   );
   const purchasesShown = isPurchaseReport ? r.purchases : allPurchases;
   // The count has to be the documents its own link opens: شراء + مرتجع شراء. It used to count the
   // purchase invoices alone while the link opened both, so «٧ فواتير» opened a list of ٩.
-  const purchaseCount = invoices.filter((i) => i.invoice_type === "purchase" || i.invoice_type === "purchase_return").length;
+  // **مفلتر بنفس الفترة** زي `r.count`: كان بيعد كل مستندات الشراء من أول يوم والمبلغ جنبه مفلتر،
+  // واللينك تحته بيفتح القايمة مفلترة (٢٥ مستند مقابل ٣ في المبلغ) — والرقم بيتكتب في ملخص
+  // الواتساب كمان (١٨ ديسمبر ٢٠٢٦).
+  const purchaseCount = invoices.filter(
+    (i) => (i.invoice_type === "purchase" || i.invoice_type === "purchase_return") && inRange(i.created_at, range, now, win),
+  ).length;
   // مرتجع الشراء من نفس دالة التقرير (نفس فلتر الفترة) — مش حساب تاني في الشاشة.
   const purchaseReturns = r.purchaseReturns;
 
@@ -304,7 +309,9 @@ function Reports() {
     { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
-    { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return,purchase_return") },
+    // كل كارت بيفتح نوعه: «مرتجع» (بيع) كان بيفتح بيع + شراء، و«مرتجع الشراء» بيفتح مشتريات + مرتجع
+    // شراء — الرقم في الكارت والقايمة اللي بيفتحها كانوا رقمين.
+    { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return") },
     // البلاطة دي بتعرض صافي المشتريات (شراء − مرتجع شراء)، فالاسم بيقول كده. «المشتريات» لوحدها
     // كانت بتقرا كأنها إجمالي الشراء، والرقم اللي جنبها ناقص منه المرتجع.
     { label: t("صافي المشتريات (بعد مرتجع الشراء)"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
@@ -315,11 +322,15 @@ function Reports() {
     { label: t("إجمالي الآجل"), value: r.creditSales, icon: FileText, cls: "text-info", link: inv("credit_sale"), hint: t("اللي اتباع آجل — مش اللي اتحصّل") },
     {
       label: t("آجل مستحق"),
-      value: owedListsMissing ? null : owedNow,
+      // **مفيش بوابة بتمنع رقم**: الرقم بيتحسب من اللي على الموبايل وبيتعرض دايمًا، والناقص
+      // بيتقال في السطر تحته. «غير متاح» على شاشة كلها أرقام كانت بتخلي التقرير يبان معطّل.
+      value: owedNow,
       icon: Hourglass,
       cls: "text-warning",
       link: { to: "/collections" },
-      hint: owedListsMissing ? t("الفواتير أو السندات مش محمّلة على الجهاز — الرقم غير متاح") : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
+      hint: owedListsMissing
+        ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
+        : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
@@ -498,7 +509,7 @@ function Reports() {
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) })}</span>
-          <ChevronLeft className="size-4 shrink-0" />
+          <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
       <div className="mt-3">
@@ -639,12 +650,19 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
     const v = salesOf(m.user_id);
     if (v > 0 && (!topRep || v > topRep.sales)) topRep = { name: nameOf(m.user_id), sales: v };
   }
-  const itemTotals = new Map<string, number>();
+  // المفتاح `product_id` مش الاسم: صنفين بنفس الاسم كانوا بيتجمّعوا في رقم واحد، وصنف اتغيّر اسمه
+  // بيتقسم لصنفين. الاسم للعرض بس، وأول اسم شفناه هو اللي بيتعرض.
+  const itemTotals = new Map<string, { name: string; total: number }>();
   for (const i of invoices) {
     if (cairoDay(i.created_at) < monthFrom || (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale")) continue;
-    for (const it of i.invoice_items ?? []) itemTotals.set(it.product_name, (itemTotals.get(it.product_name) ?? 0) + Number(it.total));
+    for (const it of i.invoice_items ?? []) {
+      const key = it.product_id ?? `name:${it.product_name}`;
+      const row = itemTotals.get(key) ?? { name: it.product_name, total: 0 };
+      row.total += Number(it.total) || 0;
+      itemTotals.set(key, row);
+    }
   }
-  const topItem = [...itemTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topItem = [...itemTotals.values()].map((r) => [r.name, r.total] as [string, number]).sort((a, b) => b[1] - a[1])[0];
 
   return (
     <div className="mt-3 space-y-2">
@@ -738,7 +756,7 @@ function UnknownProfitCard({ label, lines, search }: { label: string; lines: num
       </p>
       <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-[11px] font-bold text-primary-foreground">
         {t("سجّل سعر الشراء")}
-        <ChevronLeft className="size-3.5" />
+        <ChevronLeft className="size-3.5 ltr:rotate-180" />
       </Link>
     </div>
   );

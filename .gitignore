@@ -42,3 +42,9 @@ build-stamp.txt
 .env
 .env.*
 !.env.example
+
+# مفتاح التوقيع: مايتحفظش في الريبو
+android-apk/*.keystore
+android-apk/*.keystore.b64
+android-apk/*.jks
+*.apk

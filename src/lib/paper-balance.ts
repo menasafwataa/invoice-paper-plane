@@ -1,12 +1,19 @@
 import { servedCopiesSnapshot } from "./offline-cache";
+import { cairoDay } from "./cairo-time";
 
 /** «HH:MM» for today, «dd/MM HH:MM» for an earlier day. */
 export function formatCopyTime(ms: number, now: Date = new Date()): string {
   const d = new Date(ms);
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  return sameDay ? hm : `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${hm}`;
+  // الساعة بتوقيت القاهرة، زي باقي الشاشات: موبايل بتوقيت تاني كان بيقول «امبارح» لنسخة النهاردة.
+  const hm = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Cairo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+  const sameDay = cairoDay(d) === cairoDay(now);
+  return sameDay ? hm : `${cairoDay(d).slice(8, 10)}/${cairoDay(d).slice(5, 7)} ${hm}`;
 }
 
 /**

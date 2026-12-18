@@ -1,3 +1,4 @@
+import { cairoDay } from "./cairo-time";
 import { supabase } from "@/integrations/supabase/client";
 import { remapIds, rowsWithoutId } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
@@ -46,7 +47,9 @@ const EXTRA_TABLES = [
   "wanted_items",
   "member_targets",
   "activity_log",
-  "memberships",
+  // `memberships` اتشال: الجدول ده مش موجود على القاعدة أصلاً (الميجريشنز بتعمل `company_members`)،
+  // فكان بيتخطى في صمت في كل نسخة. `company_members` نفسه في `REFERENCE_TABLES` — بيتقرا للعلم
+  // ومابيترجعش أبدًا (ملف بيمشي على واتساب ما ينفعش يمنح أدوار)، فمالوش طريق استرجاع عن قصد.
   "activation_requests",
   // Branches and each company's store settings: a backup that lost them would bring the invoices back
   // with no branch to belong to. «companies» itself stays a reference table (see below), never restored.
@@ -123,7 +126,10 @@ export const DEVICE_COPIES: Record<string, string> = {
   stock_movements: "stock_movements",
   notifications: "notifications",
   orders: "orders",
-  wanted_items: "wanted",
+  // `wanted_items` كانت هنا ومفتاحها `wanted`، **ومرايتها عمرها ما بتتكتب** (`wantedQuery`
+  // محدش بيناديها ولا ليها خطوة في الـwarmup). النتيجة: الجدول يفضل في `missing` في كل جهاز،
+  // فـ`complete` = false دايمًا، والنسخة التلقائية اليومية ما بتحفظش ملف أبدًا (١٨ ديسمبر ٢٠٢٦).
+  // مش مرآة جهاز — جدول سيرفر بس، وبيتقال في `server_only`.
 };
 
 /** What the device itself can supply for a table, or undefined when it has nothing. */
@@ -293,6 +299,13 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
  * own copy and some could not be read at all. Anything that treats a backup as proof of safety - the
  * delete guard, a restore he expects to be complete - asks this first.
  */
+/** عدد الصفوف اللي اتشالت من نسخة المندوب لأنها مالهاش مالك — للشفافية في الشاشة. */
+export function omittedNoOwner(backup: object): number {
+  const meta = (backup as { _meta?: { omitted_no_owner?: number } })["_meta"];
+  const n = Number(meta?.omitted_no_owner ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function partialBackupWarning(backup: object): string | null {
   const meta = (backup as { _meta?: { complete?: boolean; device?: string[]; missing?: string[] } })["_meta"];
   if (!meta) return null;
@@ -329,12 +342,11 @@ export const BACKUP_TABLE_LABELS: Record<string, string> = {
   wanted_items: "قايمة النواقص",
   member_targets: "أهداف المندوبين",
   activity_log: "سجل الحركة",
-  memberships: "العضويات",
+  company_members: "العضويات",
   activation_requests: "طلبات التفعيل",
   targets: "التارجت",
   app_settings: "الإعدادات",
   companies: "الشركة",
-  company_members: "أعضاء الفريق",
   returns: "المرتجعات",
 };
 
@@ -518,6 +530,11 @@ export async function buildDeviceBackup(
     device: [],
     missing,
     unavailable,
+    // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
+    // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
+    // مالهاش وجود على الموبايل أصلًا، فلو دخلوا في `complete` كل نسخة جهاز تبقى «ناقصة» والنسخة
+    // اليومية توقف. اللي بيقرا الملف يشوف القايمة دي ويعرف إنها على السيرفر بس.
+    server_only: unavailable,
     complete: missing.length === 0 && !pendingUnread,
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),
@@ -1217,4 +1234,97 @@ async function gzip(text: string): Promise<Uint8Array> {
 async function gunzip(bytes: Uint8Array): Promise<string> {
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
   return await new Response(stream).text();
+}
+
+/* ---------- نسخة المندوب: شغله هو بس ---------- */
+
+/**
+ * المندوب ما ياخدش نسخة الشركة الكاملة — فيها أرصدة كل العملاء وتكاليف الشركة. اللي ليه: **شغله هو**.
+ * القاعدة اللي مينا قالها (١٨ ديسمبر ٢٠٢٦): «نسخة من شغلك انت — مش فيها بيانات الشركة».
+ *
+ * **تصدير بس**: مفيش رقم بيتحسب هنا ولا بيتغيّر — الصفوف بتتنقل زي ما هي على الجهاز.
+ */
+export const REP_TABLES = ["invoices", "invoice_items", "payments", "expenses", "cheques", "customer_visits", "quotations", "rep_advances"] as const;
+
+/** الجداول اللي ليها `created_by` — الباقي بيتفلتر عن طريق المستند اللي بيخصه. */
+const OWNED_BY_CREATOR = new Set(["invoices", "payments", "expenses", "cheques", "customer_visits", "quotations", "rep_advances"]);
+
+/**
+ * يبني نسخة المندوب من نسخة الجهاز: نفس بناء النسخة الكاملة، وبعدها بيتشال كل صف مش بتاعه.
+ * `deviceBackup` مصدره الجهاز، فالشغل ده أوفلاين بالكامل.
+ */
+export function repBackupOf(backup: Record<string, unknown>, userId: string): Record<string, unknown> {
+  const out: Record<string, unknown> = { _meta: { ...(backup["_meta"] as Record<string, unknown> | undefined), scope: "rep", rep: userId, omitted_no_owner: 0 } };
+  // الشفافية: الصف اللي مالوش مالك بيتشال (أمان)، بس العدد بيظهر — عشان ما يبقاش نقص في صمت.
+  let omitted = 0;
+  const mine = (row: unknown): boolean => {
+    const r = row as { created_by?: string | null };
+    return r?.created_by === userId;
+  };
+  // الفواتير بتحدد كل حاجة مرتبطة بيها: بنودها وسنداتها.
+  const invoiceIds = new Set<string>();
+  for (const table of REP_TABLES) {
+    const rows = backup[table];
+    if (!Array.isArray(rows)) continue;
+    if (!OWNED_BY_CREATOR.has(table)) continue;
+    const kept = rows.filter(mine);
+    omitted += rows.length - kept.length;
+    out[table] = kept;
+    if (table === "invoices") {
+      for (const inv of kept) {
+        const id = (inv as { id?: string }).id;
+        if (id) invoiceIds.add(id);
+      }
+    }
+  }
+  // بنود الفواتير: تبع فاتورة بتاعته.
+  const items = backup["invoice_items"];
+  if (Array.isArray(items)) {
+    out["invoice_items"] = items.filter((it) => {
+      const inv = (it as { invoice_id?: string }).invoice_id;
+      return !!inv && invoiceIds.has(inv);
+    });
+  }
+  // العملاء اللي تعامل معاهم بس — مش قايمة عملاء الشركة.
+  const customers = backup["customers"];
+  const parties = new Set<string>();
+  for (const table of ["invoices", "payments"]) {
+    for (const row of (out[table] as Array<{ party_id?: string | null }> | undefined) ?? []) {
+      if (row.party_id) parties.add(row.party_id);
+    }
+  }
+  if (Array.isArray(customers)) {
+    out["customers"] = customers.filter((c) => parties.has((c as { id?: string }).id ?? ""));
+  }
+  // **مش بنصدّر**: أرصدة الشركة، التكاليف، الموردين، الأصناف، إعدادات الشركة، الفريق، تقارير الشركة.
+  (out["_meta"] as Record<string, unknown>)["omitted_no_owner"] = omitted;
+  return out;
+}
+
+/**
+ * ملف نسخة المندوب: نفس بناء نسخة الجهاز، وبعدها `repBackupOf` بيشيل اللي مش بتاعه.
+ * الاسم بيقول إنها نسخة مندوب، عشان ما تتلخبطش مع نسخة الشركة على الجهاز.
+ */
+/** عدد الحركات اللي مالهاش مالك في نسخة مندوب — بتتنادى من الشاشة بعد ما الملف يتبني. */
+export async function repOmittedCount(file: File): Promise<number> {
+  try {
+    const parsed = JSON.parse(await gunzip(new Uint8Array(await file.arrayBuffer()))) as object;
+    return omittedNoOwner(parsed);
+  } catch {
+    return 0;
+  }
+}
+
+export async function repBackupFile(
+  userId: string,
+  onProgress?: (p: BackupProgress) => void,
+): Promise<BackupResult> {
+  const full = await deviceBackupFile(onProgress);
+  const parsed = JSON.parse(await gunzip(new Uint8Array(await full.file.arrayBuffer()))) as Record<string, unknown>;
+  const scoped = repBackupOf(parsed, userId);
+  const bytes = await gzip(JSON.stringify(scoped));
+  // اليوم بتوقيت القاهرة، مش UTC: ملف اتاخد ١ صباحًا ما يتسمّاش بيوم امبارح.
+  const stamp = cairoDay(new Date());
+  const file = new File([bytes as unknown as BlobPart], `mandoub-rep-${stamp}.json.gz`, { type: "application/gzip" });
+  return { ...full, file };
 }

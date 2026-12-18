@@ -1,7 +1,7 @@
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, useMemo } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -20,10 +20,11 @@ import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost, remainingOf, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceRemaining } from "./invoices";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoiceText, openWhatsapp, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
@@ -140,10 +141,12 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             <div className="mt-2 space-y-1 text-sm">
               <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
               <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
+                  قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
                 label={t("الباقي:")}
-                value={<Money value={remainingOf(header)} settings={null} />}
-                valueClass={remainingOf(header) > 0 ? "text-destructive" : ""}
+                value={<Money value={invoiceRemaining(header)} settings={null} />}
+                valueClass={invoiceRemaining(header) > 0 ? "text-destructive" : ""}
               />
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">
@@ -184,8 +187,11 @@ function InvoiceDetail() {
   // everything around it fills in without holding up the invoice itself.
   // An invoice still on the device has its final number already, so it opens and prints right away,
   // before it reaches the server. It is read from the queue, not from the server.
-  const isLocal = /^L-/.test(id);
+  // **الفاتورة المستنية معرّفها `saveKey` (uuid) مش بادئة `L-`**. الشرط القديم كان بادئة، فكل فاتورة
+  // على الطابور كانت بتتعامل كأنها على السيرفر: أزرار السيرفر تظهر عليها، والحذف يروح على معرّف مش
+  // موجود، والتعديل يضيع. بنسأل الطابور نفسه بدل ما نخمّن من شكل المعرّف.
   const queue = usePendingQueue();
+  const isLocal = /^L-/.test(id) || queue.some((q) => q.kind !== "update" && !q.invoiceSent && q.localId === id);
   const writes = usePendingWrites();
   const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
   // An edit to a saved invoice waits on the device the same way a new one does, and the screen
@@ -372,12 +378,22 @@ function InvoiceDetail() {
   const balAsOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
   const bal = balanceReady
     ? {
-        ...invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
+        ...invoiceBalance(invoice, party ? Number(party.opening_balance) || 0 : 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
         ...(balAsOf ? { asOf: balAsOf } : {}),
       }
     : undefined;
 
-  const hasReturns = returns.length > 0;
+  // **مرتجعات السيرفر + مرتجعات الطابور**: المرتجع اللي لسه على الجهاز ما كانش بيتحسب، فالحذف بيعدي
+  // → الفاتورة تتمسح والمرتجع يفضل والمخزون يزيد من غير مستند.
+  const queuedReturns = useMemo(
+    () =>
+      pendingAsInvoices(queue).filter(
+        (i) => i.ref_invoice_id === id && (i.invoice_type === "sale_return" || i.invoice_type === "purchase_return"),
+      ),
+    [queue, writes, id],
+  );
+  const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
@@ -473,15 +489,20 @@ function InvoiceDetail() {
       }
       if (inv.party_id) {
         const p = (purchaseSide ? suppliers : customers).find((x) => x.id === inv.party_id);
-        const b = paperAccountFor({
+        // **صف الطرف مش موجود ≠ افتتاحي صفر**: الافتتاحي فلوس، وما بيتفترضش صفر. عميل افتتاحي ٢,٣٢٥
+        // وصفه مش في النسخة اللي على الموبايل كان الورق يطبع «الحساب السابق» ناقص ٢,٣٢٥ بالظبط
+        // (نفس نوع غلطة ١٨,٩٣٤٫٧٦ بدل ١,٠٠٠٫٠٢) — ١٨ ديسمبر ٢٠٢٦.
+        const b = p
+          ? paperAccountFor({
           invoice: inv,
           partyType: side,
-          openingBalance: Number(p?.opening_balance) || 0,
+          openingBalance: Number(p.opening_balance) || 0,
           invoices: invs,
           // His own receipts when they answered, else the company-wide list on the device, else
           // «الرصيد غير متاح». Never the invoices alone.
           payments: partyPayments,
-        });
+        })
+          : undefined;
         if (b) {
           const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
           return { bal: asOf ? { ...b, asOf } : b, inv };
@@ -635,7 +656,7 @@ function InvoiceDetail() {
                 )}
                 {it.product_name}
               </p>
-              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {it.unit} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${Number(it.discount)}%)` : ""}</p>
+              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {it.unit} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}</p>
               {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? (
               <>
                 {" ("}

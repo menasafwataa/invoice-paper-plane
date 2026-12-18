@@ -48,8 +48,15 @@ describe("profit ranking", () => {
   it("orders items by profit, highest first, not by revenue", () => {
     // A makes 40 on one sale, B makes 60 across two: B wins even though A's line is bigger.
     const invoices = [
-      inv({ id: "i1", invoice_items: [line({ product_name: "أ", total: 100, unit_cost: 60 })] }),
-      inv({ id: "i2", invoice_items: [line({ product_name: "ب", total: 100, unit_cost: 70 }), line({ product_name: "ب", total: 100, unit_cost: 70 })] }),
+      // معرّف صنف مختلف لكل اسم: التجميع بقى بالـ`product_id`، فالـfixture لازم يعطي كل صنف معرّفه.
+      inv({ id: "i1", invoice_items: [line({ product_id: "pa", product_name: "أ", total: 100, unit_cost: 60 })] }),
+      inv({
+        id: "i2",
+        invoice_items: [
+          line({ product_id: "pb", product_name: "ب", total: 100, unit_cost: 70 }),
+          line({ product_id: "pb", product_name: "ب", total: 100, unit_cost: 70 }),
+        ],
+      }),
     ];
     const rank = profitRanking(invoices, [], "custom", win)!;
     expect(rank.items.map((r) => r.name)).toEqual(["ب", "أ"]);

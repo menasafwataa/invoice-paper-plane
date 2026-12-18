@@ -301,8 +301,10 @@ describe("a cheque collected with no connection", () => {
     ] as unknown as QueuedWrite[];
     const [p] = pendingAsPayments(writes);
     expect(p).toMatchObject({ id: "pay-1", party_id: "c1", party_type: "customer", amount: 700, method: "شيك", reference: "123" });
-    // اليوم هو هو على أي جهاز: منتصف نهار UTC، واللي في القاهرة بعد الظهر بنفس اليوم.
-    expect(cairoDay(p!.created_at)).toBe("2026-12-20");
+    // الشيك بيتحسب في كاش **يوم التحصيل**، مش يوم استحقاقه (مراجعة ٣٤): تاريخ الاستحقاق ٢٠
+    // ديسمبر، والتحصيل النهاردة — والفلوس بتنزل في يومها. قبل كده كان بيتسجل بتاريخ الاستحقاق،
+    // فكاش اليوم يتغيّر لوحده بعد المزامنة (السيرفر بيحط النهاردة).
+    expect(cairoDay(p!.created_at)).toBe(cairoDay(new Date().toISOString()));
   });
 
   it("does not count a voucher twice while it is on the device and on the server", () => {

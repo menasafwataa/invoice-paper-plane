@@ -170,7 +170,7 @@ import { withServerBranch } from "@/lib/branch-pin";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
 import { activeBranchId } from "@/lib/scope";
-import { cairoDay } from "@/lib/cairo-time";
+import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 
@@ -615,13 +615,28 @@ function NewInvoice() {
   const [pickQty, setPickQty] = useState("");
   const [pickPrice, setPickPrice] = useState("");
   const [payOpen, setPayOpen] = useState(false);
+  // **المرتجع بياخد الخصم والضريبة والمصاريف من الفاتورة الأصلية**: `source` كان ناقص من السلسلة،
+  // فمرتجع على فاتورة عليها خصم ١٠٠ وضريبة ١٤٪ كان بيرجّع ٥٧٠ بدل ٥١٣، والربح شايف ٤٥٠ والفلوس
+  // رجعت ٥٧٠ (١٨ ديسمبر ٢٠٢٦). سلسلة واحدة للتلاتة.
   const [discount, setDiscount] = useState<number>(() => {
+    // **المرتجع ما ياخدش خصم الأصل كامل**: مرتجع نصي على فاتورة خصمها ١٠٠ كان بياخد ١٠٠ كلها
+    // والعميل بيتقيد ٤٠٠ بدل ٤٥٠. نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
+    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
     const src = editing ?? copying ?? quoting;
-    return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
+    if (!src) return 0;
+    // **الفاتورة اللي خصمها نسبة بتتفتح نسبة**: كانت بتفتح على المبلغ، فأي تعديل (حتى مضاعفة
+    // الكمية) بيثبّت الخصم مبلغ قديم ويحسبه غلط — فاتورة ١٠٠٠ بخصم ١٠٪ بقى خصمها ١٠٠ بعد
+    // التعديل بدل ٢٠٠، والنوع يتكتب «مبلغ» عند الحفظ (١٨ ديسمبر ٢٠٢٦).
+    if ((src as { discount_kind?: string | null }).discount_kind === "percent") {
+      return Math.min(Math.max(Number((src as { discount_pct?: number | null }).discount_pct) || 0, 0), 100);
+    }
+    return Number(src.discount) > 0 ? Number(src.discount) : 0;
   });
-  const [discountPct, setDiscountPct] = useState(false);
+  const [discountPct, setDiscountPct] = useState(
+    () => ((editing ?? copying ?? quoting) as { discount_kind?: string | null } | null)?.discount_kind === "percent",
+  );
   const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
-    const src = editing ?? copying ?? quoting;
+    const src = editing ?? copying ?? quoting ?? source;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
   /**
@@ -629,7 +644,7 @@ function NewInvoice() {
    * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
    */
   const [taxRate, setTaxRate] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting;
+    const src = editing ?? copying ?? quoting ?? source;
     const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
     return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
   });
@@ -719,9 +734,21 @@ function NewInvoice() {
   }, [items, promos, promoUnits, isSale, editing, today]);
 
   const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
-  const discountValue = discountPct
-    ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
-    : Math.min(Math.max(discount, 0), subtotal);
+  // **نصيب المرتجع من خصم الأصل** بنسبة قيمته: مرتجع كامل = الخصم كامل، ونصي = نصيبه بالظبط —
+  // نفس اللي `documentProfit` بيعمله (`accounting.ts:676-682`). من غيره المرتجع الكامل كان
+  // بياخد صفر (العميل بيتقيد ١٠٠ زيادة) والنصي كان بياخد الخصم كله (بيتقيد ٥٠ ناقص).
+  const returnDiscountShare = (() => {
+    if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
+    const origDiscount = Number(source.discount) || 0;
+    const origSubtotal = round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) || Number(source.subtotal) || 0;
+    if (origDiscount <= 0 || origSubtotal <= 0) return null;
+    return round2(Math.min(origDiscount * (subtotal / origSubtotal), subtotal));
+  })();
+  const discountValue = returnDiscountShare !== null
+    ? returnDiscountShare
+    : discountPct
+      ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
+      : Math.min(Math.max(discount, 0), subtotal);
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
@@ -1060,7 +1087,10 @@ function NewInvoice() {
   useEffect(() => {
     if (!lastPick?.id || !pickedLines?.length) return;
     const line = newestPurchaseLine(pickedLines, lastPick.id, lastPick.name);
-    const price = Number(line?.price) || 0;
+    // **السعر لكل وحدة أساس**: السطر اللي جاي من الشراء ممكن يكون بكرتونة (معامل ١٢)، والسطر هنا
+    // وحدة أساس. قبل كده كان الرقم بيتاخد زي ما هو، فالتكلفة تطلع ×١٢ والربح غلط لكل بيعة بعدها.
+    const factor = Number((line as { unit_factor?: number | null } | undefined)?.unit_factor) || 1;
+    const price = Math.round(((Number(line?.price) || 0) / factor) * 10000) / 10000;
     if (!line || !(price > 0)) return;
     const info = { price, supplier: line.party_name ?? "", at: line.created_at };
     const before = readStoredPurchasePrice(lastPick.id, selected?.name ?? null);
@@ -1134,7 +1164,7 @@ function NewInvoice() {
       );
       if (ex)
         return cur.map((it) =>
-          it === ex ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) } : it,
+          it === ex ? { ...it, qty: it.qty + 1, total: lineTotal(it.qty + 1, it.price, Number(it.discount) || 0) } : it,
         );
       return [
         ...cur,
@@ -1257,7 +1287,7 @@ function NewInvoice() {
           const existing = at >= 0 ? next[at] : undefined;
           if (existing) {
             const qty = round2(existing.qty + line.qty);
-            next[at] = { ...existing, qty, total: round2(qty * (Number(existing.price) || 0)) };
+            next[at] = { ...existing, qty, total: lineTotal(qty, Number(existing.price) || 0, Number(existing.discount) || 0) };
           } else next.push(line);
         }
         return next;
@@ -1284,7 +1314,7 @@ function NewInvoice() {
         if (ex)
           return cur.map((it) =>
             it.product_id === p.id
-              ? { ...it, qty: it.qty + 1, total: round2((it.qty + 1) * it.price) }
+              ? { ...it, qty: it.qty + 1, total: lineTotal(it.qty + 1, it.price, Number(it.discount) || 0) }
               : it,
           );
         const price = priceFor(p);
@@ -1539,10 +1569,25 @@ function NewInvoice() {
     if (!it?.product_id) return;
     const prod = products.find((p) => p.id === it.product_id);
     if (!prod || !hasUnit2(prod)) return;
+    // **الكمية بتتحوّل مع الوحدة**: كانت بتفضل زي ما هي، فسطر ٢ قطعة × ٩٥ = ١٩٠ بعد دوسة
+    // «كرتونة (١٢)» كان ٢ كرتونة × ١٬١٤٠ = ٢٬٢٨٠ والمخزون يتخصم ٢٤ بدل ٢ — ضغطة واحدة تضاعف
+    // الفاتورة (١٨ ديسمبر ٢٠٢٦). الكمية بتتحوّل بالمعامل، والكسر بيتقرّب ٣ خانات.
+    const from = Number(it.unit_factor) || 1;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
-      const price =
-        Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod) * factor);
+      const qty = Math.round(((Number(it.qty) || 0) * from) / factor * 1000) / 1000;
+      // **التكلفة المجمّدة بتتحوّل مع الوحدة**: كانت بتفضل تكلفة الوحدة القديمة، والسيرفر بياخد
+      // `unit_cost` من الموبايل زي ما هو — فبيع ٢ كرتونة (تكلفة ٥٤٠) والتحويل لعلبة كان يجمّد
+      // ٥٤٠ على علبة، ومرتجع كامل يطلع «ربح» ١٢٬٧٢٠ بدل ٨٤٠ (١٨ ديسمبر ٢٠٢٦).
+      const unitCost = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
+      const cost = unitCost > 0 ? Math.round((unitCost * factor) / (from || 1) * 10000) / 10000 : unitCost;
+      // **في الشراء السعر من سلسلة الشراء بس**: `unit2_price` سعر **بيع** الكرتونة، والسطر كان
+      // بياخده قبل سعر الشراء × المعامل — يعني فاتورة شراء بسعر بيع.
+      const price = isPurchase
+        ? round2(priceFor(prod) * factor)
+        : Number(prod.unit2_price) > 0
+          ? Number(prod.unit2_price)
+          : round2(priceFor(prod) * factor);
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
@@ -1550,14 +1595,20 @@ function NewInvoice() {
                 ...x,
                 unit: prod.unit2_name as string,
                 unit_factor: factor,
+                qty,
+                unit_cost: cost,
                 price,
-                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+                total: lineTotal(qty, price, Number(x.discount) || 0),
               }
             : x,
         ),
       );
     } else {
       const price = priceFor(prod);
+      const qty = Math.round(((Number(it.qty) || 0) * from) / 1 * 1000) / 1000;
+      // نفس التحويل في الاتجاه التاني: كرتونة ← علبة بتقسم التكلفة على المعامل.
+      const unitCost2 = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
+      const cost2 = unitCost2 > 0 ? Math.round((unitCost2 / (from || 1)) * 10000) / 10000 : unitCost2;
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
@@ -1565,8 +1616,10 @@ function NewInvoice() {
                 ...x,
                 unit: prod.unit,
                 unit_factor: 1,
+                qty,
+                unit_cost: cost2,
                 price,
-                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+                total: lineTotal(qty, price, Number(x.discount) || 0),
               }
             : x,
         ),
@@ -1842,7 +1895,6 @@ function NewInvoice() {
   const purchaseRows = useMemo(() => {
     const rows: Array<{ party: string; when: string; date: string; price: number }> = [];
     if (!lookupLines) return rows;
-    const pad = (n: number) => String(n).padStart(2, "0");
     for (const it of lookupLines) {
       const stored = nameKey(it.product_name ?? "");
       const sameItem = !!lookupProductId && it.product_id === lookupProductId;
@@ -1850,8 +1902,9 @@ function NewInvoice() {
       // «كبد وقوانص البسمة» where his item says «البسمة كبد وقوانص».
       const sameName = lookupWords.length > 0 && lookupWords.every((w) => stored.includes(w));
       if (!sameItem && !sameName) continue;
-      const day = new Date(it.created_at);
-      const date = `${pad(day.getDate())}-${pad(day.getMonth() + 1)}-${day.getFullYear()}`;
+      // التاريخ بتوقيت القاهرة زي كل شاشة وورقة في البرنامج (`cairoDay`)، مش بتوقيت الموبايل:
+      // فاتورة شراء الساعة ٢٣:٣٠ كانت بتظهر هنا بيوم وباقي البرنامج بيوم تاني.
+      const date = cairoDay(it.created_at).split("-").reverse().join("-");
       rows.push({ party: it.party_name ?? "", when: it.created_at, date, price: it.price });
     }
     return rows.sort((a, b) => (a.when < b.when ? 1 : -1));
@@ -2081,15 +2134,23 @@ function NewInvoice() {
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
         // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
+        // ولما المدفوع نفسه يتغيّر، التقسيم بيتحرك معاه بنفس القاعدة اللي بتحفظه على السيرفر
+        // (`partsAfterPaidChange`): طريقة واحدة بتفضل باسمها بالمبلغ الجديد، وأكتر من طريقة ما
+        // بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب «نقدي» على أي تعديل للمدفوع، فالشاشة
+        // توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
         ...(editing
-          ? editedPaid != null
-            ? { paid_parts: normalizePaidParts(null, paidToSave, { method: t(METHODS.find((m) => m.key === "cash")?.label ?? ""), amount: paidToSave }) }
-            : {}
+          ? (() => {
+              const parts = partsAfterPaidChange(editing.paid_parts, paidToSave);
+              return parts === undefined ? {} : { paid_parts: parts };
+            })()
           : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
         discount: discountValue,
+        // كيف كتب الخصم: نسبة ولا مبلغ. `discount` بيفضل المبلغ في الحالتين.
+        discount_kind: discountPct ? ("percent" as const) : ("amount" as const),
+        discount_pct: discountPct ? Math.min(Math.max(Number(discount) || 0, 0), 100) : 0,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
@@ -2102,18 +2163,35 @@ function NewInvoice() {
         // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
         ...(isReturnType && source
           ? (() => {
-              const plan = refundPlan({ returnTotal: total, paidOnSource: Number(source.paid_amount) || 0, wantsCash: refundCash });
+              const plan = refundPlan({
+                returnTotal: total,
+                paidOnSource: Number(source.paid_amount) || 0,
+                // كل كاش اترد قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح — نفس القاعدة اللي
+                // في السيرفر (`20261212120000_return_refund_kind.sql:177-182`). من غيرها الجهاز بيحسب
+                // كاش أكبر من اللي اترد فعلاً، ورصيد العميل على الجهاز يبقى غلط لحد ما المزامنة توصل.
+                alreadyRefundedCash: returnsOfSource
+                  .filter((r) => r.id !== editing?.id)
+                  .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0),
+                wantsCash: refundCash,
+              });
               // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
               // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
               return { refund_kind: plan.kind, refund_cash: plan.cashAmount };
             })()
           : {}),
         warehouse_id: warehouseId || null,
-        // The day on the screen is the day on the invoice. An edit sends it only when it changed,
-        // so a save that does not touch the date leaves the original timestamp alone.
+        // الفاتورة بتتسجل **بوقتها الحقيقي** زي السند، واليوم اللي على الشاشة هو التاريخ بس.
+        //
+        // كانت بتتسجل ١٢:٠٠ الضهر بالظبط. فسند تحصيل الساعة ٣ كان بيقع بعد فاتورة الساعة ٤ في
+        // كشف الحساب، و«الحساب السابق» على الورق بيطلع ناقص بمقدار تحصيل اليوم: عميل حصّلت منه
+        // ١٠٠٠ الساعة ٣ واشترى آجل ١٥٠٠ الساعة ٤ → الورق «سابق ٠ / حالي ١٥٠٠» والقايمة ٥٠٠
+        // (مني، ١٨ ديسمبر 2026). وبعد ما بقى ليها وقتها، فاتورتين في نفس اليوم بقى ليهم ترتيب
+        // ثابت كمان (`invoice-order.ts` بيفصلهم بالرقم) — كانوا بيترتبوا بالـuuid، فـ«الحساب
+        // السابق» بيتغيّر بين طبعة وطبعة.
+        // التعديل بيبعت التاريخ بس لو اليوم اتغيّر، فحفظة مش لمست التاريخ بتسيب وقتها الأصلي.
         ...(editing && invDate === originalDay.current
           ? {}
-          : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
+          : { created_at: cairoSameTimeOn(invDate) }),
       };
       // A new invoice gets its final number here, on the device, from the block the server reserved
       // for this user: the paper that prints carries the number the server will keep, and nothing
@@ -2172,7 +2250,14 @@ function NewInvoice() {
       if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoice(uid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          const parked = enqueueInvoice(uid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          // ذاكرة الجهاز اتملأت: الفاتورة **مش** على الجهاز. ما ننتقلش ولا نقول «اتحفظت» — ده
+          // ضياع صامت لفاتورة (مراجعة ٦).
+          if (!parked.stored) {
+            toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
+            setSaving(false);
+            return;
+          }
           toast.success(
             t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
@@ -2195,7 +2280,12 @@ function NewInvoice() {
       if (!editing) {
         queuedUid = await currentUserId();
         if (queuedUid) {
-          enqueueInvoice(queuedUid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          const parked = enqueueInvoice(queuedUid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          if (!parked.stored) {
+            toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
+            setSaving(false);
+            return;
+          }
           // The sale is on the device: that IS the save. The screen closes now and the send goes out
           // in the background (the queue sends it, retries it, and tells him when it has landed), so
           // nothing here waits on the network. The same key makes a repeat harmless.
@@ -2593,6 +2683,9 @@ function NewInvoice() {
             className="h-11 w-36 justify-center text-center"
             value={invDate}
             onChange={setInvDate}
+            // **مفيش تاريخ بكرة**: السيرفر بيرفضه بعد `20261213180000` (يوم القاهرة)، والمنتقي كان
+            // بيسيبه يتختار فالفاتورة ترجع ليوم تاني من غير ما حد يفهم (١٨ ديسمبر ٢٠٢٦).
+            max={cairoDay(new Date())}
             aria-label={t("التاريخ")}
           />
         </div>

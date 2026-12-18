@@ -16,12 +16,18 @@
  * العلاقة بـ`rep-scope.ts`: الفلترة صف-بصف على القوايم هناك، والملف ده طبقة فوقها بتشيل النسخة
  * القديمة كلها مرة واحدة لما الدور ينزل. الاتنين مش بديلين لبعض: الفلترة بتمنع صف يظهر، والمسح
  * بيمنع نسخة قديمة تفضل على الجهاز أصلًا (وتشتغل حتى لو الفلترة اتخطّت في شاشة نسيت تفلتر).
+ *
+ * ومصدر الدور واحد: `rep-scope.ts` هو اللي بيكتب الدور اللي القوايم بتتفلتر بيه، والملف ده بيكتب
+ * فيه كمان عند الفحص عشان القيمتين ما يختلفوش أبداً. العلامة هنا مش نسخة تانية من الدور: هي
+ * **آخر دور اتفرض على الجهاز + الشركة**، ودي اللي بتخلّي «الدور نزل» تتعرف. لو قرينا الدور من
+ * `rep-scope` بعد ما الفريق اتقرا، القيمة الجديدة تكون كتبت خلاص والنزول ما يتعرفش.
  *  - الدور اتغيّر في اتجاه أعلى (مندوب بقى مدير): مفيش مسح؛ السيرفر هيرجّع صفوف أكتر في أول قراءة.
  */
 
-import { clearOfflineMirror, offlineLastUserStorageKey } from "./offline-cache";
+import { clearOfflineMirror } from "./offline-cache";
 import { clearCompleteMark } from "./list-completeness";
 import { roleOf, type Role } from "./permissions";
+import { saveRoleOnDevice } from "./rep-scope";
 
 export interface RoleStamp {
   role: Role;
@@ -52,21 +58,6 @@ export function writeRoleStamp(userId: string, stamp: RoleStamp): void {
   }
 }
 
-/** الدور اللي الجهاز شايف نفسه عليه دلوقتي (أو null قبل أول قراءة). */
-export function currentRole(): Role | null {
-  const stamp = typeof localStorage === "undefined" ? null : readRoleStamp(lastUserIdSync());
-  return stamp?.role ?? null;
-}
-
-/** نفس اللي `lastUserId` بيعمله بس من غير انتظار: آخر حساب فتح البرنامج على الجهاز. */
-function lastUserIdSync(): string | null {
-  try {
-    return localStorage.getItem(offlineLastUserStorageKey()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export type ScopeOutcome = "first" | "kept" | "cleared";
 
 /**
@@ -77,6 +68,8 @@ export function enforceRoleScope(input: { userId: string; role: string | null | 
   const role = roleOf(input.role);
   const companyId = String(input.companyId ?? "");
   const previous = readRoleStamp(input.userId);
+  // مصدر واحد للدور: نفس المفتاح اللي الفلترة بتقرا منه.
+  saveRoleOnDevice(input.userId, role);
   if (!previous) {
     writeRoleStamp(input.userId, { role, companyId, at: Date.now() });
     return "first";

@@ -1,5 +1,5 @@
 import { parseNumber, round2 } from "../format";
-import { normalizeName } from "../legacy/plan";
+import { importNorm, importPhoneKey } from "../import-norm";
 import { cellText, labelFor, looksLikeTotals, type SheetKind, type SheetRow } from "./table";
 
 /**
@@ -87,9 +87,8 @@ export interface PlanInput {
 
 /** أرقام الموبايل بتتقارن بآخر ٩ أرقام: 0101… و +20101… و 101… نفس الرقم. */
 export function phoneKey(raw: string | null | undefined): string | null {
-  const digits = String(raw ?? "").replace(/\D/g, "");
-  if (digits.length < 7) return null;
-  return digits.slice(-9);
+  // نفس `import_phone_key` في القاعدة بالحرف — التطبيع في مكان واحد.
+  return importPhoneKey(raw);
 }
 
 const NUMERIC = /^[-+]?[\d٠-٩۰-۹\s.,٫٬]*$/;
@@ -100,11 +99,22 @@ interface Parsed {
   bad?: string;
 }
 
-function num(raw: string, label: string): Parsed {
+/**
+ * رقم من الملف، مقرّب لعدد خانات **بيتناسب مع نوعه**.
+ *
+ * كان كله بيتقرّب قرشين (قاعدة الأسعار)، فالكمية ١٫٢٣٤ وحد الطلب ٠٫٠٠٥ كانوا يتحفظوا ١٫٢٣ و٠٫٠١
+ * — استيراد بيغيّر أرقام الملف من غير ما يقول (١٨ ديسمبر ٢٠٢٦). الكميات ٤ خانات، والفلوس قرشين.
+ */
+const roundTo = (n: number, places: number) => {
+  const f = 10 ** places;
+  return Math.round(n * f) / f;
+};
+
+function num(raw: string, label: string, places = 2): Parsed {
   const text = cellText(raw);
   if (!text || text === "-" || text === "—") return { value: undefined };
   if (!NUMERIC.test(text)) return { bad: `${label} «${text}» مش رقم` };
-  const v = round2(parseNumber(text));
+  const v = roundTo(parseNumber(text), places);
   return { value: Number.isFinite(v) ? v : 0 };
 }
 
@@ -134,10 +144,10 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
   const byName = new Map<string, ExistingRow>();
   const byCode = new Map<string, ExistingRow>();
   for (const row of existing) {
-    byName.set(normalizeName(row.name), row);
+    byName.set(importNorm(row.name), row);
     const p = phoneKey(row.phone);
     if (p && !byPhone.has(p)) byPhone.set(p, row);
-    const c = row.code ? normalizeName(row.code) : "";
+    const c = row.code ? importNorm(row.code) : "";
     if (c && !byCode.has(c)) byCode.set(c, row);
   }
 
@@ -191,17 +201,18 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
 
     const bad: string[] = [];
     if (kind === "products") {
-      const numericFields: Array<[string, (v: number) => number]> = [
-        ["sale_price", (v) => Math.max(v, 0)],
-        ["cost_price", (v) => Math.max(v, 0)],
-        ["qty", (v) => v],
-        ["min_qty", (v) => Math.max(v, 0)],
-        ["unit2_factor", (v) => v],
-        ["unit2_price", (v) => Math.max(v, 0)],
+      // [العمود، التصحيح، عدد الخانات] — الفلوس قرشين، والكميات ٤.
+      const numericFields: Array<[string, (v: number) => number, number]> = [
+        ["sale_price", (v) => Math.max(v, 0), 2],
+        ["cost_price", (v) => Math.max(v, 0), 2],
+        ["qty", (v) => v, 4],
+        ["min_qty", (v) => Math.max(v, 0), 4],
+        ["unit2_factor", (v) => v, 4],
+        ["unit2_price", (v) => Math.max(v, 0), 2],
       ];
-      for (const [key, fix] of numericFields) {
+      for (const [key, fix, places] of numericFields) {
         if (!has(key)) continue;
-        const p = num(cellOf(row, key), label(key));
+        const p = num(cellOf(row, key), label(key), places);
         if (p.bad) bad.push(p.bad);
         else if (p.value !== undefined) values[key] = fix(p.value);
       }
@@ -245,7 +256,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
 
     // تكرار جوه الملف نفسه: الأول هو اللي بيتسجل.
     const phone = typeof values["phone"] === "string" ? phoneKey(values["phone"] as string) : null;
-    const nameKey = normalizeName(name);
+    const nameKey = importNorm(name);
     const earlier = phone ? seenPhones.get(phone) : seenNames.get(nameKey);
     if (earlier) {
       planned.push({
@@ -262,12 +273,41 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
     if (phone) seenPhones.set(phone, row.rowNumber);
     seenNames.set(nameKey, row.rowNumber);
 
-    // مطابقة الموجود: العميل بالموبايل بعدين الاسم، والصنف بالاسم بعدين الكود.
-    const codeKey = typeof values["code"] === "string" ? normalizeName(values["code"] as string) : "";
-    const match =
-      kind === "products"
-        ? (byName.get(nameKey) ?? (codeKey ? byCode.get(codeKey) : undefined))
-        : ((phone ? byPhone.get(phone) : undefined) ?? byName.get(nameKey));
+    // **مطابقة الموجود — قواعد مينا (١٨ ديسمبر ٢٠٢٦)**:
+    // • الصنف بالاسم بس. الكود ما يغيّرش اسم صنف موجود: صف اسمه «سكر ناعم» وكوده ١٠٠١ والصنف ١٠٠١
+    //   اسمه «شاي العروسة» → الصف يترفض بسببه، مش يتكتب الاسم والوحدة والسعر على صنف تاني.
+    // • العميل/المورد: الاسم **والموبايل** لازم يتطابقوا. اسم واحد بموبايلين = صفين منفصلين،
+    //   والموبايل ما بيتغيّرش على طرف موجود أبدًا. اسم موجود بموبايل وصف من غير موبايل =
+    //   «حدد الموبايل» ويتخطى.
+    const codeKey = typeof values["code"] === "string" ? importNorm(values["code"] as string) : "";
+    let match: ExistingRow | undefined;
+    let blocked: string | null = null;
+    if (kind === "products") {
+      match = byName.get(nameKey);
+      if (!match && codeKey) {
+        const codeHit = byCode.get(codeKey);
+        if (codeHit) blocked = `الكود «${String(values["code"])}» مسجل لصنف تاني («${codeHit.name}») — مش هيتغير اسم صنف موجود`;
+      }
+    } else {
+      const byPhoneHit = phone ? byPhone.get(phone) : undefined;
+      const byNameHit = byName.get(nameKey);
+      if (byPhoneHit && importNorm(byPhoneHit.name) !== nameKey) {
+        blocked = `الموبايل «${String(values["phone"] ?? "")}» مسجل باسم تاني («${byPhoneHit.name}»)`;
+      } else if (phone) {
+        // موبايل مطابق = نفس الطرف. والاسم اللي مالوش موبايل على البرنامج بيتطابق بالاسم.
+        match = byPhoneHit ?? (byNameHit && !byNameHit.phone ? byNameHit : undefined);
+      } else if (byNameHit?.phone) {
+        blocked = `«${name}» موجود بموبايل — حدد الموبايل في الصف عشان يتعرف عليه`;
+      } else {
+        match = byNameHit;
+      }
+    }
+    if (blocked) {
+      planned.push({ rowNumber: row.rowNumber, action: "error", reason: blocked, values: null, changes: [], name });
+      problems.push(`صف ${row.rowNumber} (${name}): ${blocked}`);
+      error++;
+      continue;
+    }
 
     if (!match) {
       planned.push({ rowNumber: row.rowNumber, action: "create", values: values as unknown as SheetValues, changes: [], name });
@@ -286,7 +326,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       }
       if (key === "category") {
         const currentName = match.category_id ? (categoryNames.get(match.category_id) ?? "") : "";
-        if (normalizeName(currentName) !== normalizeName(String(next))) changes.push(label(key));
+        if (importNorm(currentName) !== importNorm(String(next))) changes.push(label(key));
         continue;
       }
       const current = match[key as keyof ExistingRow];
@@ -296,7 +336,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
         changes.push(label(key));
       }
     }
-    if (normalizeName(match.name) !== nameKey) changes.unshift(label("name"));
+    if (importNorm(match.name) !== nameKey) changes.unshift(label("name"));
 
     if (changes.length === 0) {
       planned.push({
@@ -308,6 +348,14 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
         name,
       });
       skip++;
+      continue;
+    }
+    // **المندوب ما يقدرش يعدّل صنف موجود** (RLS `products update` للمالك/المدير)، والسيرفر بيرفض
+    // **الملف كله** لو فيه صف تعديل واحد — فالصنف الجديد كمان ما بيتسجلش. الخطة كانت تعدّه
+    // «هيتحدّث» والمطابقة تقول سليمة (١٨ ديسمبر ٢٠٢٦). بقى صف خطأ برقمه وسببه.
+    if (!isAdmin && kind === "products") {
+      problems.push(`صف ${row.rowNumber}: «${name}» موجود بالفعل — تعديل الأصناف للمالك أو المدير بس.`);
+      error++;
       continue;
     }
     planned.push({ rowNumber: row.rowNumber, action: "update", values: values as unknown as SheetValues, changes, name });

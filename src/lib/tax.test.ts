@@ -72,3 +72,20 @@ describe("الضريبة على الورق", () => {
     expect(line).toEqual({ name: "ضريبة 14%", amount: 140 });
   });
 });
+
+/**
+ * سطر ضريبة باسم تاني: «ضريبة القيمة المضافة» كان بيتعامل كسطر مصاريف عادي، فالتعديل/النسخ يضيف
+ * «ضريبة 14%» جنبه — ١,٠٠٠ + ١٤٠ + ١٤٠ = ١,٢٨٠ بدل ١,١٤٠ (١٨ ديسمبر ٢٠٢٦).
+ */
+describe("a tax line with another name", () => {
+  it("is still a tax line", () => {
+    expect(isTaxLine("ضريبة القيمة المضافة")).toBe(true);
+    expect(isTaxLine("VAT 14%")).toBe(true);
+    expect(isTaxLine("توصيل")).toBe(false);
+  });
+
+  it("does not invent a rate it cannot read", () => {
+    expect(rateOfTaxLine("ضريبة القيمة المضافة")).toBeNull();
+    expect(rateOfTaxLine("VAT 14%")).toBe(14);
+  });
+});

@@ -111,7 +111,7 @@ function NotificationsPage() {
           return (
             <Link key={n.id} to="/invoice/$id" params={{ id: invoiceId }} className={cls} onClick={() => markOne(n)}>
               {body}
-              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" aria-hidden="true" />
             </Link>
           );
         })}

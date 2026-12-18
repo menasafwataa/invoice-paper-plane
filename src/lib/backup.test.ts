@@ -131,7 +131,7 @@ describe("backup in the app", () => {
     for (const t of [
       "products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses",
       "cheques", "quotations", "orders", "wanted_items", "member_targets", "activity_log",
-      "memberships", "activation_requests", "companies", "company_members",
+      "company_members", "activation_requests", "companies",
     ]) {
       expect(Object.keys(backup)).toContain(t);
     }

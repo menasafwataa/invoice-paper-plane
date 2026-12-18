@@ -4,7 +4,9 @@ import { INVOICE_TYPE_LABELS } from "./types";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
-import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
+import { numberTail } from "./invoice-order";
+import { isTaxLine } from "./tax";
+import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
 /** Which way a voucher moves money for this party when nobody chose: the party's normal one. */
 export function normalDirection(partyType: PartyType): PaymentDirection {
@@ -174,6 +176,46 @@ export interface PartyBalancesRows {
 }
 
 /** The server's balances, and whether they already include each party's opening balance. */
+/**
+ * إجمالي السطر: **الصيغة الواحدة** لكل الأسطح.
+ *
+ * كانت منسوخة في `data.ts` (الفاتورة اللي بتتبعت) و`pending.ts` (الفاتورة اللي لسه في الطابور)، فأي
+ * تعديل في واحدة بيخلّي الجهاز والسيرفر يختلفوا في نفس السطر. السعر بيتقرّب خانتين قبل الضرب زي
+ * `round(price,2)` في السيرفر بالحرف.
+ */
+/**
+ * خصم الفاتورة **بالجنيه** — مصدر واحد لكل مكان بيحسب.
+ *
+ * الخصم ممكن يتكتب مبلغ (`amount`) أو نسبة (`percent`). المبلغ المحسوب من النسبة بيتخزن في
+ * `inv.discount` وقت الحفظ، فالأرقام المطبوعة والقديمة ما بتتغيرش لو النسبة اتقرّبت؛ والدالة دي
+ * بتحسب من النسبة بس لما المبلغ يكون ناقص (صف قديم أو مستورد). القاعدة: **الرقم المخزّن هو الحقيقة**،
+ * والنسبة طريقة إدخال.
+ */
+export function invoiceDiscountOf(inv: {
+  discount?: unknown;
+  discount_kind?: unknown;
+  discount_pct?: unknown;
+  subtotal?: unknown;
+}): number {
+  const stored = Number(inv.discount);
+  if (Number.isFinite(stored) && stored > 0) return Math.round(stored * 100) / 100;
+  if (inv.discount_kind === "percent") {
+    const pct = Math.min(Math.max(Number(inv.discount_pct) || 0, 0), 100);
+    const base = Number(inv.subtotal) || 0;
+    return Math.round(base * pct) / 100;
+  }
+  return 0;
+}
+
+export function lineTotalOf(it: { qty?: unknown; price?: unknown; discount?: unknown; total?: unknown }): number {
+  const stored = Number(it.total);
+  if (stored) return stored;
+  const qty = Math.round((Number(it.qty) || 0) * 1000) / 1000;
+  const price = Math.round((Number(it.price) || 0) * 100) / 100;
+  const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+  return Math.round(qty * price * (1 - disc / 100) * 100) / 100;
+}
+
 export interface PartyBalances {
   map: Map<string, number>;
   /**
@@ -335,7 +377,10 @@ export function statementRows(
     const isRefund = effect > 0;
     // التسمية من اتجاه الفلوس مش من نوع الطرف: فلوس داخلة = «سند قبض»، خارجة = «سند صرف».
     // (كانت على `isRefund` و`partyType`، فكل سندات المورد طلعت «سند دفع» وفرع «سند صرف» كان كود ميت.)
-    const moneyIn = parts.every((p) => directionOf(p) === "in");
+    // الفلوس اللي خرجت من الخزنة بتبان من إشارة المبلغ كمان: مرتجع كاش على عميل بيتسجل في
+    // `payments` بمبلغ سالب واتجاه `in` (السيرفر، `20261212120000_return_refund_kind.sql:186`)،
+    // فالسطر كان بيطلع «سند قبض» — والفلوس اللي دفعها المحل للعميل اسمها سند صرف.
+    const moneyIn = parts.every((p) => directionOf(p) === "in") && parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) >= 0;
     const base = isCheque
       ? `${t("تحصيل شيك")}${first.reference ? ` ${t("رقم {n}", { n: first.reference })}` : ""}`
       : moneyIn
@@ -364,7 +409,29 @@ export function statementRows(
     }
   }
   for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
-  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  // **الترتيب في نفس اللحظة مش بالـuuid**: الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر (والاستيراد
+  // بيسجل اليوم كله بنفس الوقت)، فترتيبها بالـuuid بيغيّر «الحساب السابق» بين طبعة وطبعة — نفس
+  // الـ٣ فواتير بترتيبين طلعوا «سابق ٠» و«سابق ١٢٠٠» (مني، ١٨ ديسمبر 2026). الفاتورة بتتفصل
+  // برقمها، والسند بيفضل بعد الفواتير اللي في نفس اللحظة، وآخر حاجة الـid.
+  const numberById = new Map<string, string | null>();
+  for (const inv of invoices ?? []) if (inv?.id) numberById.set(inv.id, inv.number ?? null);
+  rows.sort((a, b) => {
+    const at = new Date(a.date).getTime() - new Date(b.date).getTime();
+    if (at !== 0) return at;
+    const ai = a.invoiceId ?? "";
+    const bi = b.invoiceId ?? "";
+    if (ai && bi) {
+      const na = numberTail(numberById.get(ai) ?? null);
+      const nb = numberTail(numberById.get(bi) ?? null);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      return ai < bi ? -1 : ai > bi ? 1 : 0;
+    }
+    if (ai) return -1;
+    if (bi) return 1;
+    const ap = a.paymentId ?? "";
+    const bp = b.paymentId ?? "";
+    return ap < bp ? -1 : ap > bp ? 1 : 0;
+  });
   const all: Omit<StatementRow, "balance">[] = [];
   if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
   all.push(...rows);
@@ -381,7 +448,9 @@ export function statementRows(
         label: `${t("شيك تحت التحصيل")}${c.cheque_number ? ` ${t("رقم {n}", { n: c.cheque_number })}` : ""} — ${t("يستحق {d}", { d: formatDate(c.due_date) })}`,
         debit: 0,
         credit: 0,
-        balance: running,
+        // **خانة الرصيد فاضية لسطر «شيك تحت التحصيل»**: ده ملاحظة مش حركة، وكان بيطبع رصيد من كل
+        // التاريخ جنب سطر مش داخل في مجموع مدين/دائن.
+        balance: 0,
         info: true,
       });
     }
@@ -414,7 +483,12 @@ export type ReportRange = "today" | "month" | "all" | "custom";
 export type RangeWindow = { from: string; to: string };
 
 /** Local midnight of a YYYY-MM-DD, as a Date. */
-export const dayStart = (day: string) => new Date(`${day}T00:00:00`);
+// نص الليل **بتوقيت القاهرة**، مش بتوقيت الموبايل: موبايل بتوقيت تاني كان بيعدّ حركة الصنف في يوم
+// غير اللي التقارير والشاشات بتعدّ فيه.
+// **فرق القاهرة من المنطقة مش `+02:00` مكتوبة**: مصر بترجع التوقيت الصيفي (+٣) من آخر أبريل
+// لآخر أكتوبر، فبداية اليوم كانت بتطلع ١:٠٠ ص بالقاهرة في الصيف: حركة ١٢:٣٠ ص يوم ١ يوليو كانت
+// تظهر في ٣٠ يونيو، وشاشة حركة الصنف تقول ٠ حركة والختامي ١٠٠ (١٨ ديسمبر ٢٠٢٦).
+export const dayStart = (day: string) => new Date(cairoInstant(day, "00:00"));
 
 /** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -580,6 +654,19 @@ export type DocumentProfit = {
  * A return: the lines' profit is taken back and so is the share of the original invoice's discount
  * that the returned value represents. A return whose original is not at hand gets no share back.
  */
+/**
+ * الضريبة على الفاتورة: مجموع سطور الضريبة في `extra_charges`.
+ * سطر الضريبة اسمه «ضريبة ١٤%» — نفس الدالة اللي بتكتبه (`tax.ts`)، عشان الاسم والمبلغ ما يفترقوش.
+ */
+export function taxOnInvoice(inv: { extra_charges?: Array<{ name?: string | null; amount?: unknown }> | null }): number {
+  let sum = 0;
+  for (const c of inv.extra_charges ?? []) {
+    if (!isTaxLine(String(c?.name ?? ""))) continue;
+    sum += Number(c?.amount) || 0;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   const out: DocumentProfit = { total: 0, lines: [], uncostedLines: 0, uncostedSales: 0 };
   const isReturn = inv.invoice_type === "sale_return";
@@ -591,9 +678,14 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   let adjust = 0;
   if (isReturn) {
     const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
-    if (orig && Number(orig.discount) > 0 && origValue > 0) adjust = Number(orig.discount) * Math.min(1, value / origValue);
+    const origDiscount = orig ? invoiceDiscountOf(orig) : 0;
+    if (orig && origDiscount > 0 && origValue > 0) adjust = origDiscount * Math.min(1, value / origValue);
   } else {
-    adjust = (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0);
+    // **الضريبة مش إيراد**: هي سطر في `extra_charges`، ولو دخلت في الربح بيعة ١٠٠٠ بتكلفة صفر
+    // وضريبة ١٤٪ كانت تطلع ربح ١١٤٠، والمرتجع الكامل بيرجّع ربح البنود بس فيفضل ١٤٠ ربح وهمي.
+    // بتتشال من الربح وبتفضل جوه «المبيعات» زي ما هي.
+    const tax = taxOnInvoice(inv);
+    adjust = (Number(inv.extra_total) || 0) - invoiceDiscountOf(inv) - tax;
   }
   if (its.length === 0) {
     // An invoice with no lines — one imported from the old program — has no line revenue and no cost
@@ -619,6 +711,30 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   return out;
 }
 
+/**
+ * رقم المشتريات لوحده، بمرور واحد مباشر على نوع الفاتورة.
+ *
+ * الشاشة كانت بتبني **تقرير كامل تاني** على كل الفواتير عشان رقم واحد: ٣٠.١ مللي من ٦٧.٨ على
+ * ١٠ آلاف فاتورة (٤٤٪ من الشاشة)، وعلى موبايل ٥-٨× أبطأ — يعني ~٢٠٠ مللي كل دوسة فلتر. الحساب
+ * هنا **نفس سطور `buildReport` بالحرف**: شراء يزيد، مرتجع شراء ينقص، والفترة بتحكم بالتاريخ
+ * ونفس `inRange` (بالـ`win`).
+ */
+export function purchasesInRange(
+  invoices: Invoice[],
+  range: ReportRange,
+  now = new Date(),
+  win?: RangeWindow | null,
+): number {
+  let n = 0;
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const total = Number(inv.total);
+    if (inv.invoice_type === "purchase") n += total;
+    else if (inv.invoice_type === "purchase_return") n -= total;
+  }
+  return n;
+}
+
 export function buildReport(
   invoices: Invoice[],
   expenses: Expense[],
@@ -637,6 +753,10 @@ export function buildReport(
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
+  const invoiceById = new Map<string, Invoice>();
+  for (const inv of invoices) invoiceById.set(inv.id, inv);
+  for (const inv of refInvoices) if (!invoiceById.has(inv.id)) invoiceById.set(inv.id, inv);
   for (const inv of invoices) {
     if (!inRange(inv.created_at, range, now, win)) continue;
     const total = Number(inv.total);
@@ -651,7 +771,7 @@ export function buildReport(
         if (it.promo_kind === "bonus") r.bonusValue += Number(it.promo_discount) || 0;
         else if (it.promo_name) r.promoDiscounts += Number(it.promo_discount) || 0;
       }
-      r.discounts += Number(inv.discount) || 0;
+      r.discounts += invoiceDiscountOf(inv);
       r.extras += Number(inv.extra_total) || 0;
       r.count++;
       if (inv.invoice_type === "cash_sale") {
@@ -671,11 +791,14 @@ export function buildReport(
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
       const orig = inv.ref_invoice_id
-        ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
+        ? invoiceById.get(inv.ref_invoice_id)
         : undefined;
       const pr = documentProfit(inv, orig);
       r.grossProfit += pr.total;
       r.uncostedLines += pr.uncostedLines;
+      // **قيمة البند كمان**: كان بيتضاف العدد بلا القيمة، فالبانر يقول «١ بند (بقيمة ٠٫٠٠)»
+      // والقايمة اللي بيفتحها تعرض −١٠ ج.م (مراجعة ١٨ ديسمبر ٢٠٢٦).
+      r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
     } else if (inv.invoice_type === "purchase_return") {
@@ -823,13 +946,6 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
     }
   }
   return [...out.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "ar"));
-}
-
-/** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
-export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
-  let p = 0;
-  for (const it of inv.invoice_items ?? []) p += lineProfit(it);
-  return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
 }
 
 export interface Movement {
@@ -1046,7 +1162,16 @@ export function lastPartyPrices(
   const sorted = [...invoices]
     .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
+  // **السعر لكل وحدة أساس**: العميل اشترى كرتونة بـ٢٤٠ (معامل ١٢، القطعة ٢٥)، والفاتورة الجديدة
+  // لقطعة واحدة كانت تاخد ٢٤٠ — ×١٢ (مراجعة ٦/١٠٠، ١٨ ديسمبر ٢٠٢٦). نفس اللي `purchase-price.ts`
+  // بيعمله للشراء بالحرف.
+  for (const inv of sorted)
+    for (const it of inv.invoice_items ?? []) {
+      if (!it.product_id) continue;
+      const price = Number(it.price);
+      const factor = Number(it.unit_factor) || 1;
+      map.set(it.product_id, Math.round((price / factor) * 10000) / 10000);
+    }
   return map;
 }
 
@@ -1067,7 +1192,9 @@ export function lastPartyNetPrices(partyId: string, invoices: Invoice[], types: 
       const price = Number(it.price);
       if (!(price > 0)) continue; // free bonus units are not a price reference
       const d = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
-      map.set(it.product_id, Math.round(price * (1 - d / 100) * 100) / 100);
+      // نفس القاعدة: الصافي لكل وحدة أساس، مش لسطر الكرتونة.
+      const factor = Number(it.unit_factor) || 1;
+      map.set(it.product_id, Math.round(((price * (1 - d / 100)) / factor) * 10000) / 10000);
     }
   return map;
 }
@@ -1110,6 +1237,23 @@ export function returnAccountEffect(inv: { total?: number | null; refund_cash?: 
   return round2(-total + cash);
 }
 
+/**
+ * اللي اتحصّل على فاتورة معيّنة بسند قبض **مربوط بيها** (`payments.invoice_id`).
+ *
+ * `paid_amount` على الفاتورة ما بيتغيّرش لما سند يتسجل من كشف الحساب؛ الربط في العمود. الشاشة
+ * والورق بيخصموه (`invoiceBalance`)، لكن **قايمة الفواتير** كانت بتحسب `total − paid_amount` بس:
+ * فاتورة آجلة ١٠٠٠ وسند ٤٠٠ مربوط بيها كانت تفضل «غير مدفوعة» في القايمة والفلتر وإكسل، واللي
+ * دفعها كاملة يفضل في «غير المدفوع» بباقي ١٠٠٠ (١٨ ديسمبر ٢٠٢٦).
+ */
+export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = []): number {
+  return round2(
+    (payments ?? []).reduce(
+      (sum, p) => (p && p.invoice_id === invoiceId && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
+      0,
+    ),
+  );
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -1123,26 +1267,34 @@ export function invoiceBalance(
   // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
   // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
   const net = isReturn ? 0 : total - paid;
+  // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
+  // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
+  // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
+  const linkedToInvoice = (payments ?? []).reduce(
+    (sum, p) => (p && p.invoice_id === invoice.id && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
+    0,
+  );
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
-  const remaining = isReturn ? 0 : remainingOf(invoice);
+  const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
   const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
   // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
   // party's real balance by exactly the cash that went back.
-  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : net;
+  const netAfterLinked = round2(net - linkedToInvoice);
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : netAfterLinked;
   const extra = overpaid > 0 ? { overpaid } : {};
   if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
-  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
+  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number; number?: string | null }> = [];
   for (const inv of invoices) {
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
     if (inv.invoice_type === returnType) delta = -(Number(inv.total) || 0);
     else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
     else continue;
-    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta });
+    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
   for (const p of payments) {
     if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
@@ -1150,7 +1302,19 @@ export function invoiceBalance(
   }
   // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
   // statementRows lists them.
-  moves.sort((a, b) => a.at - b.at);
+  // نفس قاعدة الكشف: في نفس اللحظة الفواتير برقمها (مش بالـuuid)، والسند بعدها.
+  moves.sort((a, b) => {
+    if (a.at !== b.at) return a.at - b.at;
+    if (a.isInvoice && b.isInvoice) {
+      const na = numberTail(a.number ?? null);
+      const nb = numberTail(b.number ?? null);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    }
+    if (a.isInvoice) return -1;
+    if (b.isInvoice) return 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
   let previous = Number(opening) || 0;
   const index = moves.findIndex((m) => m.isInvoice && m.id === invoice.id);
   if (index >= 0) {

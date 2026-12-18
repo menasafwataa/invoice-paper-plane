@@ -51,18 +51,25 @@ async function customerIdByName(name: string): Promise<string | null> {
   return row?.id ?? null;
 }
 
-/** True when that customer already has a visit on the invoice's local day. */
+/** True when that customer already has a visit on the invoice's Cairo day. */
 export async function hasVisitOn(customerId: string, at: Date): Promise<boolean> {
-  const start = startOfLocalDay(at);
-  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  // النافذة واسعة يوم زيادة، والتصفية النهائية بتوقيت القاهرة.
+  //
+  // كانت بتقيس نص الليل بتوقيت الموبايل (`startOfLocalDay`)، والشاشة اللي بتعرض «شوفت مين
+  // النهاردة» بتعدّ بالنهاردة بتوقيت القاهرة (`isSameCairoDay`). على موبايل بتوقيت تاني، زيارة
+  // الساعة ٢٣:٣٠ القاهرة كانت بتتحسب يوم تاني، فالفواتير التانية بتكتب زيارات مكررة لنفس اليوم.
+  const day = cairoDay(at);
+  const when = new Date(at).getTime();
+  if (!Number.isFinite(when) || !day) return false;
+  const start = new Date(when - 36 * 60 * 60 * 1000);
+  const end = new Date(when + 36 * 60 * 60 * 1000);
   const { data, error } = await (await visitsTable())
-    .select("id")
+    .select("id,visited_at")
     .eq("customer_id", customerId)
     .gte("visited_at", start.toISOString())
-    .lt("visited_at", end.toISOString())
-    .limit(1);
+    .lt("visited_at", end.toISOString());
   if (error) throw error;
-  return Array.isArray(data) && data.length > 0;
+  return Array.isArray(data) && data.some((row: { visited_at?: string | null }) => cairoDay(row.visited_at ?? "") === day);
 }
 
 /**

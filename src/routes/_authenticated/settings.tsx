@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { rememberTaxNumber, savedTaxNumber } from "@/lib/tax";
+import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -90,7 +91,7 @@ const SUPPORT_WHATSAPP = "+201227525066";
 // صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
-import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { getLang, SELECTABLE_LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
@@ -375,10 +376,11 @@ function SettingsPage() {
   // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
   const { data: adsTeam } = useQuery(teamQuery());
   const isOwner = adsTeam?.me?.role === "owner";
-  // The logo is one per company, so only the owner or a manager sets it. With no company at all
-  // (a one-man account) there is nobody else to print it, and the field stays available.
-  const canEditLogo =
-    !adsTeam?.me || adsTeam.me.role === "owner" || adsTeam.me.role === "manager";
+  // اللوجو واحد للشركة، فبيظبطه المالك أو المدير. لو الدور لسه ما اتعرفش (أوفلاين من غير نسخة
+  // فريق) الحقل **مقفول**، مش مفتوح: قبل كده كان `!me` بيفتحه لأي حد، والحفظ بيترفض على السيرفر
+  // بعد ما المستخدم يعدّل — «مش متاح دلوقتي» أصدق من تعديل مصيره الرفض.
+  // القاعدة: صلاحية مش معروفة = مرفوضة.
+  const canEditLogo = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
   const [storeName, setStoreName] = useState(s.store_name ?? "");
   // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
   const [taxNumber, setTaxNumber] = useState(() => savedTaxNumber());
@@ -416,7 +418,7 @@ function SettingsPage() {
   useEffect(() => {
     let alive = true;
     const read = () => {
-      void getPendingLogo(user.id).then((file) => {
+      void getPendingLogo(user.id, activeCompanyId()).then((file) => {
         if (!alive) return;
         if (!file) {
           setPendingLogoUrl(null);
@@ -438,12 +440,12 @@ function SettingsPage() {
     try {
       // The picture stays on the device first: a shop with no signal still sets its logo, and the
       // upload runs behind it. The honest word comes only if the upload finally cannot go.
-      await putPendingLogo(user.id, file);
+      await putPendingLogo(user.id, file, activeCompanyId());
       // The paper uses this picture from now on, before any upload: a logo set with no signal still
       // shows on the invoice printed five minutes later.
       await rememberPendingLogoFile(file);
       setPendingLogoUrl(URL.createObjectURL(file));
-      const how = await writeOrQueue({ op: "logo", args: { userId: user.id } });
+      const how = await writeOrQueue({ op: "logo", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
       toast.success(
         how === "queued"
           ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
@@ -462,11 +464,11 @@ function SettingsPage() {
     setLogoBusy(true);
     try {
       // Off the screen at once; the server hears about it in the background.
-      await dropPendingLogo(user.id);
+      await dropPendingLogo(user.id, activeCompanyId());
       setPendingLogo(null);
       setPendingLogoUrl(null);
       setLogoPath("");
-      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
+      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
       toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
       void qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
@@ -482,6 +484,29 @@ function SettingsPage() {
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const build = buildInfo();
+  /**
+   * «كاملة» أو «فرق» + العدد — من `delta-diag` اللي المزامنة بتكتبه على الجهاز.
+   * الفرق اللي بيتكتب في الإعدادات عمدًا: أي شك في قايمة ناقصة يتقرا من الموبايل نفسه.
+   */
+  const lastSyncLabel = () => {
+    try {
+      const raw = localStorage.getItem("delta-diag:v1");
+      if (!raw) return "";
+      const d = JSON.parse(raw) as { at?: number; kind?: string; reason?: string; saved?: number; count?: number | null; added?: number };
+      if (!d || typeof d.at !== "number") return "";
+      const when = new Date(d.at).toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const what =
+        d.kind === "unchanged"
+          ? t("فرق — مفيش جديد")
+          : d.kind === "merged"
+            ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
+            : t("كاملة");
+      const rows = typeof d.count === "number" ? ` · ${d.count}` : d.saved ? ` · ${d.saved}` : "";
+      return `${when} · ${what}${rows}`;
+    } catch {
+      return "";
+    }
+  };
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
   // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
@@ -612,6 +637,8 @@ function SettingsPage() {
     try {
       const { error } = await supabase.auth.updateUser(password ? { email, password } : { email });
       if (error) throw error;
+      // كلمة مرور جديدة = التوكنات التانية بتقطع (الجهاز ده بيفضل داخل).
+      if (password) await supabase.auth.signOut({ scope: "others" }).catch(() => undefined);
       toast.success(t("بعتنالك لينك تأكيد على البريد. اضغط عليه وبياناتك تبقى مربوطة بحسابك."));
       setAccountEmail("");
       setAccountPassword("");
@@ -669,7 +696,7 @@ function SettingsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="max-h-80">
-                  {LANGUAGES.map((l) => (
+                  {SELECTABLE_LANGUAGES.map((l) => (
                     <SelectItem key={l.code} value={l.code}>
                       <span lang={l.code} dir={l.dir}>
                         {l.name}
@@ -812,7 +839,7 @@ function SettingsPage() {
                     : t("بتفتح بالتفعيل — اضغط هنا")}
                 </span>
               </span>
-              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
             </Link>
             <Section
               icon={<Building2 className="size-5 text-primary" />}
@@ -1224,7 +1251,7 @@ function SettingsPage() {
               <span className="flex items-center gap-2 text-sm font-bold">
                 <Info className="size-5 text-primary" /> {t("عن البرنامج")}
               </span>
-              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+              <ChevronLeft className="size-4 ltr:rotate-180 text-muted-foreground" />
             </Link>
 
             <Section
@@ -1341,6 +1368,14 @@ function SettingsPage() {
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
                   <span className="text-xs">{builtAt || t("غير معروف")}</span>
                 </div>
+                {/* آخر مزامنة للفواتير: كاملة ولا فرق. لو حاجة ضاعت، ده السطر اللي بيقول من الجهاز
+                    نفسه — مش محتاجين نوصل للسيرفر ولا نشوف لوج. */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
+                  <span className="text-xs" dir="rtl">
+                    {lastSyncLabel() || t("غير معروف")}
+                  </span>
+                </div>
                 {canSeeDevices && (
                   <Link
                     to="/install-stats"
@@ -1349,7 +1384,7 @@ function SettingsPage() {
                     <span className="text-muted-foreground">{t("الأجهزة")}</span>
                     <span className="flex items-center gap-1 text-xs tabular-nums" dir="ltr">
                       {deviceStats ? deviceStats.devices : "—"}
-                      <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+                      <ChevronLeft className="size-4 ltr:rotate-180 text-muted-foreground" />
                     </span>
                   </Link>
                 )}

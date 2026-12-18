@@ -27,6 +27,8 @@ vi.mock("./data", () => ({
   upsertProduct: (_i: unknown, _p: unknown, c?: string) => act("product", {}, c),
   setProductStopped: (id: string) => act("product_stop", { id }),
   setProductQty: (id: string) => act("stock_count", { id }),
+  // الجرد بقى بيسأل قبل التطبيق لو الحركة وصلت قبل كده (مراجعة ٣٥) — الموك لازم يعرّفها.
+  stockCountLanded: async () => false,
   // الحركة الافتتاحية بتتكتب عن طريق نفس المسار اللي بيكتب سجل الحركات.
   saveStockMovement: async (m: { kind?: string; qty_after?: number }) => {
     calls.push({ fn: `stock_movement:${m.kind}:${m.qty_after}` });
@@ -98,21 +100,29 @@ describe("write queue", () => {
     };
     behaviour = "network";
     expect(await writeOrQueue({ op: "cheque_collect", args: { cheque, paymentId: "pay-1" } })).toBe("queued");
-    expect(calls).toHaveLength(0);
+    // المحاولة الخلفية بتوصل للسيرفر مرة وتفشل بالشبكة — الحركة تفضل على الجهاز.
+    await Promise.resolve();
+    expect(readWrites("u1")).toHaveLength(1);
     behaviour = "ok";
     expect(await flushWrites("u1", () => true)).toEqual({ sent: 1, failed: 0, remaining: 0 });
-    // The receipt carries the id made on the device: a retry writes the same row, never a second one.
-    expect(calls).toEqual([{ fn: "cheque_collect", id: "pay-1" }]);
+    // الوصل بياخد المعرّف اللي اتعمل على الجهاز: محاولة خلفية فاشلة ومحاولة ناجحة بنفس المعرّف —
+    // الصف واحد، مش وصلين.
+    expect(calls.map((c) => c.id)).toEqual(["pay-1", "pay-1"]);
+    expect(readWrites("u1")).toHaveLength(0);
   });
 
+  // **العقد**: الحفظ على الجهاز أولًا والمسار ما بيستناش الشبكة. المحاولة الخلفية جزء من العقد
+  // (١٨ ديسمبر ٢٠٢٦): بتروح للسيرفر مرة واحدة بعد ما الحركة اتكتبت، ولو عدّت بتشيلها من الطابور،
+  // ولو الشبكة وقعت بتسيبها. اللي ما بيتغيّرش: الشاشة ما بتستناش، والحركة على الجهاز.
   it("is on the device at once and waits on nothing, even when online", async () => {
     expect(await writeOrQueue(pay)).toBe("queued");
-    expect(readWrites("u1")).toHaveLength(1);
-    expect(calls).toHaveLength(0);
-    // The queue sends it afterwards.
-    const r = await flushWrites("u1", () => true);
-    expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
-    expect(calls[0]!.id).toBeTruthy();
+    // المحاولة الخلفية عدّت: الصف على السيرفر والحركة خرجت من الطابور، والدورة ما بتبعتش تاني.
+    await flushWrites("u1", () => true).catch(() => undefined);
+    await Promise.resolve();
+    // المحاولة الخلفية والدورة ممكن يتلاقوا في نفس اللحظة — بنفس المعرّف، فالصف واحد (retry آمن).
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.map((c) => c.id)).size).toBe(1);
+    expect(readWrites("u1")).toHaveLength(0);
   });
 
   it("parks the write when the connection is down and sends it with the same id later", async () => {
@@ -167,12 +177,18 @@ describe("write queue", () => {
     expect(r.remaining).toBe(2);
   });
 
-  it("a refusal comes back on the send, stays on the device with its reason, and nothing is lost", async () => {
+  // **الرفض بيظهر في وقته**: الحركة بتتشال من الطابور (ما تعيدش المحاولة على الفاضي) والسبب
+  // بيطلع على الشاشة من غير ما يستنى دورة الطابور.
+  it("a real refusal comes back at once and does not sit in the queue", async () => {
     behaviour = "refuse";
+    const heard: string[] = [];
+    const onRefused = (e: Event) => heard.push(String((e as CustomEvent).detail?.message ?? ""));
+    window.addEventListener("owrite-refused", onRefused);
     expect(await writeOrQueue(pay)).toBe("queued");
-    const r = await flushWrites("u1", () => true);
-    expect(r.failed).toBe(1);
-    expect(readWrites("u1")[0]!.lastError).toBeTruthy();
+    await flushWrites("u1", () => true).catch(() => undefined);
+    window.removeEventListener("owrite-refused", onRefused);
+    expect(readWrites("u1")).toHaveLength(0);
+    expect(heard.join(" ")).toContain("row-level security");
   });
 
   it("a refused queued write stays with its error and does not block the next one", async () => {

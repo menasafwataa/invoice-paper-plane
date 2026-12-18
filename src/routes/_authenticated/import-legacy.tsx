@@ -9,8 +9,10 @@ import { Progress } from "@/components/ui/progress";
 import { ensureMyCompany, partiesQuery, productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
-import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
+import { discardImport, fileFingerprint, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { cairoDay } from "@/lib/cairo-time";
 import { userMessage } from "@/lib/user-error";
 import { formatDate, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
@@ -43,12 +45,23 @@ function ImportLegacyPage() {
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
 
   const companyId = team.company?.id ?? null;
-  const storageKey = `legacy-import:${companyId ?? user.id}`;
+  /**
+   * **مفتاح الاستئناف بيخص الملف نفسه، مش الشركة بس.**
+   *
+   * كان `legacy-import:<company>` لكل الملفات، والبصمة كانت **ملخص الأرقام** — فملفين مختلفين
+   * بنفس عدد الفواتير والإجمالي والفترة (سيناريو واقعي جدًا في استيراد سنتين) كانوا ياخدوا نفس
+   * الحالة، والاستيراد يكمل على «بنود» الملف الأول بصنف وملاحظة الملف التاني ويقول «تم»
+   * (١٨ ديسمبر ٢٠٢٦). بصمة الملف (SHA-256 لأول ميجا + الحجم) بتخلّي كل ملف يبدأ من حالته.
+   */
+  const [fileKey, setFileKey] = useState<string>("");
+  const storageKey = `legacy-import:${companyId ?? user.id}:${fileKey}`;
 
   const [phase, setPhase] = useState<Phase>("pick");
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [progress, setProgress] = useState<RunProgress | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  /** اسم النسخة اللي اتاخدت قبل الاستيراد — بيتعرض في شاشة «تم» عشان يعرف يرجع لها. */
+  const [backupNote, setBackupNote] = useState<string | null>(null);
   // What the database would not take. Kept on the done screen: a table that came in short must not
   // read as a clean import.
   const [skippedNote, setSkippedNote] = useState<string | null>(null);
@@ -98,7 +111,10 @@ function ImportLegacyPage() {
     setPhase("parsing");
     setFileName(file.name);
     try {
-      const data = await parseBackup(await file.arrayBuffer(), file.name);
+      const buffer = await file.arrayBuffer();
+      // بصمة المحتوى: ملف تاني = مفتاح تاني، حتى لو نفس الاسم.
+      setFileKey(await fileFingerprint(buffer));
+      const data = await parseBackup(buffer, file.name);
       const built = buildPlan(data, { companyId: cid, userId: user.id, existing });
       setPlan(built);
       setPhase("review");
@@ -108,16 +124,45 @@ function ImportLegacyPage() {
     }
   };
 
+  /**
+   * نسخة على الجهاز **قبل** الاستيراد.
+   *
+   * الاستيراد بيدفع آلاف الصفوف جوه الشركة الحالية، ومش بيتشال: ملف غلط = عملاء وأصناف وفواتير
+   * مخلوطة ومفيش رجوع. القاعدة اللي البرنامج بيقولها في «حذف بياناتي» — نسخة الأول — بتنطبق هنا
+   * بالحرف.
+   */
+  const takePreImportBackup = async (): Promise<string> => {
+    const { deviceBackupFile, saveLocalBackup } = await import("@/lib/backup");
+    const { file } = await deviceBackupFile();
+    const stamped = new File(
+      [file],
+      file.name.replace(/\.json(\.gz)?$/, "") + `-قبل-استيراد-${cairoDay(new Date())}` + (file.name.endsWith(".gz") ? ".json.gz" : ".json"),
+      { type: file.type },
+    );
+    const saved = await saveLocalBackup(stamped);
+    return saved.name;
+  };
   const run = async () => {
     if (!plan) return;
     setPhase("running");
     try {
       const cid = importCompany.current ?? companyId;
       if (!cid) return;
+      // النسخة الأول — ولو فشلت، الاستيراد ما يبدأش: استيراد بلا رجوع أسوأ من «جرّب تاني».
+      let backupName = "";
+      try {
+        backupName = await takePreImportBackup();
+        setBackupNote(backupName);
+      } catch (e) {
+        setPhase("review");
+        toast.error(t("مقدرتش آخد نسخة احتياطية قبل الاستيراد — الاستيراد مبدأش. جرّب تاني."));
+        return;
+      }
       const outcome = await runImport(plan, cid, storageKey, setProgress);
       await qc.invalidateQueries();
       setLastError(null);
       setSkippedNote(outcome.skippedNote);
+      setBackupNote(backupName);
       setPhase("done");
       if (outcome.skippedNote) toast.warning(t("الاستيراد خلص، بس فيه صفوف السيرفر ماخدهاش — التفاصيل تحت"), { duration: 12_000 });
       else toast.success(t("تم الاستيراد بنجاح"));    } catch (e) {
@@ -129,6 +174,19 @@ function ImportLegacyPage() {
   };
 
   const failed = plan?.recon.filter((r) => !r.ok) ?? [];
+
+  // بوابة الدور: الاستيراد بيكتب آلاف الصفوف في الشركة — مالك أو مدير بس.
+  if (!deviceAllows(user?.id ?? null, COMPANY_ADMIN)) {
+    return (
+      <div>
+        <PageHeader back title={t("استيراد بيانات من برنامج تاني")} />
+        <div className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-4 text-center" role="status">
+          <p className="text-sm font-bold text-warning">{t("الاستيراد للمالك أو المدير")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("كلّم المالك لو محتاج تستورد ملف.")}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 pb-24">
@@ -323,6 +381,11 @@ function ImportLegacyPage() {
           <p className="text-sm text-muted-foreground">
             {t("اتسجّلت")} {plan.stats.invoices} {t("فاتورة و")} {plan.stats.vouchers} {t("سند و")} {plan.stats.partiesNew} {t("عميل/مورد. هتلاقيهم في شاشاتهم المعتادة وكشوفات الحساب جاهزة.")}
           </p>
+          {backupNote && (
+            <p className="rounded-lg bg-muted px-2 py-1.5 text-[11px] text-muted-foreground">
+              {t("نسخة احتياطية قبل الاستيراد محفوظة على الجهاز: {name}", { name: backupNote })}
+            </p>
+          )}
           {skippedNote && (
             <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-start" role="alert">
               <p className="text-xs font-bold text-destructive">{t("فيه صفوف السيرفر ماخدهاش")}</p>

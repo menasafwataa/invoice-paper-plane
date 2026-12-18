@@ -36,7 +36,7 @@ export function OrderLinkCard() {
           </p>
           <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-primary">
             {t("بتفتح بالتفعيل — اضغط هنا")}
-            <ChevronLeft className="size-3.5" />
+            <ChevronLeft className="size-3.5 ltr:rotate-180" />
           </p>
         </section>
       </Link>

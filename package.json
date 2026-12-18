@@ -11,7 +11,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:build": "node scripts/db-build.mjs",
+    "db:check": "node scripts/db-build.mjs --check",
+    "privacy:build": "node scripts/privacy-html.mjs",
+    "privacy:check": "node scripts/privacy-html.mjs --check"
   },
   "overrides": {
     "rolldown": "1.2.1"
@@ -104,6 +108,5 @@
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.5",
     "vitest": "^4.1.10"
-  },
-  "version": "1.8.6"
+  }
 }

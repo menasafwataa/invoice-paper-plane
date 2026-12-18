@@ -63,7 +63,10 @@ describe("خطة الاستيراد", () => {
     expect(plan.warnings[0]).toMatch(/الرصيد الافتتاحي وحد الائتمان/);
   });
 
-  it("الأصناف بتتطابق بالاسم الأول وبعدها بالكود", () => {
+  // **تغيير سياسة متعمد (قرار مينا، ١٨ ديسمبر ٢٠٢٦)**: الصنف بيتطابق بالاسم بس. الكود اللي بيخص
+  // صنف تاني كان بيخلّي الصف «تحديث» ويكتب الاسم والوحدة والسعر على صنف مختلف — «الشاي يبقى سكر»،
+  // وكل فواتير الشاي القديمة تفضل مربوطة بالـid. دلوقتي الصف يترفض بسببه.
+  it("الأصناف بتتطابق بالاسم بس — الكود اللي بيخص صنف تاني يرفض الصف", () => {
     const plan = buildSheetPlan({
       kind: "products",
       headers: ["الصنف", "الكود", "سعر البيع"],
@@ -80,9 +83,11 @@ describe("خطة الاستيراد", () => {
     });
     expect(plan.rows[0]?.action).toBe("update");
     expect(plan.rows[0]?.changes).toEqual(["سعر البيع"]);
-    // الاسم مختلف، فالتطابق بالكود: الاسم هيتغير كمان
-    expect(plan.rows[1]?.action).toBe("update");
-    expect(plan.rows[1]?.changes).toEqual(["اسم الصنف"]);
+    // الكود SKU-2 مسجل لصنف اسمه مختلف: الصف يترفض، ومفيش اسم بيتغيّر.
+    expect(plan.rows[1]?.action).toBe("error");
+    expect(plan.rows[1]?.reason).toContain("مسجل لصنف تاني");
+    // مفيش تغييرات: الصف المرفوض مالوش قيم تتكتب.
+    expect(plan.rows[1]?.changes).toEqual([]);
   });
 
   it("صفوف الإجمالي والصفوف المكررة في الملف بتتخطى بسببها", () => {
@@ -154,5 +159,45 @@ describe("خطة الاستيراد", () => {
     const values = plan.rows[0]?.values as { qty?: number; sale_price?: number };
     expect(values.qty).toBe(1250);
     expect(values.sale_price).toBe(25.5);
+  });
+});
+
+/**
+ * **قرار مينا (١٨ ديسمبر ٢٠٢٦)**: الاسم **والموبايل** لازم يتطابقوا عشان الصف يبقى نفس الطرف.
+ * اسم واحد بموبايلين = صفين منفصلين، والموبايل ما بيتغيّرش على عميل موجود أبدًا.
+ */
+describe("مطابقة العملاء بالاسم والموبايل", () => {
+  const plan = (rowsIn: string[][], existing: Parameters<typeof buildSheetPlan>[0]["existing"]) =>
+    buildSheetPlan({
+      kind: "customers",
+      headers: ["الاسم", "الموبايل"],
+      mapping: ["name", "phone"],
+      rows: rows(rowsIn),
+      existing,
+      isAdmin: true,
+    });
+
+  it("اسم موجود بموبايل تاني = صف جديد، والموبايل القديم ما بيتغيّرش", () => {
+    const p = plan([["محمد أحمد", "01000000002"]], [{ id: "c1", name: "محمد أحمد", phone: "01000000001" }]);
+    expect(p.rows[0]?.action).toBe("create");
+  });
+
+  it("نفس الاسم ونفس الموبايل = نفس الطرف (مش صف جديد)", () => {
+    const p = plan([["محمد أحمد", "01000000001"]], [{ id: "c1", name: "محمد أحمد", phone: "01000000001" }]);
+    // اتعرّف عليه: مفيش تغيير في الصف فبيتخطى، مش بيتعمل جديد.
+    expect(p.rows[0]?.action).not.toBe("create");
+    expect(p.rows[0]?.action).toBe("skip");
+  });
+
+  it("اسم موجود بموبايل والصف من غير موبايل = مشكلة، مش تحديث", () => {
+    const p = plan([["محمد أحمد", ""]], [{ id: "c1", name: "محمد أحمد", phone: "01000000001" }]);
+    expect(p.rows[0]?.action).toBe("error");
+    expect(p.rows[0]?.reason).toContain("حدد الموبايل");
+  });
+
+  it("موبايل موجود باسم مختلف = مشكلة", () => {
+    const p = plan([["محمد أحمد", "01000000001"]], [{ id: "c1", name: "أحمد محمد", phone: "01000000001" }]);
+    expect(p.rows[0]?.action).toBe("error");
+    expect(p.rows[0]?.reason).toContain("مسجل باسم تاني");
   });
 });

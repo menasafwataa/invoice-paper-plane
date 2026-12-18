@@ -64,7 +64,10 @@ export function paginate({ total, page, header = 0, cuts = [], atoms = [], minFi
     if (block && block[0] > from + room * 0.1) {
       to = block[0];
     } else {
-      const edge = lastAtMost(edges, limit);
+      // الحد اللي بنختاره لازم يكون **بره** كل بلوك: كان ممكن يقع جوّه بلوك فيقطّع الحساب بين
+      // صفحتين ويسيب صفحة ٥٩px في الآخر (١٨ ديسمبر ٢٠٢٦).
+      const safeEdges = edges.filter((e) => !blocks.some(([a, b]) => e > a && e < b));
+      const edge = lastAtMost(safeEdges, limit);
       if (edge > from + room * minFill) to = edge;
     }
     pages.push({ from, to: Math.min(to, height), header: !first });

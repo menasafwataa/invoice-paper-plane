@@ -4,7 +4,7 @@ import {
   deletePromotion, deleteQuotation, deleteRow, removeMember, removeWarehouse, renameCompany, saveCheque, saveCompanyLogo,
   saveExpense, savePayment, savePriceList, saveSettings, setMemberRole, setNotifyThresholds, uploadLogo,
   collectCheque, deleteCheque, returnCheque,
-  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
+  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty, stockCountLanded,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
   saveStockMovement, uploadReceipt, upsertParty, upsertProduct, pushNotification,
 } from "./data";
@@ -16,7 +16,7 @@ import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
-import { activeBranchId } from "./scope";
+import { activeBranchId, activeCompanyId } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
@@ -77,9 +77,9 @@ export type WriteOp =
   /** A member removed on the device: the list drops him at once, the server hears later. */
   | { op: "member_remove"; args: { userId: string } }
   /** A company logo picked with no connection: the picture waits on the device until it can go up. */
-  | { op: "logo"; args: { userId: string } }
+  | { op: "logo"; args: { userId: string; companyId?: string | undefined } }
   /** The logo taken off on the device. */
-  | { op: "logo_remove"; args: { userId: string } }
+  | { op: "logo_remove"; args: { userId: string; companyId?: string | undefined } }
   /** A promotion deleted on the device. */
   | { op: "promotion_delete"; args: { id: string } }
   /** A warehouse deleted on the device. */
@@ -99,8 +99,8 @@ export type WriteOp =
   /** Cleared at the bank: one payment (its id made here) and the cheque's state, in one entry. */
   | { op: "cheque_collect"; args: { cheque: Cheque; paymentId: string } }
   /** Bounced: the payment that cheque added comes back off, then the cheque reads «مرتجع». */
-  | { op: "cheque_return"; args: { cheque: Cheque } }
-  | { op: "cheque_delete"; args: { cheque: Cheque } }
+  | { op: "cheque_return"; args: { cheque: Cheque; paymentId?: string } }
+  | { op: "cheque_delete"; args: { cheque: Cheque; paymentId?: string } }
   | { op: "promotion"; args: Parameters<typeof savePromotion>[0] }
   | { op: "price_list"; args: { name: string; id?: string } }
   /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
@@ -142,6 +142,8 @@ export type QueuedWrite = WriteOp & {
   stuck?: boolean;
   /** The branch it was made in; sent in this branch whichever is active by then. */
   branchId?: string;
+  /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
+  companyId?: string;
 };
 
 /** The first wait after a refusal, and the longest it grows to. Same rhythm as the invoice queue. */
@@ -155,9 +157,12 @@ export function writeRetryDelayMs(attempts: number): number {
   return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
 }
 
-function stampBranch(): { branchId?: string } {
+function stampBranch(): { branchId?: string; companyId?: string } {
   const b = activeBranchId();
-  return b ? { branchId: b } : {};
+  const c = activeCompanyId();
+  // **الشركة بتتسجل مع الحركة**: السيرفر بياخد الشركة من الجلسة وقت الإرسال، فحركة اتعملت في
+  // شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت تروح لـ«ب».
+  return { ...(b ? { branchId: b } : {}), ...(c ? { companyId: c } : {}) };
 }
 
 const KEY = (userId: string) => `owrites-v1:${userId}`;
@@ -181,9 +186,18 @@ export function readWrites(userId: string): QueuedWrite[] {
   }
 }
 
-function writeAll(userId: string, q: QueuedWrite[]) {
-  store()?.setItem(KEY(userId), JSON.stringify(q));
+/**
+ * كتابة الطابور كله. **بترجّع false** لو التخزين رفض (localStorage اتملأ). قبل كده الاستثناء كان
+ * بيطلع من غير ما حد يمسكه، فالشاشة تقف ساكتة والحركة تضيع.
+ */
+function writeAll(userId: string, q: QueuedWrite[]): boolean {
+  try {
+    store()?.setItem(KEY(userId), JSON.stringify(q));
+  } catch {
+    return false;
+  }
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  return true;
 }
 
 /**
@@ -251,6 +265,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
               createdAt: Date.now(),
               attempts: 0,
               branchId: queued.branchId,
+              companyId: queued.companyId,
             } as QueuedWrite,
           ]);
         }
@@ -278,18 +293,23 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // trace too - and the clientId makes a replay land on the same row.
     case "stock_movement": return saveStockMovement({ ...w.args, id: clientId });
     case "stock_count": {
-      const saved = await setProductQty(w.args.id, w.args.qty, w.args.base);
+      // إعادة الإرسال بعد رد ضايع ما تطبّقش الجرد تاني: الفرق بيتحسب من الرقم اللي في القاعدة،
+      // فتطبيقه مرتين بيبعّد الكمية عن الواقع بالفرق كله من غير أي رسالة. صف الحركة بيتكتب بنفس
+      // معرّف الطابور، فوجوده دليل إن الجرد وصل.
+      if (await stockCountLanded(clientId)) return;
+      const applied = await setProductQty(w.args.id, w.args.qty, w.args.base);
       // The count leaves its line in the log, in the same entry: a stocktake approved in a shop with
       // no signal still says what it changed and from what.
       const row = movementRow({
         productId: w.args.id,
-        before: Number(w.args.base),
-        after: Number(w.args.qty),
+        // الرقمين اللي اتطبّقوا فعلاً، مش اللي اتكتبوا في الشاشة: حركة تانية ممكن تكون عدّت في النص.
+        before: applied.before,
+        after: applied.after,
         kind: "count",
         reference: cairoDay(new Date()),
       });
       if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
-      return saved;
+      return applied;
     }
     case "cheque": return saveCheque(w.args);
     // Setting the same values again is harmless, so a replayed edit changes nothing.
@@ -297,11 +317,11 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     // The payment carries the id made when this was queued: a replay writes the same receipt.
     case "cheque_collect": return collectCheque(w.args.cheque, w.args.paymentId);
     // Taking the payment off twice is harmless: the second delete finds nothing to delete.
-    case "cheque_return": return returnCheque(w.args.cheque);
+    case "cheque_return": return returnCheque(w.args.cheque, w.args.paymentId);
     // A delete replayed after an answer was lost finds no cheque left, which is done.
     case "cheque_delete":
       try {
-        return await deleteCheque(w.args.cheque);
+        return await deleteCheque(w.args.cheque, w.args.paymentId);
       } catch (e) {
         if (replay && e instanceof NotAllowedError) return;
         throw e;
@@ -390,13 +410,13 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "logo": {
       // The picture itself waits in IndexedDB; the queue carries only whose it is. A logo replaced
       // before it went leaves the newer picture in place, and the older queued write finds it.
-      const file = await getPendingLogo(w.args.userId);
+      const file = await getPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       if (!file) return;
       const path = await uploadLogo(w.args.userId, file);
       // Keep the bytes for printing before dropping them from the waiting store.
       await rememberLogoFile(path, file);
       await saveCompanyLogo(path);
-      await dropPendingLogo(w.args.userId);
+      await dropPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       // The server now holds the picture the phone was printing from: the paper follows the path.
       setPendingLogo(null);
       return;
@@ -406,7 +426,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       await saveCompanyLogo(null);
       // The account's own copy goes too: while it stays, the next settings load carries it back.
       await saveSettings({ logo_path: null });
-      await dropPendingLogo(w.args.userId);
+      await dropPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       return;
     case "company_name": return renameCompany(w.args.companyId, w.args.name);
     // Setting the same role again is the same state, so a replayed change moves nothing.
@@ -545,8 +565,15 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
         created_at: new Date().toISOString(),
       } as Payment).catch(() => undefined);
     }
-    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
+    if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
+    // **الرفض الحقيقي بيظهر في نفس اللحظة** من غير ما الحفظ يستنى: محاولة سيرفر واحدة في الخلفية،
+    // ولو رجعت رفض (صلاحية/تحقق) الحركة تتشال من الطابور والسبب يطلع على الشاشة. قبل كده كان
+    // الرفض يستنى ٥ محاولات = ٧٫٥ دقيقة على الأقل. لو الشبكة وقعت، الحركة تفضل على الجهاز
+    // والطابور بيبعتها — العقد ما اتغيّرش: «اتحفظت» معناها على الجهاز، والمسار ما بيستناش.
+    void quickServerCheck(uid, clientId, w);
     return "queued";
   }
   try {
@@ -563,8 +590,36 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   } catch (e) {
     if (!isNetworkFailure(e)) throw e;
     if (!uid) throw e;
-    writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    if (!parked) throw new Error("storage full: the move is not on the device");
     return "queued";
+  }
+}
+
+/**
+ * محاولة واحدة سريعة على السيرفر بعد ما الحركة اتكتبت على الجهاز.
+ *
+ * مش جزء من مسار الحفظ: الشاشة بتتحرك على طول (`writeOrQueue` بترجّع فورًا والحركة على الجهاز).
+ * وظيفتها الوحيدة إن **رفض السيرفر** (صلاحية أو تحقق) يظهر في وقته بدل ما يستنى دورة الطابور
+ * (٥ محاولات = ٧٫٥ دقيقة على الأقل). اللي فشل بسبب الشبكة **ما بيتشالش** — بيفضل على الجهاز
+ * والطابور بيبعته.
+ */
+async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Promise<void> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  try {
+    await withDeadline(runWrite(w, clientId, false, uid), QUICK_CHECK_MS);
+    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
+    writeAll(uid, left);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  } catch (e) {
+    if (isNetworkFailure(e)) return;
+    // رفض حقيقي: الحركة ما تفضلش تعيد المحاولة على الفاضي، والسبب يطلع للمستخدم.
+    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
+    writeAll(uid, left);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("oqueue-change"));
+      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: String((e as { message?: string } | null)?.message ?? "") } }));
+    }
   }
 }
 
@@ -638,6 +693,9 @@ export function dropQueuedProduct(userId: string, id: string): boolean {
 
 /** How long a save waits for the server before it waits on the device instead. */
 export const WRITE_WAIT_MS = 8000;
+
+/** مهلة المحاولة السريعة اللي بتظهر رفض السيرفر بعد الحفظ — قصيرة، ومش جزء من مسار الشاشة. */
+const QUICK_CHECK_MS = 8000;
 
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 
@@ -731,7 +789,12 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
     await yieldToUi();
     try {
       const landed = await withDeadline(
-        withServerBranch(entry.branchId, () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline)),
+        withServerBranch(
+          entry.branchId,
+          () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline),
+          undefined,
+          entry.companyId,
+        ),
         FLUSH_ENTRY_WAIT_MS,
       );
       if (landed === null) throw new DocumentDeadlineError("المستند عدّى مهلته في الطابور — هيتبعت في الدورة الجاية");

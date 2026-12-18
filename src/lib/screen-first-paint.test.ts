@@ -48,10 +48,13 @@ describe("أول رسم من النسخة المحفوظة", () => {
     const src = read("src/lib/offline-cache.ts");
     const hydrate = src.slice(src.indexOf("async function hydrateSnapshot"));
     const body = hydrate.slice(0, hydrate.indexOf("\n}"));
-    // سجل سجل، ومع كل سجل دور للرسم
-    expect(body).toMatch(/entryKeys\(/);
-    expect(body).toMatch(/await entryGet\(db, key\)/);
+    // دفعات، ومع كل دفعة دور للرسم. (كان سجل سجل — ٥٥١ دورة في الـevent loop على حساب مينا،
+    // وكل واحدة بتتحسب ~٤ مللي بعد التكرار العميق، يعني ~٢ ثانية قبل ما الشاشة تخلص. الفحص
+    // المهم هو إن الرسم بياخد دوره جوّه التحميل، مش إن الدور ده لكل سجل بالظبط.)
+    expect(body).toMatch(/entriesRead\(db, prefix\)/);
+    expect(body).toMatch(/const CHUNK = \d+/);
     expect(body).toMatch(/setTimeout\(resolve, 0\)/);
+    expect(body).not.toMatch(/await entryGet\(db, key\)/);
     // والقراءة الكاملة (read) فضلت للحالة القديمة بس: سجل واحد في localStorage، مش مسار الموبايل
     expect(body).toMatch(/if \(!db\) \{/);
     expect(body.indexOf("if (!db)")).toBeLessThan(body.indexOf("await read(userId)"));

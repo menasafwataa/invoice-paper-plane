@@ -6,7 +6,7 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, invoiceProfit, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementChain, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementChain, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
 import { round2 } from "./format";
@@ -268,29 +268,9 @@ describe("the customer money cards", () => {
   });
 });
 
-describe("invoice profit", () => {
-  const costMap = new Map([["x", 60]]);
-  it("net lines minus cost, less invoice discount, plus extra charges", () => {
-    const i = inv({
-      discount: 10,
-      extra_total: 5,
-      invoice_items: [
-        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 100, discount: 0, total: 200, unit_cost: 60 },
-      ],
-    });
-    // 200 - 2*60 - 10 + 5 = 75
-    expect(invoiceProfit(i, costMap)).toBe(75);
-  });
-  it("free bonus units count at cost and line discounts lower revenue", () => {
-    const i = inv({
-      invoice_items: [
-        { product_id: "x", product_name: "x", unit: "u", qty: 10, price: 100, discount: 25, total: 750, promo_kind: "percent", promo_discount: 250, unit_cost: 60 },
-        { product_id: "x", product_name: "x", unit: "u", qty: 2, price: 0, discount: 0, total: 0, promo_kind: "bonus", unit_cost: 60 },
-      ],
-    });
-    // 750 - 12*60 = 30
-    expect(invoiceProfit(i, costMap)).toBe(30);
-  });
+// `invoiceProfit` اتشالت: كانت صيغة ربح تانية جنب `documentProfit` (اللي كل الشاشات والتقارير بتقرا
+// منها)، وكل واحدة كانت هتحسب الخصم والضريبة بطريقتها. فخ لأي حد يوصّلها بعد كده.
+describe("line cost", () => {
   it("a carton line carries its own saved cost; without one it is uncosted", () => {
     const carton = { product_id: "x", product_name: "x", unit: "كرتونة", qty: 1, price: 1300, discount: 0, total: 1300, unit_factor: 12 };
     expect(lineCost(carton as never)).toBe(0);
@@ -491,13 +471,6 @@ describe("a line with no cost recorded", () => {
     expect(r.uncostedLines).toBe(0);
   });
 
-  it("a carton line is costed by the cost frozen on it, unit factor included when it was saved", () => {
-    const items = line({ unit: "كرتونة", unit_factor: 2, unit_cost: 240 });
-    const r = buildReport([inv({ subtotal: 1100, total: 1100, invoice_items: items })], [], [], "all");
-    expect(r.grossProfit).toBe(1100 - 240);
-    expect(invoiceProfit(inv({ subtotal: 1100, total: 1100, invoice_items: items }), new Map([["p1", 120]]))).toBe(860);
-    expect(lineHasCost((items as never[])[0] as never)).toBe(true);
-  });
 
   it("counts a zero product cost as no cost", () => {
     const products: Product[] = [{ id: "p1", name: "س", code: null, unit: "قطعة", cost_price: 0, sale_price: 1100, qty: 0, min_qty: 0, created_at: "" }];

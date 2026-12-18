@@ -46,6 +46,9 @@ function ResetPassword() {
       toast.error(t("تعذر تغيير كلمة المرور — استخدم 6 أحرف على الأقل"));
       return;
     }
+    // **تغيير كلمة المرور بيقطع الأجهزة التانية**: كان التوكن المسروق يفضل شغال بعد التغيير
+    // (مراجعة أمان، ١٨ ديسمبر ٢٠٢٦). الجهاز ده بيفضل داخل.
+    await supabase.auth.signOut({ scope: "others" }).catch(() => undefined);
     toast.success(t("تم تغيير كلمة المرور"));
     navigate({ to: "/", replace: true });
   };
