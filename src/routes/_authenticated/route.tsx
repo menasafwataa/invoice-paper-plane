@@ -351,8 +351,9 @@ function AppLayout() {
   // so the app tells it on every move: every screen carries it, the lock screen shows nothing at all,
   // and the keyboard or a dialog takes it away until they close.
   useEffect(() => {
-    setBannerScreen(unlocked === false ? "" : pathname);
-  }, [pathname, unlocked]);
+    // نفس شرط القفل: شاشة القفل ما عليها إعلان، وحتى قبل ما نعرف حالة الفتح (null) المحتوى مش ظاهر.
+    setBannerScreen(hasPin && unlocked !== true ? "" : pathname);
+  }, [pathname, unlocked, hasPin]);
 
   // سياسة الإعلانات مع **كل تغيير** في الترخيص، مش عند الفتح بس: نفس شرط الترخيص بيوصل للـnative،
   // فإعلان فتح التطبيق ما يظهرش على جهاز الترخيص فيه شغال. قبل كده كانت بتتنادى مرة واحدة عند
@@ -845,7 +846,10 @@ function AppLayout() {
   }, [hasPin, timeout, unlockKey]);
 
   const showTabs = !NO_TABS.some((p) => pathname.startsWith(p));
-  const locked = hasPin && unlocked === false;
+  // **مقفول لحد ما نعرف**: `unlocked` بيبدأ `null` لحد الإفكت اللي بيقرا `sessionStorage`،
+  // و`=== false` كانت بتخلّي المحتوى يترسم قبل شاشة القفل في أول فتحة (اللي ماسك الموبايل
+  // بيشوف الشاشة) — ١٨ ديسمبر ٢٠٢٦. `!== true` بتقفل في الحالتين (مش عارف / مقفول).
+  const locked = hasPin && unlocked !== true;
 
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
@@ -927,7 +931,7 @@ function AppLayout() {
             className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
           >
             <span>
-              {t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+              {t("{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
           </button>
