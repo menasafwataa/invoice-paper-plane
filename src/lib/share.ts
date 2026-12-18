@@ -655,7 +655,10 @@ function docTable(cols: DocCol[], rows: string[][], totals?: string[], empty?: s
   const head = cols.map((c, i) => cell(c.label, i, "th")).join("");
   const body = rows.length ? rows.map((r) => `<tr>${r.map((c, i) => cell(c, i, "td")).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}">${empty ?? t("لا توجد بيانات")}</td></tr>`;
   const foot = totals ? `<tr class="tot">${totals.map((c, i) => cell(c, i, "td")).join("")}</tr>` : "";
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
+  // **الكلاس مهم للترقيم**: قاطع الصفحات بيدوّر على `table.items tbody tr` و`table.acc tbody tr`
+  // عشان يقطع بين الصفوف. الجدول ده كان بلا كلاس، فكشف ٣٠٠ حركة كان بيتقطع بارتفاع ثابت — الصف
+  // ينقسم نصين وآخر ورقة تطلع ٨٩px من ٨٧٩ (١٨ ديسمبر ٢٠٢٦). `items` كفاية: المُحدِّد بيشمل الاتنين.
+  return `<table class="items"><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
 }
 
 const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;

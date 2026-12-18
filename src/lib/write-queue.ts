@@ -16,7 +16,7 @@ import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
-import { activeBranchId } from "./scope";
+import { activeBranchId, activeCompanyId } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
@@ -142,6 +142,8 @@ export type QueuedWrite = WriteOp & {
   stuck?: boolean;
   /** The branch it was made in; sent in this branch whichever is active by then. */
   branchId?: string;
+  /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
+  companyId?: string;
 };
 
 /** The first wait after a refusal, and the longest it grows to. Same rhythm as the invoice queue. */
@@ -155,9 +157,12 @@ export function writeRetryDelayMs(attempts: number): number {
   return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
 }
 
-function stampBranch(): { branchId?: string } {
+function stampBranch(): { branchId?: string; companyId?: string } {
   const b = activeBranchId();
-  return b ? { branchId: b } : {};
+  const c = activeCompanyId();
+  // **الشركة بتتسجل مع الحركة**: السيرفر بياخد الشركة من الجلسة وقت الإرسال، فحركة اتعملت في
+  // شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت تروح لـ«ب».
+  return { ...(b ? { branchId: b } : {}), ...(c ? { companyId: c } : {}) };
 }
 
 const KEY = (userId: string) => `owrites-v1:${userId}`;
@@ -260,6 +265,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
               createdAt: Date.now(),
               attempts: 0,
               branchId: queued.branchId,
+              companyId: queued.companyId,
             } as QueuedWrite,
           ]);
         }
@@ -783,7 +789,12 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
     await yieldToUi();
     try {
       const landed = await withDeadline(
-        withServerBranch(entry.branchId, () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline)),
+        withServerBranch(
+          entry.branchId,
+          () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline),
+          undefined,
+          entry.companyId,
+        ),
         FLUSH_ENTRY_WAIT_MS,
       );
       if (landed === null) throw new DocumentDeadlineError("المستند عدّى مهلته في الطابور — هيتبعت في الدورة الجاية");

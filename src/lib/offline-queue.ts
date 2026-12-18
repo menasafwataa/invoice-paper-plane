@@ -5,7 +5,7 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
-import { activeBranchId, cacheScope } from "./scope";
+import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { withServerBranch } from "./branch-pin";
 
 /**
@@ -22,6 +22,8 @@ export interface QueuedInvoice {
   createdAt: number;
   /** The branch the invoice was made in. It is sent to the server in this branch, whichever is active by then. */
   branchId?: string;
+  /** الشركة اللي الفاتورة اتعملت فيها — السيرفر بياخد الشركة من الجلسة وقت الإرسال. */
+  companyId?: string;
   /** "create" (default) makes a new invoice; "update" changes the invoice named by invoiceId. */
   kind?: "create" | "update";
   /**
@@ -241,6 +243,9 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
     ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
+    // **الشركة مع الفاتورة**: فاتورة اتعملت في شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت
+    // تتكتب على «ب»، لأن السيرفر بياخد الشركة من الجلسة وقت الإرسال (١٨ ديسمبر ٢٠٢٦).
+    ...(activeCompanyId() ? { companyId: activeCompanyId() as string } : {}),
     invoice,
     items,
     attempts: 0,
@@ -564,7 +569,7 @@ export async function flushQueue(
         if (entry.extraPayment && sendPayment) {
           // Only an entry queued by an older build carries one; it is sent so that money is not lost.
           const paid = await withDeadline(
-            withServerBranch(entry.branchId, () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline)),
+            withServerBranch(entry.branchId, () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline), undefined, entry.companyId),
             FLUSH_ENTRY_WAIT_MS,
           );
           if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
@@ -607,7 +612,7 @@ export async function flushQueue(
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
         const landed = await withDeadline(
-          withServerBranch(entry.branchId, () => cancelWhenOffline(send(invoice, entry.items, entry.localId, entry.extraPayment), isOnline)),
+          withServerBranch(entry.branchId, () => cancelWhenOffline(send(invoice, entry.items, entry.localId, entry.extraPayment), isOnline), undefined, entry.companyId),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (landed === null) throw new DocumentDeadlineError("الفاتورة عدّت مهلتها في الطابور — هتتعاد في الدورة الجاية");
@@ -618,7 +623,15 @@ export async function flushQueue(
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
-        const paid = await withDeadline(withServerBranch(entry.branchId, () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline)), FLUSH_ENTRY_WAIT_MS);
+        const paid = await withDeadline(
+          withServerBranch(
+            entry.branchId,
+            () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline),
+            undefined,
+            entry.companyId,
+          ),
+          FLUSH_ENTRY_WAIT_MS,
+        );
         if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
       }
       change((list) => list.filter((q) => q.localId !== entry.localId));
