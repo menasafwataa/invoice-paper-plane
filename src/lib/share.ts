@@ -341,7 +341,9 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `------------------------\n` +
     lines.join("\n") +
     `\n------------------------\n` +
-    `${t("الإجمالي:")} ${formatMoney(invoice.subtotal)}\n` +
+    // «إجمالي البنود» زي الورق بالحرف: كان مكتوب «الإجمالي» وتحته «الإجمالي» تاني برقم مختلف،
+    // والعميل بيقرا رقمين لنفس الكلمة (١٨ ديسمبر ٢٠٢٦).
+    `${t("إجمالي البنود:")} ${formatMoney(invoice.subtotal)}\n` +
     // نفس تنبيه الورق: البنود لو مجمعتش الإجمالي، الرسالة تقولها. العميل بيقرا بنود بتحمع رقم
     // وتحتها إجمالي تاني من غير تفسير (مراجعة ٣١).
     (() => {
@@ -349,7 +351,8 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
       if (Math.abs(diff) <= 0.01) return "";
       return `${diff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${formatMoney(Math.abs(diff))} — ${t("راجعها")}\n`;
     })() +
-    `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
+    // سطر الخصم ما يظهرش لو صفر.
+    (Number(invoice.discount) ? `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` : "") +
     (promoSaved(items) > 0 ? `${t("وفّرت من عروض الكميات:")} ${formatMoney(promoSaved(items))}\n` : "") +
     invoiceExtras(invoice).map((e) => `${e.name}: ${formatMoney(e.amount)}\n`).join("") +
     (invoice.notes ? `${t("ملاحظات:")} ${invoice.notes}\n` : "") +
