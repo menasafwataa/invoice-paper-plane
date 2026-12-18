@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -212,5 +212,18 @@ describe("a day key", () => {
     expect(formatDayKey("2026-12-18")).toBe("18/12/2026");
     expect(formatDayKey("2026-01-01")).toBe("01/01/2026");
     expect(formatDayKey("")).toBe("");
+  });
+});
+
+describe("the time alone", () => {
+  it("is Cairo's clock", () => {
+    expect(formatTime("2026-12-14T22:30:00Z")).toBe(
+      new Date("2026-12-14T22:30:00Z").toLocaleTimeString("ar-EG-u-nu-latn", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Africa/Cairo",
+      }),
+    );
+    expect(formatTime("")).toBe("");
   });
 });

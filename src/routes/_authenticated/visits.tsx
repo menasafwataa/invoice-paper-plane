@@ -10,7 +10,7 @@ import type { Visit } from "@/lib/types";
 import { usePendingInvoices, useVisitsWithPending } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { isSameCairoDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
@@ -154,9 +154,12 @@ function VisitsBody() {
   const visitCountOf = (id: string) =>
     today.filter((v) => v.customer_id === id).length + invoiceVisits.filter((i) => i.party_id === id).length;
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
+  // ساعة الزيارة بتوقيت القاهرة زي باقي البرنامج. كانت `toLocaleTimeString` من غير `timeZone`،
+  // فاليوم بيتحسب بالقاهرة والساعة اللي جنبه بتوقيت الموبايل: موبايل بتوقيت تاني بيعرض ساعة غير
+  // اللي الزيارة اتسجلت بيها، ونفس القايمة بتغيّر الساعة لما تحوّل لفترة أطول (١٩ ديسمبر ٢٠٢٦).
   const whenText = (iso: string, id?: string) =>
     isToday
-      ? new Date(iso).toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })
+      ? formatTime(iso)
       : `${formatDateTime(iso)}${id && visitCountOf(id) > 1 ? ` (${visitCountOf(id)} ${t("زيارات")})` : ""}`;
 
   const mark = async (id: string, name: string) => {

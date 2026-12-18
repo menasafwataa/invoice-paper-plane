@@ -149,6 +149,13 @@ export function formatDateTime(iso: string): string {
   return latinDigits(`${dayFormat().format(d)} ${timeFormat().format(d)}`);
 }
 
+/** الوقت بتوقيت القاهرة وحده: «2:14 م». للقوايم اللي يومها معروف من السطر نفسه. */
+export function formatTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(timeFormat().format(d));
+}
+
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */
 export function round2(n: number): number {
   // نفس قاعدة round() في Postgres: النصف بيبعد عن الصفر، على الموجب والسالب. `Math.round` لوحدها
