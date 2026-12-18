@@ -25,14 +25,15 @@ BEGIN
     RETURN json_build_object('today_sales', 0, 'month_sales', 0, 'receivable', 0, 'payable', 0);
   END IF;
   -- **party_id is not null**: نفس شرط كل الشاشات. فاتورة بلا طرف مش مبيعات حساب.
-  SELECT coalesce(sum(i.total), 0) INTO v_today
+  -- صافي المرتجعات (قرار مينا ١٣ ديسمبر) **و** استبعاد الفواتير بلا طرف — الشرطين مع بعض.
+  SELECT coalesce(sum(CASE WHEN i.invoice_type = 'sale_return' THEN -i.total ELSE i.total END), 0) INTO v_today
   FROM public.invoices i
-  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale')
+  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale', 'sale_return')
     AND i.party_id IS NOT NULL
     AND (i.created_at AT TIME ZONE tz) >= date_trunc('day', now() AT TIME ZONE tz);
-  SELECT coalesce(sum(i.total), 0) INTO v_month
+  SELECT coalesce(sum(CASE WHEN i.invoice_type = 'sale_return' THEN -i.total ELSE i.total END), 0) INTO v_month
   FROM public.invoices i
-  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale')
+  WHERE i.company_id = cid AND i.invoice_type IN ('cash_sale', 'credit_sale', 'sale_return')
     AND i.party_id IS NOT NULL
     AND (i.created_at AT TIME ZONE tz) >= date_trunc('month', now() AT TIME ZONE tz);
   -- المستحق على العملاء، طرف طرف: فاتورة + سند بالاتجاه اللي بيتحرك بيه + رصيد افتتاحي.
