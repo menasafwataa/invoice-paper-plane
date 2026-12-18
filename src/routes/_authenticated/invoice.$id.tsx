@@ -31,7 +31,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
-import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -77,6 +77,10 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
   // customer and the money from that row, and says the lines are what is missing - instead of the
   // whole screen being replaced by a notice with no invoice on it (Mena, 14 December 2026).
   const header = (qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? []).find((i) => i.id === id);
+  // **عملة الشركة، مش الافتراضية**: السطور اللي تحت بتقرا الأرقام من صف الفاتورة اللي على الجهاز،
+  // و`settings={null}` كان بيطبع العملة الافتراضية (ج.م) على فاتورة شركة عملتها غير كده — نفس الرقم
+  // بعملتين على شاشتين (١٨ ديسمبر ٢٠٢٦). الإعدادات على الجهاز بنفس المفتاح اللي الشاشة الكاملة بتقرا به.
+  const settings = qc.getQueryData<AppSettings>(settingsQuery().queryKey) ?? null;
   const [fetching, setFetching] = useState(false);
   /**
    * This invoice only: one request for one invoice's lines.
@@ -139,13 +143,13 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               {header.party_name ? ` · ${header.party_name}` : ""}
             </p>
             <div className="mt-2 space-y-1 text-sm">
-              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
-              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={settings} />} />
+              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={settings} />} />
               {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
                   قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
                 label={t("الباقي:")}
-                value={<Money value={invoiceRemaining(header)} settings={null} />}
+                value={<Money value={invoiceRemaining(header)} settings={settings} />}
                 valueClass={invoiceRemaining(header) > 0 ? "text-destructive" : ""}
               />
             </div>
