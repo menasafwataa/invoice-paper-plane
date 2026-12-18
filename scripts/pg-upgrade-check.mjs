@@ -46,23 +46,27 @@ for (let i = 0; i < SPLIT; i++) {
 // ---- داتا بالشكل القديم ----
 const owner = "aaaaaaaa-0000-0000-0000-000000000001";
 const rep = "aaaaaaaa-0000-0000-0000-000000000002";
+const manager = "aaaaaaaa-0000-0000-0000-000000000003";
 // كل مستخدم بيتضاف وهو «مسجّل» — التريجر بيبني شركته ومخزنه في اللحظة دي.
 await db.exec(`set test.uid = '${owner}'`);
 await db.exec(`insert into auth.users (id, email) values ('${owner}','owner@example.com')`);
 await db.exec(`set test.uid = '${rep}'`);
 await db.exec(`insert into auth.users (id, email) values ('${rep}','rep@example.com')`);
+await db.exec(`set test.uid = '${manager}'`);
+await db.exec(`insert into auth.users (id, email) values ('${manager}','manager@example.com')`);
 await db.exec(`set test.uid = '${owner}'`);
 const cid = (await db.query(`select id from public.companies where owner_id = '${owner}'`)).rows[0].id;
 // المندوب في الواقع **بينضم** لشركة، مش بيعمل واحدة: التريجر بيعمل لكل مستخدم جديد شركته، فبنشيل
 // شركة المندوب وعضويته فيها الأول — وإلا بيبقى عنده عضويتين (مالك شركته + مندوب عند الشركة) و`LIMIT 1`
 // بتختار واحدة عشوائي، فالاختبار بيقيس حاجة مش موجودة في الواقع.
 await db.exec(`
-delete from public.company_members where user_id = '${rep}';
-delete from public.companies where owner_id = '${rep}';
+delete from public.company_members where user_id in ('${rep}','${manager}');
+delete from public.companies where owner_id in ('${rep}','${manager}');
 `);
 await db.exec(`
 insert into public.company_members (company_id, user_id, role) values ('${cid}','${owner}','owner') on conflict do nothing;
 insert into public.company_members (company_id, user_id, role) values ('${cid}','${rep}','rep');
+insert into public.company_members (company_id, user_id, role) values ('${cid}','${manager}','manager');
 insert into public.customers (company_id, user_id, created_by, name) values ('${cid}','${owner}','${owner}','عميل قديم');
 insert into public.suppliers (company_id, user_id, created_by, name) values ('${cid}','${owner}','${owner}','مورد قديم');
 insert into public.products (company_id, user_id, created_by, name, qty, cost_price, sale_price) values ('${cid}','${owner}','${owner}','صنف قديم',10,40,60);
@@ -88,21 +92,33 @@ const permsFor = async (uid) => {
 const ownerPerms = await permsFor(owner);
 const repPerms = await permsFor(rep);
 
-// ---- عزل الأدوار على فاتورة شراء ----
-const tryInsertPurchase = async (uid) => {
-  await db.exec(`set test.uid = '${uid}'`);
+// ---- عزل الأدوار **بتنفيذ حقيقي** (١٩ ديسمبر ٢٠٢٦) ----
+// الجلسة بتشتغل كـsuperuser، والـsuperuser بيتخطى RLS. فبنلف كل قراءة في معاملة وبنعمل
+// `set local role authenticated` جواها: الدور مش مالك الجداول ومش superuser، فـ**RLS بتتنفّذ فعلًا**
+// (رفض حقيقي مش نص سياسة)، و`rollback` في الآخر معناه إن مفيش أي كتابة على القاعدة.
+const countAs = async (uid, sql) => {
+  await db.exec("begin");
   try {
-    await db.exec(`insert into public.invoices (company_id, created_by, invoice_type, party_name, total, paid_amount) values ('${cid}','${uid}','purchase','مورد قديم',100,0)`);
-    return "اتقبلت";
-  } catch (e) { return String(e.message).split("\n")[0]; }
+    await db.exec("set local role authenticated");
+    await db.exec(`set local test.uid = '${uid}'`);
+    const r = await db.query(sql);
+    return { n: r.rows[0]?.n ?? null };
+  } catch (e) {
+    return { error: String(e.message).split("\n")[0] };
+  } finally {
+    await db.exec("rollback");
+  }
 };
-const repWrite = await tryInsertPurchase(rep);
-const ownerWrite = await tryInsertPurchase(owner);
-// اللي كتب لازم يقرا
-await db.exec(`set test.uid = '${owner}'`);
-const ownerRead = (await db.query(`select count(*)::int n from public.invoices where invoice_type = 'purchase'`)).rows[0].n;
-await db.exec(`set test.uid = '${rep}'`);
-const repRead = (await db.query(`select count(*)::int n from public.invoices where invoice_type = 'purchase'`)).rows[0].n;
+const roles = { owner, manager, rep };
+const isolation = {};
+for (const [name, uid] of Object.entries(roles)) {
+  isolation[name] = {
+    purchaseInvoices: await countAs(uid, `select count(*)::int n from public.invoices where invoice_type = 'purchase'`),
+    suppliers: await countAs(uid, `select count(*)::int n from public.suppliers`),
+    partyBalances: await countAs(uid, `select count(*)::int n from public.party_balances_full()`),
+    partyBalancesPlain: await countAs(uid, `select count(*)::int n from public.party_balances()`),
+  };
+}
 
 // RLS نفسها مش بتتنفّذ هنا: PGlite بيشغّل الجلسة كـsuperuser، والـsuperuser بيتخطى RLS. فاللي
 // بنتحقق منه هو **نص السياسة** (إن الشرط موجود ومربوط بالصلاحية) + `can()` لكل دور (اللي فوق).
@@ -120,7 +136,8 @@ console.log(JSON.stringify({
   lost: Object.keys(before).filter((t) => after[t] !== before[t]),
   ownerPerms: { suppliers: ownerPerms.suppliers, purchase_cost: ownerPerms.purchase_cost, count: Object.keys(ownerPerms).length },
   repPerms: { suppliers: repPerms.suppliers, purchase_cost: repPerms.purchase_cost, count: Object.keys(repPerms).length },
-  // ملاحظة: الكتابة/القراءة فوق اتنفذت كـsuperuser، فمش دليل على عزل. الدليل هو نص السياسة:
+  isolation,
+  // نص السياسة كمان — تأكيد إن الشرط مربوط بالصلاحية مش بس إن الدور مقفول:
   supplierSelectHasCan: !!(supplierSelect && String(supplierSelect.q ?? "").includes("can(")),
   invoiceInsertHasCan: !!(invoiceInsert && String(invoiceInsert.w ?? "").includes("can(")),
   invoiceInsertMentionsPurchase: !!(invoiceInsert && String(invoiceInsert.w ?? "").includes("purchase")),
