@@ -28,7 +28,7 @@ import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
-import { cairoDay } from "@/lib/cairo-time";
+import { cairoDay, cairoMonth } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
@@ -153,7 +153,9 @@ function ChequesLoaded() {
     return {
       pending: sum(groups.pending),
       overdue: sum(groups.overdue),
-      collected: sum(groups.collected.filter((c) => (c.collected_at ?? "").slice(0, 7) === month)),
+      // **شهر القاهرة مش UTC**: `collected_at` UTC، وشيك اتحصّل ١ ديسمبر ٠٠:٣٠ القاهرة = ٣٠ نوفمبر
+      // UTC — كان بيتحسب في نوفمبر ويغيب عن «محصل الشهر ده» (١٨ ديسمبر ٢٠٢٦).
+      collected: sum(groups.collected.filter((c) => c.collected_at && cairoMonth(c.collected_at) === month)),
     };
   }, [groups, today]);
 

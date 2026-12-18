@@ -18,6 +18,15 @@ export const LANGUAGES = [
   { code: "en", name: "English", locale: "en-US", dir: "ltr" },
 ] as const;
 
+/**
+ * اللغات اللي تتاخد من القايمة.
+ *
+ * «English» كانت معروضة والترجمة ناقصة **٧٢ مفتاح** (رسائل التذكير، تحذيرات الاستيراد، رسائل
+ * النسخة الاحتياطية) — فشاشة إنجليزية فيها نص عربي في النص (مراجعة ١٨ ديسمبر ٢٠٢٦). القرار
+ * (مينا): القايمة تقتصر على اللي متغطي، والإنجليزي يرجع بسطر واحد هنا لما `en.json` يكمل.
+ */
+export const SELECTABLE_LANGUAGES = LANGUAGES.filter((l) => l.code === "ar");
+
 const STORAGE_KEY = "app-lang";
 const loaders = import.meta.glob<{ default: Record<string, string> }>("./locales/*.json");
 

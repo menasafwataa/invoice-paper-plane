@@ -99,7 +99,16 @@ function ExpensesPage() {
     reportHtml(
       settings.store_name || t("مبيعاتي"),
       t("المصروفات"),
-      shown.map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${moneyWithCurrency(Number(e.amount), settings)}`] as [string, string]).concat([[t("الإجمالي"), `${moneyWithCurrency(shownTotal, settings)}`]]),
+      shown
+        .map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${moneyWithCurrency(Number(e.amount), settings)}`] as [string, string])
+        // **الورقة تقول إن الرقم مفلتر**: كانت تطبع «الإجمالي» = مجموع المعروض، والكارت فوق
+        // بيقول رقم تاني، ومفيش كلمة تقول ليه (١٨ ديسمبر ٢٠٢٦). نفس اللي شاشة التحصيلات بتعمله.
+        .concat([
+          [t("إجمالي المعروض"), `${moneyWithCurrency(shownTotal, settings)}`] as [string, string],
+          ...(shown.length !== expenses.length
+            ? [[t("إجمالي الكل قبل الفلتر"), `${moneyWithCurrency(total, settings)}`] as [string, string]]
+            : []),
+        ]),
       currencyOf(settings),
       logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),

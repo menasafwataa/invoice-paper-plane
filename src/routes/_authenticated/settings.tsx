@@ -90,7 +90,7 @@ const SUPPORT_WHATSAPP = "+201227525066";
 // صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
-import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { getLang, SELECTABLE_LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
@@ -695,7 +695,7 @@ function SettingsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="max-h-80">
-                  {LANGUAGES.map((l) => (
+                  {SELECTABLE_LANGUAGES.map((l) => (
                     <SelectItem key={l.code} value={l.code}>
                       <span lang={l.code} dir={l.dir}>
                         {l.name}
