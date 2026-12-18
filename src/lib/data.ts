@@ -1940,8 +1940,14 @@ export async function returnCheque(c: Cheque, paymentId?: string) {
   // اتحصّل أوفلاين لسه معندوش `payment_id` في الصف، فالدفعة كانت بتفضل على حساب العميل للأبد.
   const payId = c.payment_id ?? paymentId ?? null;
   if (payId) {
-    const { error } = await fromAny("payments").delete().eq("id", payId);
+    // **`select("id")`**: الـRLS بترجّع نجاح بصفر صفوف، فالوصل كان بيفضل على حساب العميل
+    // والشيك يتعلّم «مرتجع» — الشركة تخسر ١٢,٠٠٠ من حساب عميل (١٨ ديسمبر ٢٠٢٦).
+    const { data: gone, error } = await fromAny("payments").delete().eq("id", payId).select("id");
     if (error) throw error;
+    if (!gone || (gone as unknown[]).length === 0) {
+      const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
+      if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
+    }
   }
   await updateCheque(c.id, {
     status: "returned",
@@ -1954,8 +1960,14 @@ export async function returnCheque(c: Cheque, paymentId?: string) {
 export async function deleteCheque(c: Cheque, paymentId?: string) {
   const payId = c.payment_id ?? paymentId ?? null;
   if (payId) {
-    const { error } = await fromAny("payments").delete().eq("id", payId);
+    // **`select("id")`**: الـRLS بترجّع نجاح بصفر صفوف، فالوصل كان بيفضل على حساب العميل
+    // والشيك يتعلّم «مرتجع» — الشركة تخسر ١٢,٠٠٠ من حساب عميل (١٨ ديسمبر ٢٠٢٦).
+    const { data: gone, error } = await fromAny("payments").delete().eq("id", payId).select("id");
     if (error) throw error;
+    if (!gone || (gone as unknown[]).length === 0) {
+      const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
+      if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
+    }
   }
   const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
   if (error) throw error;

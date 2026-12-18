@@ -39,15 +39,25 @@ export function taxCharge(base: number, rate: number): { name: string; amount: n
  * `null` لما السطر مش ضريبة.
  */
 export function rateOfTaxLine(name: string): number | null {
-  const m = /^ضريبة\s*([\d.]+)\s*%$/.exec(String(name ?? "").trim());
-  if (!m) return null;
-  const r = Number(m[1]);
-  return Number.isFinite(r) ? r : null;
+  const text = String(name ?? "").trim();
+  // **أي سطر فيه «ضريبة»** — مش بس الاسم اللي إحنا بنكتبه: «ضريبة القيمة المضافة» أو «VAT 14%»
+  // كانوا بيتعاملوا كسطر مصاريف عادي، فالتعديل/النسخ بيضيف «ضريبة 14%» جنبه: ١,٠٠٠ + ١٤٠ + ١٤٠ =
+  // ١,٢٨٠ بدل ١,١٤٠ (١٨ ديسمبر ٢٠٢٦).
+  const m = /([\d.]+)\s*%/.exec(text);
+  if (m) {
+    const r = Number(m[1]);
+    if (Number.isFinite(r)) return r;
+  }
+  // «ضريبة القيمة المضافة» بلا نسبة: مفيش نسبة تتقرا، فمش بنخترع واحدة.
+  return null;
 }
 
 /** هل السطر ده سطر ضريبة؟ */
 export function isTaxLine(name: string): boolean {
-  return rateOfTaxLine(name) !== null;
+  // **أي سطر ضريبة، حتى اللي بنسبته مش مكتوبة**: «ضريبة القيمة المضافة» كان بيتعامل كسطر مصاريف
+  // عادي، فالتعديل/النسخ يضيف «ضريبة 14%» جنبه: ١,٠٠٠ + ١٤٠ + ١٤٠ = ١,٢٨٠ بدل ١,١٤٠ (١٨ ديسمبر ٢٠٢٦).
+  if (rateOfTaxLine(name) !== null) return true;
+  return /ضريبة|vat|tax/i.test(String(name ?? ""));
 }
 
 /** النسبة الافتراضية المحفوظة على الجهاز (صفر لو مفيش). */
