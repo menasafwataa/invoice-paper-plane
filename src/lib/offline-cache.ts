@@ -936,6 +936,11 @@ const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
 const LINES_CHUNK_CHARS = 4_000_000;
 
 async function writeLinesText(key: string, text: string): Promise<void> {
+  // نسخة عادية (أقل من ٤ ميجا): سجل واحد زي ما كان — التقسيم للنسخ الكبيرة بس.
+  if (text.length <= LINES_CHUNK_CHARS) {
+    await writeRawKey(key, text);
+    return;
+  }
   const count = Math.max(1, Math.ceil(text.length / LINES_CHUNK_CHARS));
   for (let i = 0; i < count; i++) {
     await writeRawKey(`${key}#${i}`, text.slice(i * LINES_CHUNK_CHARS, (i + 1) * LINES_CHUNK_CHARS));
