@@ -102,6 +102,11 @@ export interface InvoiceItem {
   total: number;
   /** Line discount percent (0-100). */
   discount?: number | null;
+  /**
+   * تاريخ انتهاء البند (YYYY-MM-DD) — بيتدخل على بند الشراء. **nullable**: بند قديم مالهوش تاريخ،
+   * وما بنخترعش تاريخ له عشان ما يطلعش تنبيه كداب.
+   */
+  expiry_date?: string | null;
   /** Base units per one unit on this line (1 for the base unit, e.g. 12 for a carton). */
   unit_factor?: number | null;
   /** Quantity promotion applied to this line (name, kind, and the amount it gave away). */

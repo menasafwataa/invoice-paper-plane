@@ -103,3 +103,4 @@ supabase/migrations/20261218130000_revoke_internal_helpers.sql
 supabase/migrations/20261218140000_invoice_number_blocks.sql
 supabase/migrations/20261218150000_branch_scope_stock_movements.sql
 supabase/migrations/20261218160000_invoice_discount_kind.sql
+supabase/migrations/20261218170000_invoice_item_expiry.sql
