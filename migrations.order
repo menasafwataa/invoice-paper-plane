@@ -141,3 +141,5 @@ supabase/migrations/20261219130000_guard_product_delete.sql
 supabase/migrations/20261219140000_apply_stock_count.sql
 supabase/migrations/20261219150000_duplicate_calc_fixes.sql
 supabase/migrations/20261219160000_round_balance_everywhere.sql
+supabase/migrations/20261219170000_promo_discount_cap.sql
+supabase/migrations/20261219180000_home_sales_counts_partyless.sql
