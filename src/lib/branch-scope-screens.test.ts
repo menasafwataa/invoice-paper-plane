@@ -41,6 +41,36 @@ describe("نطاق الفرع على شاشات الفلوس والمخزون", 
     expect(src).toContain("branchWarehouses.map");
   });
 
+  // المرحلة ب: الشيكات وعروض الأسعار والزيارات وفحص الأرصدة والأصناف بدون تكلفة شغل فرع،
+  // والعهد وسجل النشاط وحركة الصنف وكشف الحساب أرقامها للشركة كلها بتقول كده صريح.
+  for (const path of [
+    "src/routes/_authenticated/cheques.tsx",
+    "src/routes/_authenticated/quotations.tsx",
+    "src/routes/_authenticated/visits.tsx",
+    "src/routes/_authenticated/balance-audit.tsx",
+    "src/routes/_authenticated/uncosted.tsx",
+  ]) {
+    it(`${path} بيتفلتر على الفرع`, () => {
+      const src = read(path);
+      expect(src).toContain("useBranchView");
+      expect(src).toContain("filterByBranch");
+      expect(src).toContain("<BranchLine");
+    });
+  }
+
+  for (const path of [
+    "src/routes/_authenticated/custody.tsx",
+    "src/routes/_authenticated/activity.tsx",
+    "src/routes/_authenticated/product-movement.tsx",
+    "src/routes/_authenticated/statement.$kind.$id.tsx",
+  ]) {
+    it(`${path} بيقول إن أرقامه للشركة كلها`, () => {
+      const src = read(path);
+      expect(src).toContain('scope="company"');
+      expect(src).not.toContain("filterByBranch");
+    });
+  }
+
   it("المندوب ما بيقدرش يبدّل فرع من شاشة الشركات", () => {
     const src = read("src/routes/_authenticated/companies.tsx");
     expect(src).toContain('c.role !== "rep"');

@@ -6,6 +6,8 @@ import { activityQuery, teamQuery } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,7 @@ function entityIcon(entity: string) {
 
 function ActivityPage() {
   const { data: entries } = useSuspenseQuery(activityQuery());
+  const branchView = useBranchView();
   const missingNow = useNotLoaded("activity");
   const { data: team } = useSuspenseQuery(teamQuery());
   // Without the team list every role reads as "rep", which would refuse the screen to its owner.
@@ -96,6 +99,7 @@ function ActivityPage() {
   return (
     <div>
       <PageHeader back title={t("سجل النشاط")} />
+      <BranchLine view={branchView} scope="company" companyNote="السجل ده لكل الشركة — كل حركة بتتسجل بغض النظر عن الفرع." />
       <div className="mb-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>

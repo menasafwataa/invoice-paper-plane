@@ -12,6 +12,9 @@ import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { usePendingQuotationIds, useQuotationsWithPending } from "@/lib/pending";
@@ -37,7 +40,10 @@ export const Route = createFileRoute("/_authenticated/quotations")({
 
 function Quotations() {
   // Including the ones deleted on the device, which leave the list in the same tap.
-  const quotations = useQuotationsWithPending();
+  const allQuotations = useQuotationsWithPending();
+  // A quotation is one branch's work, like the invoice it becomes.
+  const branchView = useBranchView();
+  const quotations = filterByBranch(allQuotations, branchView);
   const notLoaded = useNotLoaded("quotations");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
@@ -85,6 +91,7 @@ function Quotations() {
           </Button>
         }
       />
+      <BranchLine view={branchView} />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالرقم أو الاسم...")} />
       <div className="mt-3 space-y-2">
         {list.map((q) => (

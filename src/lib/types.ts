@@ -170,6 +170,8 @@ export interface Quotation {
   extra_charges?: ExtraCharge[] | null;
   total: number;
   notes: string | null;
+  /** The branch it was made in. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   /** The invoice this quotation became. Set once, so it cannot be invoiced twice. */
   invoice_id?: string | null;
   created_by?: string;
@@ -229,6 +231,8 @@ export interface Visit {
   customer_id: string | null;
   customer_name: string;
   note: string | null;
+  /** The branch it was recorded in. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   created_by?: string;
   visited_at: string;
 }
@@ -239,6 +243,8 @@ export interface Advance {
   kind: "give" | "settle";
   amount: number;
   note: string | null;
+  /** The branch it was recorded in. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   created_by?: string;
   created_at: string;
 }
@@ -303,6 +309,8 @@ export interface Cheque {
   amount: number;
   cheque_number: string | null;
   bank: string | null;
+  /** The branch it was recorded in. Null/absent on rows saved before branches existed. */
+  branch_id?: string | null;
   due_date: string;
   status: ChequeStatus;
   collected_at?: string | null;

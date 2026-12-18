@@ -17,6 +17,8 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { DateField } from "@/components/app/DateField";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -49,6 +51,7 @@ const localDay = (iso: string): string => cairoDay(iso);
 
 function Custody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
+  const branchView = useBranchView();
   // A list the device has nothing for must not read as "nothing recorded".
   const advancesMissing = useNotLoaded("advances");
   const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
@@ -190,6 +193,11 @@ function Custody() {
         back
         title={t("العهدة والسلف")}
         actions={isAdmin ? <Button onClick={() => { setMember(defaultCustodyMember(me, members)); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
+      />
+      <BranchLine
+        view={branchView}
+        scope="company"
+        companyNote="العهد والفلوس اللي في إيد المناديب لكل الشركة — كل مندوب ليه رقمه، ومش رقم فرع واحد."
       />
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>

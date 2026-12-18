@@ -9,6 +9,9 @@ import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { DateField } from "@/components/app/DateField";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -105,7 +108,10 @@ function ChequesPage() {
 function ChequesLoaded() {
   const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
-  const { data: cheques } = useSuspenseQuery(chequesQuery());
+  const { data: allCheques } = useSuspenseQuery(chequesQuery());
+  // A cheque is one branch's work: an owner or manager working in one branch sees that branch's.
+  const branchView = useBranchView();
+  const cheques = useMemo(() => filterByBranch(allCheques, branchView), [allCheques, branchView]);
   // سجل الشيكات مش على الجهاز: رسالة «مفيش شيكات» تحت بتخلّيه يسجّل من الأول ويضيّع اللي موجود،
   // فالسطر ده بيقول الحقيقة قبلها.
   const chequesMissing = useNotLoaded("cheques");
@@ -286,6 +292,7 @@ function ChequesLoaded() {
           </Button>
         }
       />
+      <BranchLine view={branchView} />
 
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
