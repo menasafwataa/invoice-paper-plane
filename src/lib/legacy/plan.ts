@@ -393,8 +393,11 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     } else {
       salesInvoices++;
       salesTotal = round2(salesTotal + net);
-      paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
     }
+    // **«مدفوع مع الفواتير» هو اللي على الفواتير نفسها — بيع وشراء.** الرقم كان بيتجمع جوه
+    // فرع البيع بس، ففاتورة مورد مدفوع عليها ١٠٠٠ ما كانتش بتتحسب: الشاشة تقول ١٢٨٠ و`sum(paid_amount)`
+    // في القاعدة ٢٢٨٠ (١٩ ديسمبر ٢٠٢٦). الرقم اللي على الشاشة لازم يكون اللي في القاعدة.
+    paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
 
     for (const l of linesByInvoice.get(inv.ref) ?? []) {
       items.push({
@@ -537,7 +540,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       cashInvoices: cashCount,
       creditInvoices: salesInvoices - cashCount,
       lines: items.length,
-      vouchers: payments.length - overpayPayments,
+      // **عدد السندات = عدد صفوف `payments` اللي هتتكتب.** الرقم ده كان بيستثني سندات زيادة
+      // السداد اللي بتتولّد من فاتورة مدفوع عليها أكتر من إجماليها، فالشاشة تقول «٢ سند» وجدول
+      // `payments` فيه ٤ (١٩ ديسمبر ٢٠٢٦). `overpayPayments` فضل لوحده للتفصيل.
+      vouchers: payments.length,
       overpayPayments,
       salesTotal,
       purchasesTotal,

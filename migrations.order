@@ -1,10 +1,8 @@
-# ترتيب تشغيل الميجريشنز — **مصدر واحد**.
 #
 # Drizzle الأول (بيعمل الجداول الأساسية)، وبعده Supabase (بيفترض إن الجداول دي موجودة).
 # الترتيب الأبجدي على الأسماء وحدها بيخلط الاتنين وبيفشل ٧٨ ميجريشن على قاعدة فاضية.
-#
+# ترتيب تشغيل الميجريشنز — **مصدر واحد**.
 # كل سطر: <مجلد>/<ملف>. السكربت `npm run db:build` بيمشي عليه بالحرف.
-
 drizzle/migrations/0000_migration.sql
 drizzle/migrations/0001_settings_language_currency_protection.sql
 drizzle/migrations/0002_invoice_hardening.sql
@@ -149,5 +147,7 @@ supabase/migrations/20261219210000_role_permissions.sql
 supabase/migrations/20261219220000_user_permissions.sql
 supabase/migrations/20261219230000_member_active.sql
 supabase/migrations/20261219240000_my_permissions.sql
+supabase/migrations/20261219240000_restore_document_branches.sql
 supabase/migrations/20261219250000_purchase_needs_suppliers.sql
+supabase/migrations/20261219250000_restore_logs.sql
 supabase/migrations/20261219260000_party_balances_restore_fixes.sql

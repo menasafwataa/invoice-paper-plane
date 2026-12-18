@@ -50,7 +50,10 @@ describe("أرقام شاشة مراجعة الاستيراد بتقول الل�
   });
 
   it("المدفوع مع الفواتير والسندات رقمين مختلفين، كل واحد باسمه", () => {
-    expect(plan.stats.paidWithInvoices).toBe(700);
+    // المدفوع على الفواتير نفسها: ٤٠٠ + ٣٠٠ بيع + ٥٠٠ شراء = ١٢٠٠ — نفس `sum(paid_amount)` في القاعدة.
+    // الرقم القديم (٧٠٠) كان بيستثني فاتورة المورد، فالشاشة كانت تقول ١٢٨٠ والقاعدة ٢٢٨٠.
+    expect(plan.stats.paidWithInvoices).toBe(1200);
+    expect(plan.stats.paidWithInvoices).toBe(plan.invoices.reduce((n, i) => n + i.paid_amount, 0));
     expect(plan.stats.collectedTotal).toBe(200);
   });
 
