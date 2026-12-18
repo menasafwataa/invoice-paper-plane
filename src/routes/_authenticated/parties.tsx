@@ -33,7 +33,6 @@ import {
   priceListsQuery,
   settingsQuery,
   teamQuery,
-  setPartyActive,
   upsertParty,
 } from "@/lib/data";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
@@ -449,10 +448,24 @@ function PartiesBody() {
   const hasDocumentsMessage = (p: Party) =>
     t("مش هينفع تمسح {name} — عليه فواتير/سندات. لو مش شغال معاه، استخدم إيقاف بدل الحذف.", { name: p.name });
 
+  /**
+   * إيقاف/تشغيل طرف — على الطابور زي الحفظ والحذف على نفس الشاشة.
+   *
+   * كان بيمشي على السيرفر مباشرة (`setPartyActive`)، فمن غير نت الزرار يقول «محتاج نت» والطرف
+   * يفضل شغال — والعميل الموقوف بيتبعتله تذكير وتحذير حد الائتمان. الحركة بقت `party` (نفس نوع
+   * حركة التعديل، بتنفّذ `upsertParty`)، وبندفع الصف في كاش الشاشة عشان الحالة تتشاف من غير نت.
+   * الصف بيتشال منه id و created_at: التحديث مابيبعتش مفتاح أساسي.
+   */
   const toggleActive = async (p: Party) => {
     const next = !(p.active ?? true);
+    const { id: _id, created_at: _createdAt, ...row } = p;
     try {
-      await setPartyActive(kind, p.id, next);
+      const how = await writeOrQueue({ op: "party", args: { kind, id: p.id, payload: { ...row, active: next } } });
+      if (how === "queued") {
+        qc.setQueryData<Party[]>([kind], (old) => old?.map((x) => (x.id === p.id ? { ...x, active: next } : x)));
+        toast.success(next ? t("اتشغّل تاني") : t("اتوقف — تاريخه باقي ومش بيظهر في القوايم الجديدة"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: [kind] });
       toast.success(next ? t("اتشغّل تاني") : t("اتوقف — تاريخه باقي ومش بيظهر في القوايم الجديدة"));
     } catch (e) {
