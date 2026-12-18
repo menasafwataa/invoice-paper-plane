@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { rememberTaxNumber, savedTaxNumber } from "@/lib/tax";
+import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -417,7 +418,7 @@ function SettingsPage() {
   useEffect(() => {
     let alive = true;
     const read = () => {
-      void getPendingLogo(user.id).then((file) => {
+      void getPendingLogo(user.id, activeCompanyId()).then((file) => {
         if (!alive) return;
         if (!file) {
           setPendingLogoUrl(null);
@@ -439,12 +440,12 @@ function SettingsPage() {
     try {
       // The picture stays on the device first: a shop with no signal still sets its logo, and the
       // upload runs behind it. The honest word comes only if the upload finally cannot go.
-      await putPendingLogo(user.id, file);
+      await putPendingLogo(user.id, file, activeCompanyId());
       // The paper uses this picture from now on, before any upload: a logo set with no signal still
       // shows on the invoice printed five minutes later.
       await rememberPendingLogoFile(file);
       setPendingLogoUrl(URL.createObjectURL(file));
-      const how = await writeOrQueue({ op: "logo", args: { userId: user.id } });
+      const how = await writeOrQueue({ op: "logo", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
       toast.success(
         how === "queued"
           ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
@@ -463,11 +464,11 @@ function SettingsPage() {
     setLogoBusy(true);
     try {
       // Off the screen at once; the server hears about it in the background.
-      await dropPendingLogo(user.id);
+      await dropPendingLogo(user.id, activeCompanyId());
       setPendingLogo(null);
       setPendingLogoUrl(null);
       setLogoPath("");
-      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
+      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
       toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
       void qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {

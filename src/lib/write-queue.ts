@@ -77,9 +77,9 @@ export type WriteOp =
   /** A member removed on the device: the list drops him at once, the server hears later. */
   | { op: "member_remove"; args: { userId: string } }
   /** A company logo picked with no connection: the picture waits on the device until it can go up. */
-  | { op: "logo"; args: { userId: string } }
+  | { op: "logo"; args: { userId: string; companyId?: string | undefined } }
   /** The logo taken off on the device. */
-  | { op: "logo_remove"; args: { userId: string } }
+  | { op: "logo_remove"; args: { userId: string; companyId?: string | undefined } }
   /** A promotion deleted on the device. */
   | { op: "promotion_delete"; args: { id: string } }
   /** A warehouse deleted on the device. */
@@ -410,13 +410,13 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "logo": {
       // The picture itself waits in IndexedDB; the queue carries only whose it is. A logo replaced
       // before it went leaves the newer picture in place, and the older queued write finds it.
-      const file = await getPendingLogo(w.args.userId);
+      const file = await getPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       if (!file) return;
       const path = await uploadLogo(w.args.userId, file);
       // Keep the bytes for printing before dropping them from the waiting store.
       await rememberLogoFile(path, file);
       await saveCompanyLogo(path);
-      await dropPendingLogo(w.args.userId);
+      await dropPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       // The server now holds the picture the phone was printing from: the paper follows the path.
       setPendingLogo(null);
       return;
@@ -426,7 +426,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       await saveCompanyLogo(null);
       // The account's own copy goes too: while it stays, the next settings load carries it back.
       await saveSettings({ logo_path: null });
-      await dropPendingLogo(w.args.userId);
+      await dropPendingLogo(w.args.userId, (w.args as { companyId?: string }).companyId);
       return;
     case "company_name": return renameCompany(w.args.companyId, w.args.name);
     // Setting the same role again is the same state, so a replayed change moves nothing.
