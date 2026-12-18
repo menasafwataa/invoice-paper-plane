@@ -354,15 +354,22 @@ export async function discardImport(storageKey: string): Promise<void> {
  * بتخص الملف نفسه، والاستئناف بيبقى ليه معنى واحد: نفس الملف، بعد انقطاع.
  */
 export async function fileFingerprint(buffer: ArrayBuffer): Promise<string> {
+  // **آخر الملف جزء من البصمة**: كان أول ميجا بس، فملفين ٢ ميجا بيتختلفوا عند ١٫٥ ميجا كانوا
+  // ياخدوا نفس البصمة والاستئناف يخلط بيانات ملفين (١٨ ديسمبر ٢٠٢٦). بقى: أول ميجا + آخر ميجا
+  // + الطول الكلي.
   const head = buffer.slice(0, Math.min(buffer.byteLength, 1024 * 1024));
+  const tailStart = Math.max(0, buffer.byteLength - 1024 * 1024);
+  const tail = buffer.slice(tailStart);
+  const whole = new Uint8Array(head.byteLength + tail.byteLength);
+  whole.set(new Uint8Array(head), 0);
+  whole.set(new Uint8Array(tail), head.byteLength);
   const c = (globalThis as { crypto?: Crypto }).crypto;
   if (c?.subtle) {
-    const digest = await c.subtle.digest("SHA-256", head);
+    const digest = await c.subtle.digest("SHA-256", whole);
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
   }
   // متصفح قديم بلا SubtleCrypto: طول الملف + بصمة بايتات بسيطة.
   let h = 0;
-  const view = new Uint8Array(head);
-  for (let i = 0; i < view.length; i += 97) h = (h * 31 + view[i]!) | 0;
+  for (let i = 0; i < whole.length; i += 97) h = (h * 31 + whole[i]!) | 0;
   return `${buffer.byteLength}-${(h >>> 0).toString(16)}`;
 }
