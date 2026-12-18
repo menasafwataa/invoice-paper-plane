@@ -143,7 +143,7 @@ async function printDocPagesRawbt(pages: string[]): Promise<boolean> {
   const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
   const widthMm = thermal === "thermal58" ? 58 : 80;
   const total = pages.length;
-  const rawbtPage = async (i: number): Promise<void> => {
+  const rawbtPage = async (i: number): Promise<boolean> => {
     try {
       const canvas = await renderDocCanvas(pages[i]!, headDots(widthMm), mmToPx(printableWidthMm(thermal)));
       let link = rawbtLink(escPosRaster(canvas));

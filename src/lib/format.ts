@@ -157,13 +157,20 @@ export function parseNumber(text: string): number {
   const paren = /^\(.*\)$/.test(v);
   const neg = /^-/.test(v) || paren;
   v = v.replace(/^-/, "").replace(/^\((.*)\)$/, "$1");
-  if (v.includes(".")) {
-    // a dot is the decimal point; commas are thousands separators
-    v = v.replace(/,/g, "");
-  } else if (/^\d{1,3}(,\d{3})+$/.test(v)) {
-    v = v.replace(/,/g, "");
-  } else {
-    v = v.replace(/,/g, ".");
+  const dots = (v.match(/\./g) ?? []).length;
+  const commas = (v.match(/,/g) ?? []).length;
+  if (dots > 0 && commas > 0) {
+    // الفاصلين مع بعض: **الأخير** هو العشري والتاني آلاف — «1.500,50» = 1500.50 و«1,500.50» = 1500.50
+    v = v.lastIndexOf(",") > v.lastIndexOf(".") ? v.replace(/\./g, "").replace(/,/g, ".") : v.replace(/,/g, "");
+  } else if (dots > 1) {
+    // نقطتين أو أكتر = فواصل آلاف: «1.234.567» كانت بتتقري ١٫٢٣ (رصيد مليون يدخل جنيه).
+    v = v.replace(/\./g, "");
+  } else if (commas > 0 && dots === 0) {
+    // فاصلة واحدة: بعدها ٣ خانات أو أكتر = آلاف («1,5000» = 15000)، وأقل من كده عشري («1,5»).
+    const after = v.slice(v.lastIndexOf(",") + 1);
+    v = after.length >= 3 ? v.replace(/,/g, "") : v.replace(/,/g, ".");
+  } else if (dots === 0 && commas === 0) {
+    // مفيش فواصل
   }
   v = v.replace(/[^\d.]/g, "");
   const parts = v.split(".");

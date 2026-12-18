@@ -343,7 +343,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `\n------------------------\n` +
     // «إجمالي البنود» زي الورق بالحرف: كان مكتوب «الإجمالي» وتحته «الإجمالي» تاني برقم مختلف،
     // والعميل بيقرا رقمين لنفس الكلمة (١٨ ديسمبر ٢٠٢٦).
-    `${t("إجمالي البنود:")} ${formatMoney(invoice.subtotal)}\n` +
+    `${t("مجموع البنود:")} ${formatMoney(invoice.subtotal)}\n` +
     // نفس تنبيه الورق: البنود لو مجمعتش الإجمالي، الرسالة تقولها. العميل بيقرا بنود بتحمع رقم
     // وتحتها إجمالي تاني من غير تفسير (مراجعة ٣١).
     (() => {
@@ -361,9 +361,9 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
       .join("\n") +
     // نفس سطر «الإجمالي» اللي على الورق بالحرف: الحساب السابق + تأثير الفاتورة. من غيره كان
     // المرتجع الكاش بيطلع للعميل «الإجمالي: 300» على واتساب و«−300» على الورق (مراجعة ٤٩).
-    (bal
-      ? `\n${t("الإجمالي")}: ${`${formatMoney((bal.previous ?? 0) + (isReturnType(invoice.invoice_type) ? returnAccountEffect(invoice) : Number(invoice.total)))}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, "")}`
-      : "") +
+    // سطر «الإجمالي» التاني اتشال: «الحساب الحالي» فوقه بيقول نفس الرقم، والرسالة كانت فيها
+    // «الإجمالي» ٣ مرات على ٣ أرقام مختلفة (١٨ ديسمبر ٢٠٢٦).
+    "" +
     (note ? `\n${note}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
@@ -533,10 +533,8 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
       // Zero on the paper is neutral too: nothing is owed, so nothing is highlighted.
-      const out = [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
-      // The old program's sheet adds previous account and invoice up, right under the invoice total.
-      if (bal && l.label === t("إجمالي الفاتورة")) out.push(row(t("الإجمالي"), money(previous + invoiceEffect)));
-      return out;
+      // سطر «الإجمالي» (السابق + الفاتورة) اتشال: نفس رقم «الحساب الحالي» اللي تحته.
+      return [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
     }),
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
@@ -754,7 +752,7 @@ function invoiceHtmlThermal(
   const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
   const showLinesDiff = Math.abs(linesDiff) > 0.01;
   const accRows = [
-    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    // «إجمالي البنود» بيتطبع في آخر جدول البنود — كان بيتكرر تحته في kv تاني (١٨ ديسمبر ٢٠٢٦).
     showLinesDiff
       ? kv(
           t("فرق في الفاتورة"),
@@ -766,11 +764,7 @@ function invoiceHtmlThermal(
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
       const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : l.value}</div></div>` : kv(l.label, l.value)];
-      // The same footer the A4 sheet carries: previous account and invoice added up, right under the
-      // invoice total, so the narrow paper says the five lines he is used to, not four.
-      // من غير `sideAmount`: الرصيد السالب (لصالح العميل) لازم يفضل سالب على الورق — القيمة
-      // المطلقة كانت بتقلب الإشارة وتمحي معنى الرقم.
-      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الإجمالي"), money(previous + invoiceEffect)));
+      // سطر «الإجمالي» (السابق + الفاتورة) اتشال: بيطبع نفس رقم «الحساب الحالي» بالحرف تحته.
       return out;
     }),
   ].join("");
@@ -916,7 +910,8 @@ export function invoicePagesHtml(
 /** هل السطر ده «رصيد سابق» (سطر ترحيل) مش حركة؟ */
 function isCarriedRow(r: StatementRow): boolean {
   const label = String(r.label ?? "");
-  return /رصيد سابق|رصيد مُرحّل|رصيد مرحّل/.test(label);
+  // «رصيد افتتاحي» كمان: سطر ترحيل مش حركة، وكان بيتجمع في «إجمالي مدين» (١٨ ديسمبر ٢٠٢٦).
+  return /رصيد سابق|رصيد مُرحّل|رصيد مرحّل|رصيد افتتاحي/.test(label);
 }
 
 function statementTotals(rows: StatementRow[]): { debit: number; credit: number } {

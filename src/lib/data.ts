@@ -2084,12 +2084,21 @@ export async function deletePriceList(id: string) {
 
 /** قايمة واحدة افتراضية للشركة: تعليم واحدة بيشيل العلامة من الباقي. */
 export async function setDefaultPriceList(id: string) {
+  // الافتراضية الحالية بتتقرا الأول: لو التحديث الجديد رجع صفر صفوف، بنرجّعها زي ما كانت بدل ما
+  // نسيب الشركة بلا قايمة افتراضية (الفاتورة الجديدة كانت تاخد سعر الصنف مش سعر القايمة).
+  const { data: before } = await fromAny("price_lists").select("id").eq("is_default", true);
+  const previous = (before as Array<{ id?: string }> | null)?.[0]?.id ?? null;
   const { error: clear } = await fromAny("price_lists")
     .update({ is_default: false })
     .eq("is_default", true);
   if (clear) throw clear;
-  const { error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id);
+  const { data, error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) {
+    // القايمة مش على السيرفر: نرجّع الافتراضية القديمة، والخطأ يظهر للمستخدم.
+    if (previous) await fromAny("price_lists").update({ is_default: true }).eq("id", previous);
+    throw new NotAllowedError("no rows");
+  }
 }
 
 /** سعر صنف في قايمة: يتحفظ أو يتعدل، وسعر صفر معناه «مش في القايمة». */

@@ -187,3 +187,50 @@ $$;
 DROP TRIGGER IF EXISTS guard_invoice_money_columns ON public.invoices;
 CREATE TRIGGER guard_invoice_money_columns BEFORE UPDATE ON public.invoices
   FOR EACH ROW EXECUTE FUNCTION public.guard_invoice_money_columns();
+
+-- ٤) ترقيم العروض بيقفز: الـtrigger بينادي `_quote_number()` اللي بتنادي `_next_quote_seq` **مرتين**
+--    في نفس التعبير (مرة للرقم ومرة للطول): ٣ عروض = QT-00001, QT-00003, QT-00005.
+CREATE OR REPLACE FUNCTION public._quote_number() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v integer;
+BEGIN
+  IF NEW.number IS NULL OR btrim(NEW.number) = '' THEN
+    v := public._next_quote_seq(NEW.company_id);
+    NEW.number := 'QT-' || lpad(v::text, greatest(5, length(v::text)), '0');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- ٥) الرصيد الافتتاحي مفتوح على **الإدخال**: الحارس `BEFORE UPDATE` بس، و`OLD` مش موجود في INSERT.
+DROP TRIGGER IF EXISTS guard_customer_money ON public.customers;
+CREATE TRIGGER guard_customer_money BEFORE INSERT OR UPDATE ON public.customers
+  FOR EACH ROW EXECUTE FUNCTION public.guard_party_money_fields();
+DROP TRIGGER IF EXISTS guard_supplier_money ON public.suppliers;
+CREATE TRIGGER guard_supplier_money BEFORE INSERT OR UPDATE ON public.suppliers
+  FOR EACH ROW EXECUTE FUNCTION public.guard_party_money_fields();
+
+CREATE OR REPLACE FUNCTION public.guard_party_money_fields()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF public.is_company_admin(NEW.company_id) THEN RETURN NEW; END IF;
+  -- صف جديد: الرصيد الافتتاحي وحد الائتمان لازم يكونوا صفر/فاضي للمندوب.
+  IF TG_OP = 'INSERT' THEN
+    IF coalesce(NEW.opening_balance, 0) <> 0 OR coalesce(NEW.credit_limit, 0) <> 0 THEN
+      RAISE EXCEPTION 'الرصيد الافتتاحي وحد الائتمان للمالك أو المدير بس'
+        USING errcode = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF coalesce(NEW.opening_balance, 0) IS DISTINCT FROM coalesce(OLD.opening_balance, 0)
+     OR coalesce(NEW.credit_limit, 0) IS DISTINCT FROM coalesce(OLD.credit_limit, 0) THEN
+    RAISE EXCEPTION 'الرصيد الافتتاحي وحد الائتمان للمالك أو المدير بس'
+      USING errcode = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- ٦) `_write_invoice_items` كانت ممنوحة لـauthenticated: مندوب يقدر يناديها على فاتورة شراء ويضيف
+--    سطر بسعر ٠٫٠١ → التكلفة تنزل والمخزون يزيد والإجمالي ما يتغيّرش.
+REVOKE EXECUTE ON FUNCTION public._write_invoice_items(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;

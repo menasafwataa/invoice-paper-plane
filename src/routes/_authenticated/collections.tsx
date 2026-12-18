@@ -226,11 +226,11 @@ function CollectionsLoaded() {
     );
   };
   const remind = (p: Party, aging: Aging) => {
-    const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed} {currency}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
+    const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
       name: p.name,
       store: settings.store_name || t("مبيعاتي"),
+      // العملة جوه `moneyWithCurrency`: السطر كان بيطبع «12,345.00 ج.م ج.م».
       owed: moneyWithCurrency(aging.owed, settings),
-      currency: currencyOf(settings),
     });
     openWhatsapp(text, p.phone, settings.whatsapp_country_code);
   };

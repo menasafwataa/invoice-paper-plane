@@ -176,7 +176,19 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
 }
 
 function missingTable(message: string): boolean {
+  // **عمود مش موجود ≠ جدول مش موجود**: `product_stock` و`member_targets` و`company_settings` مالهاش
+  // عمود `id`، و`.order("id")` بترمي 42703 — وكانت بتتقرا كـ«الجدول مش على الحساب» فتتخطى بصمت
+  // والملف يقول `complete: true` وهو ناقص ٣ جداول (١٨ ديسمبر ٢٠٢٦).
+  if (/column .* does not exist/i.test(message)) return false;
   return /does not exist|undefined_table|schema cache|could not find the table|relation .* does not exist|42P01/i.test(message);
+}
+
+/** One page of a table. A table with no `id` column is read unordered instead of being skipped. */
+async function readTablePage(t: string, from: number): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  const page = () => supabase.from(t as never).select("*").range(from, from + 999);
+  const first = await withPageDeadline(supabase.from(t as never).select("*").order("id").range(from, from + 999));
+  if (first.error && /column .* does not exist/i.test(first.error.message)) return withPageDeadline(page());
+  return first;
 }
 
 /** The backup stopped because a table could not be read in full: nothing was written. */
@@ -225,9 +237,7 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     try {
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await withPageDeadline(
-          supabase.from(t as never).select("*").order("id").range(from, from + 999),
-        );
+        const { data, error } = await readTablePage(t, from);
         if (error) throw new Error(error.message);
         rows.push(...(data ?? []));
         onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
