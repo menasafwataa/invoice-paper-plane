@@ -2,6 +2,7 @@ import type { Invoice } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 import { formatMoney, invoiceNo } from "./format";
 import { cairoDay } from "./cairo-time";
+import { normalizeArabicName } from "./party-search";
 
 /**
  * The text one invoice is searched by, kept until a field it is built from changes.
@@ -27,7 +28,7 @@ export function searchTextFor(inv: Invoice, day: string = dayOf(inv.created_at))
   const hit = kept.get(inv.id);
   if (hit && hit.sig === sig) return hit.text;
   const [y, m, d] = day.split("-");
-  const text = [
+  const plain = [
     invoiceNo(inv.number),
     inv.number,
     inv.party_name,
@@ -40,6 +41,11 @@ export function searchTextFor(inv: Invoice, day: string = dayOf(inv.created_at))
   ]
     .join(" ")
     .toLowerCase();
+  // **نفس الاسم بحروف مختلفة مش بيتلاقى**: البحث كان على النص الخام، فـ«احمد» ما بيلاقيش
+  // «أحمد محمود» — عميل موجود و«0 فاتورة» (١٨ ديسمبر ٢٠٢٦). النص بقى فيه النسخة الخام
+  // والنسخة الموحّدة جنب بعض، فكلمة البحث تتطابق مع أي منهم (والقوايم التانية اللي بتقرأ
+  // النص ده ما بتتغيّرش).
+  const text = `${plain} ${normalizeArabicName(plain)}`;
   kept.set(inv.id, { sig, text });
   return text;
 }
