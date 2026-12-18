@@ -563,6 +563,11 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
     if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
+    // **الرفض الحقيقي بيظهر في نفس اللحظة** من غير ما الحفظ يستنى: محاولة سيرفر واحدة في الخلفية،
+    // ولو رجعت رفض (صلاحية/تحقق) الحركة تتشال من الطابور والسبب يطلع على الشاشة. قبل كده كان
+    // الرفض يستنى ٥ محاولات = ٧٫٥ دقيقة على الأقل. لو الشبكة وقعت، الحركة تفضل على الجهاز
+    // والطابور بيبعتها — العقد ما اتغيّرش: «اتحفظت» معناها على الجهاز، والمسار ما بيستناش.
+    void quickServerCheck(uid, clientId, w);
     return "queued";
   }
   try {
@@ -582,6 +587,33 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     if (!parked) throw new Error("storage full: the move is not on the device");
     return "queued";
+  }
+}
+
+/**
+ * محاولة واحدة سريعة على السيرفر بعد ما الحركة اتكتبت على الجهاز.
+ *
+ * مش جزء من مسار الحفظ: الشاشة بتتحرك على طول (`writeOrQueue` بترجّع فورًا والحركة على الجهاز).
+ * وظيفتها الوحيدة إن **رفض السيرفر** (صلاحية أو تحقق) يظهر في وقته بدل ما يستنى دورة الطابور
+ * (٥ محاولات = ٧٫٥ دقيقة على الأقل). اللي فشل بسبب الشبكة **ما بيتشالش** — بيفضل على الجهاز
+ * والطابور بيبعته.
+ */
+async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Promise<void> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  try {
+    await withDeadline(runWrite(w, clientId, false, uid), QUICK_CHECK_MS);
+    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
+    writeAll(uid, left);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  } catch (e) {
+    if (isNetworkFailure(e)) return;
+    // رفض حقيقي: الحركة ما تفضلش تعيد المحاولة على الفاضي، والسبب يطلع للمستخدم.
+    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
+    writeAll(uid, left);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("oqueue-change"));
+      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: String((e as { message?: string } | null)?.message ?? "") } }));
+    }
   }
 }
 
@@ -655,6 +687,9 @@ export function dropQueuedProduct(userId: string, id: string): boolean {
 
 /** How long a save waits for the server before it waits on the device instead. */
 export const WRITE_WAIT_MS = 8000;
+
+/** مهلة المحاولة السريعة اللي بتظهر رفض السيرفر بعد الحفظ — قصيرة، ومش جزء من مسار الشاشة. */
+const QUICK_CHECK_MS = 8000;
 
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 
