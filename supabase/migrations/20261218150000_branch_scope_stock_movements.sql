@@ -52,7 +52,11 @@ BEGIN
      WHERE c.table_schema = 'public' AND c.column_name = 'branch_id'
        -- `user_scope`: صف المستخدم نفسه، وسياسته «own» (user_id = auth.uid()) أضيق من أي سياسة فرع —
        -- سياسة فرع عليها كانت هتمنعه يقرا صفه هو لما يبقى في فرع تاني.
-       AND c.table_name NOT IN ('user_scope')
+       -- `company_members`: `branch_id` هنا **فرع العضو** (فين بيشتغل) مش صف بيتفلتر بالفرع؛
+       -- سياسة فرع عليها كانت تمنع المندوب يشوف قايمة الفريق. الاستثناءين دول بس، وأي جدول
+       -- تاني فيه `branch_id` من غير سياسة بيوقف الميجريشن (كان `RAISE WARNING` فالفحص بيعدّي
+       -- والثغرة ترجع في صمت — ١٨ ديسمبر ٢٠٢٦).
+       AND c.table_name NOT IN ('user_scope', 'company_members')
        AND NOT EXISTS (
          SELECT 1 FROM pg_policies p
           WHERE p.schemaname = 'public' AND p.tablename = c.table_name AND p.policyname = 'branch scope'
@@ -61,6 +65,6 @@ BEGIN
     -- **تحذير مش استثناء**: الفحص ده تقرير، وفشله ما يوقفش سلسلة الميجريشنز كلها — ملف بيرمي
     -- استثناء في آخره بيرجّع كل اللي قبله في transaction واحد، فالفحوص اللي جواه (الشركة في
     -- `_apply_stock` وغيره) مش بتتطبق خالص (مراجعة ١/١٠٠، ١٨ ديسمبر ٢٠٢٦).
-    RAISE WARNING 'الجدول % فيه branch_id ومفيش عليه سياسة فرع — الثغرة راجعة', t;
+    RAISE EXCEPTION 'الجدول % فيه branch_id ومفيش عليه سياسة فرع — الثغرة راجعة', t;
   END LOOP;
 END $$;
