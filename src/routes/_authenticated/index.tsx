@@ -288,6 +288,13 @@ function Home() {
   // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
   const balancesMissing = useNotLoaded("party_balances");
   const recentMissing = useNotLoaded("invoices_recent");
+  // تنبيهات الشيكات والمخزون والطلبيات بتتقرا من قوايم ليها هي. لما واحدة منهم ما تكونش على
+  // الجهاز، الشاشة مكانت بتسكت: «مفيش شيك متأخر» و«مفيش صنف خلص» بيبقوا غياب تنبيه مش غياب
+  // مشكلة، واللي بيعتمد على السكوت ده بيضيّع شيك (١٨ ديسمبر ٢٠٢٦).
+  const chequesMissing = useNotLoaded("cheques");
+  const productsMissing = useNotLoaded("products");
+  const ordersMissing = useNotLoaded("orders");
+  const alertsMissing = chequesMissing || productsMissing || ordersMissing;
 
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
@@ -472,6 +479,13 @@ function Home() {
       {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
+        </p>
+      )}
+      {alertsMissing && (
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t(
+            "تنبيهات الشيكات والمخزون والطلبيات مش متحمّلة على الموبايل — ممكن يكون فيه تنبيه مش ظاهر. محتاجة نت مرة واحدة.",
+          )}
         </p>
       )}
       {!homeMissing({ invoicesMissing, partiesMissing }) && invoicesCopyAt ? (
