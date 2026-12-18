@@ -36,3 +36,7 @@ www
 
 # The build writes this for the publishing step; it is not source.
 build-stamp.txt
+
+# ملف المتغيرات المحلي (مفاتيح Supabase): مايتحفظش في الريبو أبدًا
+.env
+.env.*

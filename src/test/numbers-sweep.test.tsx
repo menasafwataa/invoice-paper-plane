@@ -221,7 +221,7 @@ describe("مراجعة الأرقام", () => {
     const names = ["about","accounts","activation-requests","activity","backup","balance-audit","cheques","collections","companies","custody","expenses","import-sheet","install-stats","inventory","invoice.$id","invoices","item-search","new-invoice","new-order","notifications","orders","parties","payments","price-lists","pricing","product-movement","products","profit-rank","profits","promotions","quotations","reports","settings","statement.$kind.$id","uncosted","visits","warehouses"];
     for (const name of names) {
       const text = await open(name);
-      console.log("ALLSCREEN " + name + " | " + text.slice(0, 200));
+      console.log("ALLSCREEN " + name + " | " + text.slice(0, 4000));
     }
   }, 120000);
 
@@ -231,6 +231,43 @@ describe("مراجعة الأرقام", () => {
       console.log("PAID " + name + " | " + text.slice(0, 400));
     }
   }, 60000);
+
+  it("BANNER: شريط الاتصال بيختفي لوحده", async () => {
+    Object.defineProperty(navigator, "onLine", { get: () => false, configurable: true });
+    for (const name of ["index", "invoices", "payments"]) {
+      const mod = (await import(`../routes/_authenticated/${name}.tsx`)) as { Route?: { component?: () => ReactElement } };
+      const Page = mod.Route!.component!;
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity, queryFn: (ctx) => Promise.resolve(fixtures[String(ctx.queryKey[0])] ?? []) } } });
+      for (const [k, v] of Object.entries(fixtures)) { qc.setQueryData([k], v); qc.setQueryData([k, "none"], v); }
+      const el = render(<QueryClientProvider client={qc}><Suspense fallback={<div>تحميل</div>}><Page /></Suspense></QueryClientProvider>);
+      await new Promise((r) => setTimeout(r, 800));
+      const early = (el.container.textContent ?? "").includes("لا يوجد اتصال");
+      await new Promise((r) => setTimeout(r, 4500));
+      const late = (el.container.textContent ?? "").includes("لا يوجد اتصال");
+      console.log("BANNER " + name + " | في الأول: " + (early ? "ظاهر" : "مش ظاهر") + " | بعد ٥ ثواني: " + (late ? "لسه ظاهر" : "اختفى"));
+      cleanup();
+    }
+    Object.defineProperty(navigator, "onLine", { get: () => true, configurable: true });
+  }, 60000);
+
+  it("ROLE: المندوب مقابل المالك", async () => {
+    const marks = ["الأجهزة", "أعضاء", "الفريق", "رصيد افتتاحي", "حد الائتمان", "طلبات التفعيل", "الفروع"];
+    for (const role of ["owner", "rep"]) {
+      (fixtures.team as { me: { role: string } }).me.role = role;
+      const lines: string[] = [];
+      for (const name of ["settings", "parties", "collections", "install-stats", "companies", "balance-audit", "reports"]) {
+        const text = await open(name);
+        const seen = marks.filter((m) => text.includes(m));
+        if (name === "settings") {
+          const at = text.indexOf("الأجهزة");
+          console.log("ROLE-CTX " + role + " :: " + (at >= 0 ? text.slice(Math.max(0, at - 60), at + 90) : "مفيش"));
+        }
+        lines.push(name + ":[" + seen.join(",") + "]");
+      }
+      console.log("ROLE " + role + " | " + lines.join(" · "));
+    }
+    (fixtures.team as { me: { role: string } }).me.role = "owner";
+  }, 90000);
 
   it("باقي شاشات الفلوس: طباعة النص للمراجعة", async () => {
     for (const name of ["payments", "inventory", "accounts", "profits", "custody", "expenses", "warehouses", "reports"]) {
