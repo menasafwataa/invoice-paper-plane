@@ -128,7 +128,11 @@ export function formatDateTime(iso: string): string {
 
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */
 export function round2(n: number): number {
-  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  // نفس قاعدة round() في Postgres: النصف بيبعد عن الصفر، على الموجب والسالب. `Math.round` لوحدها
+  // بتقرّب ناحية +∞، فـ-1.005 كانت بتطلع -1.00 والسيرفر بيقول -1.01 — قرش في كل سند صرف ومرتجع.
+  const v = Number(n) || 0;
+  const sign = v < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(v) + Number.EPSILON) * 100)) / 100;
 }
 
 /**

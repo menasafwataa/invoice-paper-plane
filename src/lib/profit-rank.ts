@@ -134,13 +134,15 @@ function computeRanking(
     const doc = documentProfit(inv, inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined);
     for (const l of doc.lines) {
       const it = l.item;
-      const row = byItem.get(it.product_name) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
+      // المفتاح `product_id`: صنفين بنفس الاسم كانوا بيتجمّعوا في سطر واحد، وصنف اتغيّر اسمه بيتقسم.
+      const itemKey = it.product_id ?? `name:${it.product_name}`;
+      const row = byItem.get(itemKey) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
       if (!row.productId && it.product_id) row.productId = it.product_id;
       row.profit += l.profit;
       row.units += l.qty;
       row.lines += sign;
       row.sales = (row.sales ?? 0) + sign * (Number(it.total) || 0);
-      byItem.set(it.product_name, row);
+      byItem.set(itemKey, row);
     }
     // A return lowers the profit of the original invoice it belongs to.
     const key = sign === 1 ? inv.id : inv.ref_invoice_id;

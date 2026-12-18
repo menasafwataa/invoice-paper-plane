@@ -639,12 +639,19 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
     const v = salesOf(m.user_id);
     if (v > 0 && (!topRep || v > topRep.sales)) topRep = { name: nameOf(m.user_id), sales: v };
   }
-  const itemTotals = new Map<string, number>();
+  // المفتاح `product_id` مش الاسم: صنفين بنفس الاسم كانوا بيتجمّعوا في رقم واحد، وصنف اتغيّر اسمه
+  // بيتقسم لصنفين. الاسم للعرض بس، وأول اسم شفناه هو اللي بيتعرض.
+  const itemTotals = new Map<string, { name: string; total: number }>();
   for (const i of invoices) {
     if (cairoDay(i.created_at) < monthFrom || (i.invoice_type !== "cash_sale" && i.invoice_type !== "credit_sale")) continue;
-    for (const it of i.invoice_items ?? []) itemTotals.set(it.product_name, (itemTotals.get(it.product_name) ?? 0) + Number(it.total));
+    for (const it of i.invoice_items ?? []) {
+      const key = it.product_id ?? `name:${it.product_name}`;
+      const row = itemTotals.get(key) ?? { name: it.product_name, total: 0 };
+      row.total += Number(it.total) || 0;
+      itemTotals.set(key, row);
+    }
   }
-  const topItem = [...itemTotals.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topItem = [...itemTotals.values()].map((r) => [r.name, r.total] as [string, number]).sort((a, b) => b[1] - a[1])[0];
 
   return (
     <div className="mt-3 space-y-2">

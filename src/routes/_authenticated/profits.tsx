@@ -119,12 +119,15 @@ function ProfitsLoaded() {
       const pr = documentProfit(inv, orig);
       uncosted += pr.uncostedLines;
       for (const l of pr.lines) {
-        const cur = byItem.get(l.item.product_name) ?? { sold: 0, profit: 0, sales: 0 };
+        // المفتاح `product_id` مش الاسم — نفس سبب `profit-rank`: صنفين بنفس الاسم ما يتجمّعوش، وصنف
+        // اتغيّر اسمه ما يتقسمش.
+        const itemKey = l.item.product_id ?? `name:${l.item.product_name}`;
+        const cur = byItem.get(itemKey) ?? { sold: 0, profit: 0, sales: 0 };
         cur.sold += l.qty;
         cur.profit += l.profit;
         // المبيعات هي أساس الهامش: ربح البند ÷ اللي اتباع بيه (بعد خصم السطر).
         cur.sales += sign * Number(l.item.total);
-        byItem.set(l.item.product_name, cur);
+        byItem.set(itemKey, cur);
       }
       // Two customers with one name are two customers: the id decides, the name is only shown.
       const key = inv.party_id ? `id:${inv.party_id}` : `name:${inv.party_name || ""}`;
