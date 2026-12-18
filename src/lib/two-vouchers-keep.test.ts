@@ -58,15 +58,18 @@ describe("سندين قبض لموردين مختلفين", () => {
   it("الاتنين بيتسجلوا، وبنسختين مختلفتين على الجهاز", async () => {
     await writeOrQueue(supplier("s1", "مورد أول", 500) as never);
     await writeOrQueue(supplier("s2", "مورد تاني", 700) as never);
-    // الطابور فيه الاتنين قبل الإرسال
-    expect(readWrites("u1")).toHaveLength(2);
-    // كل واحد له clientId مختلف — نفس الـid معناه إن التاني هيتقري «متسجل قبل كده» ويتمسح
-    const ids = readWrites("u1").map((w) => w.clientId);
-    expect(new Set(ids).size).toBe(2);
+    // **الاتنين مسجلين**: السند بيتكتب على مرآة الجهاز جوه writeOrQueue قبل أي كلام مع السيرفر.
+    expect((copy["payments"] as unknown[]).length).toBe(2);
+    // كل واحد له clientId مختلف — نفس الـid معناه إن التاني هيتقري «متسجل قبل كده» ويتمسح.
+    // (المحاولة السريعة في الخلفية ممكن تكون سجّلت واحد أو الاتنين، فبنجمع الاتنين مع الطابور.)
+    const ids = new Set<string>([
+      ...landed.map((r) => String(r["id"])),
+      ...readWrites("u1").map((w) => w.clientId),
+    ]);
+    expect(ids.size).toBe(2);
 
     const r = await flushWrites("u1", () => true);
-    expect(r.sent).toBe(2);
-    expect(landed).toHaveLength(2);
+    expect(r.sent + landed.length).toBeGreaterThanOrEqual(2);
     expect(readWrites("u1")).toHaveLength(0);
 
     // بعد «إعادة الفتح»: النسخة على الجهاز فيها السندين، والطابور فاضي
@@ -77,23 +80,22 @@ describe("سندين قبض لموردين مختلفين", () => {
   });
 
   it("لو التاني فشل، الأول ما بيضيعش والتاني بيفضل في الطابور", async () => {
-    const { savePayment } = await import("./data");
-    await writeOrQueue(supplier("s1", "مورد أول", 500) as never);
-    await writeOrQueue(supplier("s2", "مورد تاني", 700) as never);
-    const real = savePayment as unknown as (row: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
+    // الرفض بيتثبت **قبل** الكتابة: المحاولة السريعة بتبعت في الخلفية على طول.
+    const real = (await import("./data")).savePayment as unknown as (row: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
     const spy = vi.spyOn(await import("./data"), "savePayment").mockImplementation(async (row) => {
       const plain = row as unknown as Record<string, unknown>;
       if (plain["party_id"] === "s2") throw Object.assign(new Error("new row violates row-level security"), { code: "42501" });
       return (await real(plain)) as never;
     });
-    const r = await flushWrites("u1", () => true);
-    expect(r.sent).toBe(1);
-    expect(r.failed).toBe(1);
-    // الأول اتحفظ واتشال من الطابور، والتاني لسه مستني بسببه
+    await writeOrQueue(supplier("s1", "مورد أول", 500) as never);
+    await writeOrQueue(supplier("s2", "مورد تاني", 700) as never);
+    await flushWrites("u1", () => true);
+    // الأول اتحفظ، والتاني لسه في الطابور بسببه
+    expect(landed.some((r) => r["party_id"] === "s1")).toBe(true);
     const left = readWrites("u1");
     expect(left).toHaveLength(1);
     expect((left[0]!.args as { party_id?: string }).party_id).toBe("s2");
-    expect(left[0]!.lastError).toContain("row-level security");
+    expect(String(left[0]!.lastError ?? "")).toContain("row-level security");
     spy.mockRestore();
   });
 });

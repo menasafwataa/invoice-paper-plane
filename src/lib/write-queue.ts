@@ -613,9 +613,11 @@ async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Prom
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
   } catch (e) {
     if (isNetworkFailure(e)) return;
-    // رفض حقيقي: الحركة ما تفضلش تعيد المحاولة على الفاضي، والسبب يطلع للمستخدم.
-    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
-    writeAll(uid, left);
+    // رفض حقيقي: **السجل يفضل في الطابور بسببه** — سند فلوس رفضه السيرفر ما يختفيش.
+    // (كان بيتشال والسبب بيطلع كحدث بيمر: السند موجود على الجهاز ومش على السيرفر،
+    // وكشف الحساب على الجهاز يختلف عن السيرفر. قرار مينا ١٨ ديسمبر ٢٠٢٦.)
+    const reason = String((e as { message?: string } | null)?.message ?? "رفض السيرفر");
+    writeAll(uid, readWrites(uid).map((x) => (x.clientId === clientId ? { ...x, lastError: reason } : x)));
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("oqueue-change"));
       window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: String((e as { message?: string } | null)?.message ?? "") } }));
