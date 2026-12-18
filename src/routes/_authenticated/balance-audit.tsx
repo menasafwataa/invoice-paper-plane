@@ -171,7 +171,7 @@ function BalanceAudit() {
 
   return (
     <div>
-      <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — مفيش أي تعديل") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
+      <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — الحذف اللي تحت متاح للمالك والمدير") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
       <BranchLine view={branchView} />
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
