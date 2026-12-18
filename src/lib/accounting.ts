@@ -1438,7 +1438,19 @@ export function agingBuckets(
     out.oldestDays = Math.max(out.oldestDays ?? 0, days);
   }
   if (out.owed > 0 && out.oldestDays === 0 && !debts.some((d) => d.amount > 0 && d.at > 0)) out.oldestDays = null;
+  // **الخانات بتجمع على «المستحق» بالقرش**: كل خانة كانت بتتقرّب لوحدها في الآخر و«المستحق»
+  // بيتقرّب لوحده، فافتتاحي ٠٫٠٠٥ + فاتورة ١٠٠٠ + سند ٤٠٠ كانت تطلع ٦٠٠٫٠١ في SQL و٦٠٠ في
+  // الشاشة، والخانات نفسها ما تجمعش على الإجمالي (عيب ١٥، ١٨ ديسمبر ٢٠٢٦). التقريب في الآخر
+  // مرة واحدة، والفرق على أكبر خانة.
   out.owed = round2(out.owed);
+  const buckets: Array<keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">> = ["d0_30", "d31_60", "d61_90", "over90"];
+  let biggest: (typeof buckets)[number] = "over90";
+  for (const b of buckets) {
+    out[b] = round2(out[b]);
+    if (out[b] > out[biggest]) biggest = b;
+  }
+  const drift = round2(out.owed - buckets.reduce((sum, b) => sum + out[b], 0));
+  if (drift !== 0) out[biggest] = round2(out[biggest] + drift);
   return out;
 }
 
