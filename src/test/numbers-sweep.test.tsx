@@ -266,7 +266,7 @@ describe("مراجعة الأرقام", () => {
       }
       console.log("ROLE " + role + " | " + lines.join(" · "));
     }
-    (fixtures.team as { me: { role: string } }).me.role = "owner";
+    (fixtures["team"] as { me: { role: string } }).me.role = "owner";
   }, 90000);
 
   it("باقي شاشات الفلوس: طباعة النص للمراجعة", async () => {
