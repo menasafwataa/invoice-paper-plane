@@ -4,14 +4,18 @@ import { stockQuery, teamQuery } from "./data";
 import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
 import { invoiceStockMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
 import { activeBranchId, knownBranches } from "./scope";
-import { computeBranchView, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
+import { computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
 
-/** The branch scope of the screen: the role, the branch the device is in, and the branch names it knows. */
+/**
+ * The branch scope of the screen: the role, the branch a rep is assigned to, the branch the device
+ * is in, and the branch names it knows.
+ */
 export function useBranchView(): BranchView {
   const { data: team } = useSuspenseQuery(teamQuery());
   const role = team?.me?.role ?? null;
+  const repBranch = team?.me?.branch_id ?? null;
   const branchId = activeBranchId();
-  return useMemo(() => computeBranchView(role, branchId, knownBranches()), [role, branchId]);
+  return useMemo(() => computeBranchView(role, branchId, knownBranches(), repBranch), [role, branchId, repBranch]);
 }
 
 /**
@@ -26,12 +30,12 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
   // Shelves, not money: the queued sales that name a warehouse move that warehouse's figure.
   const queue = usePendingQueue();
   return useMemo(() => {
-    if (!view.filtering || !view.branchId) return null;
+    if (!narrowed(view) || !view.branchId) return null;
     const rows = applyWarehouseMovements(stock, [
       ...queuedTransferMovements(writes),
       ...queuedDeleteMovements(writes),
       ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ]);
     return stockByBranch(rows, warehouses, view.branchId);
-  }, [view.filtering, view.branchId, stock, warehouses, writes, queue]);
+  }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue]);
 }

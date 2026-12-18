@@ -167,7 +167,14 @@ function CompaniesLoaded() {
               </div>
 
               <div className="mt-2 space-y-1.5 border-t border-border pt-2">
-                {c.branches.map((b) => {
+                {c.role === "rep" ? (
+                  // A rep's branch is set by the owner: the server answers him for that branch only,
+                  // so tapping another one here would move nothing and only look like it did.
+                  <p className="px-1 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                    {t("فرعك بيتحدد من صاحب الحساب — بتشوف شغل فرعك بس، ومش بتختار فرع تاني من هنا.")}
+                  </p>
+                ) : null}
+                {c.role !== "rep" && c.branches.map((b) => {
                   const branchActive = isActive && b.id === activeBranchId();
                   return (
                     <button
@@ -194,16 +201,18 @@ function CompaniesLoaded() {
                     </button>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setName("");
-                    setNewBranchFor(c.company_id);
-                  }}
-                  className="flex w-full items-center gap-1.5 rounded-lg px-1 py-1.5 text-start text-xs font-semibold text-primary hover:bg-accent"
-                >
-                  <Plus className="size-3.5" /> {t("فرع جديد")}
-                </button>
+                {c.role !== "rep" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setName("");
+                      setNewBranchFor(c.company_id);
+                    }}
+                    className="flex w-full items-center gap-1.5 rounded-lg px-1 py-1.5 text-start text-xs font-semibold text-primary hover:bg-accent"
+                  >
+                    <Plus className="size-3.5" /> {t("فرع جديد")}
+                  </button>
+                )}
               </div>
             </section>
           );

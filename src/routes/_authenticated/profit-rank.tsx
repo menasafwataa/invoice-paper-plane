@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, Trophy } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -10,6 +11,7 @@ import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
 import { useNotLoaded } from "@/lib/offline-status";
 
 import { t } from "@/lib/i18n";
@@ -81,7 +83,12 @@ function ProfitRankLoaded() {
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
   // Unsent sales count here too, so the list adds up to the number on the card.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  // The ranking is about the branch on screen: an owner or manager working in one branch must not
+  // find another branch's item at the top of his list. A rep's rows already come back as his own.
+  const invoices = useMemo(
+    () => filterByBranch(pending.length ? [...pending, ...savedInvoices] : savedInvoices, branchView),
+    [pending, savedInvoices, branchView],
+  );
   const { data: products } = useSuspenseQuery(productsQuery());
   // الصفر مش قيمة افتراضية: من غير الأصناف الأرباح ناقصة، والسطر بيقول كده.
   const productsMissing = useNotLoaded("products");
