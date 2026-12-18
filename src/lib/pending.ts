@@ -1100,6 +1100,50 @@ export function usePartyBalanceMap(): PartyBalanceView {
  * a name must never be something the list waits for, and the list must never pull every customer's
  * balance to draw itself.
  */
+/**
+ * الأرصدة من غير suspense: الشاشة بترسم الأسماء فورًا، والرقم بيوصل ورا.
+ *
+ * `usePartyBalanceMap` بيستنى الأرصدة والفواتير والسندات والطرفين وعدد المستندات **كلهم** قبل ما
+ * الشاشة ترسم أي حاجة — على ٥٠٠٠ فاتورة ده كان بيضيف ~٩٠٠ مللي لفتح شاشة العملاء (مراجعة ٤٠).
+ * الفرق عن `IfReady`: الاستعلامات هنا **شغالة** (enabled)، مش مقفولة — يعني الأرقام بتوصل فعلًا،
+ * بس مش بتمنع الشاشة. اللي لسه ما وصلش بيتكتب «—»، مش صفر.
+ */
+export function usePartyBalanceMapLoose(): PartyBalanceView | null {
+  const server = useQuery(partyBalancesQuery());
+  const serverInvoices = useQuery(invoicesQuery());
+  const serverPayments = useQuery(paymentsQuery());
+  const customers = useQuery(partiesQuery("customers"));
+  const suppliers = useQuery(partiesQuery("suppliers"));
+  const counts = useQuery(docCountsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const localPayments = useLocalPendingPayments();
+  const ready =
+    server.data !== undefined &&
+    serverInvoices.data !== undefined &&
+    serverPayments.data !== undefined &&
+    customers.data !== undefined &&
+    suppliers.data !== undefined &&
+    counts.data !== undefined;
+  return useMemo(
+    () =>
+      ready
+        ? partyBalanceMapOf({
+            server: server.data,
+            serverInvoices: serverInvoices.data,
+            serverPayments: serverPayments.data,
+            customers: customers.data,
+            suppliers: suppliers.data,
+            counts: counts.data,
+            queue,
+            writes,
+            localPayments,
+          })
+        : null,
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes, localPayments],
+  );
+}
+
 export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
   const server = useQuery({ ...partyBalancesQuery(), enabled: false });
   const serverInvoices = useQuery({ ...invoicesQuery(), enabled: false });

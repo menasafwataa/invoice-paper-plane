@@ -1742,13 +1742,16 @@ export async function withOfflineFallback<T>(
     // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
     // deadline to find out the same thing.
     const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;
-    const deadline = linkIsDown() ? Math.min(budget, LINK_RETRY_WAIT_MS) : budget;
+    // الجهاز عارف إنه أوفلاين: ما نستناش ٩٠٠ مللي عشان نتأكد من حاجة معروفة. النسخة بترد فورًا
+    // والطلب بيكمل في الخلفية (abortOnDeadline=false) — لو النت رجع، الكاش بيتحدّث لوحده.
+    const knownOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const deadline = knownOffline ? 0 : linkIsDown() ? Math.min(budget, LINK_RETRY_WAIT_MS) : budget;
     let live: T | null;
     try {
       live =
         copyFirstBudget > 0
           ? await Promise.race([
-              withDeadlineAbort(fn, deadline, controller, !earlyCopy && !downloadMode),
+              withDeadlineAbort(fn, deadline, controller, !knownOffline && !earlyCopy && !downloadMode),
               down.promise,
             ])
           : // No deadline on the list, but a stall window on the attempt: a link that carries nothing

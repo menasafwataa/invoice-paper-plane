@@ -36,3 +36,9 @@ www
 
 # The build writes this for the publishing step; it is not source.
 build-stamp.txt
+
+# أسرار البناء: `.env` فيه عنوان Supabase ومفتاحه — مايتحفظش في الريبو أبدًا.
+# `.env.example` هو القالب اللي بيتحفظ (مفيش فيه أسرار).
+.env
+.env.*
+!.env.example
