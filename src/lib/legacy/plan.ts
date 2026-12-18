@@ -334,10 +334,17 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const sorted = [...data.invoices].sort((a, b) => a.dateMs - b.dateMs || a.ref.localeCompare(b.ref));
   let seq = 0;
   let skippedAmbiguous = 0;
+  // **فاتورة بدون تاريخ مش فاتورة في ١٩٧٠**: `new Date(0)` كانت بتعمل فاتورة بتاريخ ١٩٧٠
+  // وتدخل في تقارير وأعمار ديون مالهاش معنى (١٨ ديسمبر ٢٠٢٦). بتتخطى وتتقال.
+  let skippedNoDate = 0;
   for (const inv of sorted) {
     // A merchant whose name exists twice in the app: nothing is attached to a guess.
     if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
       skippedAmbiguous++;
+      continue;
+    }
+    if (!(inv.dateMs > 0)) {
+      skippedNoDate++;
       continue;
     }
     seq++;
@@ -436,6 +443,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       skippedAmbiguous++;
       continue;
     }
+    if (!(v.dateMs > 0)) {
+      skippedNoDate++;
+      continue;
+    }
     const party = v.partyRef ? partyIdByRef.get(v.partyRef) : null;
     if (!party) {
       warnings.push(`سند بدون طرف معروف اتخطى (${Math.abs(v.amount)} ج)`);
@@ -489,6 +500,9 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     });
   if (skippedAmbiguous > 0) {
     warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
+  }
+  if (skippedNoDate > 0) {
+    warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في ١٩٧٠`);
   }
   const failed = recon.filter((r) => !r.ok);
 
