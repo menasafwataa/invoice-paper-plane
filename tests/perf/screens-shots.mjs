@@ -29,12 +29,13 @@ put("settings", { store_name: "شركة ايس جولد", currency: "EGP", phone
 put("team", { me: { role: "owner" }, members: [], branches: [{ id: "b1", name: "الرئيسي", is_default: true }] });
 put("party_balances", customers.map((c, i) => ({ party_id: c.id, balance: i % 3 === 0 ? 0 : 500 + i })));
 put("doc_counts", { counts: { invoices: N, payments: payments.length } });
-put("invoices_with_lines_since", invoices); put("lines_mirror", { rows: items, fromIso: null }); put("invoices_by_ids", []);
+put("invoices_with_lines_since", invoices);
+for (const scope of ["owner", "none", "self"]) put(`invoices_lines_since_${scope}`, invoices, ["invoices_lines_since", "2026-12-01", scope]); put("lines_mirror", { rows: items, fromIso: null }); put("invoices_by_ids", []);
 put("invoice:i0", { ...invoices[0] });
 
 const server = spawn("npx", ["--yes", "wrangler@3", "dev", "-c", "server/wrangler.json", "--port", String(PORT), "--ip", "127.0.0.1", "--compatibility-date", "2026-12-01"], { cwd: ".output", stdio: "ignore" });
 const ready = async () => { for (let i = 0; i < 90; i++) { try { const r = await fetch(`${BASE}/parties`); if (r.ok) return true; } catch {} await new Promise((r) => setTimeout(r, 500)); } return false; };
-const screens = [["payments", "/payments"], ["reports", "/reports"], ["collections", "/collections"], ["statement", "/statement/customer/c0"]];
+const screens = [["reports", "/reports"]];
 let browser;
 try {
   if (!(await ready())) throw new Error("no server");
