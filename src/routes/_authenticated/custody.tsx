@@ -6,7 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
+import { FileDown, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, pendingAsInvoices, pendingAsPayments, usePendingExpenses, usePendingQueue } from "@/lib/pending";
@@ -507,8 +507,6 @@ function Custody() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {list.length === 0 && balances.size > 0 && null}
-      <HandCoins className="hidden" />
     </div>
   );
 }
