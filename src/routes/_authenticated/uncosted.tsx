@@ -10,7 +10,7 @@ import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { normalizeArabicName } from "@/lib/party-search";
 import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatDayKey } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
@@ -102,7 +102,13 @@ function UncostedPage() {
   const ns = normalizeArabicName(s);
   const list = sortUncosted(rows.filter((r) => !s || normalizeArabicName(r.name).includes(ns)), sort);
   const lines = rows.reduce((n, r) => n + r.lines, 0);
-  const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
+  // **التواريخ بتتطبع زي باقي البرنامج**: كانت الفترة بتطلع «2026-12-18 → 2026-12-20» خام في
+  // نص عربي، وكل شاشة تانية بتكتب 18/12/2026 (١٩ ديسمبر ٢٠٢٦).
+  const rangeLabel = win
+    ? win.from === win.to
+      ? formatDayKey(win.from)
+      : `${formatDayKey(win.from)} → ${formatDayKey(win.to)}`
+    : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
   return (
     <div>
