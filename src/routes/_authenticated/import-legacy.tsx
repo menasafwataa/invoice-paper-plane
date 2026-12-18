@@ -362,6 +362,13 @@ function ImportLegacyPage() {
           {!reconPassed(plan) && failed.length > 0 && (
             <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
           )}
+          {/* **الزرار مقفول وليه سبب**: ملف فيه عملاء/أصناف بس (مفيش فواتير ولا سندات) كان
+              بيسيب الزرار مقفول من غير كلمة (١٨ ديسمبر ٢٠٢٦). */}
+          {!reconPassed(plan) && failed.length === 0 && (
+            <p className="text-center text-xs text-muted-foreground">
+              {t("الملف مفيهوش فواتير ولا سندات، والأرصدة بتتبني من الحركة — استورد العملاء من «استيراد شيت» بدل ده.")}
+            </p>
+          )}
         </>
       )}
 
