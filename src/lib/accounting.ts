@@ -681,7 +681,9 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   if (isReturn) {
     const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
     const origDiscount = orig ? invoiceDiscountOf(orig) : 0;
-    if (orig && origDiscount > 0 && origValue > 0) adjust = origDiscount * Math.min(1, value / origValue);
+    // **نصيب المرتجع من خصم الأصل بيتقرّب لقرشين**: الشاشة بتعرض النصيب مقرّب (٣٣٫٣٣) والربح كان
+    // بياخده خام (٣٣٫٣٣٣٣)، فربح الفاتورة يفرق عن مجموع بنودها بقرش (عيب ١٦، ١٨ ديسمبر ٢٠٢٦).
+    if (orig && origDiscount > 0 && origValue > 0) adjust = round2(origDiscount * Math.min(1, value / origValue));
   } else {
     // **الضريبة مش إيراد**: هي سطر في `extra_charges`، ولو دخلت في الربح بيعة ١٠٠٠ بتكلفة صفر
     // وضريبة ١٤٪ كانت تطلع ربح ١١٤٠، والمرتجع الكامل بيرجّع ربح البنود بس فيفضل ١٤٠ ربح وهمي.
