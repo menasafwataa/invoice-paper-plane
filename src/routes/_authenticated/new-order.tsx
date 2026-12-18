@@ -389,6 +389,10 @@ function NewOrder() {
               onChange={(e) => {
                 setCustomerName(e.target.value);
                 setCustomerId(null);
+                // **الرقم بيمشي مع الحساب**: مسح الربط كان بيسيب رقم العميل القديم، فطلبية باسم
+                // «عميل باء» كانت بتتبعت برقم «عميل ألف» وزر الواتساب يفتح محادثة ألف
+                // (١٨ ديسمبر ٢٠٢٦). الاسم اليدوي = مفيش رقم إلا لو المستخدم كتبه بنفسه.
+                setCustomerPhone(null);
               }}
             />
             {customerName.trim() && !customerId && (
