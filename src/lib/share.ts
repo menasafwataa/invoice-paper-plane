@@ -833,10 +833,20 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
  * الرصيد لوحده بيقول إحنا فين، مش بيقول دخل وخرج قد إيه. الأرقام دي بتتجمع من نفس الصفوف
  * اللي بتتطبع، فالورق بيجمع على الشاشة بالقرش.
  */
+/** هل السطر ده «رصيد سابق» (سطر ترحيل) مش حركة؟ */
+function isCarriedRow(r: StatementRow): boolean {
+  const label = String(r.label ?? "");
+  return /رصيد سابق|رصيد مُرحّل|رصيد مرحّل/.test(label);
+}
+
 function statementTotals(rows: StatementRow[]): { debit: number; credit: number } {
   let debit = 0;
   let credit = 0;
   for (const r of rows) {
+    // **«رصيد سابق» ملاحظة مش حركة**: السطر ده بيشيل الرصيد كله في خانة مدين/دائن، فجمعه كان
+    // بيضخّم «إجمالي مدين» برصيد الشهور اللي قبله (كشف ديسمبر لعميل عليه ٥٠٠٠ من نوفمبر كان يقول
+    // مدين +٥٠٠٠ زيادة).
+    if (isCarriedRow(r)) continue;
     debit += Number(r.debit) || 0;
     credit += Number(r.credit) || 0;
   }

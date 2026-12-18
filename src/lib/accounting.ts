@@ -425,7 +425,9 @@ export function statementRows(
         label: `${t("شيك تحت التحصيل")}${c.cheque_number ? ` ${t("رقم {n}", { n: c.cheque_number })}` : ""} — ${t("يستحق {d}", { d: formatDate(c.due_date) })}`,
         debit: 0,
         credit: 0,
-        balance: running,
+        // **خانة الرصيد فاضية لسطر «شيك تحت التحصيل»**: ده ملاحظة مش حركة، وكان بيطبع رصيد من كل
+        // التاريخ جنب سطر مش داخل في مجموع مدين/دائن.
+        balance: 0,
         info: true,
       });
     }
@@ -458,7 +460,9 @@ export type ReportRange = "today" | "month" | "all" | "custom";
 export type RangeWindow = { from: string; to: string };
 
 /** Local midnight of a YYYY-MM-DD, as a Date. */
-export const dayStart = (day: string) => new Date(`${day}T00:00:00`);
+// نص الليل **بتوقيت القاهرة**، مش بتوقيت الموبايل: موبايل بتوقيت تاني كان بيعدّ حركة الصنف في يوم
+// غير اللي التقارير والشاشات بتعدّ فيه.
+export const dayStart = (day: string) => new Date(`${day}T00:00:00+02:00`);
 
 /** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
 export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -885,13 +889,6 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
     }
   }
   return [...out.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "ar"));
-}
-
-/** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
-export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
-  let p = 0;
-  for (const it of inv.invoice_items ?? []) p += lineProfit(it);
-  return p - invoiceDiscountOf(inv) + (Number(inv.extra_total) || 0);
 }
 
 export interface Movement {

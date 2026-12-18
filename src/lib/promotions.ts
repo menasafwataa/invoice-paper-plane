@@ -84,9 +84,13 @@ export function nextPromo(it: InvoiceItem, promos: Promotion[], today: string): 
   if (!it.product_id || it.promo_name) return null;
   const base = (Number(it.qty) || 0) * (Number(it.unit_factor) || 1);
   let best: { promo: Promotion; missing: number } | null = null;
+  // **الوحدة اللي السطر مكتوب بيها**: العرض «٢٤+ هدية» وصنف الكرتونة ١٢ — كتب ١ كرتونة، فالناقص
+  // ١٢ وحدة أساس = **كرتونة واحدة**. قبل كده الرسالة كانت بتقول «أضف ١٢ كمان» والرقم قدامه بالكراتين.
+  const factor = Math.max(Number(it.unit_factor) || 1, 1);
   for (const p of promos) {
     if (p.product_id !== it.product_id || !promoActive(p, today) || base >= Number(p.min_qty)) continue;
-    const missing = Number(p.min_qty) - base;
+    const missingBase = Number(p.min_qty) - base;
+    const missing = Math.max(Math.ceil(missingBase / factor), 1);
     if (!best || missing < best.missing) best = { promo: p, missing };
   }
   return best;

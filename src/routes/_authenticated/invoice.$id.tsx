@@ -1,7 +1,7 @@
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, useMemo } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -380,7 +380,16 @@ function InvoiceDetail() {
       }
     : undefined;
 
-  const hasReturns = returns.length > 0;
+  // **مرتجعات السيرفر + مرتجعات الطابور**: المرتجع اللي لسه على الجهاز ما كانش بيتحسب، فالحذف بيعدي
+  // → الفاتورة تتمسح والمرتجع يفضل والمخزون يزيد من غير مستند.
+  const queuedReturns = useMemo(
+    () =>
+      pendingAsInvoices(queue).filter(
+        (i) => i.ref_invoice_id === id && (i.invoice_type === "sale_return" || i.invoice_type === "purchase_return"),
+      ),
+    [queue, writes, id],
+  );
+  const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
