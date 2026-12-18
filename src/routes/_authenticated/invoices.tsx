@@ -3,12 +3,12 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
-import { invoicesFirstPageQuery, invoicesQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
+import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
-import { remainingOf } from "@/lib/accounting";
+import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { searchTextFor } from "@/lib/invoice-search-text";
@@ -78,10 +78,16 @@ export const TYPE_BADGE: Record<InvoiceType, string> = {
   purchase_return: "bg-badge-purchase-return",
 };
 
-/** Unpaid remainder; returns and fully-paid invoices have none. */
-export function invoiceRemaining(inv: Invoice): number {
+/**
+ * Unpaid remainder; returns and fully-paid invoices have none.
+ *
+ * `linked` is what vouchers tied to this invoice already collected (`payments.invoice_id`) — the
+ * screen's own «الباقي» and the paper both subtract it. Without it a fully-paid credit invoice kept
+ * showing its whole total in the list, the «غير المدفوع» filter and the Excel export.
+ */
+export function invoiceRemaining(inv: Invoice, linked = 0): number {
   if (inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return") return 0;
-  return remainingOf(inv);
+  return Math.max(round2(remainingOf(inv) - linked), 0);
 }
 
 /**
@@ -182,6 +188,25 @@ function InvoicesPage() {
   const [priceOpen, setPriceOpen] = useState(false);
   const [priceQuery, setPriceQuery] = useState("");
 
+  /**
+   * اللي اتحصّل بسندات مربوطة بالفواتير. مش `useSuspenseQuery`: القايمة لازم ترسم حتى لو السندات
+   * لسه بتوصل، والباقي بيتظبط لما تنزل. من غيرها الفاتورة المسدّدة كاملة كانت تفضل في «غير المدفوع»
+   * وبباقيها في إكسل (١٨ ديسمبر ٢٠٢٦).
+   */
+  const paymentsRead = useQuery({ ...paymentsQuery(), staleTime: 30_000 });
+  const linkedPaid = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of paymentsRead.data ?? []) {
+      if (!p.invoice_id || p.direction === "out") continue;
+      map.set(p.invoice_id, (map.get(p.invoice_id) ?? 0) + (Number(p.amount) || 0));
+    }
+    return map;
+  }, [paymentsRead.data]);
+  const remainingWithLinked = useCallback(
+    (inv: Invoice) => invoiceRemaining(inv, linkedPaid.get(inv.id) ?? 0),
+    [linkedPaid],
+  );
+
   const s = search.trim().toLowerCase();
   // A link from another screen names the invoice types it counted, e.g. cash_sale,credit_sale.
   const allowedTypes = useMemo(() => (typesParam ? new Set(typesParam.split(",").filter(Boolean)) : null), [typesParam]);
@@ -206,7 +231,7 @@ function InvoicesPage() {
         if (toParam && day > toParam) return false;
         if (from && day < from) return false;
         if (to && day > to) return false;
-        if (unpaidOnly && invoiceRemaining(inv) <= 0.004) return false;
+        if (unpaidOnly && remainingWithLinked(inv) <= 0.004) return false;
         const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
         if (partySide === "customers" && supplierSide) return false;
         if (partySide === "suppliers" && !supplierSide) return false;
@@ -214,7 +239,7 @@ function InvoicesPage() {
         // فالفلتر كان بيخفي كل مشترى نقدي (مني، ١٨ ديسمبر ٢٠٢٦). للبيع النوع هو الصح، وللشراء
         // المتبقي هو اللي بيقول.
         const purchaseRow = supplierSide;
-        const cashRow = purchaseRow ? invoiceRemaining(inv) <= 0.004 : inv.invoice_type === "cash_sale";
+        const cashRow = purchaseRow ? remainingWithLinked(inv) <= 0.004 : inv.invoice_type === "cash_sale";
         if (payKind === "cash" && !cashRow) return false;
         if (payKind === "credit" && cashRow) return false;
         if (!s) return true;
@@ -273,7 +298,7 @@ function InvoicesPage() {
         Number(inv.extra_total) || 0,
         Number(inv.total),
         Number(inv.paid_amount),
-        invoiceRemaining(inv),
+        remainingWithLinked(inv),
         inv.notes ?? "",
       ]),
     ]);

@@ -388,7 +388,7 @@ export function pendingPurchaseCosts(
   pending: Array<{
     invoice_type: InvoiceType;
     created_at?: string | null;
-    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null }> | null;
+    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null; discount?: number | null }> | null;
   }>,
 ): Map<string, number> {
   const newest = new Map<string, { at: string; cost: number }>();
@@ -401,7 +401,14 @@ export function pendingPurchaseCosts(
       const price = Number(it.price) || 0;
       if (!(price > 0)) continue;
       const factor = Number(it.unit_factor) || 1;
-      const cost = factor > 0 ? price / factor : price;
+      // **التكلفة بعد خصم السطر** — نفس اللي السيرفر بيكتبه في `_write_invoice_items`
+      // (`price * (1 - disc/100) / factor`). الطابور كان بيقسم السعر **قبل** الخصم، فشراء
+      // ١٠ كراتين × ٦٠٠ بخصم ١٠٪ (المدفوع ٥٬٤٠٠) كان بيسجّل ١٢ للقطعة بدل ١٠٫٨: الربح على
+      // بيعة كرتونة بـ٧٠٠ يطلع ١٠٠ بدل ١٦٠، وسعر الشراء على الكارت يتغيّر لوحده لما الطابور
+      // يتزامن (١٨ ديسمبر ٢٠٢٦).
+      const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      // ٤ خانات زي السيرفر بالحرف (round(...,4)): الرقم اللي على الكارت هو اللي بيحسب الربح.
+      const cost = factor > 0 ? Math.round(((price * (1 - disc / 100)) / factor) * 10000) / 10000 : price;
       const prev = newest.get(id);
       if (!prev || at >= prev.at) newest.set(id, { at, cost });
     }

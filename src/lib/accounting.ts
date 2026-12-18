@@ -1234,6 +1234,23 @@ export function returnAccountEffect(inv: { total?: number | null; refund_cash?: 
   return round2(-total + cash);
 }
 
+/**
+ * اللي اتحصّل على فاتورة معيّنة بسند قبض **مربوط بيها** (`payments.invoice_id`).
+ *
+ * `paid_amount` على الفاتورة ما بيتغيّرش لما سند يتسجل من كشف الحساب؛ الربط في العمود. الشاشة
+ * والورق بيخصموه (`invoiceBalance`)، لكن **قايمة الفواتير** كانت بتحسب `total − paid_amount` بس:
+ * فاتورة آجلة ١٠٠٠ وسند ٤٠٠ مربوط بيها كانت تفضل «غير مدفوعة» في القايمة والفلتر وإكسل، واللي
+ * دفعها كاملة يفضل في «غير المدفوع» بباقي ١٠٠٠ (١٨ ديسمبر ٢٠٢٦).
+ */
+export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = []): number {
+  return round2(
+    (payments ?? []).reduce(
+      (sum, p) => (p && p.invoice_id === invoiceId && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
+      0,
+    ),
+  );
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
