@@ -636,6 +636,8 @@ function SettingsPage() {
     try {
       const { error } = await supabase.auth.updateUser(password ? { email, password } : { email });
       if (error) throw error;
+      // كلمة مرور جديدة = التوكنات التانية بتقطع (الجهاز ده بيفضل داخل).
+      if (password) await supabase.auth.signOut({ scope: "others" }).catch(() => undefined);
       toast.success(t("بعتنالك لينك تأكيد على البريد. اضغط عليه وبياناتك تبقى مربوطة بحسابك."));
       setAccountEmail("");
       setAccountPassword("");
