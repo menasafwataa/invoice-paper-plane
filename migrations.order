@@ -119,3 +119,4 @@ supabase/migrations/20261219094000_fix_signup_and_import_grants.sql
 supabase/migrations/20261219095000_members_owner_only.sql
 supabase/migrations/20261219096000_grants_and_payment_invoice.sql
 supabase/migrations/20261219097000_restore_keeps_branch_and_delete_guards.sql
+supabase/migrations/20261219098000_close_rep_write_holes.sql
