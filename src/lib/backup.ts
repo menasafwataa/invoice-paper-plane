@@ -235,36 +235,40 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   for (const t of [...TABLES, ...EXTRA_TABLES]) {
     const rows: unknown[] = [];
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+    let read = 0;
     try {
       for (let from = 0; ; from += 1000) {
         const { data, error } = await readTablePage(t, from);
         if (error) throw new Error(error.message);
         rows.push(...(data ?? []));
+        read = rows.length;
         onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
         if ((data ?? []).length < 1000) break;
       }
+      backup[t] = rows;
     } catch (e) {
       const message = (e as Error)?.message ?? "";
       // A table this account does not have (an older database) must not cost him the whole backup.
       if (missingTable(message)) {
         skipped.push(t);
-        continue;
+      } else {
+        // No connection, or a read that did not finish: the device copy is the backup he can still
+        // take in the street. When the device has nothing either, the table is named as missing and
+        // the file says so - never a quiet, short backup that looks complete.
+        const fromDevice = await deviceRows(t).catch(() => undefined);
+        if (fromDevice) {
+          backup[t] = fromDevice;
+          device.push(t);
+        } else {
+          missing.push(t);
+        }
       }
-      // No connection, or a read that did not finish: the device copy is the backup he can still
-      // take in the street. When the device has nothing either, the table is named as missing and
-      // the file says so - never a quiet, short backup that looks complete.
-      const fromDevice = await deviceRows(t).catch(() => undefined);
-      if (fromDevice) {
-        backup[t] = fromDevice;
-        device.push(t);
-        continue;
-      }
-      missing.push(t);
-      continue;
     }
-    backup[t] = rows;
+    // **العدّاد بيتحرك على كل مسار.** `done` كان بيزيد في مسار النجاح بس، والجداول اللي بترجع من
+    // الجهاز أو بتتخطى كانت بتعدّي من غير زيادة: نسخة أوفلاين من ٤٠ جدول كانت تقف عند **٣٩** —
+    // والعدّاد اللي ما يوصلش الآخر بيقول للمستخدم إن النسخة ما خلصتش وهي خلصت (١٨ ديسمبر ٢٠٢٦).
     done += 1;
-    onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
+    onProgress?.({ table: t, rows: read, tablesDone: done, tablesTotal: total });
   }
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
