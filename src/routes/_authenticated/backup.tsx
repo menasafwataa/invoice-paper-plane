@@ -7,6 +7,8 @@ import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, R
 import {
   backupFile,
   deviceBackupFile,
+  repBackupFile,
+  type BackupProgress,
   backupTableLabel,
   inspectBackup,
   listCloudBackups,
@@ -78,6 +80,9 @@ function formatSize(bytes: number): string {
 
 function BackupPage() {
   const { user } = Route.useRouteContext();
+  // المندوب بياخد نسخة **من شغله هو** — مش نسخة الشركة الكاملة (أرصدة عملاء تانيين وتكاليف).
+  // قرار مينا ١٨ ديسمبر ٢٠٢٦: «نسخة من شغلك انت — مش فيها بيانات الشركة».
+  const repScope = !deviceAllows(user?.id ?? null, COMPANY_ADMIN);
   const qc = useQueryClient();
   const driveKey = `last-drive-backup:${user.id}`;
   const paid = isPaid();
@@ -204,11 +209,18 @@ function BackupPage() {
     }
   }, [refresh]);
 
+  /** الملف اللي بيتعمل: نسخة الشركة للمالك/المدير، ونسخة المندوب لشغله هو بس. */
+  const buildForScope = useCallback(
+    (onProgress: (p: BackupProgress) => void) =>
+      repScope && user?.id ? repBackupFile(user.id, onProgress) : deviceBackupFile(onProgress),
+    [repScope, user?.id],
+  );
+
   /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const { file, skipped, device, missing, pendingUnread, complete } = await deviceBackupFile((p) =>
+      const { file, skipped, device, missing, pendingUnread, complete } = await buildForScope((p) =>
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
       );
       setServerCopy(!complete);
@@ -584,22 +596,18 @@ function BackupPage() {
 
   // بوابة الدور: المندوب ما بياخدش نسخة كاملة ولا بيرجّعها. الزرار بيتقفل هنا **قبل** ما يتدوس،
   // والدور المش معروف = مقفول (مش مفتوح).
-  if (!deviceAllows(user?.id ?? null, COMPANY_ADMIN)) {
-    return (
-      <div>
-        <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
-        <div className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-4 text-center" role="status">
-          <p className="text-sm font-bold text-warning">{t("النسخ الاحتياطي للمالك أو المدير")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("النسخة الاحتياطية فيها كل بيانات الشركة — مش متاحة للمندوب. كلّم المالك لو محتاجها.")}
-          </p>
-        </div>
-      </div>
-    );
-  }
   return (
     <div>
-      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={repScope ? t("نسخة من شغلك انت") : t("على جهازك أو درايف")} />
+
+      {repScope && (
+        <div className="mb-2 rounded-xl border border-info/50 bg-info/10 p-3" role="status">
+          <p className="text-sm font-bold text-info">{t("دي نسخة من شغلك انت")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("فيها فواتيرك وسنداتك ومصروفاتك وعهدتك وعملاؤك اللي تعاملت معاهم — ومش فيها بيانات الشركة ولا عملاء تانيين.")}
+          </p>
+        </div>
+      )}
 
       {/* The phone's own mirror is the source of the lines when there is no connection, so the
           backup is complete offline. What is left here is the fact, and a repair button for a copy

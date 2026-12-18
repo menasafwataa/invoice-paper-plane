@@ -1219,3 +1219,81 @@ async function gunzip(bytes: Uint8Array): Promise<string> {
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
   return await new Response(stream).text();
 }
+
+/* ---------- نسخة المندوب: شغله هو بس ---------- */
+
+/**
+ * المندوب ما ياخدش نسخة الشركة الكاملة — فيها أرصدة كل العملاء وتكاليف الشركة. اللي ليه: **شغله هو**.
+ * القاعدة اللي مينا قالها (١٨ ديسمبر ٢٠٢٦): «نسخة من شغلك انت — مش فيها بيانات الشركة».
+ *
+ * **تصدير بس**: مفيش رقم بيتحسب هنا ولا بيتغيّر — الصفوف بتتنقل زي ما هي على الجهاز.
+ */
+export const REP_TABLES = ["invoices", "invoice_items", "payments", "expenses", "cheques", "customer_visits", "quotations", "rep_advances"] as const;
+
+/** الجداول اللي ليها `created_by` — الباقي بيتفلتر عن طريق المستند اللي بيخصه. */
+const OWNED_BY_CREATOR = new Set(["invoices", "payments", "expenses", "cheques", "customer_visits", "quotations", "rep_advances"]);
+
+/**
+ * يبني نسخة المندوب من نسخة الجهاز: نفس بناء النسخة الكاملة، وبعدها بيتشال كل صف مش بتاعه.
+ * `deviceBackup` مصدره الجهاز، فالشغل ده أوفلاين بالكامل.
+ */
+export function repBackupOf(backup: Record<string, unknown>, userId: string): Record<string, unknown> {
+  const out: Record<string, unknown> = { _meta: { ...(backup["_meta"] as Record<string, unknown> | undefined), scope: "rep", rep: userId } };
+  const mine = (row: unknown): boolean => {
+    const r = row as { created_by?: string | null };
+    return r?.created_by === userId;
+  };
+  // الفواتير بتحدد كل حاجة مرتبطة بيها: بنودها وسنداتها.
+  const invoiceIds = new Set<string>();
+  for (const table of REP_TABLES) {
+    const rows = backup[table];
+    if (!Array.isArray(rows)) continue;
+    if (!OWNED_BY_CREATOR.has(table)) continue;
+    const kept = rows.filter(mine);
+    out[table] = kept;
+    if (table === "invoices") {
+      for (const inv of kept) {
+        const id = (inv as { id?: string }).id;
+        if (id) invoiceIds.add(id);
+      }
+    }
+  }
+  // بنود الفواتير: تبع فاتورة بتاعته.
+  const items = backup["invoice_items"];
+  if (Array.isArray(items)) {
+    out["invoice_items"] = items.filter((it) => {
+      const inv = (it as { invoice_id?: string }).invoice_id;
+      return !!inv && invoiceIds.has(inv);
+    });
+  }
+  // العملاء اللي تعامل معاهم بس — مش قايمة عملاء الشركة.
+  const customers = backup["customers"];
+  const parties = new Set<string>();
+  for (const table of ["invoices", "payments"]) {
+    for (const row of (out[table] as Array<{ party_id?: string | null }> | undefined) ?? []) {
+      if (row.party_id) parties.add(row.party_id);
+    }
+  }
+  if (Array.isArray(customers)) {
+    out["customers"] = customers.filter((c) => parties.has((c as { id?: string }).id ?? ""));
+  }
+  // **مش بنصدّر**: أرصدة الشركة، التكاليف، الموردين، الأصناف، إعدادات الشركة، الفريق، تقارير الشركة.
+  return out;
+}
+
+/**
+ * ملف نسخة المندوب: نفس بناء نسخة الجهاز، وبعدها `repBackupOf` بيشيل اللي مش بتاعه.
+ * الاسم بيقول إنها نسخة مندوب، عشان ما تتلخبطش مع نسخة الشركة على الجهاز.
+ */
+export async function repBackupFile(
+  userId: string,
+  onProgress?: (p: BackupProgress) => void,
+): Promise<BackupResult> {
+  const full = await deviceBackupFile(onProgress);
+  const parsed = JSON.parse(await gunzip(new Uint8Array(await full.file.arrayBuffer()))) as Record<string, unknown>;
+  const scoped = repBackupOf(parsed, userId);
+  const bytes = await gzip(JSON.stringify(scoped));
+  const stamp = new Date().toISOString().slice(0, 10);
+  const file = new File([bytes as unknown as BlobPart], `mandoub-rep-${stamp}.json.gz`, { type: "application/gzip" });
+  return { ...full, file };
+}
