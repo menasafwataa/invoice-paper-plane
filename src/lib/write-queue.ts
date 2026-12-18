@@ -1,0 +1,810 @@
+import { supabase } from "@/integrations/supabase/client";
+import {
+  NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
+  deletePromotion, deleteQuotation, deleteRow, removeMember, removeWarehouse, renameCompany, saveCheque, saveCompanyLogo,
+  saveExpense, savePayment, savePriceList, saveSettings, setMemberRole, setNotifyThresholds, uploadLogo,
+  collectCheque, deleteCheque, returnCheque,
+  saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty, stockCountLanded,
+  setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
+  saveStockMovement, uploadReceipt, upsertParty, upsertProduct, pushNotification,
+} from "./data";
+import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
+import { dropPendingLogo, getPendingLogo } from "./pending-logo";
+import { rememberLogoFile, setPendingLogo } from "./share";
+import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
+import { movementRow } from "./stock-movements";
+import { cairoDay } from "./cairo-time";
+import { currentUserId } from "./session";
+import { activeBranchId } from "./scope";
+import { withServerBranch } from "./branch-pin";
+import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
+import { yieldToUi } from "./sync-scheduler";
+import type { StockMovement } from "./local-ledger";
+import type { Cheque, Payment } from "./types";
+import { runSheetImport } from "./sheet/run";
+import type { SheetValues } from "./sheet/plan";
+import type { SheetKind } from "./sheet/table";
+
+// Every screen that saves decides "the connection is down" the same way.
+export { isNetworkFailure };
+
+/**
+ * Receipts, expenses, advances, quotations, products and parties saved with no connection wait
+ * here (localStorage, per user) and go in, oldest first, when the connection returns.
+ *
+ * Every new row gets its id on the device, before the first attempt. If an attempt reached the
+ * server but its answer was lost, the retry hits the same id, the database says "already there"
+ * (23505), and the entry is dropped: a retry can never make a second row.
+ */
+export type WriteOp =
+  | { op: "payment"; args: Parameters<typeof savePayment>[0] }
+  | { op: "payment_update"; args: { id: string; patch: Parameters<typeof updatePayment>[1] } }
+  | { op: "payment_delete"; args: { id: string } }
+  | { op: "expense"; args: Parameters<typeof saveExpense>[0]; receiptKey?: string }
+  | { op: "expense_update"; args: { id: string; patch: Parameters<typeof updateExpense>[1] }; receiptKey?: string }
+  | { op: "expense_delete"; args: { id: string } }
+  | { op: "advance"; args: Parameters<typeof addAdvance>[0] }
+  | { op: "quotation"; args: Parameters<typeof saveQuotation>[0] }
+  | { op: "product"; args: { id: string | null; payload: Parameters<typeof upsertProduct>[1]; /** The quantity the item had before this edit, for the stock log. */ qtyBefore?: number | null } }
+  | { op: "stock_movement"; args: Parameters<typeof saveStockMovement>[0] }
+  | { op: "product_delete"; args: { id: string } }
+  /** إيقاف صنف أو رجوعه للبيع: الصف بيفضل زي ما هو، اللي بيتغيّر عمود واحد. */
+  | { op: "product_stop"; args: { id: string; stoppedAt: string | null; name?: string } }
+  | { op: "party"; args: { kind: Parameters<typeof upsertParty>[0]; id: string | null; payload: Parameters<typeof upsertParty>[2] } }
+  | { op: "party_delete"; args: { kind: Parameters<typeof upsertParty>[0]; id: string } }
+  | { op: "visit"; args: Parameters<typeof addVisit>[0] }
+  /**
+   * A deleted invoice. The stock it moved is carried with it, taken at the moment he confirmed, so
+   * the shelf goes back up on the device at once and stays right after a restart — the invoice row
+   * itself is gone from the phone by then.
+   */
+  | { op: "invoice_delete"; args: { id: string; stock?: StockMovement[] } }
+  /** A category deleted in a shop with no signal: its items go back to «بدون قسم» in the same tap. */
+  | { op: "category_delete"; args: { id: string } }
+  /** A price list deleted on the device. */
+  | { op: "price_list_delete"; args: { id: string } }
+  /** A quotation deleted on the device. */
+  | { op: "quotation_delete"; args: { id: string } }
+  /** A recorded order deleted on the device. */
+  | { op: "order_delete"; args: { id: string } }
+  /** A recorded order cancelled on the device: it keeps its place in the list, without the work. */
+  | { op: "order_cancel"; args: { id: string } }
+  /** The company's name, changed in a shop with no signal. */
+  | { op: "company_name"; args: { companyId: string; name: string } }
+  /** A member's role changed on the device. */
+  | { op: "member_role"; args: { userId: string; role: Parameters<typeof setMemberRole>[1] } }
+  /** A member removed on the device: the list drops him at once, the server hears later. */
+  | { op: "member_remove"; args: { userId: string } }
+  /** A company logo picked with no connection: the picture waits on the device until it can go up. */
+  | { op: "logo"; args: { userId: string } }
+  /** The logo taken off on the device. */
+  | { op: "logo_remove"; args: { userId: string } }
+  /** A promotion deleted on the device. */
+  | { op: "promotion_delete"; args: { id: string } }
+  /** A warehouse deleted on the device. */
+  | { op: "warehouse_delete"; args: { id: string } }
+  /** The owner's alert thresholds, typed in a shop with no signal. */
+  | { op: "notify_thresholds"; args: { companyId: string; invoiceOver: number; discountPct: number } }
+  /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
+  | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
+  /**
+   * A sheet import taken on the device: the file is read and checked there, and the rows wait here
+   * until the server can merge them. One entry, so the import is all of it or none of it.
+   */
+  | { op: "sheet_import"; args: { kind: SheetKind; rows: Array<{ row: number; values: SheetValues }> } }
+  /** A cheque he took or wrote in a shop with no signal. */
+  | { op: "cheque"; args: Parameters<typeof saveCheque>[0] }
+  | { op: "cheque_update"; args: { id: string; patch: Parameters<typeof updateCheque>[1] } }
+  /** Cleared at the bank: one payment (its id made here) and the cheque's state, in one entry. */
+  | { op: "cheque_collect"; args: { cheque: Cheque; paymentId: string } }
+  /** Bounced: the payment that cheque added comes back off, then the cheque reads «مرتجع». */
+  | { op: "cheque_return"; args: { cheque: Cheque } }
+  | { op: "cheque_delete"; args: { cheque: Cheque } }
+  | { op: "promotion"; args: Parameters<typeof savePromotion>[0] }
+  | { op: "price_list"; args: { name: string; id?: string } }
+  /** Sale prices typed in bulk: the sheet is filled offline as often as not. */
+  | { op: "sale_prices"; args: { prices: Record<string, number> } }
+  | { op: "warehouse"; args: { name: string; memberId: string | null } }
+  /** A customer order taken at his door with no signal: it must not be lost or asked of the server. */
+  | { op: "order"; args: { id?: string; payload: Omit<Parameters<typeof saveOrder>[0], "id"> } }
+  /** A category made or renamed in a shop with no signal. */
+  | { op: "category"; args: { id: string | null; name: string } }
+  /** Items moved to a category in one go. */
+  | { op: "product_categories"; args: { ids: string[]; categoryId: string | null } }
+  /** Which price list the company prices from: one flag, and the others come off with it. */
+  | { op: "price_list_default"; args: { id: string } }
+  /** One item's price inside a list, typed in a shop with no signal. */
+  | { op: "list_price"; args: { listId: string; productId: string; price: number } }
+  /** Stock moved between two warehouses on the device: the quantities move here first. */
+  | { op: "transfer"; args: { from: string; to: string; productId: string; qty: number } }
+  /** A rep's target for the month, set by the owner. */
+  | {
+      op: "target";
+      args: { companyId: string; userId: string; month: string; target: number; pct: number; salary: number };
+    };
+
+export type QueuedWrite = WriteOp & {
+  qid: string;
+  clientId: string;
+  createdAt: number;
+  attempts: number;
+  lastError?: string;
+  /**
+   * When this document may be tried again.
+   *
+   * The movement queue had no wait at all: a refused write was retried every 15 seconds for ever,
+   * which is a phone that keeps asking the same question and never writes anything down. The wait
+   * grows with every refusal, like the invoice queue (offline-queue.ts retryDelayMs).
+   */
+  nextAttemptAt?: number;
+  /** It has been refused `WRITE_MAX_ATTEMPTS` times: it stops hiding and asks for him, with its reason. */
+  stuck?: boolean;
+  /** The branch it was made in; sent in this branch whichever is active by then. */
+  branchId?: string;
+};
+
+/** The first wait after a refusal, and the longest it grows to. Same rhythm as the invoice queue. */
+export const WRITE_RETRY_BASE_MS = 30_000;
+export const WRITE_RETRY_MAX_MS = 10 * 60_000;
+/** How many refusals make a movement ask for him. It keeps trying after that. */
+export const WRITE_MAX_ATTEMPTS = 5;
+
+export function writeRetryDelayMs(attempts: number): number {
+  const n = Math.max(Number(attempts) || 1, 1);
+  return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
+}
+
+function stampBranch(): { branchId?: string } {
+  const b = activeBranchId();
+  return b ? { branchId: b } : {};
+}
+
+const KEY = (userId: string) => `owrites-v1:${userId}`;
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
+
+function store(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readWrites(userId: string): QueuedWrite[] {
+  try {
+    const raw = store()?.getItem(KEY(userId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? (parsed as QueuedWrite[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * كتابة الطابور كله. **بترجّع false** لو التخزين رفض (localStorage اتملأ). قبل كده الاستثناء كان
+ * بيطلع من غير ما حد يمسكه، فالشاشة تقف ساكتة والحركة تضيع.
+ */
+function writeAll(userId: string, q: QueuedWrite[]): boolean {
+  try {
+    store()?.setItem(KEY(userId), JSON.stringify(q));
+  } catch {
+    return false;
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  return true;
+}
+
+/**
+ * A queued voucher edit or delete names an existing row, so replaying it is safe: an edit sets the
+ * same values again, and a delete of a row that is already gone counts as done (only on a replay,
+ * so a refusal shown to someone online is still shown).
+ */
+export async function runWrite(w: WriteOp, clientId: string, replay = false, userId?: string): Promise<unknown> {
+  switch (w.op) {
+    case "payment_update": {
+      const done = await updatePayment(w.args.id, w.args.patch);
+      // An edited voucher is the same row with a new amount: the copies the device reads carry the
+      // edit too, or the statement keeps printing the amount from before it.
+      if (userId) await editLandedPayment(userId, w.args.id, (row) => ({ ...row, ...w.args.patch })).catch(() => undefined);
+      return done;
+    }
+    case "payment_delete":
+      try {
+        const done = await deleteRow("payments", w.args.id);
+        // A deleted voucher must leave the copies as well: the statement reads the party's own copy
+        // first, and a row left in it is a receipt the man already cancelled.
+        if (userId) await editLandedPayment(userId, w.args.id, () => null).catch(() => undefined);
+        return done;
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "payment": {
+      const row = await savePayment({ ...w.args, id: clientId });
+      // السيرفر ما رجّعش الصف: إما الصلاحية بتمنع القراءة بعد الكتابة، أو الحفظ ما تمّش فعلًا.
+      // قبل كده كنا بنشيل السجل من الطابور كأنه نجح، فالسند كان بيختفي من البرنامج بالكامل:
+      // الرصيد بيرجع زي ما كان، والسند مش بيبان في «السندات» (بلاغ مينا، ١٨ ديسمبر).
+      // `undefined` = السيرفر رجّع صفر صفوف بعد الحفظ. (`null` مش إشارة صلاحية: مسار المهلة بيرجّعه.)
+      if (row === undefined) {
+        throw Object.assign(new Error("السيرفر ما رجّعش السند بعد الحفظ — ممكن تكون صلاحية القراءة على جدول السندات"), {
+          name: "NoRowBackError",
+        });
+      }
+      // The voucher goes into the copy on the device before the entry that carried it is cleared.
+      // Without this the phone held an empty voucher list after a receipt, and the account
+      // statement with no connection worked out the balance without it.
+      if (userId) {
+        await rememberLandedPayment(userId, row).catch(() => undefined);
+        // الصف بقى على السيرفر: الحالة «مترفع» والسند نفسه ما بيتغيّرش مكانه.
+        await markPaymentSynced(userId, row as Payment).catch(() => undefined);
+      }
+      return row;
+    }
+    case "expense": {
+      // الصورة بترتفع قبل الدورة (uploadQueuedReceipts) وبمسارها هنا. لو ما رفعتش بعد، المصروف بيتبعت
+      // من غيرها وحركة تعديل بترجع ترفعها لوحدها — المصروف نفسه ما يتعلّقش بصورة.
+      const saved = await saveExpense({ ...w.args, receipt_path: w.args.receipt_path ?? null, id: clientId });
+      const queued = w as QueuedWrite & { receiptKey?: string };
+      if (queued.receiptKey && !w.args.receipt_path && userId) {
+        const savedId = (saved as { id?: string } | null | undefined)?.id;
+        if (savedId) {
+          writeAll(userId, [
+            ...readWrites(userId),
+            {
+              op: "expense_update",
+              args: { id: savedId, patch: {} },
+              receiptKey: queued.receiptKey,
+              qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`,
+              clientId,
+              createdAt: Date.now(),
+              attempts: 0,
+              branchId: queued.branchId,
+            } as QueuedWrite,
+          ]);
+        }
+      }
+      return saved;
+    }
+    case "expense_update": {
+      // المسار جاي من الرفع اللي قبل الدورة.
+      return updateExpense(w.args.id, w.args.patch);
+    }
+    case "expense_delete":
+    case "product_delete":
+    case "party_delete": {
+      const table = w.op === "expense_delete" ? "expenses" : w.op === "product_delete" ? "products" : w.args.kind;
+      try {
+        return await deleteRow(table as "expenses" | "products" | "customers" | "suppliers", w.args.id);
+      } catch (e) {
+        // A replay of a delete that already went through finds nothing left to delete.
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    }
+    case "visit": return addVisit(w.args, clientId);
+    // The log line is written with the change, so a count made in a shop with no signal leaves its
+    // trace too - and the clientId makes a replay land on the same row.
+    case "stock_movement": return saveStockMovement({ ...w.args, id: clientId });
+    case "stock_count": {
+      // إعادة الإرسال بعد رد ضايع ما تطبّقش الجرد تاني: الفرق بيتحسب من الرقم اللي في القاعدة،
+      // فتطبيقه مرتين بيبعّد الكمية عن الواقع بالفرق كله من غير أي رسالة. صف الحركة بيتكتب بنفس
+      // معرّف الطابور، فوجوده دليل إن الجرد وصل.
+      if (await stockCountLanded(clientId)) return;
+      const applied = await setProductQty(w.args.id, w.args.qty, w.args.base);
+      // The count leaves its line in the log, in the same entry: a stocktake approved in a shop with
+      // no signal still says what it changed and from what.
+      const row = movementRow({
+        productId: w.args.id,
+        // الرقمين اللي اتطبّقوا فعلاً، مش اللي اتكتبوا في الشاشة: حركة تانية ممكن تكون عدّت في النص.
+        before: applied.before,
+        after: applied.after,
+        kind: "count",
+        reference: cairoDay(new Date()),
+      });
+      if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+      return applied;
+    }
+    case "cheque": return saveCheque(w.args);
+    // Setting the same values again is harmless, so a replayed edit changes nothing.
+    case "cheque_update": return updateCheque(w.args.id, w.args.patch);
+    // The payment carries the id made when this was queued: a replay writes the same receipt.
+    case "cheque_collect": return collectCheque(w.args.cheque, w.args.paymentId);
+    // Taking the payment off twice is harmless: the second delete finds nothing to delete.
+    case "cheque_return": return returnCheque(w.args.cheque);
+    // A delete replayed after an answer was lost finds no cheque left, which is done.
+    case "cheque_delete":
+      try {
+        return await deleteCheque(w.args.cheque);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "promotion": return savePromotion(w.args);
+    case "price_list": return savePriceList(w.args.name, w.args.id);
+    case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
+    case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
+    case "category":
+      return upsertCategory(w.args.id, w.args.name, w.args.id ? undefined : clientId).then(() => undefined);
+    // Setting the same category again is harmless, so a replayed move changes nothing.
+    case "product_categories": return setProductCategories(w.args.ids, w.args.categoryId).then(() => undefined);
+    // The same flag set again on the same list is the same state, so a replay changes nothing.
+    case "price_list_default": return setDefaultPriceList(w.args.id).then(() => undefined);
+    case "list_price": return setListPrice(w.args.listId, w.args.productId, w.args.price).then(() => undefined);
+    // The entry's own id is the server's request id: the same transfer sent again is answered as done
+    // and moves nothing, so a retry whose answer was lost can never move the stock twice.
+    case "transfer":
+      return transferStock(w.args.from, w.args.to, w.args.productId, w.args.qty, clientId).then(() => undefined);
+    // An upsert of the same numbers: a replay writes the same row.
+    case "target":
+      return setMemberTarget(w.args.companyId, w.args.userId, w.args.month, w.args.target, w.args.pct, w.args.salary).then(
+        () => undefined,
+      );
+    case "order":
+      return saveOrder(
+        { ...w.args.payload, ...(w.args.id ? { id: w.args.id } : {}) },
+        w.args.id ? undefined : clientId,
+      ).then(() => undefined);
+    case "invoice_delete":
+      try {
+        return await deleteInvoice(w.args.id);
+      } catch (e) {
+        // The invoice was already removed by the first attempt whose answer was lost.
+        if (replay && /not found/i.test(String((e as Error)?.message ?? ""))) return;
+        throw e;
+      }
+    // A delete replayed after an answer was lost finds nothing left to delete, which is done.
+    case "category_delete":
+      try {
+        return await deleteCategoryRow(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "price_list_delete":
+      try {
+        return await deletePriceList(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "quotation_delete":
+      try {
+        return await deleteQuotation(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "order_delete":
+      try {
+        return await deleteOrder(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    // Setting the same status again is the same state, so a replayed cancel changes nothing.
+    case "order_cancel": return cancelOrder(w.args.id);
+    case "promotion_delete":
+      try {
+        return await deletePromotion(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "warehouse_delete":
+      try {
+        return await removeWarehouse(w.args.id);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    // Setting the same two numbers again is the same state, so a replay changes nothing.
+    case "notify_thresholds":
+      return setNotifyThresholds(w.args.companyId, w.args.invoiceOver, w.args.discountPct);
+    case "logo": {
+      // The picture itself waits in IndexedDB; the queue carries only whose it is. A logo replaced
+      // before it went leaves the newer picture in place, and the older queued write finds it.
+      const file = await getPendingLogo(w.args.userId);
+      if (!file) return;
+      const path = await uploadLogo(w.args.userId, file);
+      // Keep the bytes for printing before dropping them from the waiting store.
+      await rememberLogoFile(path, file);
+      await saveCompanyLogo(path);
+      await dropPendingLogo(w.args.userId);
+      // The server now holds the picture the phone was printing from: the paper follows the path.
+      setPendingLogo(null);
+      return;
+    }
+    case "logo_remove":
+      setPendingLogo(null);
+      await saveCompanyLogo(null);
+      // The account's own copy goes too: while it stays, the next settings load carries it back.
+      await saveSettings({ logo_path: null });
+      await dropPendingLogo(w.args.userId);
+      return;
+    case "company_name": return renameCompany(w.args.companyId, w.args.name);
+    // Setting the same role again is the same state, so a replayed change moves nothing.
+    case "member_role": return setMemberRole(w.args.userId, w.args.role);
+    // Removing a member who is already gone (a replay) is the state we wanted.
+    case "member_remove":
+      try {
+        return await removeMember(w.args.userId);
+      } catch (e) {
+        if (replay && e instanceof NotAllowedError) return;
+        throw e;
+      }
+    case "advance": return addAdvance({ ...w.args, id: clientId });
+    case "quotation": return saveQuotation(w.args, w.args.id ? undefined : clientId);
+    case "product": {
+      const saved = await upsertProduct(w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+      // **الرصيد ما بيتكتبش من شاشة الأصناف.** صنف جديد بكمية: بتتسجل معاه حركة **افتتاحية** بسبب
+      // وتاريخ. تعديل صنف موجود: الكمية ما بتتغيّرش خالص (الرصيد بيتغيّر بجرد أو بفاتورة) — وكان
+      // هنا سطر `manual` بيقول إن الكمية اتغيّرت وهي ما اتغيّرتش. (مين، ١٧ ديسمبر ٢٠٢٦)
+      if (!w.args.id) {
+        const id = (typeof saved === "string" ? saved : null) ?? clientId ?? "";
+        const opening = Number((w.args.payload as { qty?: number }).qty) || 0;
+        if (id && opening > 0) {
+          const row = movementRow({ productId: id, before: 0, after: opening, kind: "opening", reference: null });
+          if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+        }
+      }
+      return saved;
+    }
+    // A replay sets the same value again, so running it twice changes nothing.
+    case "product_stop": return setProductStopped(w.args.id, w.args.stoppedAt);
+    case "party": return upsertParty(w.args.kind, w.args.id, w.args.payload, w.args.id ? undefined : clientId);
+    // The merge into the database stays the server's job, with the rules it already has; only the
+    // waiting moved to the device. Running it twice writes the same rows, so a replay is harmless.
+    case "sheet_import": return runSheetImport(w.args.kind, w.args.rows).then(() => undefined);
+  }
+}
+
+/** The name a party's own vouchers are saved under. The statement reads this copy first. */
+const partyPaymentsCopy = (partyId: string) => `party_payments:${partyId}`;
+
+/**
+ * The voucher the server wrote is put in the lists kept on the device, newest first, once.
+ *
+ * Two lists, because two screens read them: the whole company's vouchers, and the party's own. The
+ * queue entry that carried the receipt is cleared the moment the server takes it, and the party's
+ * list is read again afterwards - a read that on a weak link answers from the copy from before the
+ * receipt. Writing the row the server returned into that copy is what keeps the receipt, and the
+ * balance it moves, on the statement instead of coming back to the amount owed before it.
+ */
+async function rememberLandedPayment(userId: string, row: (Payment & { id?: string }) | undefined) {
+  if (!row?.id) return;
+  await editPartyCopy(userId, row.party_id, (list) => [row, ...list.filter((x) => x?.id !== row.id)]);
+  const saved = await readOfflineEntry<Payment[]>("payments", userId);
+  const rows = Array.isArray(saved) ? saved : [];
+  await writeOfflineEntry(userId, "payments", {
+    data: [row, ...rows.filter((x) => x?.id !== row.id)],
+    savedAt: Date.now(),
+    queryKey: ["payments"],
+  });
+}
+
+/** Applies an edit to one voucher in the copies on the device; `null` removes it. */
+async function editLandedPayment(userId: string, id: string, edit: (row: Payment) => Payment | null) {
+  if (!id) return;
+  const saved = await readOfflineEntry<Payment[]>("payments", userId);
+  const rows = Array.isArray(saved) ? saved : null;
+  const found = rows?.find((x) => x?.id === id);
+  if (rows) {
+    await writeOfflineEntry(userId, "payments", { data: changeRow(rows, id, edit), savedAt: Date.now(), queryKey: ["payments"] });
+  }
+  await editPartyCopy(userId, found?.party_id, (list) => changeRow(list, id, edit));
+}
+
+/**
+ * One party's own vouchers on the device, edited only when the device already has that list.
+ *
+ * A copy made here from a single row would be a statement with one voucher and no history, so a
+ * party the phone has never saved is left alone: the next read fills it properly.
+ */
+async function editPartyCopy(userId: string, partyId: string | null | undefined, edit: (rows: Payment[]) => Payment[]) {
+  if (!partyId) return;
+  const key = partyPaymentsCopy(partyId);
+  const saved = await readOfflineEntry<Payment[]>(key, userId);
+  if (!Array.isArray(saved)) return;
+  await writeOfflineEntry(userId, key, { data: edit(saved), savedAt: Date.now(), queryKey: ["party_payments", partyId] });
+}
+
+/** One row of a device copy replaced, or taken out when the edit answers null. */
+function changeRow(rows: Payment[], id: string, edit: (row: Payment) => Payment | null): Payment[] {
+  const out: Payment[] = [];
+  for (const row of rows) {
+    if (row?.id !== id) {
+      out.push(row);
+      continue;
+    }
+    const next = edit(row);
+    if (next) out.push(next);
+  }
+  return out;
+}
+
+/** نفس الـcast المستخدم في باقي الملفات: الأعمدة الجديدة مش في الأنواع المولّدة. */
+const fromAny = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
+
+/** هل الصف اللي السجل ده بيمثله موجود فعلًا على السيرفر؟ */
+async function rowExists(entry: QueuedWrite): Promise<boolean> {
+  if (entry.op !== "payment" && entry.op !== "expense" && entry.op !== "advance" && entry.op !== "quotation") return true;
+  const table = entry.op === "payment" ? "payments" : entry.op === "expense" ? "expenses" : entry.op === "advance" ? "advances" : "quotations";
+  const { data } = await fromAny(table).select("id").eq("id", entry.clientId).limit(1);
+  return Array.isArray(data) && data.length > 0;
+}
+
+const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
+
+/**
+ * Saves now when online. When the connection is down (or drops mid-save) the write waits on the
+ * device under its own id. A server refusal is NOT queued: it is thrown so the screen can say why.
+ */
+export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
+  const clientId = newId();
+  // Reading who is signed in must never be the reason a save fails: it answers from the device.
+  const uid = await currentUserId();
+  // The write is on the device first and the screen moves on at once; the queue sends it in the
+  // background, retries it, and tells him when it has landed. Nothing here waits on the network.
+  // What the device can know for itself is refused before it gets here (an invoice with returns is
+  // refused at the tap), so the queue only carries writes that are his to make.
+  if (uid) {
+    // السند بيتكتب على الجهاز **قبل** أي كلام مع السيرفر: ده هو الحفظ. الطابور بعده مجرد مزامنة،
+    // ولو المزامنة فشلت أو الطابور ضاع، السند موجود في القايمة ومحسوب في الرصيد.
+    if (w.op === "payment") {
+      await rememberLocalPayment(uid, {
+        ...(w.args as unknown as Payment),
+        id: clientId,
+        branch_id: (w as { branchId?: string | null }).branchId ?? null,
+        created_at: new Date().toISOString(),
+      } as Payment).catch(() => undefined);
+    }
+    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
+    if (!parked) throw new Error("storage full: the move is not on the device");
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
+    return "queued";
+  }
+  try {
+    if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
+    // A phone can say it is online while nothing goes through. The save does not wait on a request
+    // that will not answer: after a few seconds it waits on the device instead, under the same id,
+    // so an answer that arrives late cannot make a second row.
+    const answer = await withDeadline(
+      runWrite(w, clientId, false, uid ?? undefined).then(() => "done" as const),
+      WRITE_WAIT_MS,
+    );
+    if (answer === null) throw new Error("timeout: the save did not reach the server");
+    return "saved";
+  } catch (e) {
+    if (!isNetworkFailure(e)) throw e;
+    if (!uid) throw e;
+    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    if (!parked) throw new Error("storage full: the move is not on the device");
+    return "queued";
+  }
+}
+
+/** True for a queued item write: the id is the row's id, or for a new item the id it will be created with. */
+function isThatProduct(w: QueuedWrite, id: string): w is Extract<QueuedWrite, { op: "product" }> {
+  return w.op === "product" && (w.args.id === id || (w.args.id === null && w.clientId === id));
+}
+
+/**
+ * Corrects an order that has not reached the server yet, keeping the id it was queued under, so an
+ * edit made while it waits does not become an update to a row the server has never seen.
+ * Returns false when nothing was queued for that order.
+ */
+export function replaceQueuedOrder(
+  userId: string,
+  id: string,
+  payload: Omit<Parameters<typeof saveOrder>[0], "id">,
+): boolean {
+  const list = readWrites(userId);
+  const at = list.findIndex((w) => {
+    if (w.op !== "order") return false;
+    const args = (w as Extract<QueuedWrite, { op: "order" }>).args;
+    return args.id === id || w.clientId === id;
+  });
+  if (at < 0) return false;
+  const entry = list[at] as Extract<QueuedWrite, { op: "order" }>;
+  const next = [...list];
+  next[at] = { ...entry, args: { ...entry.args, payload } } as QueuedWrite;
+  writeAll(userId, next);
+  return true;
+}
+
+/**
+ * Corrects a queued item before it is sent, keeping the id it was queued under, so a second edit
+ * of an item that never reached the server does not queue a change to a row that does not exist.
+ * Returns false when there was nothing queued for that item.
+ */
+export function replaceQueuedProduct(userId: string, id: string, payload: Parameters<typeof upsertProduct>[1]): boolean {
+  const q = readWrites(userId);
+  let hit = false;
+  const next = q.map((w) => {
+    if (!isThatProduct(w, id)) return w;
+    hit = true;
+    const { lastError: _cleared, ...rest } = w;
+    return { ...rest, args: { ...w.args, payload }, attempts: 0 };
+  });
+  if (hit) writeAll(userId, next);
+  return hit;
+}
+
+/**
+ * Throws away one queued write. For a row the server keeps refusing: it will never go through, and
+ * while it waits it is counted in every balance on the device.
+ */
+export function dropWrite(userId: string, qid: string): boolean {
+  const q = readWrites(userId);
+  const next = q.filter((w) => w.qid !== qid);
+  if (next.length === q.length) return false;
+  writeAll(userId, next);
+  return true;
+}
+
+/** Drops a queued item that was never sent (deleted before it went). Returns false when none was queued. */
+export function dropQueuedProduct(userId: string, id: string): boolean {
+  const q = readWrites(userId);
+  const next = q.filter((w) => !isThatProduct(w, id));
+  if (next.length === q.length) return false;
+  writeAll(userId, next);
+  return true;
+}
+
+/** How long a save waits for the server before it waits on the device instead. */
+export const WRITE_WAIT_MS = 8000;
+
+export interface WriteFlushResult { sent: number; failed: number; remaining: number }
+
+/** Oldest first. Stops at the first network failure; a refused write stays with its error. */
+/** How long one queued write may take before the pass gives up on it and leaves it for the next one.
+ *  Generous, because a real invoice on a weak link is slow; short enough that a hung socket cannot
+ *  hold the queue for the rest of the day. */
+export const FLUSH_ENTRY_WAIT_MS = 60_000;
+
+/** The pass that is running now, if any. Two passes at once is how a delete and a save of the same
+ *  invoice reach the server in the wrong order, so a second caller waits for the running one. */
+let writePass: Promise<WriteFlushResult> | null = null;
+
+export function flushWrites(userId: string, isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine)): Promise<WriteFlushResult> {
+  if (writePass) return writePass;
+  // No connection: the pass is not started at all, so nothing waits on a request that cannot land
+  // (P56). Everything stays where it is and the next cycle sends it. `false` only — an answer that
+  // is not there at all (a shell with no `navigator.onLine`) is not a phone that is offline.
+  if (isOnline() === false) return Promise.resolve({ sent: 0, failed: 0, remaining: readWrites(userId).length });
+  const pass = runWritePass(userId, isOnline).finally(() => {
+    if (writePass === pass) writePass = null;
+  });
+  writePass = pass;
+  return pass;
+}
+
+/** How long one receipt photo may take before it waits for the next pass. */
+export const RECEIPT_WAIT_MS = 120_000;
+
+/**
+ * The photos first, on their own, before any document is sent.
+ *
+ * A receipt photo was uploaded **inside** the queue pass: on a weak link the upload alone outlasted
+ * the 60-second document deadline, the pass read that as a dead connection and stopped, and the six
+ * documents behind it were never tried — a queue that never empties while the phone is online
+ * (Mena, 16 December 2026). The upload has its own deadline and its own failure: it writes the path
+ * onto the queued document and the document goes out as usual, with or without the photo.
+ */
+async function uploadQueuedReceipts(userId: string, isOnline: () => boolean): Promise<void> {
+  for (const entry of readWrites(userId)) {
+    if (!isOnline()) return;
+    const key = "receiptKey" in entry ? entry.receiptKey : undefined;
+    if (!key) continue;
+    const already = "receipt_path" in entry.args ? (entry.args as { receipt_path?: string | null }).receipt_path : undefined;
+    const patched = "patch" in entry.args ? (entry.args.patch as { receipt_path?: string | null }).receipt_path : undefined;
+    if (already || patched) continue;
+    try {
+      const file = await getPendingReceipt(key);
+      if (!file) continue;
+      const path = await withDeadline(cancelWhenOffline(uploadReceipt(userId, file), isOnline), RECEIPT_WAIT_MS);
+      if (path === null) continue;
+      writeAll(
+        userId,
+        readWrites(userId).map((x) => {
+          if (x.qid !== entry.qid) return x;
+          if ("receipt_path" in x.args) return { ...x, args: { ...x.args, receipt_path: path } } as QueuedWrite;
+          if ("patch" in x.args) return { ...x, args: { ...x.args, patch: { ...x.args.patch, receipt_path: path } } } as QueuedWrite;
+          return x;
+        }),
+      );
+      await dropPendingReceipt(key).catch(() => undefined);
+    } catch {
+      // الصورة تستنى الدورة الجاية. المصروف نفسه ما يتعلّقش بصورة — **لكن المستخدم لازم يعرف**.
+      // قبل كده الصورة كانت تروح والمصروف يتنفّذ من غيرها في صمت، فالورقة اللي في إيده تبقى
+      // من غير الإيصال وهو فاكر إنه ارفق. إشعار بيفضل في قايمة الإشعارات (مش توست بيعدّي).
+      await pushNotification(
+        "receipt_failed",
+        "صورة إيصال مصروف ما اترفعتش — المصروف اتحفظ من غير الصورة. ارفعها من شاشة المصروفات.",
+      ).catch(() => undefined);
+    }
+  }
+}
+
+async function runWritePass(userId: string, isOnline: () => boolean): Promise<WriteFlushResult> {
+  const start = readWrites(userId);
+  let sent = 0;
+  let failed = 0;
+  // Every change lands on the queue as it is on the device at that moment, never on the list this
+  // pass started with. A count typed while the one before it is still in the air is a new entry: a
+  // pass that wrote its own stale list back would take that entry with it, and the number he just
+  // typed would go back to what it was with nothing on the screen to say so.
+  const change = (edit: (list: QueuedWrite[]) => QueuedWrite[]) => writeAll(userId, edit(readWrites(userId)));
+  // الصور الأول، بره الدورة: صورة واحدة تقيلة ما تمنعش أي مستند تاني إنه يتبعت.
+  await uploadQueuedReceipts(userId, isOnline);
+  for (const entry of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (!isOnline()) break;
+    // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
+    if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
+    // Between two documents the thread goes back to the screen: a pass over twenty queued writes
+    // must not be one long task he can feel (P56).
+    await yieldToUi();
+    try {
+      const landed = await withDeadline(
+        withServerBranch(entry.branchId, () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline)),
+        FLUSH_ENTRY_WAIT_MS,
+      );
+      if (landed === null) throw new DocumentDeadlineError("المستند عدّى مهلته في الطابور — هيتبعت في الدورة الجاية");
+      // A voucher that has just landed goes to the screens and to the copy on the device before the
+      // entry that carried it is cleared: the phone may lose the signal in that moment, and the
+      // account statement then has to work out the balance with the receipt already in it.
+      if (entry.op === "payment" && landed && typeof landed === "object" && "id" in landed && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("oqueue-payment-landed", { detail: landed }));
+      }
+      change((list) => list.filter((x) => x.qid !== entry.qid));
+      sent++;
+    } catch (e) {
+      // The link went down in the middle of this document (P56): it was never tried, so it is not a
+      // refusal and not an attempt. It keeps its place and its wait, and the next cycle sends it.
+      if (isOfflineNow(e)) break;
+      if (alreadyThere(e)) {
+        // «مرفوض لأنه متسجل قبل كده» مش دليل إنه متسجل: لازم نتأكد إن الصف موجود فعلًا قبل ما
+        // نشيل السجل من الطابور. من غير التأكد ده، سند كان بيتمسح من البرنامج بسبب تصادم مفتاح
+        // وهو مش موجود على السيرفر.
+        const exists = await rowExists(entry).catch(() => true);
+        if (exists) {
+          change((list) => list.filter((x) => x.qid !== entry.qid));
+          sent++;
+          continue;
+        }
+      }
+      // فشل الشبكة (أو جلسة محتاجة تسجيل دخول) **مش** رفض للسند: ما بيعدّش محاولة فاشلة، وما
+      // بيعلمش السند «محتاج تدخل منك». قبل كده أي خطأ مش أوفلاين كان بيزوّد العدّاد، فسند على نت
+      // ضعيف كان بيوصل ٥ محاولات ويطلع إنذار أحمر «السبب مش معروف» ومفيش حاجة غلط.
+      // طابور الفواتير بيعمل كده بالظبط (offline-queue) — القاعدة بقت واحدة.
+      if (isNetworkFailure(e) || isSessionProblem(e)) {
+        if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
+        if (isNetworkFailure(e)) break;
+        continue;
+      }
+      failed++;
+      // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.
+      if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
+      const attempts = entry.attempts + 1;
+      change((list) =>
+        list.map((x) =>
+          x.qid === entry.qid
+            ? {
+                ...x,
+                attempts,
+                lastError: String((e as Error)?.message ?? e).slice(0, 200),
+                nextAttemptAt: Date.now() + writeRetryDelayMs(attempts),
+                stuck: attempts >= WRITE_MAX_ATTEMPTS,
+              }
+            : x,
+        ),
+      );
+      // مهلة المستند نفسه مش شبكة فاصلة: اللي بعده بيتجرب في نفس الدورة.
+      if (isDocumentDeadline(e)) continue;
+      if (isNetworkFailure(e)) break;
+    }
+  }
+  return { sent, failed, remaining: readWrites(userId).length };
+}

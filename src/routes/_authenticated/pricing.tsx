@@ -1,0 +1,122 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Calculator } from "lucide-react";
+import { invoicesQuery, partiesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { useProductsWithPending } from "@/lib/pending";
+import { writeOrQueue } from "@/lib/write-queue";
+import { lastPartyPrices } from "@/lib/accounting";
+import { parseNumber, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { NumberField } from "@/components/app/NumberField";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
+
+export const Route = createFileRoute("/_authenticated/pricing")({
+  head: () => ({
+    meta: [
+      { title: "ضبط سعر البيع — المندوب" },
+      { name: "description", content: "تعديل سعر البيع العام لكل صنف أو عرض آخر سعر بيع لتاجر معين." },
+      { property: "og:title", content: "ضبط سعر البيع — المندوب" },
+      { property: "og:description", content: "تعديل أسعار البيع للأصناف." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(partiesQuery("customers"))]),
+  component: Pricing,
+});
+
+function Pricing() {
+  // Including the prices typed on the device and not sent yet: the screen never shows a price it
+  // has already replaced.
+  const products = useProductsWithPending();
+  const productsMissing = useNotLoaded("products");
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const qc = useQueryClient();
+  const [mode, setMode] = useState(settings.pricing_mode);
+  const [partyName, setPartyName] = useState("");
+  const [edits, setEdits] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState(false);
+
+  const party = customers.find((c) => c.name.toLowerCase() === partyName.trim().toLowerCase()) ?? null;
+  const partyPrices = useMemo(() => (party ? lastPartyPrices(party.id, invoices) : new Map<string, number>()), [party, invoices]);
+
+  const saveAll = async () => {
+    setSaving(true);
+    const prices = Object.fromEntries(Object.entries(edits).map(([id, v]) => [id, v]));
+    try {
+      // On the device first: a price sheet is filled in a shop as often as not, and a price typed
+      // here must not be lost because the signal went.
+      const how = await writeOrQueue({ op: "sale_prices", args: { prices } });
+      setEdits({});
+      toast.success(how === "queued" ? t("الأسعار اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ أسعار البيع"));
+      void qc.invalidateQueries({ queryKey: ["products"] });
+    } catch {
+      toast.error(t("تعذر حفظ الأسعار — راجعها وحاول تاني"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="pb-20">
+      <PageHeader back title={t("ضبط سعر البيع")} />
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant={mode === "global" ? "default" : "outline"} onClick={() => setMode("global")}>{t("آخر سعر بيع عام")}</Button>
+        <Button variant={mode === "party" ? "info" : "outline"} onClick={() => setMode("party")}>{t("آخر سعر للتاجر")}</Button>
+      </div>
+      {mode === "party" && (
+        <div className="mt-3 space-y-1.5">
+          <p className="text-sm font-semibold">{t("اسم التاجر (العميل)")}</p>
+          <Input list="pricing-customers" className="bg-card" placeholder={t("اكتب اسم التاجر...")} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+          <datalist id="pricing-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+          {partyName.trim() && !party && <p className="text-xs text-muted-foreground">{t("لا يوجد عميل بهذا الاسم")}</p>}
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">
+        {mode === "global" ? t("عدّل سعر البيع العام لكل صنف") : t("يظهر آخر سعر بيع لهذا التاجر تحت كل صنف، ويمكنك تعديل السعر العام")}
+      </p>
+      <div className="mt-2 space-y-2">
+        {products.map((p) => {
+          const last = partyPrices.get(p.id);
+          return (
+            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{p.name}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
+                {mode === "party" && party && (
+                  <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: moneyWithCurrency(last, settings) }) : t("لم يُبع لهذا التاجر")}</p>
+                )}
+              </div>
+              <NumberField
+                className="h-10 w-24 text-center"
+                aria-label={t("سعر بيع {name}", { name: p.name })}
+                value={edits[p.id] ?? Number(p.sale_price)}
+                onValue={(v) => setEdits({ ...edits, [p.id]: v })}
+              />
+            </div>
+          );
+        })}
+        {products.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
+      </div>
+      <div className="fixed inset-x-0 bottom-16 z-20 px-4">
+        <div className="mx-auto max-w-lg">
+          <Button size="xl" className="w-full shadow-float" onClick={saveAll} disabled={saving || Object.keys(edits).length === 0}>
+            <Calculator /> {saving ? t("جارٍ الحفظ...") : t("حفظ كل الأسعار")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,634 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { settleWithin } from "@/lib/prefetch";
+import { useOrdersSeen } from "@/lib/orders-seen";
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarClock,
+  Tags,
+  Bell,
+  ClipboardList,
+  CloudUpload,
+  FileBadge,
+  Gift,
+  HandCoins,
+  History,
+  MapPinCheck,
+  MoveHorizontal,
+  Package,
+  PackageSearch,
+  Redo2,
+  SearchCheck,
+  ShoppingCart,
+  Store,
+  Tag,
+  Truck,
+  Undo2,
+  UserCog,
+  Users,
+  Wallet,
+  Warehouse as WarehouseIcon,
+  Zap,
+} from "lucide-react";
+import {
+  chequesQuery,
+  ordersQuery,
+  homeSummaryQuery,
+  notificationsQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  productsQuery,
+  recentInvoicesQuery,
+  settingsQuery,
+  teamQuery,
+  warehousesQuery,
+} from "@/lib/data";
+import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
+import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
+import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
+import type { Order } from "@/lib/types";
+
+import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMap, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
+import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { useWarmState } from "@/lib/warmup";
+import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+
+export const Route = createFileRoute("/_authenticated/")({
+  head: () => ({
+    meta: [
+      { title: "الرئيسية — المندوب" },
+      {
+        name: "description",
+        content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين مع الإجراءات السريعة.",
+      },
+      { property: "og:title", content: "الرئيسية — المندوب" },
+      {
+        property: "og:description",
+        content: "ملخص مبيعات اليوم والشهر ومستحقات العملاء والموردين.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  /**
+   * التحميل المسبق مالهوش سلطة على فتح الشاشة.
+   *
+   * كان `Promise.all` على ١١ قايمة، والراوتر بيعرض شاشة «بنجيب البيانات…» طول ما اللودر شغال: على
+   * نت بطيء أو فاشل، أبطأ قايمة منهم كانت بتحدد مدة السبنر الكامل — على جهاز فيه البيانات أصلاً
+   * (Mena، 16 ديسمبر: «أول ما بيفتح بياخد وقت طويل في التحميل، عاوزين نلغيها»). دلوقتي اللودر
+   * بيدي القوايم ١٥٠ مللي وبعدها الشاشة تفتح؛ اللي ما خلصش بيكمّل في الخلفية وبيوصل الكاش لما يوصل.
+   * الشاشة نفسها بتقرا من نسخة الجهاز (copy-first) زي ما هي.
+   */
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin(
+      [
+        qc.ensureQueryData(homeSummaryQuery()),
+        qc.ensureQueryData(recentInvoicesQuery()),
+        qc.ensureQueryData(partiesQuery("customers")),
+        qc.ensureQueryData(partiesQuery("suppliers")),
+        qc.ensureQueryData(partyBalancesQuery()),
+        qc.ensureQueryData(productsQuery()),
+        qc.ensureQueryData(settingsQuery()),
+        qc.ensureQueryData(teamQuery()).catch(() => null),
+        qc.ensureQueryData(warehousesQuery()).catch(() => []),
+        qc.ensureQueryData(notificationsQuery()).catch(() => []),
+        qc.ensureQueryData(chequesQuery()).catch(() => []),
+      ],
+      150,
+    ),
+  component: Home,
+});
+
+const ACTIONS = [
+  {
+    title: "بيع سريع",
+    sub: "بدون عميل (كاشير)",
+    to: "/new-invoice",
+    type: "sale",
+    pos: "1",
+    icon: Zap,
+    tile: "bg-tile-1",
+  },
+  {
+    title: "فاتورة بيع",
+    sub: "نقدي أو آجل",
+    to: "/new-invoice",
+    type: "sale",
+    icon: ShoppingCart,
+    tile: "bg-tile-2",
+  },
+  {
+    title: "فاتورة شراء",
+    sub: "توريد من مورد",
+    to: "/new-invoice",
+    type: "purchase",
+    icon: Truck,
+    tile: "bg-tile-2",
+  },
+  {
+    title: "مرتجع بيع",
+    sub: "استرجاع من عميل",
+    to: "/new-invoice",
+    type: "sale_return",
+    icon: Undo2,
+    tile: "bg-tile-3",
+  },
+  {
+    title: "مرتجع شراء",
+    sub: "إرجاع لمورد",
+    to: "/new-invoice",
+    type: "purchase_return",
+    icon: Redo2,
+    tile: "bg-tile-8",
+  },
+  {
+    title: "عرض سعر",
+    sub: "يتحول لفاتورة بضغطة",
+    to: "/quotations",
+    icon: FileBadge,
+    tile: "bg-tile-5",
+  },
+  {
+    title: "طلبيات",
+    sub: "طلبات العملاء بمواعيد التسليم",
+    to: "/orders",
+    icon: ClipboardList,
+    tile: "bg-tile-4",
+  },
+  {
+    title: "زيارات اليوم",
+    sub: "من اتزار ومن فاضل",
+    to: "/visits",
+    icon: MapPinCheck,
+    tile: "bg-tile-9",
+  },
+  {
+    title: "حركة الصنف",
+    sub: "حركات الأصناف",
+    to: "/product-movement",
+    icon: MoveHorizontal,
+    tile: "bg-tile-4",
+  },
+  { title: "الأصناف", sub: "الأصناف والأسعار", to: "/products", icon: Package, tile: "bg-tile-5" },
+  {
+    title: "بحث الأصناف",
+    sub: "صنف في فواتير العملاء والموردين",
+    to: "/item-search",
+    icon: SearchCheck,
+    tile: "bg-tile-6",
+  },
+  {
+    title: "العملاء",
+    sub: "حسابات العملاء",
+    to: "/parties",
+    kind: "customers",
+    icon: Users,
+    tile: "bg-tile-6",
+  },
+  {
+    title: "الموردين",
+    sub: "حسابات الموردين",
+    to: "/parties",
+    kind: "suppliers",
+    icon: UserCog,
+    tile: "bg-tile-7",
+  },
+  { title: "السندات", sub: "قبض وصرف", to: "/payments", icon: HandCoins, tile: "bg-tile-8" },
+  { title: "الشيكات", sub: "متأخر ومستحق", to: "/cheques", icon: CalendarClock, tile: "bg-tile-3" },
+  { title: "المصروفات", sub: "تسجيل المصروفات", to: "/expenses", icon: Wallet, tile: "bg-tile-3" },
+  {
+    title: "المخازن",
+    sub: "الرئيسي والسيارات",
+    to: "/warehouses",
+    icon: WarehouseIcon,
+    tile: "bg-tile-2",
+  },
+  { title: "التقارير", sub: "مبيعات وأرباح", to: "/reports", icon: BarChart3, tile: "bg-tile-9" },
+  {
+    title: "عروض الكميات",
+    sub: "خصم أو بونص تلقائي",
+    to: "/promotions",
+    icon: Gift,
+    tile: "bg-tile-1",
+  },
+  {
+    title: "ضبط سعر البيع",
+    sub: "عام أو حسب التاجر",
+    to: "/pricing",
+    icon: Tag,
+    tile: "bg-tile-4",
+  },
+  {
+    title: "قوايم الأسعار",
+    sub: "سعر كل صنف لكل نوع عميل",
+    to: "/price-lists",
+    icon: Tags,
+    tile: "bg-tile-5",
+  },
+  {
+    title: "النسخ الاحتياطي",
+    sub: "على جهازك أو درايف",
+    to: "/backup",
+    icon: CloudUpload,
+    tile: "bg-tile-10",
+  },
+] as const;
+
+function Home() {
+  // النداء ده محلي (ملخص الرئيسية كله من مستندات الجهاز)، وبيتنادى عشان خطوة التنزيل تفضل زي ما هي.
+  useSuspenseQuery(homeSummaryQuery());
+  // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
+  // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
+  // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
+  const allInvoices = useInvoicesWithPending();
+  const branchView = useBranchView();
+  const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
+  // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
+  // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
+  const products = useProductsWithPending();
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: notifications } = useSuspenseQuery(notificationsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: cheques } = useSuspenseQuery(chequesQuery());
+  const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
+  // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
+  const { unseenCount } = useOrdersSeen(orders);
+  // Per-party balances come from the database (party_balances), not from a download of every
+  // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
+  const balMap = usePartyBalanceMap();
+  // A tile whose figure is not on the device must not read 0: zeros look like real money.
+  // The two sales figures are built from the invoices on the device, and the two balances from the
+  // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
+  // call the screen does not even read failed to answer.
+  const invoicesMissing = useNotLoaded("invoices");
+  // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
+  // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
+  const warm = useWarmState();
+  const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
+  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone });
+  // Both called, always: a hook on the right of || is skipped when the left one answers, and the
+  // order of the hooks is the state of the screen.
+  const customersMissing = useNotLoaded("customers");
+  const suppliersMissing = useNotLoaded("suppliers");
+  const partiesMissing = customersMissing || suppliersMissing;
+  const invoicesCopyAt = useServedSavedAt("invoices");
+  // الأرقام دي محسوبة من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + الطابور)، فبتظهر أوفلاين
+  // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
+  const balancesMissing = useNotLoaded("party_balances");
+  const recentMissing = useNotLoaded("invoices_recent");
+
+  const me = team?.me ?? null;
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const unreadCount = isAdmin
+    ? notifications.filter((n) => !n.read_by?.includes(me?.user_id ?? "")).length
+    : 0;
+  // Cheques that need him today: overdue ones and the ones due within a week. A cheque that is not
+  // followed up is money lost quietly, so it gets a line on the home screen, not only its own page.
+  const chequeWatch = useMemo(() => {
+    const today = cairoDay(new Date());
+    const soonKey = addDays(today, 7);
+    const pending = cheques.filter((c) => c.status === "pending");
+    const overdue = pending.filter((c) => c.due_date < today);
+    const dueSoon = pending.filter((c) => c.due_date >= today && c.due_date <= soonKey);
+    return { overdue, dueSoon };
+  }, [cheques]);
+  const actions = isAdmin
+    ? [
+        ...ACTIONS,
+        {
+          title: "سجل النشاط",
+          sub: "من عمل إيه",
+          to: "/activity",
+          icon: History,
+          tile: "bg-tile-7",
+        } as const,
+      ]
+    : ACTIONS;
+
+  // بيع اليوم والشهر من مستندات الجهاز نفسها (فواتير السيرفر + الطابور): فواتير البيع **صافي بعد
+  // المرتجعات** (قرار مينا ١٣ ديسمبر)، على يوم/شهر القاهرة. الرقم بيشتغل أوفلاين زي الأرصدة —
+  // السيرفر بقى فحص مش مصدر. قبل كده كان رقم السيرفر (إجمالي بدون خصم مرتجعات) + الطابور.
+  const { today, month } = useMemo(
+    () => ({
+      today: salesOnDay(allInvoices, cairoDay(new Date())),
+      month: salesInMonth(allInvoices, cairoMonth(new Date())),
+    }),
+    [allInvoices],
+  );
+
+  // The tiles show the same figure the accounts screen prints: the balances added up as they are,
+  // so a customer in credit brings the total down by that credit. Showing only the positive side
+  // made this card read 1,147 higher than the accounts screen under the same label. The credit is
+  // still named under the figure, so the money owed back to those customers is not invisible.
+  const side = (list: typeof customers, kind: "customer" | "supplier") => {
+    let owed = 0;
+    let credit = 0;
+    for (const p of list) {
+      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance);
+      if (bal > 0) owed += bal;
+      else credit -= bal;
+    }
+    return { owed: round2(owed), credit: round2(credit), net: round2(owed - credit) };
+  };
+  const customerSide = side(customers, "customer");
+  const supplierSide = side(suppliers, "supplier");
+  // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
+  const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
+  const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
+  // الأرقام دي شاملة المستندات اللي لسه على الجهاز. من غير السطر ده الرقم بيختلف عن السيرفر من غير
+  // ما يقول ليه، واللي بيشوفه بيحسبه غلط (مني، 16 ديسمبر 2026).
+  const pendingQueue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  const pendingDocs = countPendingDocuments(pendingQueue, pendingWrites);
+
+  const invoices = useMemo(
+    () =>
+      filterByBranch(allInvoices, branchView)
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 5),
+    [allInvoices, branchView],
+  );
+  // «خلص من المخزون» و«وصل حد الطلب» حاجتين مختلفتين، وكل واحدة ليها جملتها على الشاشة.
+  const stockCounts = stockAlertCounts(products);
+
+  // Every tile opens the list its number was built from, on the same days.
+  const todayKey = cairoDay(new Date());
+  const monthStartKey = firstOfMonth(cairoMonth(new Date()));
+
+
+  return (
+    <div className="pt-5">
+      <header className="mb-5 flex items-center gap-3">
+        <div className="grid size-12 place-items-center rounded-xl bg-primary text-primary-foreground shadow-card">
+          <Store className="size-6" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-2xl font-extrabold leading-tight">
+            {settings.store_name || t("مبيعاتي")}
+          </h1>
+          {settings.rep_name ? (
+            <p className="truncate text-sm font-semibold text-info">
+              {t("المندوب:")} {settings.rep_name}
+              {settings.rep_phone ? ` — ${settings.rep_phone}` : ""}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("برنامج مبيعات المندوب")}</p>
+          )}
+        </div>
+        {isAdmin && (
+          <Link
+            to="/notifications"
+            className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card shadow-card"
+            aria-label={t("التنبيهات")}
+          >
+            <Bell className="size-5 text-primary" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                {unreadCount}
+              </span>
+            )}
+          </Link>
+        )}
+      </header>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link
+          to="/invoices"
+          search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey }}
+          className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
+        >
+          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
+        </Link>
+        <Link
+          to="/invoices"
+          search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey }}
+          className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
+        >
+          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
+        </Link>
+        <Link
+          to="/parties"
+          search={{ kind: "customers" }}
+          className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card"
+        >
+          <Tile
+            label={t("مستحقات العملاء")}
+            value={customerTile.value}
+            after={customerTile.after}
+            note={
+              balancesMissing
+                ? ""
+                : customerSide.credit > 0.004
+                  ? t("بعد خصم أرصدة دائنة {v}", { v: moneyWithCurrency(customerSide.credit, settings) })
+                  : ""
+            }
+          />
+        </Link>
+        <Link
+          to="/parties"
+          search={{ kind: "suppliers" }}
+          className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card"
+        >
+          <Tile
+            label={t("مستحقات الموردين")}
+            value={supplierTile.value}
+            after={supplierTile.after}
+            note={
+              balancesMissing
+                ? ""
+                : supplierSide.credit > 0.004
+                  ? t("بعد خصم مدفوع مقدماً {v}", { v: moneyWithCurrency(supplierSide.credit, settings) })
+                  : ""
+            }
+          />
+        </Link>
+      </div>
+
+      {pendingDocs > 0 ? (
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
+          className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-[11px] font-semibold leading-relaxed text-muted-foreground"
+        >
+          {t("شامل {n} مستند لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: String(pendingDocs) })}
+        </button>
+      ) : null}
+      {homeMissing({ invoicesMissing, partiesMissing }) && (
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
+        </p>
+      )}
+      {!homeMissing({ invoicesMissing, partiesMissing }) && invoicesCopyAt ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })}
+        </p>
+      ) : null}
+
+      {branchView.multi && (
+        <p className="mt-2 rounded-xl border border-border bg-muted p-2.5 text-xs text-muted-foreground">
+          {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
+        </p>
+      )}
+
+      {stockAlertTotal(stockCounts) > 0 && (
+        <Link
+          to="/inventory"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+        >
+          <AlertTriangle className="size-4 shrink-0" />{" "}
+          {t("تنبيه: {what} — عرض المخزون", { what: stockAlertSentence(stockCounts, t) })}
+        </Link>
+      )}
+
+      {chequeWatch.overdue.length > 0 && (
+        <Link
+          to="/cheques"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+        >
+          <CalendarClock className="size-4 shrink-0" />{" "}
+          {t("تنبيه: {n} شيك متأخر — عرض الشيكات", { n: chequeWatch.overdue.length })}
+        </Link>
+      )}
+      {chequeWatch.overdue.length === 0 && chequeWatch.dueSoon.length > 0 && (
+        <Link
+          to="/cheques"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning"
+        >
+          <CalendarClock className="size-4 shrink-0" />{" "}
+          {t("{n} شيك مستحق خلال أسبوع", { n: chequeWatch.dueSoon.length })}
+        </Link>
+      )}
+
+      {unseenCount > 0 && (
+        <Link
+          to="/orders"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-primary-soft p-3 text-sm font-semibold text-primary"
+        >
+          <ClipboardList className="size-4 shrink-0" />{" "}
+          {t("عندك {n} طلبية جديدة — عرض الطلبيات", { n: unseenCount })}
+        </Link>
+      )}
+
+      <OfflineReadyCard />
+
+      <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
+      <div className="grid grid-cols-3 gap-2.5">
+        {actions.map((a) => {
+          const body = (
+            <>
+              <span
+                className={`mb-1.5 grid size-11 place-items-center rounded-xl text-tile-foreground ${a.tile}`}
+              >
+                <a.icon className="size-5" />
+              </span>
+              <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
+              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+                {t(a.sub)}
+                {a.to === "/orders" && unseenCount > 0 ? ` · ${t("{n} جديد", { n: unseenCount })}` : ""}
+              </span>
+            </>
+          );
+          const cls =
+            "flex flex-col items-center rounded-xl border border-border bg-card p-2.5 text-center shadow-card transition-transform active:scale-95";
+          if ("type" in a)
+            return (
+              <Link
+                key={a.title}
+                to="/new-invoice"
+                search={"pos" in a ? { type: a.type, pos: a.pos } : { type: a.type }}
+                className={cls}
+              >
+                {body}
+              </Link>
+            );
+          if ("kind" in a)
+            return (
+              <Link key={a.title} to="/parties" search={{ kind: a.kind }} className={cls}>
+                {body}
+              </Link>
+            );
+          return (
+            <Link key={a.title} to={a.to} className={cls}>
+              {body}
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 mb-2.5 flex items-center justify-between">
+        <h2 className="text-base font-bold">{t("أحدث الفواتير")}</h2>
+        <Link to="/invoices" className="text-sm text-primary">
+          {t("عرض الكل")}
+        </Link>
+      </div>
+      <div className="space-y-2">
+        {invoices.slice(0, 5).map((inv) => (
+          <Link
+            key={inv.id}
+            to="/invoice/$id"
+            params={{ id: inv.id }}
+            className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">
+                {invoiceNo(inv.number)} — {inv.party_name || t("نقدي")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
+              </p>
+            </div>
+            <span className="font-bold text-primary"><Money value={inv.total} settings={settings} /></span>
+          </Link>
+        ))}
+        {invoices.length === 0 && !invoicesBusy &&
+          (recentMissing ? (
+            <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}
+            </p>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+/** One home figure. The tile around it carries the link. */
+function Tile({
+  label,
+  value,
+  note,
+  after,
+  settings,
+}: {
+  label: string;
+  value: number | string;
+  note?: string;
+  /** كلمة الاتجاه بعد الرقم: «لنا» / «علينا» / «لهم». */
+  after?: string;
+  settings?: { currency?: string | null } | null;
+}) {
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-xl font-bold">
+        {typeof value === "string" ? value : <Money value={value} settings={settings} after={after || undefined} />}
+      </p>
+      {note ? (
+        <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,118 @@
+import { DEVICE_COPIES } from "./backup";
+import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
+import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+
+/**
+ * الاسترجاع على الموبايل، من غير سيرفر.
+ *
+ * النسخة الاحتياطية كانت بترجع بالكتابة على القاعدة: أي استرجاع بيعدّل بيانات الشركة على السيرفر،
+ * وملف النسخة نفسه ما بيرجّعش حاجة على الموبايل. والبرنامج رايح يبقى محلي بالكامل — الملف هو
+ * الحقيقة، فلازم يكتب في نفس مرايا الجهاز اللي كل الشاشات بتقرا منها، وما يلمسش السيرفر.
+ *
+ * اللي بيتكتب: كل جدول ليه مرايا على الجهاز (`DEVICE_COPIES`)، وبنود الفواتير، والإعدادات. أي جدول
+ * في الملف مالهوش مكان على الجهاز بيتقال اسمه في `skipped` — ما بنسيبوش يختفي في صمت.
+ */
+export interface LocalRestoreResult {
+  /** اللي اتكتب فعلاً، بعدد صفوفه. */
+  written: Array<{ table: string; rows: number }>;
+  /** جداول ليه مرايا على الجهاز والملف مش شايلها: النسخة ناقصة. */
+  missing: string[];
+  /** جداول في الملف مالهاش مكان على الجهاز (زي `companies`) — بتتخطى بالاسم. */
+  skipped: string[];
+  totalRows: number;
+  complete: boolean;
+  /** أرقام الملف (صفوف + مجاميع فلوس) للجداول اللي ليها مكان على الجهاز. */
+  fileNumbers: BackupNumbers;
+  /** نفس الأرقام، مقروءة من الجهاز بعد الكتابة — مش من الملف. */
+  deviceNumbers: BackupNumbers;
+  /** الفروق. فاضية يعني اللي على الجهاز هو اللي في الملف بالحرف. */
+  diffs: string[];
+  /** الحكم: النسخة كاملة ومطابقة. */
+  verified: boolean;
+}
+
+export async function restoreToDevice(
+  parsed: object,
+  opts: { userId: string; now?: number },
+): Promise<LocalRestoreResult> {
+  const userId = opts.userId;
+  if (!userId) throw new Error("مفيش مستخدم معروف على الجهاز — الاسترجاع ما بيكتبش في مكان مجهول");
+  const now = opts.now ?? Date.now();
+  const data = parsed as Record<string, unknown>;
+  const written: Array<{ table: string; rows: number }> = [];
+  const missing: string[] = [];
+  const skipped: string[] = [];
+
+  const rowsOf = (table: string): unknown[] | null => {
+    const rows = data[table];
+    return Array.isArray(rows) ? rows : null;
+  };
+
+  for (const [table, key] of Object.entries(DEVICE_COPIES)) {
+    const rows = rowsOf(table);
+    if (!rows) {
+      missing.push(table);
+      continue;
+    }
+    await writeOfflineEntry(userId, key, { data: rows, savedAt: now });
+    written.push({ table, rows: rows.length });
+  }
+
+  // بنود الفواتير: الشاشات والتقارير بتقراها من مفتاحها المستقل.
+  const items = rowsOf("invoice_items");
+  if (items) {
+    await writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now });
+    written.push({ table: "invoice_items", rows: items.length });
+  } else {
+    missing.push("invoice_items");
+  }
+
+  // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
+  const settings = rowsOf("app_settings");
+  if (settings && settings.length) {
+    await writeOfflineEntry(userId, "settings", { data: settings[0], savedAt: now });
+    written.push({ table: "app_settings", rows: 1 });
+  } else {
+    missing.push("app_settings");
+  }
+
+  const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings"]);
+  for (const table of Object.keys(data)) {
+    if (table.startsWith("_")) continue;
+    if (known.has(table)) continue;
+    skipped.push(table);
+  }
+
+  // التقرير: بنقرا اللي اتكتب تاني من المخزن (مش من الملف) ونقارن الأعداد والمجاميع. لو فيه فرق،
+  // الاسترجاع مش مطابق — والحكم ده هو اللي بيظهر على الشاشة قبل ما حد يبني على النسخة دي.
+  const back: Record<string, unknown[]> = {};
+  for (const row of written) {
+    const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
+    const stored = await readOfflineEntry<unknown>(key, userId);
+    back[row.table] = Array.isArray(stored) ? stored : stored ? [stored] : [];
+  }
+  const writtenTables = new Set(written.map((w) => w.table));
+  const only = (n: BackupNumbers): BackupNumbers => {
+    const rows = Object.fromEntries(Object.entries(n.rows).filter(([table]) => writtenTables.has(table)));
+    return {
+      rows,
+      money: Object.fromEntries(Object.entries(n.money).filter(([key]) => writtenTables.has(key.split(".")[0] ?? ""))),
+      totalRows: Object.values(rows).reduce((sum, count) => sum + count, 0),
+    };
+  };
+  const fileNumbers = only(backupNumbers(data));
+  const deviceNumbers = only(backupNumbers(back));
+  const diffs = numbersDiff(fileNumbers, deviceNumbers);
+
+  return {
+    written,
+    missing,
+    skipped,
+    totalRows: written.reduce((sum, w) => sum + w.rows, 0),
+    complete: missing.length === 0,
+    fileNumbers,
+    deviceNumbers,
+    diffs,
+    verified: missing.length === 0 && diffs.length === 0,
+  };
+}

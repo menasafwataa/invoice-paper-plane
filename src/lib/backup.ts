@@ -1,0 +1,1221 @@
+import { supabase } from "@/integrations/supabase/client";
+import { remapIds, rowsWithoutId } from "./backup-remap";
+import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
+import { withoutSecrets } from "@/lib/backup-secrets";
+import { t } from "@/lib/i18n";
+import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
+import { readQueue } from "@/lib/offline-queue";
+import { readWrites } from "@/lib/write-queue";
+
+/**
+ * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
+ * works in the browser and inside the Android app (which has no hosted server to call).
+ *
+ * A backup is a gzipped JSON file of the user's data. It leaves the app through the phone's own
+ * share sheet, and an automatic copy is kept in the app's storage on the device, so nothing here
+ * writes to the cloud any more: the bucket only holds copies made before this change, and those
+ * stay readable and restorable.
+ */
+const BUCKET = "backups";
+const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"] as const;
+
+/**
+ * Everything else a rep would hate to lose. Read one table at a time: a table that is missing on an
+ * older account is skipped and named in `_meta.skipped`, instead of breaking the whole backup.
+ */
+const EXTRA_TABLES = [
+  "quotations",
+  "customer_visits",
+  "cheques",
+  "price_lists",
+  "price_list_prices",
+  "product_categories",
+  "rep_advances",
+  "promotions",
+  "warehouses",
+  "product_stock",
+  "stock_transfers",
+  // سجل المخزون: الحركة اللي بتشرح كل كمية. البرنامج رايح يبقى محلي بالكامل، ومن غير السجل ده
+  // تاريخ المخزون بيضيع في أول استرجاع (كان ناقص من التصدير — مراجعة ١٦ ديسمبر ٢٠٢٦).
+  "stock_movements",
+  // إشعارات الشركة على الجهاز (تنبيهات المخزون والسعر).
+  "notifications",
+  // Everything else he would hate to lose: orders taken through the public link, the shortage list,
+  // the team targets, who did what, memberships, and his own activation requests.
+  "orders",
+  "wanted_items",
+  "member_targets",
+  "activity_log",
+  // `memberships` اتشال: الجدول ده مش موجود على القاعدة أصلاً (الميجريشنز بتعمل `company_members`)،
+  // فكان بيتخطى في صمت في كل نسخة. `company_members` نفسه في `REFERENCE_TABLES` — بيتقرا للعلم
+  // ومابيترجعش أبدًا (ملف بيمشي على واتساب ما ينفعش يمنح أدوار)، فمالوش طريق استرجاع عن قصد.
+  "activation_requests",
+  // Branches and each company's store settings: a backup that lost them would bring the invoices back
+  // with no branch to belong to. «companies» itself stays a reference table (see below), never restored.
+  "branches",
+  "company_settings",
+] as const;
+
+/**
+ * Read into the file for reference only, never applied on restore: the team and its join codes.
+ * A backup file travels through WhatsApp; a file that grants roles, or that carries the codes that
+ * let anyone join the company, is a way in, not a safety net. The codes can be regenerated from the
+ * app; the members are managed by the join flow.
+ */
+const REFERENCE_TABLES = ["companies", "company_members"] as const;
+
+/**
+ * كل الجداول اللي بتتصدّر. مصدّرة عشان حارس واحد يضمن إن أي جدول جديد في البرنامج بيتحفظ أو بيتكتب
+ * في قايمة الاستثناءات بسبب — النسخة دي هي الأمان الوحيد بعد ما يبقى البرنامج محلي.
+ */
+export const BACKUP_TABLES: readonly string[] = [...TABLES, ...EXTRA_TABLES];
+
+/**
+ * كل جدول بيدخل الملف بأي طريقة: القوايم فوق، والمراجع (شركة/عضوية)، و`app_settings` اللي بتتصدّر
+ * بفرعها الخاص (سطر ٢٢٦) من غير أي أسرار. الحارس بيسأل: أي جدول البرنامج بيستخدمه لازم يكون هنا أو
+ * في استثناء مكتوب السبب.
+ */
+export const BACKUP_COVERAGE: readonly string[] = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, "app_settings"];
+
+/** Copies kept on the device. Small enough to never crowd the phone. */
+export const KEEP_LOCAL = 2;
+
+export type BackupWhere = "phone" | "account";
+
+export interface BackupCopy {
+  /** Local: the snapshot id. Cloud: the storage object name (or a `drive:` id from the old copies). */
+  id: string;
+  name: string;
+  createdTime: string;
+  size: number;
+  where: BackupWhere;
+}
+
+/**
+ * A table the account does not have (an older database) is a skip worth naming. A read that failed
+ * for any other reason - a page that timed out, a connection that dropped, a refusal - means the
+ * file is not the backup he thinks he has.
+ */
+/**
+ * The device keeps a copy of the lists the app shows (see offline-cache.ts). With no connection those
+ * copies are the only rows there are, and a rep working in the street would otherwise get no backup at
+ * all. A table read from the device is named in `_meta.device`, and one the device does not have is
+ * named in `_meta.missing`, so the file never claims to be more than it is.
+ */
+/** جدول في الملف → مفتاح مراياه على الجهاز. */
+export const DEVICE_COPIES: Record<string, string> = {
+  products: "products",
+  // الأقسام ليها مرايا على الجهاز بنفس الاسم (categoriesQuery)، ومن غيرها الأصناف بترجع بلا أقسام.
+  product_categories: "product_categories",
+  customers: "customers",
+  suppliers: "suppliers",
+  invoices: "invoices",
+  payments: "payments",
+  expenses: "expenses",
+  quotations: "quotations",
+  customer_visits: "visits",
+  cheques: "cheques",
+  price_lists: "price_lists",
+  price_list_prices: "price_list_prices",
+  rep_advances: "advances",
+  promotions: "promotions",
+  warehouses: "warehouses",
+  product_stock: "product_stock",
+  stock_transfers: "stock_transfers",
+  stock_movements: "stock_movements",
+  notifications: "notifications",
+  orders: "orders",
+  wanted_items: "wanted",
+};
+
+/** What the device itself can supply for a table, or undefined when it has nothing. */
+async function deviceRows(table: string): Promise<unknown[] | undefined> {
+  if (table === "invoice_items") {
+    // The whole list first: it is the one the app mirrors for every invoice, so a backup taken
+    // offline holds the paper as it is, not only the invoices someone happened to open.
+    const all = await readOfflineEntry<unknown>("invoice_items");
+    if (Array.isArray(all) && all.length) return all;
+    const mirror = await readLinesMirror();
+    if (!mirror) return undefined;
+    // Lines are kept only for the invoices that were opened; the mirror holds them with their invoice.
+    const rows = mirror.rows.flatMap((r) =>
+      (r.invoice_items ?? []).map((it) => ({ ...it, invoice_id: (it as { invoice_id?: string }).invoice_id ?? r.id })),
+    );
+    return rows.length ? rows : undefined;
+  }
+  const key = DEVICE_COPIES[table];
+  if (!key) return undefined;
+  const rows = await readOfflineEntry<unknown>(key);
+  if (Array.isArray(rows)) return rows;
+  if (rows && typeof rows === "object") return [rows];
+  return undefined;
+}
+
+function missingTable(message: string): boolean {
+  return /does not exist|undefined_table|schema cache|could not find the table|relation .* does not exist|42P01/i.test(message);
+}
+
+/** The backup stopped because a table could not be read in full: nothing was written. */
+export class BackupIncompleteError extends Error {
+  constructor(readonly table: string, detail: string) {
+    super(`backup stopped at ${table}: ${detail}`);
+    this.name = "BackupIncompleteError";
+  }
+}
+
+async function currentUserId(): Promise<string> {
+  const { data, error } = await supabase.auth.getSession();
+  const id = data.session?.user.id;
+  if (error || !id) throw new Error("Not signed in");
+  return id;
+}
+
+/** Reads everything the app owns into one object. No upload, no network beyond the reads. */
+/** How far the copy has got: the table being read and how many rows are in hand. */
+export interface BackupProgress {
+  table: string;
+  rows: number;
+  tablesDone: number;
+  tablesTotal: number;
+}
+
+/**
+ * How long one page of a backup may take before it is given up on.
+ *
+ * The copy reads the database table by table, and a request that never answers used to leave the
+ * button spinning with no message and no end: his 10,667 invoices and 3,896 vouchers are dozens of
+ * pages, and one stalled page was enough. A page that misses this deadline is treated like a failed
+ * page — the device copy answers for that table, or the file says the table is missing.
+ */
+const BACKUP_PAGE_TIMEOUT_MS = 20_000;
+
+export async function buildBackup(onProgress?: (p: BackupProgress) => void): Promise<Record<string, unknown>> {
+  const backup: Record<string, unknown> = {};
+  const skipped: string[] = [];
+  const device: string[] = [];
+  const missing: string[] = [];
+  const total = TABLES.length + EXTRA_TABLES.length;
+  let done = 0;
+  for (const t of [...TABLES, ...EXTRA_TABLES]) {
+    const rows: unknown[] = [];
+    onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+    try {
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await withPageDeadline(
+          supabase.from(t as never).select("*").order("id").range(from, from + 999),
+        );
+        if (error) throw new Error(error.message);
+        rows.push(...(data ?? []));
+        onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
+        if ((data ?? []).length < 1000) break;
+      }
+    } catch (e) {
+      const message = (e as Error)?.message ?? "";
+      // A table this account does not have (an older database) must not cost him the whole backup.
+      if (missingTable(message)) {
+        skipped.push(t);
+        continue;
+      }
+      // No connection, or a read that did not finish: the device copy is the backup he can still
+      // take in the street. When the device has nothing either, the table is named as missing and
+      // the file says so - never a quiet, short backup that looks complete.
+      const fromDevice = await deviceRows(t).catch(() => undefined);
+      if (fromDevice) {
+        backup[t] = fromDevice;
+        device.push(t);
+        continue;
+      }
+      missing.push(t);
+      continue;
+    }
+    backup[t] = rows;
+    done += 1;
+    onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
+  }
+  // Every column, so a setting added later is not silently left out of his only backup. The PIN
+  // hash is stripped: it is a way into the app, not data.
+  const { data: settings, error: sErr } = await supabase.from("app_settings").select("*").maybeSingle();
+  if (sErr) {
+    const saved = await deviceRows("settings").catch(() => undefined);
+    if (saved) {
+      backup["app_settings"] = saved.map((r) => withoutSecrets(r as Record<string, unknown>));
+      device.push("app_settings");
+    } else {
+      missing.push("app_settings");
+    }
+  } else {
+    backup["app_settings"] = settings ? [withoutSecrets(settings as Record<string, unknown>)] : [];
+  }
+
+  for (const t of REFERENCE_TABLES) {
+    try {
+      const { data, error } = await supabase.from(t as never).select("*").limit(1000);
+      if (error) throw new Error(error.message);
+      backup[t] = (data ?? []).map((r) => withoutSecrets(r as Record<string, unknown>));
+    } catch {
+      const saved = await deviceRows(t).catch(() => undefined);
+      if (saved) {
+        backup[t] = saved;
+        device.push(t);
+      } else {
+        missing.push(t);
+      }
+    }
+  }
+
+  // Where the invoice lines in this file came from, and how old they are. A backup read off the
+  // phone's own mirror is complete, but it is only as fresh as the last download: anyone looking at
+  // the file has to be able to tell which of the two it holds.
+  const linesMirror = await readLinesMirror().catch(() => undefined);
+  const linesFromDevice = device.includes("invoice_items");
+  const lines = {
+    source: linesFromDevice ? "device" : backup["invoice_items"] ? "server" : "none",
+    at: linesFromDevice ? (linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null) : new Date().toISOString(),
+    rows: Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0,
+  };
+  backup["_meta"] = {
+    exported_at: new Date().toISOString(),
+    version: 4,
+    lines,
+    skipped,
+    device,
+    missing,
+    complete: device.length === 0 && missing.length === 0,
+  };
+  return backup;
+}
+
+/**
+ * The line the backup screen shows after a file with skipped tables was shared, or null when every
+ * table made it in. Kept here, next to the file it describes, so the words and the reason cannot
+ * drift apart.
+ */
+/**
+ * A file built while the connection was down is not the whole book: some tables came from the phone's
+ * own copy and some could not be read at all. Anything that treats a backup as proof of safety - the
+ * delete guard, a restore he expects to be complete - asks this first.
+ */
+export function partialBackupWarning(backup: object): string | null {
+  const meta = (backup as { _meta?: { complete?: boolean; device?: string[]; missing?: string[] } })["_meta"];
+  if (!meta) return null;
+  const device = meta.device ?? [];
+  const missing = meta.missing ?? [];
+  if (meta.complete !== false && device.length === 0 && missing.length === 0) return null;
+  const parts: string[] = [];
+  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: device.join("، ") }));
+  return t("النسخة دي ناقصة — {parts}.", { parts: parts.join(" · ") });
+}
+
+/** The Arabic name of a table in a backup file, and the table's own name when it is one we do not know. */
+export const BACKUP_TABLE_LABELS: Record<string, string> = {
+  products: "الأصناف",
+  customers: "العملاء",
+  suppliers: "الموردين",
+  invoices: "الفواتير",
+  invoice_items: "بنود الفواتير",
+  payments: "السندات",
+  expenses: "المصروفات",
+  quotations: "عروض الأسعار",
+  customer_visits: "الزيارات",
+  cheques: "الشيكات",
+  price_lists: "قوائم الأسعار",
+  price_list_prices: "أسعار القوائم",
+  product_categories: "الأقسام",
+  warehouses: "المخازن",
+  product_stock: "أرصدة المخازن",
+  promotions: "العروض",
+  stock_transfers: "التحويلات بين المخازن",
+  rep_advances: "عهد المندوبين",
+  orders: "الطلبات",
+  wanted_items: "قايمة النواقص",
+  member_targets: "أهداف المندوبين",
+  activity_log: "سجل الحركة",
+  company_members: "العضويات",
+  activation_requests: "طلبات التفعيل",
+  targets: "التارجت",
+  app_settings: "الإعدادات",
+  companies: "الشركة",
+  returns: "المرتجعات",
+};
+
+export function backupTableLabel(table: string): string {
+  const known = BACKUP_TABLE_LABELS[table];
+  return known ? t(known) : table;
+}
+
+/**
+ * What a backup file holds, read on the phone with no connection at all: the tables, how many
+ * records in each, the date the copy was taken, and whether it was complete when it was made.
+ * Nothing here touches the network, and nothing here changes a single row.
+ */
+export interface BackupInspection {
+  exportedAt: string | null;
+  version: number | null;
+  /** Every table in the file with its record count, the biggest first. */
+  tables: Array<{ table: string; rows: number }>;
+  totalRows: number;
+  complete: boolean | null;
+  /** The line a copy taken without a connection deserves, or null when it holds everything. */
+  warning: string | null;
+}
+
+export function inspectBackup(parsed: object): BackupInspection {
+  const data = parsed as Record<string, unknown>;
+  const meta = data["_meta"] as { exported_at?: unknown; version?: unknown; complete?: unknown } | null | undefined;
+  const tables: Array<{ table: string; rows: number }> = [];
+  let totalRows = 0;
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "_meta" || !Array.isArray(value)) continue;
+    tables.push({ table: key, rows: value.length });
+    totalRows += value.length;
+  }
+  tables.sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+  return {
+    exportedAt: typeof meta?.exported_at === "string" ? meta.exported_at : null,
+    version: typeof meta?.version === "number" ? meta.version : null,
+    tables,
+    totalRows,
+    complete: typeof meta?.complete === "boolean" ? meta.complete : null,
+    warning: partialBackupWarning(parsed),
+  };
+}
+
+export function skippedTablesWarning(skipped: string[]): string | null {
+  if (skipped.length === 0) return null;
+  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
+}
+
+function backupName(when = new Date(), partial = false): string {
+  // A file built without a connection is named as such: whoever opens it later can see at a glance
+  // that it may be short.
+  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}${partial ? "-partial" : ""}.json.gz`;
+}
+
+/**
+ * The same file the app has always produced, ready to be shared or stored, with the tables that
+ * are not on this account named beside it. A backup that skipped one is not silent any more.
+ */
+export interface BackupResult {
+  file: File;
+  /** Tables this account does not have at all (an older database). */
+  skipped: string[];
+  /** Tables read from the phone's own copy because the server could not be reached. */
+  device: string[];
+  /** Tables nothing could supply: the file is missing them, and it says so. */
+  missing: string[];
+  /**
+   * The device could not read its own queue, so the documents that have not been sent yet are not
+   * in this file. The screen says it out loud; a file that looks whole but is short is the worst
+   * kind of backup.
+   */
+  pendingUnread?: boolean;
+  complete: boolean;
+}
+
+/**
+ * A page read that cannot hang: the deadline aborts the request and it fails like a dropped page,
+ * which the caller already knows how to report. Without this the button spun for ever.
+ */
+async function withPageDeadline<T extends { abortSignal?: (s: AbortSignal) => T }>(
+  query: T,
+): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BACKUP_PAGE_TIMEOUT_MS);
+  try {
+    const timed = typeof query.abortSignal === "function" ? query.abortSignal(controller.signal) : query;
+    return (await timed) as unknown as {
+      data: unknown[] | null;
+      error: { message: string } | null;
+    };
+  } catch (e) {
+    return { data: null, error: { message: (e as Error)?.message || "backup page timed out" } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
+  const backup = await buildBackup(onProgress);
+  const meta = backup["_meta"] as
+    | { skipped?: string[]; device?: string[]; missing?: string[]; complete?: boolean }
+    | undefined;
+  const device = meta?.device ?? [];
+  const missing = meta?.missing ?? [];
+  const bytes = await gzip(JSON.stringify(backup));
+  const complete = meta?.complete ?? (device.length === 0 && missing.length === 0);
+  const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
+    type: "application/gzip",
+  });
+  return { file, skipped: meta?.skipped ?? [], device, missing, complete };
+}
+
+/**
+ * The same backup, built from the phone alone: no request goes out at all.
+ *
+ * This is the copy a shopkeeper can take in the street with the phone in airplane mode, and it is
+ * the one the screen now offers first. Every table comes from the device's own mirror of the app's
+ * lists, and the invoice lines come with it, so the file holds the whole paper. A table the phone
+ * has never downloaded is named in `missing` — the file is then marked short and the screen says so
+ * instead of handing him a copy that looks complete.
+ */
+export async function buildDeviceBackup(
+  onProgress?: (p: BackupProgress) => void,
+): Promise<Record<string, unknown>> {
+  const backup: Record<string, unknown> = {};
+  // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
+  // yet (the copy is short today and can be whole tomorrow), and a table that never lives on the
+  // phone at all (companies, memberships, the activity log) — only the server copy carries those.
+  const missing: string[] = [];
+  const unavailable: string[] = [];
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const total = tables.length;
+  let done = 0;
+  for (const t of tables) {
+    onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+    const rows = await deviceRows(t).catch(() => undefined);
+    if (rows) backup[t] = rows;
+    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    else unavailable.push(t);
+    done += 1;
+    onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });
+  }
+  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+  const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
+  if (settingsRows.length) backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
+  else missing.push("app_settings");
+  // Where the lines in this file came from and how old they are: this copy is taken off the phone
+  // alone, so the source is the phone's mirror and the date is when that mirror was last written -
+  // not when the file was made. Anyone holding the file can tell how fresh the paper is.
+  const linesMirror = await readLinesMirror().catch(() => undefined);
+  const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
+  /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
+  let pendingUnread = false;
+  /**
+   * المستندات اللي لسه ما اترفعتش: كانت **غايبة عن الملف** لأن الملف بيقرا مرايا الجهاز بس،
+   * والمستند اللي اتعمل أوفلاين بيفضل في الطابور مش في المرايا. ملف من غيرهم بيضيّع شغل اليوم اللي
+   * اتعمل من غير نت — وهو كمان الفرق الوحيد بين أرقام الشاشة وأرقام السيرفر.
+   *
+   * بيتحفظ **للقراءة بس** (`_pending`)، والاسترجاع بيتخطاه: إعادة رفع مستندات من ملف قديم قرار
+   * منفصل.
+   */
+  try {
+    // من الجهاز بس: `storedUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
+    const uid = await lastUserId();
+    const queued = uid ? readQueue(uid) : [];
+    const pendingWrites = uid ? readWrites(uid) : [];
+    if (queued.length || pendingWrites.length) {
+      backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
+    }
+  } catch {
+    // الطابور مش مقروء. الملف بيمشي (نسخة ناقصة أحسن من مفيش نسخة)، **بس بيتعلّم ناقص**:
+    // ملف بيشبه الكامل وفيه مستندات ناقصة أخطر من مفيش ملف — اللي بيرجّعه بيثق فيه.
+    pendingUnread = true;
+  }
+  backup["_meta"] = {
+    exported_at: new Date().toISOString(),
+    version: 4,
+    skipped: [],
+    device: [],
+    missing,
+    unavailable,
+    complete: missing.length === 0 && !pendingUnread,
+    // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
+    ...(pendingUnread ? { pending_unread: true } : {}),
+    source: "device",
+    lines: {
+      source: linesRows ? "device" : "none",
+      at: linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null,
+      rows: linesRows,
+    },
+  };
+  return backup;
+}
+
+/** The device-only copy, as a file ready to share. Nothing here can touch the network. */
+export async function deviceBackupFile(
+  onProgress?: (p: BackupProgress) => void,
+): Promise<BackupResult> {
+  const backup = await buildDeviceBackup(onProgress);
+  const meta = backup["_meta"] as { missing?: string[]; complete?: boolean; pending_unread?: boolean } | undefined;
+  const missing = meta?.missing ?? [];
+  const pendingUnread = meta?.pending_unread === true;
+  const bytes = await gzip(JSON.stringify(backup));
+  const complete = meta?.complete ?? missing.length === 0;
+  const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
+    type: "application/gzip",
+  });
+  return { file, skipped: [], device: [], missing, pendingUnread, complete };
+}
+
+/** Reads a backup the user picked from the phone, compressed or plain. */
+export async function readBackupFile(file: File): Promise<object> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const gzipped = bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const text = gzipped ? await gunzip(bytes) : new TextDecoder().decode(bytes);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Invalid backup file");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  return parsed as object;
+}
+
+/* ---------- copies on the device ---------- */
+
+const DB_NAME = "almandoub-backups";
+const STORE = "snapshots";
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("cannot open storage"));
+  });
+}
+
+function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const t = db.transaction(STORE, mode);
+        const req = run(t.objectStore(STORE));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error ?? new Error("storage error"));
+        t.oncomplete = () => db.close();
+      }),
+  );
+}
+
+interface StoredSnapshot { id: string; name: string; createdTime: string; size: number; blob: Blob }
+
+export async function listLocalBackups(): Promise<BackupCopy[]> {
+  const all = await tx<StoredSnapshot[]>("readonly", (s) => s.getAll() as IDBRequest<StoredSnapshot[]>);
+  return all
+    .map((r) => ({ id: r.id, name: r.name, createdTime: r.createdTime, size: r.size, where: "phone" as const }))
+    .sort((a, b) => b.createdTime.localeCompare(a.createdTime));
+}
+
+/** Saves the file on the device and keeps only the newest copies. */
+export async function saveLocalBackup(file: File): Promise<BackupCopy> {
+  const now = new Date().toISOString();
+  const row: StoredSnapshot = { id: file.name, name: file.name, createdTime: now, size: file.size, blob: file };
+  await tx("readwrite", (s) => s.put(row));
+  const all = await listLocalBackups();
+  for (const old of all.slice(KEEP_LOCAL)) {
+    await tx("readwrite", (s) => s.delete(old.id));
+  }
+  return { id: row.id, name: row.name, createdTime: now, size: file.size, where: "phone" };
+}
+
+export async function readLocalBackup(id: string): Promise<File> {
+  const row = await tx<StoredSnapshot | undefined>("readonly", (s) => s.get(id) as IDBRequest<StoredSnapshot | undefined>);
+  if (!row) throw new Error("Backup not found");
+  return new File([row.blob], row.name, { type: "application/gzip" });
+}
+
+/* ---------- copies made before this change, still on the account ---------- */
+
+export async function listCloudBackups(): Promise<BackupCopy[]> {
+  const userId = await currentUserId();
+  const { data, error } = await supabase.storage.from(BUCKET).list(userId, { limit: 200, sortBy: { column: "name", order: "desc" } });
+  if (error) throw new Error(error.message);
+  const own: BackupCopy[] = (data ?? [])
+    .filter((f) => f.name.startsWith("sales-backup-"))
+    .map((f) => ({
+      id: f.name,
+      name: f.name,
+      createdTime: f.created_at ?? f.updated_at ?? new Date(0).toISOString(),
+      size: Number((f.metadata as { size?: number } | null)?.size ?? 0),
+      where: "account" as const,
+    }));
+  // Copies made before backups moved to the bucket are still in the shared Drive. Only the hosted
+  // site can reach it; where it cannot (the Android app), this simply adds nothing.
+  let legacy: BackupCopy[] = [];
+  try {
+    const res = await listLegacyBackups();
+    if (Array.isArray(res)) legacy = res.map((f) => ({ ...f, where: "account" as const }));
+  } catch {
+    legacy = [];
+  }
+  return [...own, ...legacy].sort((a, b) => b.createdTime.localeCompare(a.createdTime));
+}
+
+const FILE_ID = /^(drive:[\w-]{5,200}|sales-backup-[\w.-]{5,120}\.json\.gz)$/;
+
+export async function readCloudBackup(fileId: string): Promise<object> {
+  if (!FILE_ID.test(fileId)) throw new Error("Invalid backup id");
+  if (fileId.startsWith("drive:")) return JSON.parse(await loadLegacyBackup({ data: { fileId } })) as object;
+  const userId = await currentUserId();
+  // Only a file in this user's own folder can be read (the path is built here, and the storage rules check it too).
+  const { data, error } = await supabase.storage.from(BUCKET).download(`${userId}/${fileId}`);
+  if (error || !data) throw new Error(error?.message ?? "Backup not found");
+  const parsed = JSON.parse(await gunzip(new Uint8Array(await data.arrayBuffer()))) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  return parsed as object;
+}
+
+/* ---------- restore ---------- */
+
+type RpcClient = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }> };
+
+/** Step one of a restore: what the backup holds against what is there now. Changes nothing. */
+export interface RestorePreview {
+  incoming: Record<string, number>;
+  current: Record<string, number>;
+  /** Rows that will be skipped because they are already on the account, per table. */
+  conflicts?: Record<string, number>;
+}
+
+/**
+ * A restore needs the account's company to exist and him to be its owner. A brand-new account (or
+ * one that just came in through the instant entry) may not have had it made yet, and the database
+ * then refuses with a sentence nobody can act on. Making it first is harmless: it returns the
+ * existing one when there is one.
+ */
+async function ensureCompanyForRestore(): Promise<void> {
+  try {
+    await (supabase as unknown as RpcClient).rpc("ensure_my_company", {});
+  } catch {
+    /* the restore itself will say what is wrong */
+  }
+}
+
+/**
+ * The reason a restore or its preview failed, in words he can act on. The database's own sentence
+ * is kept at the end for anyone who has to look into it, never replaced by a generic line.
+ */
+export function restoreFailureReason(e: unknown): string {
+  const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
+  const m = raw.toLowerCase();
+  let why: string;
+  if (/restore wrote nothing/.test(m)) why = t("مفيش حاجة اتكتبت في الحساب — البيانات اللي في الملف مسجلة بالفعل على حساب تاني بنفس المعرّفات، أو الحساب مش بيقبل الكتابة. مفيش حاجة اتغيرت.");
+  else if (/invalid backup file|invalid backup|unexpected token|json/.test(m)) why = t("الملف مش نسخة احتياطية صالحة");
+  else if (/not authenticated|not signed in|jwt/.test(m)) why = t("لازم تسجل دخول الأول");
+  else if (/only the owner or a manager/.test(m)) why = t("الاسترجاع للمالك أو المدير بس، والحساب ده مش كده");
+  else if (/duplicate key|unique/.test(m)) why = t("في اسم مكرر في النسخة أو على الحساب");
+  else if (/timeout|statement|canceling|timed out/.test(m)) why = t("النسخة كبيرة والسيرفر اتأخر");
+  else if (/failed to fetch|network|load failed|offline|abort/.test(m)) why = t("مفيش اتصال بالنت");
+  else if (/could not find the function|schema cache|does not exist|42883|pgrst202/.test(m)) why = t("الاسترجاع مش متجهز على قاعدة البيانات لسه");
+  else why = t("سبب غير معروف");
+  // A message this app wrote itself is already the sentence he needs; it must not be wrapped in
+  // «سبب غير معروف».
+  if (raw.startsWith("الملف ناقص معرّفات")) return raw;
+  return raw && why === t("سبب غير معروف") ? `${why}: ${raw.slice(0, 160)}` : why;
+}
+
+const MERGE_TABLES = ["products", "customers", "suppliers"] as const;
+
+const nameKey = (v: unknown): string => String(v ?? "").trim().toLowerCase();
+
+/** The names already on the account, per table; a table that cannot be read just adds nothing. */
+async function existingNames(table: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table as never).select("id,name").order("id").range(from, from + 999);
+      if (error) return out;
+      for (const r of (data ?? []) as Array<{ id: string; name: string | null }>) {
+        const k = nameKey(r.name);
+        if (k && !out.has(k)) out.set(k, r.id);
+      }
+      if ((data ?? []).length < 1000) break;
+    }
+  } catch {
+    /* nothing to merge against */
+  }
+  return out;
+}
+
+/**
+ * The database keeps one product, customer or supplier per name (ignoring case and spaces). A
+ * second row with the same name, inside the file or against what is already there, used to make the
+ * whole restore fail. Such a row is folded into the one that has the name, and every invoice, line,
+ * payment or visit that pointed at it is pointed at that one instead, so no figure is lost or moved.
+ */
+export function mergeDuplicateNames(
+  parsed: Record<string, unknown>,
+  existing: Record<string, Map<string, string>>,
+): { data: Record<string, unknown>; merged: Record<string, number> } {
+  const data: Record<string, unknown> = { ...parsed };
+  const remap = new Map<string, string>();
+  const merged: Record<string, number> = {};
+  for (const table of MERGE_TABLES) {
+    const rows = parsed[table];
+    if (!Array.isArray(rows)) continue;
+    const seen = new Map(existing[table] ?? []);
+    const existingIds = new Set(seen.values());
+    const kept: unknown[] = [];
+    for (const row of rows as Array<Record<string, unknown>>) {
+      const k = nameKey(row?.["name"]);
+      const rid = row?.["id"];
+      const id = typeof rid === "string" ? rid : null;
+      if (!k || (id && existingIds.has(id))) {
+        kept.push(row);
+        continue;
+      }
+      const owner = seen.get(k);
+      if (owner && owner !== id) {
+        if (id) remap.set(id, owner);
+        merged[table] = (merged[table] ?? 0) + 1;
+        continue;
+      }
+      if (id) seen.set(k, id);
+      kept.push(row);
+    }
+    data[table] = kept;
+  }
+  if (remap.size > 0) {
+    const point = (table: string, col: string) => {
+      const rows = data[table];
+      if (!Array.isArray(rows)) return;
+      data[table] = rows.map((row) => {
+        const v = (row as Record<string, unknown>)?.[col];
+        return typeof v === "string" && remap.has(v) ? { ...(row as object), [col]: remap.get(v) } : row;
+      });
+    };
+    // كل جدول بيشاور على طرف أو صنف لازم يتبدّل معاه. اللي كان ناقص هنا (شيكات، عروض سعر،
+    // طلبات، نواقص، مخزون، عروض) كان بيسيب الصف مشاور على id اتشال — والشيك عنده مفتاح أجنبي،
+    // فالصف بيرفض والحفظ بيرمي **كل** الشيكات مرة واحدة، مش الصف الغلط بس.
+    point("invoices", "party_id");
+    point("payments", "party_id");
+    point("customer_visits", "customer_id");
+    point("cheques", "customer_id");
+    point("quotations", "party_id");
+    point("orders", "customer_id");
+    point("wanted_items", "customer_id");
+    point("wanted_items", "product_id");
+    point("promotions", "product_id");
+    point("stock_transfers", "product_id");
+    point("product_stock", "product_id");
+    point("invoice_items", "product_id");
+    point("price_list_prices", "product_id");
+    point("product_stock", "product_id");
+  }
+  return { data, merged };
+}
+
+export async function previewRestore(parsed: object): Promise<RestorePreview> {
+  await ensureCompanyForRestore();
+  // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
+  const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
+  if (error) throw new Error(error.message ?? "preview failed");
+  return preview as RestorePreview;
+}
+
+/**
+ * The preview, or null when the server cannot answer it.
+ *
+ * The comparison table («عندك كذا / في النسخة كذا») is a help, not the restore. A database that
+ * cannot run the preview query used to leave the screen with no way forward at all, because the
+ * confirm step came after it. A refusal about who may restore, or a file that is not a backup,
+ * still stops: only a server-side answer we cannot use turns into null.
+ */
+export async function previewCountsOrNull(parsed: object): Promise<RestorePreview | null> {
+  try {
+    return await previewRestore(parsed);
+  } catch (e) {
+    const m = String((e as { message?: string } | null)?.message ?? e ?? "").toLowerCase();
+    if (/only the owner or a manager|not authenticated|not signed in|invalid backup|invalid input syntax|jwt/.test(m)) throw e;
+    return null;
+  }
+}
+
+/**
+ * Step two: the actual restore, run only after the preview was shown and confirmed.
+ * The core tables go through restore_backup, the rest through restore_extra; if the database has not
+ * had the restore_extra migration yet, the core restore still counts and `extra` stays 0.
+ */
+export interface RestoreResult {
+  restored: number;
+  extra: number;
+  /** Something the restore could not do that the user must hear about (not a lost row). */
+  warning?: string;
+  /**
+   * True when the database does not have the version that reports what it could not take, so the
+   * restore ran on the old count-only function. The screen says it: a restore with no report is not
+   * the same thing as a restore that had nothing to report.
+   */
+  reportUnavailable?: boolean;
+  /** What the database refused because it was already there, per table. */
+  skipped: Record<string, number>;
+  /** Rows folded into the one that already had the same name, per table. */
+  merged: Record<string, number>;
+  /** What did not come back at all, per table. A row here is missing from the account. */
+  lost: Record<string, number>;
+  /** Why the database refused it, per table, in its own words. */
+  lostReasons: Record<string, string>;
+  /**
+   * Tables the database could not write at all, with its own words. This is the harder half of
+   * `lost`: a table here did not come back, full stop, and nothing may be called a clean restore
+   * while it has an entry.
+   */
+  errors: Record<string, string>;
+}
+
+/** One table a restore could not bring back, ready to be shown as a line on the screen. */
+export interface RestoreLoss {
+  table: string;
+  label: string;
+  rows: number;
+  reason: string | null;
+}
+
+/**
+ * The tables a restore could not take, the biggest first. The screen says these out loud: a restore
+ * that lost something must not look like a restore that worked.
+ */
+export function restoreLosses(result: RestoreResult): RestoreLoss[] {
+  const lost = result.lost ?? {};
+  const errors = result.errors ?? {};
+  const tables = new Set([...Object.keys(lost), ...Object.keys(errors)]);
+  return [...tables]
+    .map((table) => ({
+      table,
+      label: backupTableLabel(table),
+      rows: Number(lost[table] || 0),
+      // The database's own words: the reason it gave for the rows it refused, or what it said when
+      // it could not write the table at all.
+      reason: (result.lostReasons?.[table] ?? errors[table] ?? "").trim() || null,
+    }))
+    // A table with a count of rows that did not come back, or one the database could not write at
+    // all — both are missing from the account and both are said out loud.
+    .filter((x) => x.rows > 0 || (errors[x.table] ?? "").trim().length > 0)
+    .sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+}
+
+/**
+ * Whether a restore may be called clean. Only when the database said nothing failed and nothing is
+ * missing: a restore with no report, or with any table it could not write, is «خلص، بس…».
+ */
+export function restoreIsClean(result: RestoreResult): boolean {
+  return !result.reportUnavailable && restoreLosses(result).length === 0;
+}
+
+export interface RestoreProgress {
+  done: number;
+  total: number;
+  /** What is being written now, for the line under the bar. */
+  label: string;
+}
+
+/** One call to the database: the tables it carries, and the ones whose counts it answers for. */
+interface RestoreStep {
+  label: string;
+  payload: Record<string, unknown>;
+  owns: string[];
+}
+
+const CORE_TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "expenses"];
+
+function sliceRows(rows: unknown, size: number): unknown[][] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const out: unknown[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
+/**
+ * The file cut into calls that each commit on their own, in the order the tables depend on each
+ * other. restore_backup_v2 already accepts any part of a file and skips what is there, so a call
+ * that was done stays done, and running it all again only repeats what is missing.
+ */
+export function restoreSteps(data: Record<string, unknown>): RestoreStep[] {
+  const steps: RestoreStep[] = [];
+  const has = (k: string) => Array.isArray(data[k]) && (data[k] as unknown[]).length > 0;
+  const first: Record<string, unknown> = {};
+  for (const k of ["product_categories", "price_lists", "warehouses"]) if (has(k)) first[k] = data[k];
+  if (Object.keys(first).length) steps.push({ label: "الأقسام والمخازن", payload: first, owns: Object.keys(first) });
+  const part = (table: string, label: string, size: number, extra: string[] = []) => {
+    const chunks = sliceRows(data[table], size);
+    chunks.forEach((rows, i) => {
+      const payload: Record<string, unknown> = { [table]: rows };
+      for (const k of extra) if (has(k)) payload[k] = data[k];
+      steps.push({ label: `${label} (${i + 1}/${chunks.length})`, payload, owns: [table] });
+    });
+  };
+  part("products", "الأصناف", 1000);
+  if (has("price_list_prices")) steps.push({ label: "أسعار القوايم", payload: { price_list_prices: data["price_list_prices"], price_lists: data["price_lists"] ?? [] }, owns: ["price_list_prices"] });
+  part("customers", "العملاء", 1000);
+  part("suppliers", "الموردين", 1000);
+  // The warehouses ride along with every batch of invoices: an invoice finds its warehouse by them.
+  part("invoices", "الفواتير", 500, ["warehouses"]);
+  part("invoice_items", "بنود الفواتير", 1500);
+  part("payments", "السندات", 1000);
+  const rest: Record<string, unknown> = {};
+  for (const k of ["expenses", "quotations", "customer_visits"]) if (has(k)) rest[k] = data[k];
+  if (Object.keys(rest).length) steps.push({ label: "المصروفات وعروض الأسعار والزيارات", payload: rest, owns: Object.keys(rest) });
+  if (Array.isArray(data["app_settings"]) && (data["app_settings"] as unknown[]).length) {
+    steps.push({ label: "الإعدادات", payload: { app_settings: data["app_settings"] }, owns: ["app_settings"] });
+  }
+  return steps;
+}
+
+/**
+ * Whether the error means «this database has not had the migration yet», the one case where the old
+ * count-only function is allowed to answer. Any other error — a broken body, a missing column, a
+ * refusal — must stop the restore and be shown: falling back there restores half a backup and says
+ * it worked. That is exactly how a warehouse went missing with nobody told.
+ */
+function functionNotThere(error: { message?: string; code?: string } | null | undefined): boolean {
+  const message = (error?.message ?? "").toLowerCase();
+  if (error?.code === "PGRST202" || error?.code === "42883") return true;
+  if (message.includes("could not find the function")) return true;
+  // «function ... does not exist» is a missing migration; «column m.id does not exist» is a broken
+  // function and must not be read as one.
+  return message.includes("does not exist") && !message.includes("column");
+}
+
+/**
+ * True when not one row of the file can be found in this account afterwards.
+ *
+ * The rows keep the ids they had on the account that made the file. Restoring onto another account
+ * whose rows still exist in the database skips every insert on the primary key, without an error, so
+ * the account ends up holding nothing while the answer says the rows were already there. Looking for
+ * the file's own ids is what tells the two apart: «already there» means findable, and RLS only ever
+ * shows this account's rows. `null` means the check itself could not be made, and then nothing is
+ * claimed either way.
+ */
+async function noneOfTheFileLanded(parsed: Record<string, unknown>): Promise<boolean | null> {
+  for (const t of ["invoices", "customers", "products"] as const) {
+    const rows = parsed[t];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    const ids = rows
+      .map((r) => (r as { id?: unknown }).id)
+      .filter((x): x is string => typeof x === "string" && x !== "")
+      .slice(0, 100);
+    if (ids.length === 0) continue;
+    try {
+      const { data, error } = await supabase.from(t as never).select("id").in("id", ids);
+      if (error) return null;
+      return (data ?? []).length === 0;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Puts a backup file into this account, in full.
+ *
+ * A file that came from another account still carries that account's row ids. On a new account those
+ * ids clash with the old rows, which are still in the database, and every insert is skipped without an
+ * error. The first attempt then writes nothing at all: the file is renumbered and tried once more, so
+ * the same backup lands on a new phone instead of reporting «موجود بالفعل» over an empty program.
+ */
+/**
+ * A file whose rows have no ids cannot be restored twice without duplicating them, so it is refused
+ * once the account already holds rows in those tables. On an empty account the first restore is the
+ * only one, and nothing can be duplicated, so it goes through: the rule must not shut a restore on a
+ * new phone just because the file is old.
+ */
+async function refuseMissingIds(file: Record<string, unknown>): Promise<void> {
+  const missing = rowsWithoutId(file);
+  const tables = Object.keys(missing);
+  if (!tables.length) return;
+  const counts = await Promise.all(
+    tables.map(async (table) => {
+      const { count } = await supabase.from(table as never).select("id", { count: "exact", head: true });
+      return { table, rows: count ?? 0 };
+    }),
+  );
+  const used = counts.filter((c) => c.rows > 0).map((c) => c.table);
+  if (!used.length) return;
+  const named = used.map((t) => `${t} (${missing[t]})`).join("، ");
+  throw new Error(
+    `الملف ناقص معرّفات في: ${named}. الحساب فيه بيانات بالفعل، فالصفوف دي هتتكرر في كل استعادة. اطلب نسخة جديدة من البرنامج اللي عمل الملف.`,
+  );
+}
+
+export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
+  await refuseMissingIds(file as Record<string, unknown>);
+  const first = await restoreOnce(file, onProgress);
+  if (!first.wroteNothing) return first.result;
+  // A file that was renumbered into this account once must not be renumbered again: the second run
+  // would insert a second copy of everything, because the original ids still clash with the account
+  // the file came from.
+  const print = await filePrint(file as Record<string, unknown>);
+  if (print && readRemappedMark() === print) return first.result;
+  const fresh = remapIds(file as Record<string, unknown>);
+  if (fresh.rows === 0) throw new Error("restore wrote nothing");
+  const second = await restoreOnce(fresh.data, onProgress);
+  if (second.wroteNothing) throw new Error("restore wrote nothing");
+  // البصمة بتمنع استرجاع نفس الملف مرتين. لو ما اتسجلتش، الاسترجاع التاني هيكرّر المستندات —
+  // فبنقولها في النتيجة، والشاشة بتحذّر بدل ما تسيب المستخدم يكتشف التكرار بعدين.
+  const marked = print ? writeRemappedMark(print) : true;
+  return marked
+    ? second.result
+    : {
+        ...second.result,
+        warning:
+          "الاسترجاع تم، بس الجهاز ما قدرش يسجّل إن الملف ده اترجع — لو رجّعت نفس الملف تاني على نفس الحساب هيتكرر. ما تعملش استرجاع تاني للملف ده.",
+      };
+}
+
+/**
+ * What makes this file this file, for this account: the ids it carries and how many rows there are.
+ * Two different backups never share it, and the same file always does.
+ */
+async function filePrint(file: Record<string, unknown>): Promise<string> {
+  let uid = "";
+  try {
+    const { data } = await supabase.auth.getSession();
+    uid = data.session?.user.id ?? "";
+  } catch {
+    /* a session we cannot read still gets a print, it just cannot be matched to one */
+  }
+  const parts: string[] = [uid, String((file["_meta"] as { exported_at?: string } | undefined)?.exported_at ?? "")];
+  for (const t of ["customers", "products", "invoices", "invoice_items", "payments"]) {
+    const rows = file[t];
+    if (!Array.isArray(rows)) continue;
+    parts.push(`${t}:${rows.length}`);
+    for (const r of rows.slice(0, 20)) {
+      const id = (r as { id?: unknown }).id;
+      if (typeof id === "string") parts.push(id);
+    }
+  }
+  let h = 5381;
+  const text = parts.join("|");
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length}:${h}`;
+}
+
+const REMAPPED_KEY = "restore-remapped-v1";
+
+function readRemappedMark(): string {
+  try {
+    return localStorage.getItem(REMAPPED_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Saves the print. False when the device cannot remember it, so the caller can warn. */
+function writeRemappedMark(print: string): boolean {
+  try {
+    localStorage.setItem(REMAPPED_KEY, print);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => void): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
+  const client = supabase as unknown as RpcClient;
+  await ensureCompanyForRestore();
+  const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
+  // An account with no products, customers or suppliers is an account with no work in it yet.
+  const accountLooksEmpty = products.size === 0 && customers.size === 0 && suppliers.size === 0;
+  const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
+  let core = 0;
+  let reportUnavailable = false;
+  const skipped: Record<string, number> = {};
+  const steps = restoreSteps(parsed);
+  const fileRows = Object.entries(parsed).reduce<number>((n, [k, v]) => (k === "_meta" ? n : n + (Array.isArray(v) ? v.length : 0)), 0);
+  const extraPayload: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(parsed)) if (!CORE_TABLES.includes(k) && k !== "app_settings" && k !== "_meta") extraPayload[k] = v;
+  const total = steps.length + 1;
+  let done = 0;
+  onProgress?.({ done, total, label: steps[0]?.label ?? "" });
+  for (const step of steps) {
+    // restore_backup_v2 returns what went in and what was skipped. Until that migration is run, the
+    // older restore_backup answers with a count alone, which still restores everything it can.
+    const v2 = await client.rpc("restore_backup_v2", { p_data: step.payload });
+    const answer = v2.data as { total?: number; skipped?: Record<string, number> } | null;
+    if (!v2.error && answer && typeof answer === "object") {
+      core += Number(answer.total ?? 0);
+      for (const k of step.owns) {
+        const n = Number(answer.skipped?.[k] ?? 0);
+        if (n > 0) skipped[k] = (skipped[k] ?? 0) + n;
+      }
+    } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const e = new Error(v2.error.message ?? "restore failed");
+        (e as Error & { step?: string }).step = step.label;
+        throw Object.assign(e, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
+      const { data, error } = await client.rpc("restore_backup", { p_data: step.payload });
+      if (error) {
+        const e = new Error(error.message ?? "restore failed");
+        (e as Error & { step?: string }).step = step.label;
+        throw Object.assign(e, { doneSteps: done, totalSteps: total });
+      }
+      core += Number(data ?? 0);
+    }
+    done++;
+    onProgress?.({ done, total, label: steps[done]?.label ?? "" });
+  }
+  let extra = 0;
+  const errors: Record<string, string> = {};
+  const lost: Record<string, number> = {};
+  const lostReasons: Record<string, string> = {};
+  if (Object.keys(extraPayload).length > 0) {
+    // restore_extra_v2 answers with what it took, what was already there, and what it could not take
+    // and why. The older restore_extra answers with a count alone, so a missing table stayed silent;
+    // it is only used until that migration is run.
+    const v2 = await client.rpc("restore_extra_v2", { p_data: extraPayload });
+    const report = v2.data as { applied_total?: number; lost?: Record<string, number>; reasons?: Record<string, string> } | null;
+    if (!v2.error && report && typeof report === "object") {
+      extra = Number(report.applied_total ?? 0);
+      for (const [table, n] of Object.entries(report.lost ?? {})) {
+        const count = Number(n ?? 0);
+        if (count > 0) lost[table] = count;
+      }
+      for (const [table, why] of Object.entries(report.reasons ?? {})) {
+        if (typeof why === "string" && why.trim()) lostReasons[table] = why.trim();
+      }
+      // `errors` is what the database could not write at all. Read when it is there; an older
+      // report without it changes nothing.
+      const reported = (report as { errors?: Record<string, unknown> }).errors;
+      if (reported && typeof reported === "object") {
+        for (const [table, why] of Object.entries(reported)) {
+          const text = typeof why === "string" ? why.trim() : "";
+          if (text) errors[table] = text;
+        }
+      }
+    } else {
+      if (v2.error && !functionNotThere(v2.error)) {
+        const err = new Error(v2.error.message ?? "restore failed");
+        (err as Error & { step?: string }).step = "الباقي";
+        throw Object.assign(err, { doneSteps: done, totalSteps: total });
+      }
+      reportUnavailable = true;
+      try {
+        const { data: more, error: extraError } = await client.rpc("restore_extra", { p_data: extraPayload });
+        if (!extraError) extra = Number(more ?? 0);
+      } catch {
+        extra = 0;
+      }
+    }
+  }
+  onProgress?.({ done: total, total, label: "" });
+  // Nothing written into an empty account means the rows in the file carry ids that already belong to
+  // another account, so every insert was skipped as «already there». The caller renumbers and tries
+  // once more; if that writes nothing either, it says nothing changed.
+  //
+  // Counted from the account itself, not from the returned total: `app_settings` is a row that is
+  // updated rather than skipped, so a restore that skipped every product, customer and invoice still
+  // answers with a number above zero.
+  const wroteNothing = fileRows > 0 ? (await noneOfTheFileLanded(parsed)) === true : false;
+  return { result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable }, wroteNothing };
+}
+
+/* ---------- bytes ---------- */
+
+async function gzip(text: string): Promise<Uint8Array> {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gunzip(bytes: Uint8Array): Promise<string> {
+  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}

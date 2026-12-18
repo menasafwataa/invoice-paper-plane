@@ -1,0 +1,21 @@
+-- Deleting an invoice that has returns would over-correct stock: the delete reverses the
+-- full original quantity while the returns stay applied. Refuse instead; delete the returns first.
+CREATE OR REPLACE FUNCTION public.delete_invoice(p_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+DECLARE
+  cid uuid := public.my_company_id();
+  v_inv public.invoices;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF cid IS NULL THEN RAISE EXCEPTION 'no company'; END IF;
+  SELECT * INTO v_inv FROM public.invoices WHERE id = p_id AND company_id = cid FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice not found'; END IF;
+  IF EXISTS (SELECT 1 FROM public.invoices r WHERE r.ref_invoice_id = p_id AND r.company_id = cid) THEN
+    RAISE EXCEPTION 'invoice has returns - delete its returns first';
+  END IF;
+  IF v_inv.stock_applied THEN
+    PERFORM public._reverse_invoice_stock(p_id);
+  END IF;
+  DELETE FROM public.invoices WHERE id = p_id AND company_id = cid;
+END;
+$$;

@@ -1,0 +1,143 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { quotationsQuery, settingsQuery } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { formatDateTime, invoiceNo } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
+import { usePendingQuotationIds, useQuotationsWithPending } from "@/lib/pending";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+import type { Quotation } from "@/lib/types";
+
+import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
+
+export const Route = createFileRoute("/_authenticated/quotations")({
+  head: () => ({
+    meta: [
+      { title: "عروض الأسعار — المندوب" },
+      { name: "description", content: "عروض أسعار قابلة للطباعة والمشاركة وتتحول إلى فاتورة بضغطة." },
+      { property: "og:title", content: "عروض الأسعار — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(quotationsQuery()), qc.ensureQueryData(settingsQuery())]),
+  component: Quotations,
+});
+
+function Quotations() {
+  // Including the ones deleted on the device, which leave the list in the same tap.
+  const allQuotations = useQuotationsWithPending();
+  // A quotation is one branch's work, like the invoice it becomes.
+  const branchView = useBranchView();
+  const quotations = filterByBranch(allQuotations, branchView);
+  const notLoaded = useNotLoaded("quotations");
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  // A quotation whose invoice is still on the device is used up: converting it again would invoice it twice.
+  const pendingQuoteIds = usePendingQuotationIds();
+  const [search, setSearch] = useState("");
+  const [toDelete, setToDelete] = useState<Quotation | null>(null);
+
+  const s = search.trim().toLowerCase();
+  const list = quotations.filter((q) => !s || `${invoiceNo(q.number)} ${q.party_name ?? ""}`.toLowerCase().includes(s));
+
+  const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
+  const share = async (q: Quotation) => {
+    const r = await shareText(quotationText(q, settings));
+    if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
+    else if (r === "failed") toast.error(t("مش قادر أنسخ — علّم النص وانسخه بنفسك"));
+  };
+  const pdf = async (q: Quotation) => {
+    try {
+      const { result } = await sharePdf(quotationHtml(q, settings), `${t("عرض سعر")}-${invoiceNo(q.number) || q.id.slice(0, 8)}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
+  const remove = async (q: Quotation) => {
+    try {
+      // The quotation leaves the screen now; the server hears about it in the background.
+      const how = await writeOrQueue({ op: "quotation_delete", args: { id: q.id } });
+      await qc.invalidateQueries({ queryKey: ["quotations"] });
+      toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("تم الحذف"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف — جرّب تاني"));
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        back
+        title={t("عروض الأسعار")}
+        actions={
+          <Button asChild>
+            <Link to="/new-invoice" search={{ type: "quote" }}><Plus /> {t("عرض سعر جديد")}</Link>
+          </Button>
+        }
+      />
+      <BranchLine view={branchView} />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالرقم أو الاسم...")} />
+      <div className="mt-3 space-y-2">
+        {list.map((q) => (
+          <div key={q.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{invoiceNo(q.number)} — {q.party_name || t("نقدي")}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(q.created_at)} • {(q.items ?? []).length} {t("صنف")}</p>
+              </div>
+              <span className="text-lg font-bold text-primary"><Money value={q.total} settings={settings} /></span>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {q.invoice_id || pendingQuoteIds.has(q.id) ? (
+                <span className="inline-flex h-9 items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-semibold text-muted-foreground">
+                  {q.invoice_id ? t("اتحوّل لفاتورة") : t("فاتورته لسه على الموبايل")}
+                </span>
+              ) : (
+                <Button asChild size="sm" variant="info">
+                  <Link to="/new-invoice" search={{ type: "sale", quote: q.id }}><FilePlus2 /> {t("تحويل لفاتورة")}</Link>
+                </Button>
+              )}
+              <Button asChild size="sm" variant="outline">
+                <Link to="/new-invoice" search={{ type: "quote", quote: q.id }}><Pencil /> {t("تعديل")}</Link>
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => print(q)}><Printer /> {t("طباعة")}</Button>
+              <Button size="sm" variant="outline" onClick={() => void pdf(q)}><FileDown /> {t("PDF")}</Button>
+              <Button size="sm" variant="outline" onClick={() => share(q)}><MessageCircle /> {t("مشاركة")}</Button>
+              <Button size="sm" variant="outline" className="text-destructive" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
+            </div>
+          </div>
+        ))}
+        {list.length === 0 && (notLoaded ? (
+          <NotLoadedState what={t("عروض الأسعار")} queryKey={["quotations"]} />
+        ) : (
+          <EmptyState>{t("لا توجد عروض أسعار — أنشئ أول عرض")}</EmptyState>
+        ))}
+      </div>
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف عرض السعر")}
+        description={t("حذف {n}؟", { n: invoiceNo(toDelete?.number) })}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && remove(toDelete)}
+      />
+    </div>
+  );
+}

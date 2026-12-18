@@ -1,0 +1,1044 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { Money } from "@/components/app/Money";
+import { cairoDay } from "@/lib/cairo-time";
+import { interstitialAtBreak } from "@/lib/ads";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  FileSpreadsheet,
+  FileText,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
+import {
+  DuplicateNameError,
+  NotAllowedError,
+  docCountsQuery,
+  invoicesQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  paymentsQuery,
+  priceListsQuery,
+  settingsQuery,
+  teamQuery,
+  upsertParty,
+} from "@/lib/data";
+import { readWrites, writeOrQueue } from "@/lib/write-queue";
+import { currentUserId } from "@/lib/session";
+import { nameTaken } from "@/lib/name-check";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
+import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
+import { downloadXlsx } from "@/lib/xlsx";
+import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
+import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { COMPANY_WIDE_BRANCH, figuresGateReason, getCurrentDataVersion, readGateNote, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
+import { activeBranchId, activeCompanyId } from "@/lib/scope";
+import { SearchBox } from "@/components/app/SearchBox";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapLoose, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
+import { t } from "@/lib/i18n";
+import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
+import { storedUserId } from "@/lib/auth-session";
+import { partyHasFoldedData } from "@/lib/party-form";
+import { settleWithin } from "@/lib/prefetch";
+
+export const Route = createFileRoute("/_authenticated/parties")({
+  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({
+    kind: s["kind"] === "suppliers" ? "suppliers" : "customers",
+  }),
+  head: () => ({
+    meta: [
+      { title: "العملاء والموردين — المندوب" },
+      { name: "description", content: "قائمة العملاء والموردين مع الأرصدة المستحقة وكشوف الحساب." },
+      { property: "og:title", content: "العملاء والموردين — المندوب" },
+      { property: "og:description", content: "قائمة العملاء والموردين والأرصدة." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loaderDeps: ({ search }) => ({ kind: search.kind }),
+  loader: ({ context: { queryClient: qc }, deps }) =>
+    settleWithin([
+      qc.ensureQueryData(partiesQuery(deps.kind)),
+      qc.ensureQueryData(partyBalancesQuery()),
+      qc.ensureQueryData(settingsQuery()),
+      // «آخر عملية» needs the dates, so the list is ordered from what actually happened.
+      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
+      qc.ensureQueryData(priceListsQuery()).catch(() => []),
+    ]),
+  component: PartiesPage,
+});
+
+const EMPTY = { name: "", code: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
+
+type PartySort = "recent" | "name" | "owedDesc" | "owedAsc";
+// الأحدث فوق (P55): العميل اللي اتعمل عليه حركة دلوقتي (أو اللي اتفتح حسابه دلوقتي) هو أول
+// واحد في القايمة. الأبجدي والأرصدة زي ما هم — اختيار بيختاره بنفسه.
+const SORTS: Array<[PartySort, string]> = [
+  ["recent", "الأحدث"],
+  ["name", "أبجدي"],
+  ["owedDesc", "المبلغ الأكثر"],
+  ["owedAsc", "المبلغ الأقل"],
+];
+
+function PartiesPage() {
+  const { kind } = Route.useSearch();
+  const isSupplier = kind === "suppliers";
+  // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
+  const notLoaded = useNotLoaded(kind);
+  // لسه بتجيب؟ ما تقولش «مفيش حسابات» والبيانات المحلية بتتحمّل.
+  const listBusy = useIsFetching({ queryKey: [kind] }) > 0;
+  const partyType = isSupplier ? "supplier" : "customer";
+  // الأطراف اللي لسه على الجهاز بتظهر مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم يتشاف
+  // ويتعمل له فاتورة، وتعديل اتعمل أوف لاين لازم يبان على طول مش بعد ما يوصل.
+  const parties = usePartiesWithPending(kind);
+  // The other side of the ledger, so the footer can total both without a second screen. Loaded here
+  // rather than below because the disagreement list names parties from both sides.
+  const { data: otherParties = [] } = useQuery(
+    partiesQuery(isSupplier ? "customers" : "suppliers"),
+  );
+  const otherNames = new Map(otherParties.map((p) => [p.id, p.name]));
+  // الرصيد بييجي من السيرفر (party_balances) زي الرئيسية و«كل الحسابات»، وكشف الحساب بيحسب نفس
+  // المعادلة من حركات الطرف نفسه. قبل كده الاتنين كانوا بيقروا تحميل كامل لكل فواتير الشركة،
+  // والتحميل ده بيعدّي الـ٤ ثواني على شبكة بطيئة فبيرجع لنسخة قديمة محفوظة على الجهاز من قبل
+  // الاستيراد — قايمة العملاء تقول رقم والكشف يقول حاجة تانية. دلوقتي الاتنين بيقروا داتا كاملة.
+  // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
+  // الأرصدة **مش** suspense: الشاشة بترسم الأسماء فورًا، والرقم بيوصل ورا. اللي لسه ما وصلش
+  // بيتكتب «—» (تحت)، مش صفر.
+  const balView = usePartyBalanceMapLoose();
+  // رصيد لسه ما وصلش: خريطة فاضية و`withOpening: false` — والعمود بيكتب «—» مش صفر (تحت).
+  const balMap = balView ?? { map: new Map<string, number>(), withOpening: false, disagreements: [], missingDocs: 0 };
+  const [showDisagreements, setShowDisagreements] = useState(false);
+  // While the first download is still filling the phone, a difference from the server is expected
+  // and means nothing: the warning waits (Mena, 14 December 2026).
+  const warmState = useWarmState();
+  const downloadStillRunning =
+    warmState.running || leftUndone(storedUserId() ?? "") || needsAnyDownload(storedUserId() ?? "");
+  // The names this screen already has, so the disagreement list reads as names and not ids. Both
+  // sides: a customer shows up in the list while the suppliers tab is open, and that is where the
+  // id was printed instead of the name.
+  const nameOf = (id: string) =>
+    parties.find((p) => p.id === id)?.name ?? otherNames.get(id) ?? null;
+  // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
+  // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
+  // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
+  // الرقم بيتحسب من مستندات الجهاز نفسها (رصيد افتتاحي + فواتير + سندات + اللي في الطابور)، فمش
+  // محتاج شبكة: أوفلاين بيعرض نفس الرقم اللي هيبقى بعد المزامنة. «—» تفضل بس لما مفيش نسخة محفوظة
+  // أصلاً، لأن ساعتها مفيش رقم يتقال. النسخة اللي قبل الاستيراد بيقفلها الـepoch عند التشغيل
+  // (copyIsFromAnotherEpoch في route.tsx)، والباقي بيتقال صريح في شريط «نسخة محفوظة».
+  const balancesMissing = useNotLoaded("party_balances");
+  // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
+  const allInvoices = useInvoicesWithPending();
+  const allPayments = usePaymentsWithPending();
+  /**
+   * الرقم المؤكد بس هو اللي بيتعرض. الرصيد بيتحسب من مستندات الجهاز (فواتير + سندات + افتتاحي)،
+   * فلو سند ناقص عميل متقفل بيبان مديون. التحذير لوحده مش كفاية: المديونية دي هي اللي بيتطالب بيها.
+   * مؤكد = نفس نسخة البيانات + العدّاد معروف + خطوتين التنزيل خلصوا + الأعداد مطابقة.
+   */
+  // الرقم المؤكد بس هو اللي بيتعرض: الفواتير والسندات كاملين لنفس الشركة والفرع ونفس نسخة
+  // البيانات، بعدد صفوف مطابق للي على الجهاز. معرّف المستخدم من التخزين (مش من الشبكة).
+  // عدد الصفوف اللي جت من السيرفر بس: السند اللي لسه في الطابور على الجهاز مش صف على السيرفر،
+  // فلو اتحسب هنا العلامة عمرها ما هتطابق — وجهاز شغال أوفلاين كانت كل أرصدته تبقى «غير متاح»
+  // وهو ماسك كل مستنداته. الرصيد نفسه بيتحسب من الطابور فوق، اللي بيتقاس هنا هو اكتمال التنزيل.
+  const { data: serverInvoiceRows = 0 } = useQuery({
+    ...invoicesQuery(),
+    select: (rows) => rows.length,
+  });
+  const { data: serverPaymentRows = 0 } = useQuery({
+    ...paymentsQuery(),
+    select: (rows) => rows.length,
+  });
+  // نطاق القوايم هو الشركة كلها (مفيش فلتر فرع في التنزيل)، فالعلامة بتتقارن بنفس النطاق.
+  /**
+   * عدد الصفوف المحفوظة على الجهاز — ده اللي بيتحاكم، مش طول القايمة اللي على الشاشة.
+   *
+   * أونلاين الشاشة ممكن تكون بتعرض صفحة أو نسخة جزئية في نص تنزيل، والباقي محفوظ وكامل — وكان
+   * الفحص بيقارن طول الشاشة بالعلامة، فالأرقام تبقى «غير متاح» أونلاين وتشتغل أوفلاين (Mena،
+   * 16 ديسمبر). المستندات اللي في الطابور مش داخلة في العدد ده أصلاً: دي مش صفوف منزّلة.
+   */
+  const savedRowCounts = useQuery({
+    queryKey: ["saved-row-counts"],
+    queryFn: async () => ({
+      invoices: (await readSavedList<Invoice>("invoices"))?.length ?? 0,
+      payments: (await readSavedList<Payment>("payments"))?.length ?? 0,
+    }),
+    enabled: !isOfflineNow(),
+    staleTime: 5_000,
+  });
+  const gateReason = figuresGateReason({
+    userId: storedUserId() ?? "",
+    companyId: activeCompanyId() ?? "",
+    branchId: COMPANY_WIDE_BRANCH,
+    invoicesRows: serverInvoiceRows,
+    paymentsRows: serverPaymentRows,
+    savedRows: savedRowCounts.data,
+    dataVersion: getCurrentDataVersion(),
+  });
+  const figuresTrusted = gateReason.code === "ok" || gateReason.code === "ok-device";
+  /**
+   * مينا (١٧ ديسمبر ٢٠٢٦): «احنا اتفقنا عايزين كل حاجة بدون نت».
+   *
+   * الرقم بيتعرض **دايمًا** من المستندات اللي على الموبايل، والناقص بيتقال في سطر تحته. ممنوع
+   * «الرصيد غير متاح» يمنع رقم: ده كان بيقفل شاشة الفلوس كلها على راجل ماسك كل مستنداته.
+   */
+  /**
+   * القايمة الرسمية ما نزلتش: نعرض الأطراف اللي في **فواتير الجهاز** بدل ما الشاشة ترفض تعرض حاجة.
+   *
+   * مينا على نت ضعيف، وجهاز لسه بينزّل ما يصحّش يقول «مفيش حاجة» وفيه فواتير بأسماء عملاء.
+   * القاعدة: الدمج بالـ`party_id` لو موجود، وإلا بالاسم بعد trim وتوحيد المسافات — من غير أي
+   * تطبيع تاني، عشان ما ندمجش «محمد علي» و«محمد على». الأرصدة لهؤلاء تفضل «غير متاح» (تحت)،
+   * لأن القايمة نفسها ناقصة.
+   */
+  const derivedParties = useMemo<Party[]>(() => {
+    if (parties.length > 0) return [];
+    const kindOf = (type: string): "customer" | "supplier" | null =>
+      type === "purchase" || type === "purchase_return"
+        ? "supplier"
+        : type === "sale_return" || type === "cash_sale" || type === "credit_sale"
+          ? "customer"
+          : null;
+    const seen = new Set<string>();
+    const out: Party[] = [];
+    for (const inv of allInvoices) {
+      if (kindOf(String(inv.invoice_type)) !== partyType) continue;
+      const name = (inv.party_name ?? "").trim().replace(/\s+/g, " ");
+      const key = inv.party_id ? `id:${inv.party_id}` : name ? `n:${name}` : "";
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: inv.party_id ?? `derived:${key}`,
+        name: name || "—",
+        phone: inv.party_phone ?? null,
+        party_type: partyType,
+        opening_balance: 0,
+        created_at: inv.created_at,
+      } as unknown as Party);
+    }
+    return out;
+  }, [allInvoices, parties.length, partyType]);
+  /** اللي بيترسم فعلًا: القايمة الرسمية لو نزلت، وإلا المستخرجة من فواتير الجهاز. */
+  const rows = parties.length > 0 ? parties : derivedParties;
+  const showingPartial = parties.length === 0 && derivedParties.length > 0;
+
+  // أطراف مستخرجة من فواتير ناقصة: مفيش رصيد يتقال — «غير متاح»، مش صفر.
+  const noBalanceFigure = balView === null || balancesMissing || showingPartial;
+  /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
+  const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
+  // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
+  const gateNote = readGateNote(storedUserId() ?? "");
+  const gateWhy = balancesMissing
+    ? t("أرصدة السيرفر مش على الجهاز")
+    : gateReason.code === "ok"
+      ? gateNote
+      : gateReason.detail;
+
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  // ملخص أرصدة مؤكد من السيرفر بنداء واحد — بيتعرض بس للمالك/المدير على «كل الفروع» ولما الأرقام
+  // المحلية مش موثوقة. مش كشف حركة ولا إجمالي أوفلاين: اسمه بيقول هو إيه.
+  const { data: serverBalances } = useQuery(partyBalancesQuery());
+  const queue = usePendingQueue();
+  const pendingWrites = usePendingWrites();
+  // السند اللي اتعمل أوفلاين بيتخزن في طابور الكتابة مش في طابور الفواتير: العدد لازم يجمع الاتنين.
+  const pendingDocs = countPendingDocuments(queue, pendingWrites);
+  const role = team?.me?.role ?? null;
+  const showServerSummary =
+    serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
+    (serverBalances?.rows.length ?? 0) > 0;
+  const serverTotals = useMemo(
+    () => serverSummaryTotals(serverBalances?.rows ?? []),
+    [serverBalances],
+  );
+
+  const qc = useQueryClient();
+  const [onlyOwing, setOnlyOwing] = useState(false);
+  /**
+   * الصفوف اللي بتترسم مرة واحدة.
+   *
+   * الشاشة كانت بترسم كل الأطراف (٢٠٤ عميل) في أول رسم، وده كان أطول حاجة في فتح الشاشة —
+   * أطول من قراءة النسخة نفسها (Mena، 16 ديسمبر: «البرنامج تقيل وهو شغال بيه»). أول ٥٠ صف
+   * بيرسموا فورًا، والباقي بينزل مع التمرير — كل الأرقام زي ما هي، الرسم بس اللي اتقسّم.
+   */
+  const [shownRows, setShownRows] = useState(50);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<PartySort>("recent");
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Party | null>(null);
+  const [form, setForm] = useState(EMPTY);
+  // «طفل يعرف يتعامل معاها»: a new customer asks for the name. Phone, code, address, opening
+  // balance, price list and credit limit are all optional, so they sit under «تفاصيل أكتر» -
+  // folded, never dropped, and nothing required is ever inside the fold.
+  const [more, setMore] = useState(false);
+  // قوايم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
+  const { data: priceLists = [] } = useQuery(priceListsQuery());
+  const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState<Party | null>(null);
+
+  const openNew = () => {
+    setMore(false);
+    setEditing(null);
+    setForm(EMPTY);
+    setOpen(true);
+  };
+  const openEdit = (p: Party) => {
+    // A party that already has something in the folded fields opens with them showing: nobody saves
+    // a form while blind to a phone number or a credit limit they set earlier.
+    setMore(partyHasFoldedData(p));
+    setEditing(p);
+    setForm({
+      name: p.name,
+      code: p.code ?? "",
+      phone: p.phone ?? "",
+      address: p.address ?? "",
+      opening: Number(p.opening_balance),
+      credit_limit: Number(p.credit_limit ?? 0),
+      price_list_id: p.price_list_id ?? "",
+    });
+    setOpen(true);
+  };
+
+  const save = async () => {
+    if (!form.name.trim()) {
+      toast.error(t("اكتب الاسم"));
+      return;
+    }
+    // Known on the device (the saved list and what still waits to be sent): refuse a duplicate here.
+    {
+      const uid = await currentUserId();
+      const waiting = uid
+        ? readWrites(uid).flatMap((w) => (w.op === "party" && w.args.kind === kind && w.args.id !== (editing?.id ?? null) ? [{ id: w.qid, name: String((w.args.payload as { name?: string }).name ?? "") }] : []))
+        : [];
+      if (nameTaken([...parties, ...waiting], form.name, editing?.id)) {
+        toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
+        return;
+      }
+    }
+    setSaving(true);
+    try {
+      // A rep cannot set the opening balance or credit limit: leave them out so a save never overwrites them.
+      const payload = {
+        name: form.name.trim(),
+        code: form.code.trim() || null,
+        phone: form.phone.trim() || null,
+        address: form.address.trim() || null,
+        ...(isAdmin ? { opening_balance: form.opening } : {}),
+        ...(isAdmin && !isSupplier
+          ? {
+              credit_limit: Math.max(form.credit_limit, 0),
+              price_list_id: form.price_list_id || null,
+            }
+          : {}),
+      } as never;
+      let outcome: Awaited<ReturnType<typeof writeOrQueue>>;
+      try {
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload },
+        });
+      } catch (e) {
+        // A column this build sends can be missing on a database that is behind the app. Losing the
+        // whole account over an optional field is worse than saving it without that field: drop the
+        // column PostgREST named and try once more.
+        const msg = e instanceof Error ? e.message : String(e);
+        const named = /['"]([a-z_]+)['"]\s+column/i.exec(msg)?.[1] ?? /column ['"]?([a-z_]+)['"]?/i.exec(msg)?.[1];
+        if (!named || !/(schema cache|PGRST204)/i.test(msg)) throw e;
+        const rest = { ...(payload as Record<string, unknown>) };
+        delete rest[named];
+        outcome = await writeOrQueue({
+          op: "party",
+          args: { kind, id: editing?.id ?? null, payload: rest as never },
+        });
+      }
+      if (outcome === "queued") {
+        setOpen(false);
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+        interstitialAtBreak();
+        return;
+      }
+      await qc.invalidateQueries({ queryKey: [kind] });
+      refreshAfterMoneyChange(qc);
+      setOpen(false);
+      toast.success(t("تم الحفظ"));
+      interstitialAtBreak();
+    } catch (e) {
+      toast.error(
+        e instanceof DuplicateNameError
+          ? t("الاسم موجود بالفعل — اختار اسم تاني")
+          : e instanceof NotAllowedError
+            ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب")
+            : isNetworkFailure(e)
+              ? t(NEEDS_CONNECTION)
+              : t("تعذر الحفظ — جرّب تاني"),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (p: Party) => {
+    try {
+      const outcome = await writeOrQueue({ op: "party_delete", args: { kind, id: p.id } });
+      if (outcome === "queued") {
+        qc.setQueryData<Party[]>([kind], (old) => (old ?? []).filter((x) => x.id !== p.id));
+        toast.success(t("اتحذف على الجهاز وبيتبعت لوحده"));
+        return;
+      }
+      await qc.invalidateQueries({ queryKey: [kind] });
+      refreshAfterMoneyChange(qc);
+      toast.success(t("تم الحذف"));
+    } catch (e) {
+      toast.error(
+        e instanceof NotAllowedError
+          ? t("مش مسموح بحذف الحسابات — كلّم صاحب الحساب")
+          : isNetworkFailure(e)
+            ? t(NEEDS_CONNECTION)
+            : t("تعذر الحذف — جرّب تاني"),
+      );
+    }
+  };
+
+  const s = search.trim().toLowerCase();
+  /**
+   * الرصيد بيتحسب **مرة** لكل طرف، مش جوه المقارنة.
+   *
+   * `displayedBalance` بتقرا `localStorage` (هل القايمة دي جاية من السيرفر؟) لما الرصيد مش شامل
+   * الرصيد الافتتاحي. في الترتيب بالمبلغ، الدالة كانت بتتنادى داخل المقارنة — يعني آلاف المرات
+   * (١٠٠٠ عميل × ~١٠ مقارنات = ~١٠ آلاف قراءة من التخزين في رندر واحد)، وده اللي كان بيخلي
+   * /parties تاخد ٢.٤ ثانية على موبايل مينا و٣٠ ثانية على ١٠ آلاف فاتورة. الرقم نفسه ما اتغيّرش:
+   * نفس الدالة، نفس المدخلات، بس مرة واحدة.
+   */
+  const balanceById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)));
+    return m;
+  }, [parties, balMap, partyType]);
+  const balanceOf = (p: Party) => balanceById.get(p.id) ?? 0;
+  // When each account last moved: an invoice or a payment, whichever came last.
+  const lastAt = useMemo(() => {
+    const m = new Map<string, number>();
+    const note = (id: string | null | undefined, when: string) => {
+      if (!id) return;
+      const t = new Date(when).getTime();
+      if (!Number.isFinite(t)) return;
+      if ((m.get(id) ?? 0) < t) m.set(id, t);
+    };
+    for (const i of allInvoices) note(i.party_id, i.created_at);
+    for (const p of allPayments) note(p.party_id, p.created_at);
+    return m;
+  }, [allInvoices, allPayments]);
+  /**
+   * التاريخ اللي الحساب بيترتب بيه: آخر حاجة حصلت عليه (فاتورة أو سند)، واللي لسه محصلش عليه
+   * حاجة بيتاخد يوم ما اتفتح. عميل اتضاف دلوقتي هو أحدث حساب عندنا، فما يصحّش ينزل تحت القايمة
+   * لمجرد إن مفيش عليه فاتورة لسه (P55).
+   */
+  const whenById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of parties) {
+      const opened = new Date(p.created_at ?? "").getTime();
+      m.set(p.id, Math.max(lastAt.get(p.id) ?? 0, Number.isFinite(opened) ? opened : 0));
+    }
+    return m;
+  }, [parties, lastAt]);
+  /**
+   * الترتيب والفلترة مرة واحدة لكل تغيير، مش في كل رندر.
+   *
+   * `String.localeCompare(x, "ar")` بيبني `Collator` جوّه كل مقارنة — على ٥٠٠٠ عميل ده ~٦٠ ألف
+   * مقارنة، وده اللي كان بياكل ~٨٠٠ مللي بعد ما الهيدر يرسم (مراجعة ٤٠). `Intl.Collator` واحد
+   * متبني مرة واحدة بيدّي نفس الترتيب بجزء بسيط من التكلفة، والـ`useMemo` بيمنع إعادة الحساب في
+   * كل رندر (الرندر بيتكرر مع كل ٥٠ صف جديد بينزلوا).
+   */
+  const collator = useMemo(() => new Intl.Collator("ar"), []);
+  const list = useMemo(() => {
+    const byName = (a: Party, b: Party) => collator.compare(a.name, b.name);
+    const picked = s
+      ? rows.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
+      : rows;
+    const out = [...picked];
+    if (sort === "name") out.sort(byName);
+    else if (sort === "recent")
+      out.sort((a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b));
+    else if (sort === "owedDesc") out.sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
+    else out.sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
+    return out;
+  }, [rows, s, sort, collator, whenById, balanceById]);
+  // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
+  // بيتعمل على `list` نفسها.
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShownRows((n) => n + 50);
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shownRows, list.length]);
+
+  const summarySection = () => ({
+    title: isSupplier ? t("الموردين") : t("العملاء"),
+    balanceLabel: isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
+    rows: list
+      .map((p) => ({
+        name: p.name,
+        phone: p.phone,
+        balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
+      }))
+      .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
+    // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
+    // too, so a filtered total is never read as the whole book.
+    allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance), 0)),
+  });
+  const printSummary = () => {
+    const store = settings.store_name || t("مبيعاتي");
+    const sections = [summarySection()];
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), {
+      text: accountsSummaryText(store, sections, currencyOf(settings)),
+    });
+  };
+  const shareSummary = async () => {
+    const r = await shareText(
+      accountsSummaryText(
+        settings.store_name || t("مبيعاتي"),
+        [summarySection()],
+        currencyOf(settings),
+      ),
+    );
+    if (r === "copied") toast.success(t("تم النسخ — الصقه في أي تطبيق"));
+    else if (r === "failed") toast.error(t("مش قادر أنسخ — علّم النص وانسخه بنفسك"));
+  };
+
+  const exportCsv = () =>
+    downloadXlsx(
+      `${isSupplier ? t("الموردين") : t("العملاء")}-${cairoDay(new Date())}.xlsx`,
+      [
+        [
+          t("الاسم"),
+          t("الهاتف"),
+          t("العنوان"),
+          t("الرصيد الافتتاحي"),
+          isSupplier ? t("المستحق للمورد") : t("المستحق على العميل"),
+        ],
+        ...list.map((p) => [
+          p.name,
+          p.phone ?? "",
+          p.address ?? "",
+          Number(p.opening_balance),
+          round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
+        ]),
+      ],
+    );
+
+  const totals = useMemo(() => {
+    const sumOf = (rows: Party[], type: "customer" | "supplier") =>
+      round2(
+        rows.reduce((acc, p) => acc + displayedBalance(balMap, type, p.id, p.opening_balance), 0),
+      );
+    const customers = sumOf(isSupplier ? otherParties : parties, "customer");
+    const suppliers = sumOf(isSupplier ? parties : otherParties, "supplier");
+    // Owed to the suppliers minus owed by the customers: what the shop still has to find.
+    return { customers, suppliers, net: round2(suppliers - customers) };
+  }, [parties, otherParties, balMap, isSupplier]);
+
+  return (
+    <div>
+      <PageHeader
+        back
+        stackActions
+        title={isSupplier ? t("الموردين") : t("العملاء")}
+        actions={
+          <div className="flex w-full items-center gap-1.5">
+            <Button onClick={openNew} className="flex-1">
+              <Plus /> {isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </Button>
+            <Button
+              size="icon"
+              variant="outline"
+              className="shrink-0 rounded-xl"
+              aria-label={t("طباعة كشف الحسابات")}
+              onClick={printSummary}
+              disabled={list.length === 0 || noBalanceFigure}
+            >
+              <Printer className="size-5" />
+            </Button>
+            <Button
+              size="icon"
+              variant="outline"
+              className="shrink-0 rounded-xl"
+              aria-label={t("مشاركة")}
+              onClick={shareSummary}
+              disabled={list.length === 0 || noBalanceFigure}
+            >
+              <MessageCircle className="size-5" />
+            </Button>
+            <ExportButton
+              className="shrink-0 rounded-xl"
+              onExport={exportCsv}
+              disabled={list.length === 0 || noBalanceFigure}
+            >
+              <FileSpreadsheet className="size-5" />
+            </ExportButton>
+          </div>
+        }
+      />
+      {balMap.missingDocs > 0 && (
+        // The number is the device's own sum over the documents it holds, so a missing document is a
+        // missing amount. That is said on the same screen as the number, never left to be discovered:
+        // a customer read 2,325 here while the database had another figure.
+        <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
+          {t("مستندات الموبايل لسه بتنزل — ناقص {n} مستند، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
+            n: String(balMap.missingDocs),
+          })}
+        </p>
+      )}
+      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
+      <div className="mt-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          {t("الترتيب")}:{" "}
+          <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
+        </p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {SORTS.map(([k, l]) => (
+            <Button
+              key={k}
+              size="chip"
+              variant={sort === k ? "chipActive" : "chip"}
+              className="w-full"
+              onClick={() => setSort(k)}
+            >
+              {t(l)}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={onlyOwing}
+          onChange={(e) => setOnlyOwing(e.target.checked)}
+        />{" "}
+        {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
+      </label>
+      {!notLoaded && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t("معروض {a} من {b}", { a: String(list.length), b: String(parties.length) })}
+        </p>
+      )}
+      {/* القايمة الرسمية ما نزلتش: بنقول ده صريح فوق الأطراف اللي في فواتير الجهاز، بدل ما نعرض
+          لا حاجة أو نوهم إن دي القايمة الكاملة. */}
+      {showingPartial && (
+        <div className="mt-3 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-center">
+          <p className="text-xs font-bold text-warning">
+            {t("القايمة نزلت جزئيًا — دي الأطراف اللي في فواتيرك على الجهاز.")}
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("نزّل البيانات كاملة لما النت يبقى كويس، وساعتها دي بتختفي والقايمة الرسمية بتحل مكانها.")}
+          </p>
+        </div>
+      )}
+      <div className="mt-2 space-y-2">
+        {list.slice(0, shownRows).map((p) => {
+          const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance);
+          return (
+            <div
+              key={p.id}
+              className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card"
+            >
+              <Link
+                to="/statement/$kind/$id"
+                params={{ kind, id: p.id }}
+                className="min-w-0 flex-1"
+              >
+                <p className="truncate font-bold">
+                  {(p as PendingParty).pending && (
+                    <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      {t("بانتظار الإرسال")}
+                    </span>
+                  )}
+                  {p.name}
+                </p>
+                {p.phone && (
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Phone className="size-3" />
+                    <span dir="ltr">{p.phone}</span>
+                  </p>
+                )}
+                <p
+                  className={`mt-0.5 text-sm font-semibold ${noBalanceFigure ? "text-muted-foreground" : partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
+                >
+                  {noBalanceFigure ? (
+                    t("الرصيد غير متاح")
+                  ) : (
+                    <>
+                      {isSupplier
+                        ? bal < -0.004
+                          ? t("رصيد لنا عند المورد")
+                          : t("المستحق للمورد")
+                        : bal < -0.004
+                          ? t("رصيد للعميل (له)")
+                          : t("المستحق على العميل")}
+                      : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                    </>
+                  )}
+                  {!isSupplier && Number(p.credit_limit) > 0
+                    ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
+                    : ""}
+                </p>
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("واتساب")}
+                disabled={balancesMissing}
+                onClick={() =>
+                  p.phone
+                    ? openWhatsapp(
+                        isSupplier
+                          ? t("المستحق لكم عند {store}: {v}.", {
+                              store: settings.store_name || t("مبيعاتي"),
+                              v: moneyWithCurrency(Math.abs(bal), settings),
+                            })
+                          : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v}.", {
+                              name: p.name,
+                              store: settings.store_name || t("مبيعاتي"),
+                              v: moneyWithCurrency(Math.abs(bal), settings),
+                            }),
+                        p.phone,
+                        settings.whatsapp_country_code,
+                      )
+                    : toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} الأول", { name: p.name }))
+                }
+              >
+                <MessageCircle className="text-whatsapp" />
+              </Button>
+              <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
+                <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}>
+                  <FileText className="text-info" />
+                </Link>
+              </Button>
+              {isAdmin && !(p as PendingParty).pending && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("تعديل")}
+                    onClick={() => openEdit(p)}
+                  >
+                    <Pencil className="text-muted-foreground" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("حذف")}
+                    onClick={() => setToDelete(p)}
+                  >
+                    <Trash2 className="text-destructive" />
+                  </Button>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {list.length === 0 &&
+          (notLoaded || listBusy ? (
+            <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
+          ) : (
+            <EmptyState>
+              {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
+            </EmptyState>
+          ))}
+        {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}
+        {list.length > shownRows && (
+          <div
+            ref={moreRef}
+            className="py-2 text-center text-xs text-muted-foreground"
+            data-testid="parties-more"
+          >
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", {
+              a: String(Math.min(shownRows, list.length)),
+              b: String(list.length),
+            })}
+          </div>
+        )}
+      </div>
+
+      {showServerSummary && (
+            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
+              <div className="font-semibold">
+                {t("ملخص أرصدة من السيرفر")}{" "}
+                <span className="font-normal text-muted-foreground">
+                  {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between">
+                <span>{t("إجمالي حساب العملاء")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{t("إجمالي حساب الموردين")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
+                <span className="w-[9rem] text-start font-bold tabular-nums">
+                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
+                </span>
+              </div>
+              <div className="mt-1 text-muted-foreground">
+                {t("الأرقام دي محسوبة على السيرفر من كل المستندات، ومستندات الموبايل لسه ناقصة — عشان كده الأرقام اللي فوق «غير متاح».")}
+              </div>
+            </div>
+          )}
+      {pendingDocs > 0 && (
+            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
+            </div>
+          )}
+      {gateReason.code === "ok-device" && !noBalanceFigure ? (
+        <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
+      ) : null}
+      {!figuresTrusted && gateWhy ? (
+        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
+          {docsOnDevice > 0
+            ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
+                docs: String(docsOnDevice),
+                pending: String(Math.max(pendingDocs, 0)),
+                why: gateWhy,
+              })
+            : t("الرقم ده من المستندات اللي على الموبايل — وفيه {pending} لسه ما نزلش. السبب: {why}", {
+                pending: String(Math.max(pendingDocs, 0)),
+                why: gateWhy,
+              })}
+          {/* زرار واحد يخلّص التنزيل بدل ما الشاشة تقول «ناقص» وما فيش حل قدامه. */}
+          <DownloadNowButton what={t("الفواتير والسندات")} />
+        </p>
+      ) : null}
+      {!notLoaded && (
+        <div className="mt-3 rounded-xl border border-border shadow-card">
+          {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم
+              مختلف» before the lists have landed turns a download in progress into a scare about the
+              numbers, so the warning waits for the walk to finish (Mena, 14 December 2026). */}
+          {balMap.disagreements.length > 0 && !downloadStillRunning && (
+            <button
+              type="button"
+              className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
+              onClick={() => setShowDisagreements(true)}
+            >
+              {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
+                n: String(balMap.disagreements.length),
+              })}
+            </button>
+          )}
+          <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
+            <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
+          </div>
+          <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
+            <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
+          </div>
+          <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary">
+            <span className="font-semibold">
+              {noBalanceFigure
+                ? t("الصافي")
+                : Math.abs(totals.net) < 0.004
+                ? t("الصافي")
+                : totals.net < 0
+                  ? t("الصافي (لنا)")
+                  : t("الصافي (علينا)")}
+            </span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.net)} settings={settings} />}</span>
+          </div>
+          {balMap.disagreements.length > 0 && (
+            <Dialog open={showDisagreements} onOpenChange={setShowDisagreements}>
+              <DialogContent className="max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>{t("أرقام السيرفر مش زي المستندات")}</DialogTitle>
+                </DialogHeader>
+                <p className="text-xs text-muted-foreground">
+                  {t("الرقم اللي على الشاشة محسوب من الفواتير والسندات اللي على الموبايل. ده اللي السيرفر شايله، والفرق بينهم:")}
+                </p>
+                <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto text-xs">
+                  {balMap.disagreements.slice(0, 100).map((d) => (
+                    <li key={`${d.partyType}:${d.partyId}`} className="rounded-lg border border-border p-2">
+                      <p className="font-bold">
+                        {nameOf(d.partyId) ?? t("{kind} — {id}", {
+                          kind: d.partyType === "supplier" ? t("مورد") : t("عميل"),
+                          id: d.partyId.slice(0, 8),
+                        })}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
+                          a: moneyWithCurrency(d.device, settings),
+                          b: moneyWithCurrency(d.server, settings),
+                          c: moneyWithCurrency(d.difference, settings),
+                        })}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <Button variant="outline" className="mt-3 w-full" onClick={() => setShowDisagreements(false)}>
+                  {t("تمام")}
+                </Button>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+      )}
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>
+              {editing ? t("تعديل") : isSupplier ? t("مورد جديد") : t("عميل جديد")}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2.5">
+            <Input
+              placeholder={t("الاسم *")}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <button
+              type="button"
+              className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
+              onClick={() => setMore((v) => !v)}
+            >
+              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الهاتف، الكود، العنوان، رصيد افتتاحي، قايمة الأسعار، حد الائتمان)")}
+            </button>
+            {more && (
+            <>
+            <Input
+              placeholder={t("الكود (اختياري)")}
+              inputMode="numeric"
+              dir="ltr"
+              value={form.code}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
+            />
+            <Input
+              placeholder={t("رقم الهاتف")}
+              inputMode="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+            <Input
+              placeholder={t("العنوان")}
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
+            {isAdmin && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{t("رصيد افتتاحي")}</span>
+                <NumberField
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
+                  placeholder={t("سيبه فاضي لو مفيش")}
+                  value={form.opening}
+                  onValue={(v) => setForm({ ...form, opening: v })}
+                  emptyWhenZero
+                />
+              </label>
+            )}
+            {!isSupplier && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{t("قايمة الأسعار")}</span>
+                <Select
+                  value={form.price_list_id || "default"}
+                  onValueChange={(v) =>
+                    setForm({ ...form, price_list_id: v === "default" ? "" : v })
+                  }
+                >
+                  <SelectTrigger aria-label={t("قايمة الأسعار")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">{t("القايمة الافتراضية")}</SelectItem>
+                    {priceLists.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>
+                        {l.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            )}
+            {isAdmin && !isSupplier && (
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">
+                  {t("حد الائتمان (0 = بلا حد)")}
+                </span>
+                <NumberField
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
+                  placeholder={t("بلا حد")}
+                  value={form.credit_limit}
+                  onValue={(v) => setForm({ ...form, credit_limit: v })}
+                  emptyWhenZero
+                />
+              </label>
+            )}
+            </>
+            )}
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={save} disabled={saving}>
+              {saving ? "..." : t("حفظ")}
+            </Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              {t("إلغاء")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف")}
+        description={t('حذف "{v0}"؟ تبقى فواتيره محفوظة باسمه.', { v0: toDelete?.name ?? "" })}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && remove(toDelete)}
+      />
+    </div>
+  );
+}

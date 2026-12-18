@@ -1,0 +1,390 @@
+package com.almandoub.app;
+
+import android.content.Context;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.google.android.gms.auth.GoogleAuthUtil;
+import com.google.android.gms.auth.UserRecoverableAuthException;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.util.Base64;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+
+/**
+ * What an Android WebView cannot do by itself: window.print() does nothing in it, and it has no
+ * share sheet for files. The web app calls these two methods when it runs inside the APK.
+ *
+ * printHtml: opens Android's own print window (printers, "Save as PDF") with the document.
+ * sharePdf: opens the share sheet (WhatsApp and the rest) with a file attached.
+ * shareText: the same sheet with plain text, for a report or a message.
+ * openUrl: opens a link in the app that handles it (WhatsApp, a browser, RawBT). The WebView ignores
+ * window.open and cannot follow "intent:" links, which is how the receipt reaches RawBT.
+ */
+@CapacitorPlugin(name = "NativePrint")
+public class NativePrintPlugin extends Plugin {
+    // The WebView must outlive the call or the print job loses its content.
+    private WebView printView;
+
+    private static int mils(double mm) {
+        return (int) Math.round(mm / 25.4 * 1000.0);
+    }
+
+    @PluginMethod
+    public void printHtml(final PluginCall call) {
+        final String html = call.getString("html");
+        if (html == null || html.isEmpty()) {
+            call.reject("empty document");
+            return;
+        }
+        final String jobName = call.getString("name", "document");
+        final double widthMm = call.getDouble("widthMm", 210.0);
+        final double heightMm = call.getDouble("heightMm", 297.0);
+        final boolean a4 = widthMm >= 200.0;
+
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final WebView view = new WebView(getActivity());
+                    view.getSettings().setAllowFileAccess(false);
+                    view.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public void onPageFinished(final WebView v, String url) {
+                            // Let fonts and the logo finish before the page is captured for printing.
+                            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        PrintManager pm = (PrintManager) getActivity().getSystemService(Context.PRINT_SERVICE);
+                                        PrintDocumentAdapter adapter = v.createPrintDocumentAdapter(jobName);
+                                        PrintAttributes.Builder attrs = new PrintAttributes.Builder();
+                                        attrs.setMinMargins(PrintAttributes.Margins.NO_MARGINS);
+                                        if (a4) {
+                                            attrs.setMediaSize(PrintAttributes.MediaSize.ISO_A4);
+                                        } else {
+                                            attrs.setMediaSize(new PrintAttributes.MediaSize("roll", "Roll", mils(widthMm), mils(heightMm)));
+                                        }
+                                        pm.print(jobName, adapter, attrs.build());
+                                        call.resolve();
+                                    } catch (Exception e) {
+                                        call.reject("print failed: " + e.getMessage());
+                                    }
+                                }
+                            }, 900);
+                        }
+                    });
+                    printView = view;
+                    view.loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null);
+                } catch (Exception e) {
+                    call.reject("print window failed: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    /**
+     * The share sheet with plain text. The WebView has no navigator.share, so without this the app
+     * could only copy to the clipboard and call it a share.
+     */
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text");
+        String title = call.getString("title", "");
+        if (text == null || text.isEmpty()) {
+            call.reject("empty text");
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(send, title);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("share failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void sharePdf(PluginCall call) {
+        String data = call.getString("base64");
+        String name = call.getString("name", "document.pdf");
+        String title = call.getString("title", name);
+        String mime = call.getString("mime", "application/pdf");
+        if (data == null || data.isEmpty()) {
+            call.reject("empty file");
+            return;
+        }
+        try {
+            // A plain file name: whatever the web app sent must not point outside the cache folder.
+            String safe = new File(name).getName();
+            File dir = new File(getContext().getCacheDir(), "shared");
+            if (!dir.exists() && !dir.mkdirs()) {
+                call.reject("cannot create folder");
+                return;
+            }
+            File file = new File(dir, safe);
+            FileOutputStream out = new FileOutputStream(file);
+            try {
+                out.write(Base64.decode(data, Base64.DEFAULT));
+            } finally {
+                out.close();
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("share failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || url.isEmpty()) {
+            call.reject("empty link");
+            return;
+        }
+        try {
+            Intent intent;
+            if (url.startsWith("intent:")) {
+                // The same reading Chrome gives these links: scheme, package and data together.
+                intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                intent.setComponent(null);
+                intent.setSelector(null);
+            } else {
+                intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            }
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("no app", "NO_APP");
+        } catch (Exception e) {
+            call.reject("open failed: " + e.getMessage());
+        }
+    }
+
+    /* ---------- Google Drive backup ----------
+     * The app's own Google account authorises once, then every backup is written straight into a
+     * folder called Almandoub in that account's Drive. The token comes from Play Services, so it is
+     * renewed silently and nothing long-lived is stored on the phone.
+     */
+
+    private static final String DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+    private static final String DRIVE_FOLDER = "Almandoub";
+    private static final int DRIVE_KEEP = 10;
+
+    private GoogleSignInClient driveClient() {
+        GoogleSignInOptions opts = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestEmail()
+                .requestScopes(new Scope(DRIVE_SCOPE))
+                .build();
+        return GoogleSignIn.getClient(getContext(), opts);
+    }
+
+    @PluginMethod
+    public void driveStatus(PluginCall call) {
+        GoogleSignInAccount acc = GoogleSignIn.getLastSignedInAccount(getContext());
+        JSObject ret = new JSObject();
+        ret.put("connected", acc != null);
+        ret.put("email", acc == null || acc.getEmail() == null ? "" : acc.getEmail());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void driveConnect(PluginCall call) {
+        startActivityForResult(call, driveClient().getSignInIntent(), "driveSignInResult");
+    }
+
+    @ActivityCallback
+    private void driveSignInResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        try {
+            GoogleSignInAccount acc = GoogleSignIn.getSignedInAccountFromIntent(result.getData())
+                    .getResult(ApiException.class);
+            JSObject ret = new JSObject();
+            ret.put("connected", acc != null);
+            ret.put("email", acc == null || acc.getEmail() == null ? "" : acc.getEmail());
+            call.resolve(ret);
+        } catch (ApiException e) {
+            call.reject("sign in failed: " + e.getStatusCode(), "SIGN_IN_FAILED");
+        }
+    }
+
+    @PluginMethod
+    public void driveDisconnect(PluginCall call) {
+        driveClient().signOut();
+        call.resolve();
+    }
+
+    /** Writes the file into the app's Drive folder and keeps the newest copies only. */
+    @PluginMethod
+    public void driveUpload(final PluginCall call) {
+        final String data = call.getString("base64");
+        final String name = call.getString("name", "sales-backup.json.gz");
+        final String mime = call.getString("mime", "application/gzip");
+        if (data == null || data.isEmpty()) {
+            call.reject("empty file");
+            return;
+        }
+        final GoogleSignInAccount acc = GoogleSignIn.getLastSignedInAccount(getContext());
+        if (acc == null) {
+            call.reject("not connected", "NOT_CONNECTED");
+            return;
+        }
+        final byte[] bytes;
+        try {
+            bytes = Base64.decode(data, Base64.DEFAULT);
+        } catch (Exception e) {
+            call.reject("bad data");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String token = GoogleAuthUtil.getToken(getContext(), acc.getAccount(), "oauth2:" + DRIVE_SCOPE);
+                    String folderId = ensureFolder(token);
+                    String fileId = uploadFile(token, folderId, name, mime, bytes);
+                    pruneOld(token, folderId);
+                    JSObject ret = new JSObject();
+                    ret.put("id", fileId);
+                    ret.put("name", name);
+                    ret.put("size", bytes.length);
+                    call.resolve(ret);
+                } catch (UserRecoverableAuthException e) {
+                    call.reject("needs consent", "NEEDS_CONSENT");
+                } catch (Exception e) {
+                    call.reject("upload failed: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    private static String readBody(HttpURLConnection c) throws Exception {
+        InputStream in = c.getInputStream();
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return new String(out.toByteArray(), "UTF-8");
+        } finally {
+            in.close();
+        }
+    }
+
+    private static HttpURLConnection open(String url, String token, String method) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestMethod(method);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(60000);
+        return c;
+    }
+
+    /** The folder the backups live in, created the first time. */
+    private String ensureFolder(String token) throws Exception {
+        String q = URLEncoder.encode("name='" + DRIVE_FOLDER + "' and mimeType='application/vnd.google-apps.folder' and trashed=false", "UTF-8");
+        HttpURLConnection list = open("https://www.googleapis.com/drive/v3/files?spaces=drive&fields=files(id)&q=" + q, token, "GET");
+        JSONArray files = new JSONObject(readBody(list)).optJSONArray("files");
+        if (files != null && files.length() > 0) return files.getJSONObject(0).getString("id");
+
+        HttpURLConnection create = open("https://www.googleapis.com/drive/v3/files?fields=id", token, "POST");
+        create.setDoOutput(true);
+        create.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        JSONObject meta = new JSONObject();
+        meta.put("name", DRIVE_FOLDER);
+        meta.put("mimeType", "application/vnd.google-apps.folder");
+        OutputStream os = create.getOutputStream();
+        try {
+            os.write(meta.toString().getBytes("UTF-8"));
+        } finally {
+            os.close();
+        }
+        return new JSONObject(readBody(create)).getString("id");
+    }
+
+    private String uploadFile(String token, String folderId, String name, String mime, byte[] bytes) throws Exception {
+        String boundary = "almandoub" + System.currentTimeMillis();
+        HttpURLConnection up = open("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", token, "POST");
+        up.setDoOutput(true);
+        up.setRequestProperty("Content-Type", "multipart/related; boundary=" + boundary);
+        JSONObject meta = new JSONObject();
+        meta.put("name", name);
+        meta.put("mimeType", mime);
+        meta.put("parents", new JSONArray().put(folderId));
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").getBytes("UTF-8"));
+        body.write(meta.toString().getBytes("UTF-8"));
+        body.write(("\r\n--" + boundary + "\r\nContent-Type: " + mime + "\r\n\r\n").getBytes("UTF-8"));
+        body.write(bytes);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+        OutputStream os = up.getOutputStream();
+        try {
+            os.write(body.toByteArray());
+        } finally {
+            os.close();
+        }
+        return new JSONObject(readBody(up)).getString("id");
+    }
+
+    /** Keeps the folder from growing for ever: the newest DRIVE_KEEP copies stay. */
+    private void pruneOld(String token, String folderId) {
+        try {
+            String q = URLEncoder.encode("'" + folderId + "' in parents and trashed=false", "UTF-8");
+            HttpURLConnection list = open(
+                    "https://www.googleapis.com/drive/v3/files?fields=files(id,name)&pageSize=200&orderBy=createdTime desc&q=" + q, token, "GET");
+            JSONArray files = new JSONObject(readBody(list)).optJSONArray("files");
+            if (files == null) return;
+            int kept = 0;
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject f = files.getJSONObject(i);
+                if (!f.optString("name", "").startsWith("sales-backup-")) continue;
+                kept++;
+                if (kept <= DRIVE_KEEP) continue;
+                HttpURLConnection del = open("https://www.googleapis.com/drive/v3/files/" + f.getString("id"), token, "DELETE");
+                del.getResponseCode();
+                del.disconnect();
+            }
+        } catch (Exception ignored) {
+            // Tidying up must never fail a backup.
+        }
+    }
+
+}

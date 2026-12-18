@@ -1,0 +1,302 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
+import { useNotLoaded } from "@/lib/offline-status";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
+import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { usePendingMovementRows, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
+import { adjustmentAfterLog } from "@/lib/stock-movements";
+import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { Button } from "@/components/ui/button";
+import { negativeStockNote, openingNote } from "@/lib/movement-notes";
+import { baseQtyOf, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
+import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
+import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
+import { SearchBox } from "@/components/app/SearchBox";
+import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+
+import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
+
+/**
+ * الحركة اللي اتكتبت على الجهاز واتطبقت على القاعدة بعدين بأكتر من دقيقة: الفرق بيتعرض،
+ * عشان العمود الزمني يبقى تصاعدي والفرق بين الوقتين يبان بدل ما يتخبّى.
+ */
+function wroteOffline(row: { created_at: string; applied_at?: string | null }): boolean {
+  if (!row.applied_at) return false;
+  return Math.abs(new Date(row.applied_at).getTime() - new Date(row.created_at).getTime()) > 60_000;
+}
+
+/** «−5» بعلامة واحدة في كل الشاشة، شمال الرقم في السطر العربي. */
+function SignedQty({ value }: { value: number }) {
+  const n = Number(value) || 0;
+  const sign = n > 0 ? "+" : n < 0 ? "\u2212" : "";
+  return (
+    <span style={{ direction: "ltr", unicodeBidi: "isolate" }}>
+      {sign}
+      {formatQty(Math.abs(n))}
+    </span>
+  );
+}
+
+export const Route = createFileRoute("/_authenticated/product-movement")({
+  validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
+  head: () => ({
+    meta: [
+      { title: "حركة الصنف — المندوب" },
+      { name: "description", content: "كل حركات الصنف الداخلة والخارجة مع الوصول المباشر للفاتورة." },
+      { property: "og:title", content: "حركة الصنف — المندوب" },
+      { property: "og:description", content: "حركات الأصناف الداخلة والخارجة." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(productsQuery())]),
+  component: ProductMovement,
+});
+
+function ProductMovement() {
+  const { id } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.
+  const products = useProductsWithPending();
+  const productsMissing = useNotLoaded("products");
+  const transfersMissing = useNotLoaded("stock_transfers");
+  // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
+  const { data: itemInvoices, isError: movesFailed } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const branchView = useBranchView();
+  const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
+  const { data: warehouses } = useQuery(warehousesQuery());
+  // The log: a count or a hand-typed quantity, one line each, so the difference has a reason.
+  const log = useStockMovementsWithPending(id ?? "");
+  const { data: team } = useQuery(teamQuery());
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  const [search, setSearch] = useState("");
+  // All of the item's history until he picks a period, so nothing disappears on opening it.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("all"));
+  const selected = id ? products.find((p) => p.id === id) ?? null : null;
+  const whName = useMemo(() => (wid: string) => warehouses?.find((w) => w.id === wid)?.name ?? "—", [warehouses]);
+  /**
+   * سطور الطابور (فاتورة أو تحويل لسه ما اترفعش): بتيجي جاهزة من `pending.ts` — الشاشة ما
+   * بتقراش هوكس الطابور بنفسها. من غيرها الكمية بتتغيّر والسطر اللي بيشرحها مش موجود.
+   */
+  const pendingRows = usePendingMovementRows(id ?? "", whName);
+
+  if (selected) {
+    // A request that failed leaves the list undefined forever; that is not a loading state.
+    const loadingMoves = itemInvoices === undefined && !movesFailed;
+    const all = productMovements(selected.id, itemInvoices ?? []);
+    const win = periodWindow(period);
+    const { moves: invMoves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
+    const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
+    const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
+    const pendingInWin = pendingRows.filter((m) => inWin(m.date));
+    const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
+    // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
+    const logRows = log.filter((r) => inWin(r.created_at));
+    // قائمة واحدة بسلسلة مظبوطة: كل سطر بيبدأ من الرصيد اللي اللي فوقه خلّفه، والجرد الأوفلاين
+    // بياخد مكانه وقت ما اتطبق مش وقت ما اتكتب.
+    const chain = movementChain(Number(selected.qty), logRows, moves);
+    const timeline = chain.rows;
+    // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
+    // unexplained five.
+    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
+    // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
+    const moveQty = (m: (typeof moves)[number]) => {
+      if (m.kind === "transfer") return `0 ${selected.unit}`;
+      const qty = m.inQty > 0 ? m.inQty : m.outQty;
+      const factor = Number(m.unitFactor) || 1;
+      const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${m.unit ?? selected.unit}`;
+      if (factor === 1) return own;
+      return `${own} × ${formatQty(factor)} = ${formatQty(baseQtyOf(m, qty))} ${selected.unit}`;
+    };
+    const moveText = () =>
+      `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
+      moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
+      (adjustment ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
+      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(selected.qty)} ${selected.unit}`;
+    const moveDoc = () =>
+      reportHtml(
+        settings.store_name || t("مبيعاتي"),
+        `${t("حركة الصنف")} — ${selected.name} — ${periodLabelOf(period)}`,
+        ([
+          [t("داخل"), `${formatQty(totalIn)} ${selected.unit}`],
+          [t("خارج"), `${formatQty(totalOut)} ${selected.unit}`],
+          [t("الرصيد الحالي"), `${formatQty(selected.qty)} ${selected.unit}`],
+        ] as Array<[string, string]>)
+          .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
+          .concat(adjustment ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
+        currencyOf(settings),
+        logoSrc(settings.logo_path),
+        [settings.phone, settings.address].filter(Boolean).join(" — "),
+        [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "),
+      );
+    return (
+      <div>
+        <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
+        <PeriodPicker value={period} onChange={setPeriod} />
+        <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
+          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
+          <Mini label={t("داخل (فواتير)")} value={`${formatQty(totalIn)} ${selected.unit}`} cls="text-success" />
+          <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive" />
+          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
+        </div>
+        {(() => {
+          // الرقم بالسالب أو الافتتاحي بالسالب مش خطأ عرض: بنفسّره ونقول يعمل إيه، من غير تغيير الحساب.
+          const notes = [negativeStockNote(Number(selected.qty), selected.unit), openingNote(chain.opening, selected.unit)].filter(
+            (n): n is string => !!n,
+          );
+          if (notes.length === 0) return null;
+          return (
+            <div className="mt-2 space-y-1 rounded-xl border border-warning/60 bg-warning/10 p-2.5">
+              {notes.map((n) => (
+                <p key={n} className="text-[11px] font-semibold text-warning">
+                  {n}
+                </p>
+              ))}
+            </div>
+          );
+        })()}
+        <div className="mt-2 flex gap-2">
+          <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => void printDoc(moveDoc())}><Printer className="size-4" /> {t("طباعة")}</Button>
+          <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
+        </div>
+        <div className="mt-3 space-y-2">
+          {adjustment !== 0 && (
+            <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">{t("رصيد افتتاحي")}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("كمية موجودة في الصنف قبل أي فاتورة أو تحويل")}
+                </p>
+              </div>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
+            </div>
+          )}
+          {timeline.map((row, i) => row.kind === "log" ? (
+            <div key={`l${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{logKind(row.log.kind)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)} {selected.unit}
+                  {row.log.note ? ` • ${row.log.note}` : ""}
+                </p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(row.date)}</p>
+                {wroteOffline(row.log) && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("اتكتب أوفلاين {t}", { t: formatDateTime(row.log.created_at) })}
+                  </p>
+                )}
+              </div>
+              <div className="text-end">
+                <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
+                  <SignedQty value={Number(row.log.delta)} />
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                </p>
+              </div>
+            </div>
+          ) : row.move.kind === "transfer" ? (
+            <div key={`t${i}`} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{t("تحويل بين المخازن")}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.move.transferNote} • {formatDateTime(row.move.date)}</p>
+              </div>
+              <div className="text-end">
+                <p className="font-bold text-muted-foreground">
+                  {formatQty(row.move.transferQty ?? 0)} {selected.unit}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <Link key={i} to="/invoice/$id" params={{ id: row.move.invoiceId }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{INVOICE_TYPE_LABELS[row.move.type]} {row.move.number ? `— ${invoiceNo(row.move.number)}` : ""}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.move.party || "—"}</p>
+                <p className="text-xs text-muted-foreground">{formatDateTime(row.move.date)}</p>
+              </div>
+              <div className="text-end">
+                {row.move.inQty > 0 && (
+                  <p className="font-bold text-success">
+                    <SignedQty value={Number(row.move.inQty)} />{" "}
+                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                  </p>
+                )}
+                {row.move.outQty > 0 && (
+                  <p className="font-bold text-destructive">
+                    <SignedQty value={-Number(row.move.outQty)} />{" "}
+                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                  </p>
+                )}
+                {(Number(row.move.unitFactor) || 1) !== 1 && (
+                  <p className="text-[10px] text-muted-foreground" style={{ direction: "rtl" }}>
+                    × {formatQty(Number(row.move.unitFactor))} = {formatQty(baseQtyOf(row.move, row.move.inQty > 0 ? row.move.inQty : row.move.outQty))} {selected.unit}
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground"><Money value={row.move.total} settings={settings} /></p>
+                <p className="text-xs text-muted-foreground">
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                </p>
+              </div>
+            </Link>
+          ))}
+          {chain.broken && (
+            <p className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-xs text-warning">
+              {t("السلسلة مش مظبوطة: فيه حركة على الصنف مش مسجلة في السجل — الأرقام تحت مش ماشية ورا بعضها.")}
+            </p>
+          )}
+          {loadingMoves && <EmptyState>{t("جارٍ تحميل الحركات...")}</EmptyState>}
+          {!loadingMoves && timeline.length === 0 && (movesFailed || transfersMissing ? (
+            <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
+          ) : (
+            <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const s = search.trim().toLowerCase();
+  const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  return (
+    <div>
+      <PageHeader back title={t("حركة الصنف")} />
+      <BranchLine view={branchView} scope="company" companyNote="حركة الصنف دي لكل الشركة. الرصيد اللي فوق إجمالي كل الفروع." />
+      <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
+      <div className="mt-3 space-y-2">
+        {list.map((p) => (
+          <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id }, replace: true })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{p.name}</p>
+              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatQty(p.qty)} {p.unit}</p>
+            </div>
+            <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
+          </button>
+        ))}
+        {list.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
+      </div>
+    </div>
+  );
+}
+
+function Mini({ label, value, cls }: { label: string; value: string; cls: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className={`mt-1 text-sm font-bold ${cls}`}>{value}</p>
+    </div>
+  );
+}

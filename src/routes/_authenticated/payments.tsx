@@ -1,0 +1,427 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money, moneyTone } from "@/components/app/Money";
+import { useNotLoaded } from "@/lib/offline-status";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
+import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
+import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { isNotLoaded } from "@/lib/offline-cache";
+import { writeOrQueue } from "@/lib/write-queue";
+import { printDoc, printDocPages } from "@/lib/print-doc";
+import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/share";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
+import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+import { formatDateTime, moneyWithCurrency, round2, currencyOf } from "@/lib/format";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { SearchBox } from "@/components/app/SearchBox";
+import { Button } from "@/components/ui/button";
+import type { Payment } from "@/lib/types";
+
+import { t } from "@/lib/i18n";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
+import { settleWithin } from "@/lib/prefetch";
+
+type Side = "all" | "in" | "out";
+type PaySort = "newest" | "oldest" | "amountDesc" | "amountAsc";
+
+const SIDES: Array<[Side, string]> = [
+  ["all", "الكل"],
+  ["in", "قبض من العملاء"],
+  ["out", "صرف للموردين"],
+];
+const SORTS: Array<[PaySort, string]> = [
+  ["newest", "الأحدث"],
+  ["oldest", "الأقدم"],
+  ["amountDesc", "المبلغ الأكثر"],
+  ["amountAsc", "المبلغ الأقل"],
+];
+
+export const Route = createFileRoute("/_authenticated/payments")({
+  validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined; focus?: string | undefined } => ({
+    side: s["side"] === "in" || s["side"] === "out" ? s["side"] : undefined,
+    // A tap in the activity log lands here with the voucher it wants opened.
+    focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
+  }),
+  head: () => ({
+    meta: [
+      { title: "السندات والمدفوعات — المندوب" },
+      { name: "description", content: "كل سندات القبض والصرف: من دفع، وكام، وبأي طريقة، وإمتى." },
+      { property: "og:title", content: "السندات والمدفوعات — المندوب" },
+      { property: "og:description", content: "سندات القبض والصرف." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
+  component: PaymentsPage,
+});
+
+/**
+ * One card per voucher: a collection split across methods is several payment rows sharing a
+ * group_id, and it is one receipt. The parts are sorted oldest first and the total is the sum of
+ * the parts, so nothing is counted twice.
+ */
+function groupVouchers(rows: Payment[]) {
+  const map = new Map<string, Payment[]>();
+  for (const p of rows) {
+    const key = p.group_id ? `g:${p.group_id}` : `p:${p.id}`;
+    const found = map.get(key);
+    if (found) found.push(p);
+    else map.set(key, [p]);
+  }
+  return [...map.values()].map((parts) => {
+    parts.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    return { parts, view: voucherView(parts) };
+  });
+}
+
+/** One voucher's paper: its parts summed into one amount, with each method named. */
+const voucherView = (parts: Payment[]): Payment => {
+  if (parts.length < 2) return parts[0]!;
+  const first = parts[0]!;
+  const methods = [...new Set(parts.map((p) => p.method).filter((m): m is string => !!m))];
+  return {
+    ...first,
+    amount: round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)),
+    method: methods.join(" + ") || null,
+    reference: null,
+  };
+};
+
+/** The parts as the printed voucher needs them, so the paper shows the breakdown. */
+const paperParts = (parts: Payment[]) =>
+  parts.length > 1 ? parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) : undefined;
+
+function PaymentsPage() {
+  const { side: sideParam } = Route.useSearch();
+  // Vouchers still on the device are vouchers: the list and every balance read them too.
+  const allPayments = usePaymentsWithPending();
+  const branchView = useBranchView();
+  const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
+  const pendingInvoices = usePendingInvoices();
+  const pendingPayments = usePendingPayments();
+  const syncMap = usePaymentSyncMap();
+  const paymentsMissing = useNotLoaded("payments");
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const qc = useQueryClient();
+  // This month until he picks another day, week, month or two dates. Everything is on the device, so it works offline.
+  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const [editing, setEditing] = useState<Payment | null>(null);
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
+  const [side, setSide] = useState<Side>(sideParam ?? "all");
+  const [sort, setSort] = useState<PaySort>("newest");
+  const [search, setSearch] = useState("");
+  const [sharing, setSharing] = useState<string | null>(null);
+  // A link from a report names the side it counted.
+  useEffect(() => {
+    if (sideParam) setSide(sideParam);
+  }, [sideParam]);
+
+  // Coming from the activity log: open that voucher, whatever period the screen is showing.
+  const { focus } = Route.useSearch();
+  useEffect(() => {
+    if (!focus) return;
+    const found = payments.find((p) => p.id === focus);
+    if (found) setEditing(found);
+  }, [focus, payments]);
+
+  const s = search.trim().toLowerCase();
+  const win = periodWindow(period);
+  // The period decides what the two cards add up; the side toggle and the search box only decide
+  // which rows are listed. Adding up the filtered list made «صرف للموردين» read 0.00 while the
+  // screen was on «قبض», and made typing a name shrink a total that is printed as the period's.
+  const periodRows = useMemo(() => {
+    const from = win ? dayStart(win.from).getTime() : -Infinity;
+    const to = win ? dayStart(win.to).getTime() + 86_400_000 - 1 : Infinity;
+    return payments.filter((p) => {
+      const at = new Date(p.created_at).getTime();
+      return at >= from && at <= to;
+    });
+  }, [payments, win?.from, win?.to]);
+  const list = useMemo(() => {
+    const rows = periodRows.filter((p) => {
+      // In and out are the direction the money moved, not the party type: a refund to a customer
+      // is money out, and it belongs on that side of the screen.
+      if (side !== "all" && directionOf(p) !== side) return false;
+      if (!s) return true;
+      return [p.party_name, p.method, p.reference, p.notes, String(p.amount), moneyWithCurrency(Number(p.amount), settings), formatDateTime(p.created_at)]
+        .join(" ")
+        .toLowerCase()
+        .includes(s);
+    });
+    const sorted = [...rows];
+    if (sort === "oldest") sorted.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+    else if (sort === "amountDesc") sorted.sort((a, b) => Number(b.amount) - Number(a.amount));
+    else if (sort === "amountAsc") sorted.sort((a, b) => Number(a.amount) - Number(b.amount));
+    else sorted.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    return sorted;
+  }, [periodRows, side, s, sort]);
+
+  // One card per voucher. A split collection is one receipt here too: the parts that make it, the
+  // total they add up to, and which of them are still on the phone. The totals below still read the
+  // parts, so nothing is counted twice.
+  const vouchers = useMemo(() => groupVouchers(list), [list]);
+  // The paper is the period, not the view: it carries every voucher of the period with the two
+  // totals that go with them, so the sheet a rep hands over always adds up on its own.
+  const paperVouchers = useMemo(() => groupVouchers(periodRows), [periodRows]);
+  const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
+
+  const inTotal = round2(periodRows.filter((p) => directionOf(p) === "in").reduce((sum, p) => sum + Number(p.amount), 0));
+  const outTotal = round2(periodRows.filter((p) => directionOf(p) === "out").reduce((sum, p) => sum + Number(p.amount), 0));
+
+  const typeLabel = (p: Payment) => (directionOf(p) === "in" ? t("سند قبض") : t("سند صرف"));
+
+  // The account figures on a voucher are that party's own rows, exactly the ones the statement
+  // screen reads: the company-wide list on the device can be empty or half-downloaded, and a
+  // balance built from it printed a number no other screen showed. When the rows are not here,
+  // the paper leaves the account block off instead of printing a figure nobody computed.
+  const voucherBalance = async (parts: Payment[]): Promise<number | null> => {
+    const p = parts[0]!;
+    const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
+    if (!party || !p.party_id) return null;
+    if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
+    const [ownInvoices, ownPayments] = await Promise.all([qc.ensureQueryData(partyInvoicesQuery(p.party_id)), qc.ensureQueryData(partyPaymentsQuery(p.party_id))]);
+    if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
+    const invoices = [...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices];
+    const receipts = [...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments];
+    // The statement keeps one row per voucher; it is keyed by whichever part came first there, so
+    // any part of this voucher finds the same closing balance.
+    for (const part of parts) {
+      const after = voucherBalanceAfter(party, invoices, receipts, p.party_type, part.id);
+      if (after !== null) return after;
+    }
+    return null;
+  };
+
+  const printVoucher = async (parts: Payment[]) => {
+    try {
+      const p = parts[0]!;
+      const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
+      const balanceAfter = await voucherBalance(parts);
+      await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || t("بدون عميل"), balanceAfter, paperParts(parts)));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للطباعة — جرّب تاني"));
+    }
+  };
+
+  // One voucher as a PDF through the phone's own share sheet: WhatsApp or any app, any contact.
+  // The paper is the same voucherHtml the printer gets, so the file matches what he already sends.
+  const shareVoucher = async (parts: Payment[]) => {
+    const p = parts[0]!;
+    const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
+    const name = p.party_name || party?.name || t("بدون عميل");
+    setSharing(p.id);
+    try {
+      const balanceAfter = await voucherBalance(parts);
+      const { result } = await sharePdf(
+        voucherHtml(settings, voucherView(parts), name, balanceAfter, paperParts(parts)),
+        `${directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
+      );
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
+    } finally {
+      setSharing(null);
+    }
+  };
+
+  const removePayment = async (p: Payment) => {
+    try {
+      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
+      if (outcome === "saved") {
+        await qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+      }
+      toast.success(outcome === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
+    }
+  };
+
+  const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
+  const listPages = () => {
+    const per = 40;
+    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${moneyWithCurrency(Number(view.amount), settings)}`] as [string, string]);
+    const totals: Array<[string, string]> = [[t("قبض من العملاء"), moneyWithCurrency(inTotal, settings)], [t("صرف للموردين"), moneyWithCurrency(outTotal, settings)]];
+    const chunks = Math.max(1, Math.ceil(rows.length / per));
+    return Array.from({ length: chunks }, (_, i) => {
+      const part = rows.slice(i * per, (i + 1) * per);
+      return reportHtml(settings.store_name || t("مبيعاتي"), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, currencyOf(settings), logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
+    });
+  };
+  const listText = () =>
+    `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
+    paperVouchers.map(({ view }) => `${listLine(view)}: ${moneyWithCurrency(Number(view.amount), settings)}`).join("\n") +
+    `\n------------------------\n${t("قبض من العملاء")}: ${moneyWithCurrency(inTotal, settings)}\n${t("صرف للموردين")}: ${moneyWithCurrency(outTotal, settings)}`;
+
+  const row = (p: Payment, parts: Payment[] = [p]) => {
+    const split = parts.length > 1;
+    const waiting = parts.filter((x) => onPhone.has(x.id)).length;
+    const body = (
+      <>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold">
+            {p.party_name || (p.party_id ? (p.party_type === "customer" ? t("عميل") : t("مورد")) : t("بدون عميل"))}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">
+            {directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}
+            {p.method ? ` • ${p.method}` : ""}
+            {p.reference ? ` • ${p.reference}` : ""}
+            {" • "}
+            {formatDateTime(p.created_at)}
+          </p>
+          {p.notes ? <p className="truncate text-[11px] text-muted-foreground">{p.notes}</p> : null}
+          {/* A voucher with no party is money that moved but lands on nobody's balance. Saying so on
+              the row is the only way the total here and the customer's statement stop disagreeing
+              without him knowing why. */}
+          {p.party_id ? null : (
+            <p className="mt-0.5 text-[11px] font-semibold text-warning">
+              {t("السند ده مش مربوط بعميل — المبلغ مش محسوب على رصيد حد")}
+            </p>
+          )}
+          {split ? (
+            <div className="mt-1.5 space-y-0.5 rounded-md bg-secondary/60 px-2 py-1">
+              {parts.map((part) => (
+                <div key={part.id} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span className="truncate">
+                    {part.method ? t(part.method) : t("بدون طريقة")}
+                    {part.reference ? ` • ${part.reference}` : ""}
+                  </span>
+                  <span className="shrink-0 tabular-nums"><Money value={Number(part.amount) || 0} settings={settings} /></span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {split ? (
+            <p className="mt-1 text-[11px] text-primary">
+              {p.party_type === "customer" ? t("تعديل السند كله من كشف حساب العميل") : t("تعديل السند كله من كشف حساب المورد")}
+            </p>
+          ) : null}
+          {/* المزامنة فشلت: السند موجود ومحسوب، وبيتعلم «مش مترفع» بسببه — مفيش سند بيختفي. */}
+          {syncMap[p.id]?.sync === "refused" ? (
+            <p className="mt-1 text-[11px] font-semibold text-destructive">
+              {t("مش مترفع — {why}", { why: syncMap[p.id]?.error || t("السيرفر رفضه") })}
+            </p>
+          ) : null}
+          {waiting > 0 ? (
+            <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning"}`}>
+              {waiting === parts.length
+                ? t("لسه على الموبايل — هيتبعت لوحده")
+                : t("ناقص — {n} من {m} لسه على الموبايل", { n: waiting, m: parts.length })}
+            </p>
+          ) : null}
+        </div>
+        <span className={`font-bold ${split ? "self-start text-end" : ""} ${p.party_type === "customer" ? "text-success" : "text-info"}`}>
+          <Money value={Number(p.amount)} settings={settings} />
+          {split ? <span className="block text-[10px] font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
+        </span>
+      </>
+    );
+    const actions = (
+      <div className="-mt-1 flex items-center justify-end gap-3 px-3.5 pb-2.5">
+        <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(parts)}><Printer className="size-4" /></button>
+        <button
+          type="button"
+          aria-label={t("مشاركة السند")}
+          className="p-1 text-primary disabled:opacity-50"
+          disabled={sharing === p.id}
+          onClick={() => void shareVoucher(parts)}
+        >
+          <Share2 className="size-4" />
+        </button>
+        {split ? null : (
+          <>
+            <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
+            <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
+          </>
+        )}
+      </div>
+    );
+    const wrap = "rounded-xl border border-border bg-card shadow-card";
+    const inner = "flex items-center gap-3 p-3.5";
+    return (
+      <div key={p.id} className={wrap}>
+        {p.party_id ? (
+          <Link to="/statement/$kind/$id" params={{ kind: p.party_type === "customer" ? "customers" : "suppliers", id: p.party_id }} className={inner}>{body}</Link>
+        ) : (
+          <div className={inner}>{body}</div>
+        )}
+        {actions}
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      <PageHeader back title={t("السندات والمدفوعات")} />
+      <BranchLine view={branchView} />
+      <div className="grid grid-cols-3 gap-1.5">
+        {SIDES.map(([k, l]) => (
+          <Button key={k} size="chip" variant={side === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSide(k)}>
+            {t(l)}
+          </Button>
+        ))}
+      </div>
+      <div className="mt-2"><PeriodPicker value={period} onChange={setPeriod} /></div>
+      <div className="mt-2">
+        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو المبلغ أو الطريقة...")} />
+      </div>
+      <div className="mt-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
+        </p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {SORTS.map(([k, l]) => (
+            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+              {t(l)}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
+          <p className="text-[11px] text-muted-foreground">{t("قبض من العملاء")}</p>
+          <p className={`mt-1 text-base font-bold ${moneyTone(inTotal, "text-success")}`}>{paymentsMissing ? "—" : <Money value={inTotal} settings={settings} />}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
+          <p className="text-[11px] text-muted-foreground">{t("صرف للموردين")}</p>
+          <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : <Money value={outTotal} settings={settings} />}</p>
+        </div>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: String(list.length) })}</p>
+      <div className="mt-2 flex gap-2">
+        <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => void printDocPages(listPages())}><Printer className="size-4" /> {t("طباعة")}</Button>
+        <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => openWhatsapp(listText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
+      </div>
+      <div className="mt-2 space-y-2">
+        {vouchers.map(({ view, parts }) => row(view, parts))}
+        {list.length === 0 && (paymentsMissing ? <NotLoadedState what={t("السندات")} queryKey={["payments"]} /> : <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>)}
+      </div>
+      <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <HandCoins className="size-4" /> {t("اضغط على اسم صاحب السند تفتح كشف حسابه.")}
+        <ChevronLeft className="size-3.5" />
+      </div>
+      <VoucherEditDialog payment={editing} onClose={() => setEditing(null)} />
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف السند")}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: moneyWithCurrency(Number(toDelete.amount), settings) }) : ""}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && removePayment(toDelete)}
+      />
+    </div>
+  );
+}

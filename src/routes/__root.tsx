@@ -1,0 +1,223 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  Outlet,
+  Link,
+  createRootRouteWithContext,
+  useRouter,
+  HeadContent,
+  Scripts,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
+import { useEffect, type ReactNode } from "react";
+import { Toaster } from "@/components/ui/sonner";
+import { I18nGate, useLang } from "@/components/app/I18nGate";
+import { initTheme } from "@/lib/theme";
+import { pingInstall } from "@/lib/install-ping";
+import { hydrateLicense } from "@/lib/license";
+import { hydrateLogoCache } from "@/lib/share";
+import { registerServiceWorker } from "@/lib/pwa";
+import { langInfo, t } from "@/lib/i18n";
+import { supabase } from "@/integrations/supabase/client";
+import { installNativeFetch } from "@/lib/native-fetch";
+
+import appCss from "../styles.css?url";
+import { reportLovableError } from "../lib/lovable-error-reporting";
+import { WebIntro } from "@/components/app/WebIntro";
+import { PendingScreen } from "@/components/app/PendingScreen";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
+
+function NotFoundComponent() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="max-w-md text-center">
+        <h1 className="text-7xl font-bold text-foreground">404</h1>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">{t("الصفحة غير موجودة")}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t("الصفحة التي تبحث عنها غير موجودة.")}
+        </p>
+        <div className="mt-6">
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {t("الرئيسية")}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
+  console.error(error);
+  const router = useRouter();
+  const reason = blankReason(error);
+  const loading = reason === "loading";
+  const offline = reason === "offline";
+  const detail = errorDetail(error);
+  useEffect(() => {
+    reportLovableError(error, { boundary: "tanstack_root_error_component" });
+  }, [error]);
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="max-w-md text-center">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          {loading ? t("لسه بنحمّل…") : offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {loading
+            ? t("الشاشة دي بتجهّز أرقامها — ثانية وتفتح.")
+            : offline
+              ? t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")
+              : reason === "not-on-device"
+                ? t(
+                    "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
+                  )
+                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+        </p>
+        {!loading && (
+          <p
+            dir="ltr"
+            className="mx-auto mt-3 max-w-full break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+          >
+            {detail}
+          </p>
+        )}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={() => {
+              router.invalidate();
+              reset();
+            }}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {t("إعادة المحاولة")}
+          </button>
+          <a
+            href="/"
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            {t("الرئيسية")}
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({
+    // Replace these placeholders with the app's name and description when first building the app.
+    // Each content route, / included, must still set its own head(). Never add og:image or
+    // twitter:image here: every page without its own would inherit the root's preview image.
+    meta: [
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "المندوب — برنامج مبيعات المندوب" },
+      {
+        name: "description",
+        content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب.",
+      },
+      { name: "theme-color", content: "#1d7471" },
+      { property: "og:title", content: "المندوب — برنامج مبيعات المندوب" },
+      {
+        property: "og:description",
+        content: "فواتير البيع والشراء والمخزون وحسابات العملاء والموردين للمندوب.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+    links: [
+      {
+        rel: "stylesheet",
+        href: appCss,
+      },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "apple-touch-icon", href: "/icon.png" },
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap",
+        crossOrigin: "anonymous",
+      },
+    ],
+  }),
+  shellComponent: RootShell,
+  component: RootComponent,
+  notFoundComponent: NotFoundComponent,
+  errorComponent: ErrorComponent,
+  // Even the first load of a route says something after a few seconds instead of a bare spinner.
+  pendingComponent: PendingScreen,
+});
+
+function RootShell({ children }: { children: ReactNode }) {
+  return (
+    <html lang="ar" dir="rtl">
+      <head>
+        <HeadContent />
+      </head>
+      <body>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+
+function RootComponent() {
+  // The install count waits for the session (see pingInstall) and tries again a few times: the first
+  // attempt can land before the phone has restored the login, and that attempt is refused.
+  useEffect(() => {
+    let stopped = false;
+    const run = async (tries: number) => {
+      if (stopped) return;
+      const ok = await pingInstall();
+      if (!ok && tries < 4) setTimeout(() => void run(tries + 1), 4000 * (tries + 1));
+    };
+    void run(0);
+    const onOnline = () => void pingInstall();
+    window.addEventListener("online", onOnline);
+    return () => {
+      stopped = true;
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
+  const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+
+  useEffect(() => {
+    // The licence is restored from the phone's own store before anything reads it, so an update (or a
+    // WebView storage reset) does not ask for the activation code again.
+    void hydrateLicense();
+    void hydrateLogoCache();
+    initTheme();
+    registerServiceWorker();
+    // Inside the app, a request the WebView cannot make is repeated by the phone itself.
+    installNativeFetch();
+  }, []);
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      router.invalidate();
+      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [router, queryClient]);
+
+  const lang = useLang();
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nGate>
+        <WebIntro>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </WebIntro>
+      </I18nGate>
+      <Toaster position="top-center" dir={langInfo(lang).dir} richColors />
+    </QueryClientProvider>
+  );
+}

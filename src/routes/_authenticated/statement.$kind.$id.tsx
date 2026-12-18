@@ -1,0 +1,852 @@
+import { ExportButton } from "@/components/app/ExportXlsx";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
+import { useNotLoaded } from "@/lib/offline-status";
+import { interstitialAtBreak } from "@/lib/ads";
+import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { RouteError } from "@/components/app/RouteError";
+import { toast } from "sonner";
+import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
+import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { DateField } from "@/components/app/DateField";
+import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
+import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
+import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { NumberField } from "@/components/app/NumberField";
+import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
+import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { printDoc, printDocPages } from "@/lib/print-doc";
+import { downloadXlsx } from "@/lib/xlsx";
+import { partyKindOf, type PartyKind } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+import {applyQueuedInvoiceWrites,
+  applyQueuedPaymentWrites,
+  mergePayments,
+  pendingAsInvoices,
+  pendingAsPayments,
+  usePendingQueue,
+  usePendingWrites,
+  usePartiesWithPending,
+} from "@/lib/pending";
+import { t } from "@/lib/i18n";
+import { cairoDay } from "@/lib/cairo-time";
+import { writeOrQueue } from "@/lib/write-queue";
+import { PAY_METHODS } from "@/lib/pay-methods";
+import { settleWithin } from "@/lib/prefetch";
+
+/** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
+/** A cheque and a transfer carry a number; cash and a wallet do not. */
+const needsReference = (method: string) => method === "شيك" || method === "تحويل بنكي";
+
+/**
+ * The two ways a voucher can move money, in the words he already uses on his old program: on a
+ * customer a تحصيل lowers what he owes and an إضافة مبلغ raises it; on a supplier it is the
+ * mirror, money out to him or money back from him.
+ */
+function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
+  return partyType === "customer"
+    ? [
+        { dir: "in", label: "تحصيل من العميل" },
+        { dir: "out", label: "إضافة مبلغ على العميل" },
+      ]
+    : [
+        { dir: "out", label: "صرف للمورد" },
+        { dir: "in", label: "تحصيل من المورد" },
+      ];
+}
+
+/**
+ * The same two directions as buttons on the statement itself, named by the money's direction and
+ * nothing else: «سند قبض» when money comes in, «سند صرف» when it goes out — on a customer and on a
+ * supplier alike. Both are visible without opening anything.
+ */
+function voucherButtons(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
+  return partyType === "customer"
+    ? [
+        { dir: "in", label: "سند قبض" },
+        { dir: "out", label: "سند صرف" },
+      ]
+    : [
+        { dir: "out", label: "سند صرف" },
+        { dir: "in", label: "سند قبض" },
+      ];
+}
+
+export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
+  head: () => ({
+    meta: [
+      { title: "كشف حساب — المندوب" },
+      { name: "description", content: "كشف حساب العميل أو المورد مع الرصيد وسندات القبض والصرف." },
+      { property: "og:title", content: "كشف حساب — المندوب" },
+      { property: "og:description", content: "كشف حساب العميل أو المورد." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
+  validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
+  loader: ({ context: { queryClient: qc }, params }) => {
+    return settleWithin([qc.ensureQueryData(partiesQuery(partyKindOf(params["kind"]))), qc.ensureQueryData(settingsQuery())]);
+  },
+  component: Statement,
+  // Whatever a screen does with a half-written row, the man never reads an English exception on
+  // the statement: the money is safe, and the page says so and offers the retry.
+  errorComponent: StatementError,
+});
+
+function StatementError({ error, reset }: ErrorComponentProps) {
+  return (
+    <div>
+      <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning">
+        {t("السند والفاتورة محفوظين على الجهاز — الكشف محتاج يفتح تاني.")}
+      </p>
+      <RouteError error={error} reset={reset} />
+    </div>
+  );
+}
+
+function Statement() {
+  const params = Route.useParams();
+  const kind: PartyKind = partyKindOf(params["kind"]);
+  const isSupplier = kind === "suppliers";
+  const partyType = isSupplier ? "supplier" : "customer";
+  // الأطراف اللي لسه على الجهاز مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم كشفه يفتح
+  // ويوريه رصيده الافتتاحي وحركاته، مش «لم يتم العثور على الحساب».
+  const parties = usePartiesWithPending(kind);
+  // Called before the «الحساب مش موجود» return below, so the hooks run on every render of this screen.
+  const branchView = useBranchView();
+  // كشف الحساب بيقرا حركات الطرف نفسه من السيرفر: عدد محدود من الصفوف بدل تحميل كل فواتير الشركة
+  // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
+  const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
+  const ownPayments = useSuspenseQuery(partyPaymentsQuery(params.id));
+  const qc = useQueryClient();
+  /**
+   * نفس مستندات القايمة، مش صفوف السيرفر لوحدها.
+   *
+   * القايمة بتحسب رصيد الطرف من مستندات الجهاز (القايمة الكبيرة + الطابور)، والكشف كان بيقرا
+   * `partyInvoicesQuery` — صفوف السيرفر بس. فأي مستند موجود على الجهاز ولسه ما اترفعش كان بيتحسب في
+   * القايمة وما بيتحسبش في الكشف: عميل واحد طلع «رصيد للعميل (له): 105» في القايمة و«0» في كشفه
+   * (مينا، 16 ديسمبر 2026). الاتنين بقوا على نفس المستندات دلوقتي.
+   */
+  const { data: companyInvoices = null } = useQuery({ ...invoicesQuery(), enabled: false });
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  // Queued creates, edits and deletes count here at once: the statement moves with the phone.
+  const invoices = useMemo(
+    () =>
+      applyQueuedInvoiceWrites(statementInvoicesFor(ownInvoices.data, companyInvoices, params.id), queue, writes).filter(
+        (i) => i.party_id === params.id,
+      ),
+    [ownInvoices.data, companyInvoices, queue, writes, params.id],
+  );
+  const { data: cheques } = useSuspenseQuery(chequesQuery());
+  // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
+  // بيتغيّر مع أول ما «الفواتير» تبقى ناقصة، وكشف الحساب يقع.
+  const invoicesNotLoaded = useNotLoaded("invoices");
+  const paymentsNotLoaded = useNotLoaded("payments");
+  const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  /**
+   * سندات الحساب: اللي على الجهاز منه هو، وإلا القايمة الكبيرة اللي التنزيل بيملاها، وإلا `null`.
+   *
+   * قراءة الطرف لوحده بترجع فاضية أوفلاين لأي طرف متفتحش كشفه قبل كده، والقايمة الفاضية كانت
+   * بتتقري «مفيش سندات» فيطلع كشف الحساب برقم من الفواتير لوحدها. الورق طبع 18,934.76 بدل
+   * 1,000.02 لنفس السبب بالظبط (مني، 14 ديسمبر 2026).
+   */
+  const statementPays = paperPaymentsFor(
+    ownPayments.data,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    !paymentsNotLoaded,
+  );
+  const paymentsUnknown = statementPays === null;
+  // ونفس القاعدة للسندات: اللي على الجهاز بيتضاف لصفوف الطرف بدل ما يتساب بره الكشف.
+  const statementPaysAll = statementPaymentsFor(
+    statementPays,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    params.id,
+  );
+  const payments = useMemo(
+    () => applyQueuedPaymentWrites(statementPaysAll ?? [], writes).filter((p) => p.party_id === params.id),
+    [statementPaysAll, writes, params.id],
+  );
+  /**
+   * A voucher this phone has just sent, put on the screen the moment the server takes it.
+   *
+   * The queue entry that carried the receipt is cleared as it lands, and the party's own list is
+   * read again after that - a read that answers from the copy from before the receipt when the
+   * link is weak. Between the two the voucher used to leave the statement and the balance went
+   * back to what was owed before it, which reads as a collection that never happened. The row the
+   * server confirmed goes into this screen's own copy of the list, so it never leaves.
+   */
+  useEffect(() => {
+    const onLanded = (e: Event) => {
+      const row = (e as CustomEvent<Payment | undefined>).detail;
+      if (!row?.id || row.party_id !== params.id) return;
+      qc.setQueryData<Payment[]>(["party_payments", params.id], (rows) => mergePayments(rows, [row]));
+    };
+    window.addEventListener("oqueue-payment-landed", onLanded);
+    return () => window.removeEventListener("oqueue-payment-landed", onLanded);
+  }, [qc, params.id]);
+  const { pay: openPay } = Route.useSearch();
+  const [payOpen, setPayOpen] = useState(Boolean(openPay));
+  /**
+   * Which way this voucher moves the money. It starts on the party's normal direction, the only one
+   * this screen offered before, and the dialog lets him flip it.
+   */
+  const [dir, setDir] = useState<PaymentDirection>(isSupplier ? "out" : "in");
+  /**
+   * What to send with the voucher. A voucher in the party's normal direction sends no direction at
+   * all: that is exactly what a database without the column already understands, because its
+   * trigger fills the normal one, so this build keeps working on a database that has not had the
+   * migration yet. Only the opposite direction needs the column, and until it is there the server
+   * refuses the row instead of quietly storing a refund as an ordinary voucher.
+   */
+  const directionField = dir === normalDirection(partyType) ? {} : { direction: dir };
+  // One collection can arrive in more than one way. Each part is a row with its own method, and all
+  // the parts of one voucher share a group_id, so the voucher stays one document.
+  const [parts, setParts] = useState<Array<{ id?: string; amount: number; method: string; reference: string }>>([
+    { amount: 0, method: "نقدي", reference: "" },
+  ]);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [editing, setEditing] = useState<Payment | null>(null);
+  // The invoice this voucher is paid against, when he picks one. Nothing reads it but the screen:
+  // a voucher with no invoice stays a plain receipt against the party's balance.
+  const [invoiceId, setInvoiceId] = useState<string | null>(null);
+  const [editDate, setEditDate] = useState("");
+  const [toDelete, setToDelete] = useState<Payment | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [waBusy, setWaBusy] = useState(false);
+
+  /** One id shared by every part of a split voucher. */
+  const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
+
+  const party = parties.find((p) => p.id === params.id);
+  if (!party) {
+    return (
+      <div>
+        <PageHeader back title={t("كشف حساب")} />
+        <EmptyState>{t("لم يتم العثور على الحساب")}</EmptyState>
+      </div>
+    );
+  }
+  const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to);
+  /**
+   * المستندات اللي لسه على الجهاز: الرقم بيشملها (زي القايمة بالظبط)، والسطر بيقول كده صريح.
+   *
+   * العلامة على الشاشة بس — ورقة العميل تطلع بأسماء الحركات زي ما هي.
+   */
+  const pendingHere = useMemo(() => {
+    const ids = new Set<string>();
+    for (const i of pendingAsInvoices(queue)) if (i.id && i.party_id === params.id) ids.add(i.id);
+    for (const p of pendingAsPayments(writes)) if (p.id && p.party_id === params.id) ids.add(p.id);
+    return ids;
+  }, [queue, writes, params.id]);
+  /** سبب آخر محاولة لكل مستند لسه على الجهاز: الخطأ مكتوب على المستند نفسه في الطابور. */
+  const pendingProblem = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of writes) {
+      const id =
+        w.op === "payment" ? (w.args as { id?: string }).id : w.op === "cheque_collect" ? (w.args as { paymentId?: string }).paymentId : undefined;
+      if (id && w.lastError) map.set(id, String(w.lastError).slice(0, 120));
+    }
+    return map;
+  }, [writes]);
+  const screenRows = useMemo(
+    () =>
+      rows.map((r) => {
+        const id = r.invoiceId ?? r.paymentId;
+        if (!id || !pendingHere.has(id)) return r;
+        const why = pendingProblem.get(id);
+        return {
+          ...r,
+          label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}${why ? ` — ${t("آخر محاولة")}: ${why}` : ""}`,
+        };
+      }),
+    [rows, pendingHere, pendingProblem],
+  );
+  // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
+  const balance: number | null = paymentsUnknown ? null : (rows.at(-1)?.balance ?? 0);
+  const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";
+  const title = t("كشف حساب — {store_name}", { store_name: settings.store_name });
+  // The sheet carries the store name on its own line, so the printed title is just the document type.
+  const docTitle = t("كشف حساب");
+  const subtitle = period ? `${party.name} — ${period}` : party.name;
+  // السندات ناقصة ⇒ مفيش صفوف ولا أرقام رصيد تتعرض: كل صف جنبه رصيد محسوب من غير السندات.
+  const printableRows = statementRowsForPrint(rows, !paymentsUnknown);
+  const sideOf = (n: number) => balanceSide(n, isSupplier);
+  const html = () => statementHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
+  const pagesHtml = () => statementPagesHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
+  /** ورقة فيها «الرصيد غير متاح» مقصودة؛ ورقة فيها رقم ناقص السندات مش مقصودة. */
+  const refusePaper = (): boolean => {
+    if (!paymentsUnknown) return false;
+    toast.error(t("سندات الحساب مش محفوظة على الجهاز — نزّلها الأول عشان الكشف يطلع برصيده"));
+    return true;
+  };
+
+  const pdf = async () => {
+    if (refusePaper()) return;
+    setPdfBusy(true);
+    try {
+      const { result, file } = await sharePdf(html(), `${t("كشف حساب")}-${party.name}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+      if (result === "needs-tap") {
+        toast(t("الملف جاهز"), {
+          duration: 30_000,
+          action: { label: t("مشاركة"), onClick: async () => { if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل الملف")); } },
+        });
+      }
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  // Nothing is sent silently: this opens the customer's own chat, or the phone's share sheet.
+  // One voucher as a PDF through the phone's share sheet, same paper the printer gets.
+  const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
+    try {
+      const { result } = await sharePdf(
+        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
+        `${directionOf(payment) === "in" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
+      );
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
+    }
+  };
+
+  const whatsappPdf = async () => {
+    if (refusePaper()) return;
+    if (!party.phone) {
+      toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }));
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const r = await sharePdfToWhatsapp(html(), `${t("كشف حساب")}-${party.name}.pdf`, text(), party.phone, settings.whatsapp_country_code);
+      if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else toast.success(t("الملف اتحمّل — اربطه في المحادثة اللي فتحت"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const text = () =>
+    `${title}\n${subtitle}\n------------------------\n` +
+    printableRows.map((r) => r.info ? `${r.label}` : `${r.date ? formatDate(r.date) + " " : ""}${r.label}: ${r.debit ? "+" + moneyWithCurrency(r.debit, settings) : "-" + moneyWithCurrency(r.credit, settings)} → ${moneyWithCurrency(r.balance, settings)}`).join("\n") +
+    (balance === null
+      ? t("\n------------------------\nالرصيد النهائي: الرصيد غير متاح")
+      : t("\n------------------------\nالرصيد النهائي: {v0} {side}", { v0: moneyWithCurrency(balanceSide(balance, isSupplier) ? sideAmount(balance) : balance, settings), side: balanceSide(balance, isSupplier) }));
+
+  const csv = () =>
+    downloadXlsx(`${t("كشف حساب")}-${party.name}.xlsx`, [
+      [t("التاريخ"), t("البيان"), t("مدين"), t("دائن"), t("الرصيد")],
+      ...printableRows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
+    ]);
+
+  /** The rows that make up one voucher: a split collection is several, a plain one is itself. */
+  const voucherParts = (p: Payment) => (p.group_id ? payments.filter((x) => x.group_id === p.group_id) : [p]);
+
+  /**
+   * The voucher as one document. A split collection prints with the sum of its parts and its
+   * methods, never with one part's amount and the rest missing.
+   */
+  /** The parts of a split voucher, as the paper needs them: one line per method and amount. */
+  const paperParts = (p: Payment) => {
+    // A part with nothing in it is not a way the money arrived: printing it would put a zero line on
+    // the voucher and make the methods look like they add up to more than the amount above them.
+    const list = voucherParts(p).filter((x) => (Number(x.amount) || 0) > 0);
+    return list.length > 1
+      ? list.map((x) => ({ method: x.method ?? null, amount: Number(x.amount) || 0, reference: x.reference ?? null }))
+      : undefined;
+  };
+
+  const printableVoucher = (p: Payment): Payment => {
+    const list = voucherParts(p).filter((x) => (Number(x.amount) || 0) > 0);
+    if (list.length < 2) return p;
+    const methods = [...new Set(list.map((x) => x.method).filter((m): m is string => !!m))];
+    return { ...p, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
+  };
+
+  const startEdit = (p: Payment) => {
+    setEditing(p);
+    setInvoiceId(p.invoice_id ?? null);
+    setDir(directionOf(p));
+    // Editing a split voucher edits all of its parts, never one of them behind the others' back.
+    // A part with nothing in it is dropped here: an empty row he never typed is not a method.
+    const filledParts = voucherParts(p)
+      .filter((x) => (Number(x.amount) || 0) > 0)
+      .map((x) => ({
+        id: x.id,
+        amount: Number(x.amount),
+        method: x.method || "نقدي",
+        reference: x.reference ?? "",
+      }));
+    setParts(filledParts.length > 0 ? filledParts : [{ amount: Number(p.amount) || 0, method: p.method || "نقدي", reference: p.reference ?? "", id: p.id }]);
+    setNote(p.notes ?? "");
+    setEditDate(cairoDay(p.created_at));
+    setPayOpen(true);
+  };
+  const closeDialog = () => {
+    setPayOpen(false);
+    setEditing(null);
+    setInvoiceId(null);
+    setDir(normalDirection(partyType));
+    setParts([{ amount: 0, method: "نقدي", reference: "" }]);
+    setNote("");
+  };
+
+  const removePayment = async (p: Payment) => {
+    try {
+      // A split voucher goes as one document: every part of it is removed, never one of them.
+      const doomed = voucherParts(p);
+      let queued = false;
+      for (const part of doomed) {
+        if ((await writeOrQueue({ op: "payment_delete", args: { id: part.id } })) === "queued") queued = true;
+      }
+      const gone = new Set(doomed.map((x) => x.id));
+      qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      // A delete that is still on the device has not moved the server's balance yet: reading it now
+      // would paint the due from before the delete. It is read when the queue says it landed.
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    const filled = parts.filter((p) => p.amount > 0);
+    if (!filled.length) {
+      toast.error(t("اكتب مبلغاً صحيحاً"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const old = new Date(editing.created_at);
+      // اليوم بيوم القاهرة، زي كل رقم في البرنامج. بناء اللحظة الجديدة بإزاحة أيام كاملة على اللحظة
+      // الأصلية بيسيب ساعة اليوم زي ما هي، ومش بيتأثر بتوقيت الموبايل.
+      const oldDay = cairoDay(editing.created_at);
+      let moved: string | undefined;
+      if (editDate && editDate !== oldDay) {
+        const days = Math.round((Date.parse(`${editDate}T00:00:00Z`) - Date.parse(`${oldDay}T00:00:00Z`)) / 86_400_000);
+        if (days !== 0) moved = new Date(old.getTime() + days * 86_400_000).toISOString();
+      }
+      const groupId = editing.group_id ?? (filled.length > 1 ? newId() : null);
+      const existing = voucherParts(editing);
+      const kept = new Set(filled.map((p) => p.id).filter(Boolean) as string[]);
+      let queued = false;
+      let deleted = 0;
+      const send = async (w: Parameters<typeof writeOrQueue>[0]) => {
+        if ((await writeOrQueue(w)) === "queued") queued = true;
+      };
+      // Deletes go first: they are the one step the server can refuse, and nothing else has been
+      // written yet if it does. Then the edits, which are always kept on the device.
+      for (const gone of existing) {
+        if (kept.has(gone.id)) continue;
+        try {
+          await send({ op: "payment_delete", args: { id: gone.id } });
+          deleted++;
+        } catch (e) {
+          if (deleted > 0) {
+            await qc.invalidateQueries({ queryKey: ["payments"] });
+            refreshAfterMoneyChange(qc);
+            toast.error(t("اتحذف {n} جزء من السند والباقي ما اتغيرش — راجع كشف الحساب", { n: String(deleted) }));
+            return;
+          }
+          throw e;
+        }
+      }
+      for (const part of filled) {
+        const reference = needsReference(part.method) ? part.reference.trim() || null : null;
+        if (part.id) {
+          const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, ...directionField, notes: note.trim() || null, method: part.method, reference };
+          // Only the voucher that carries the amount carries the link: a split voucher links once.
+          if (!editing.group_id || part.id === editing.id) patch.invoice_id = invoiceId;
+          if (moved) patch.created_at = moved;
+          // The first part also carries the group, so a plain voucher that gained a second method
+          // becomes a voucher with parts instead of a second loose row.
+          if (groupId && !editing.group_id && part.id === editing.id) patch.group_id = groupId;
+          await send({ op: "payment_update", args: { id: part.id, patch } });
+        } else {
+          await send({ op: "payment", args: {
+            party_type: partyType,
+            party_id: party.id,
+            party_name: party.name,
+            amount: part.amount,
+            ...directionField,
+            notes: note.trim() || null,
+            method: part.method,
+            reference,
+            group_id: groupId,
+            invoice_id: invoiceId,
+          } });
+        }
+      }
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
+      closeDialog();
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم تعديل السند"));
+    } catch (e) {
+      toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const pay = async () => {
+    const filled = parts.filter((p) => p.amount > 0);
+    if (!filled.length) {
+      toast.error(t("اكتب مبلغاً صحيحاً"));
+      return;
+    }
+    // Two parts or more are one voucher: they share a group_id, so the statement, the print and the
+    // delete all treat them as the single receipt they are.
+    const groupId = filled.length > 1 ? newId() : null;
+    setSaving(true);
+    try {
+      let queued = false;
+      for (const part of filled) {
+        const outcome = await writeOrQueue({ op: "payment", args: {
+          party_type: partyType,
+          party_id: party.id,
+          party_name: party.name,
+          amount: part.amount,
+          ...directionField,
+          notes: note.trim() || null,
+          method: part.method,
+          reference: needsReference(part.method) ? part.reference.trim() || null : null,
+          group_id: groupId,
+          invoice_id: invoiceId,
+        } });
+        if (outcome === "queued") queued = true;
+      }
+      await qc.invalidateQueries({ queryKey: ["payments"] });
+      // A receipt taken with no connection, or one the queue has not sent yet, is not in the
+      // server's balance. Reading the balance here raced the send and the due came straight back
+      // after a customer paid it off; the read now happens when the write lands.
+      if (queued) markMoneyCopyStale();
+      else refreshAfterMoneyChange(qc);
+      setPayOpen(false);
+      setParts([{ amount: 0, method: "نقدي", reference: "" }]);
+      setNote("");
+      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حفظ السند"));
+      interstitialAtBreak();
+    } catch (e) {
+      // A database that has not had the direction migration yet refuses the row and names the column.
+      // Say that plainly rather than a bare "could not save", and never store a refund as a normal one.
+      const missingColumn = String((e as { message?: string } | null)?.message ?? "").includes("direction");
+      toast.error(missingColumn ? t("قاعدة البيانات لسه ما اتحدّثتش — سند الدفع يتسجل بعد التحديث") : t("تعذر حفظ السند"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const balCls = balanceTone(balance ?? 0, isSupplier ? "supplier" : "customer");
+
+  return (
+    <div className="pb-20">
+      <PageHeader
+        back
+        title={party.name}
+        subtitle={t("كشف حساب")}
+        actions={
+          <ExportButton variant="ghost" onExport={csv} disabled={rows.length === 0}>
+            <FileSpreadsheet className="size-5 text-primary" />
+          </ExportButton>
+        }
+      />
+      <BranchLine view={branchView} scope="company" />
+      <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
+        {balance === null ? (
+          <>
+            <p className="text-sm text-muted-foreground">{t("سندات الحساب مش محفوظة على الجهاز — الأرصدة مش متاحة")}</p>
+            <p className="mt-1 font-display text-2xl font-extrabold text-muted-foreground">{t("الرصيد غير متاح")}</p>
+            <div className="mt-2 flex justify-center"><DownloadNowButton /></div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
+            <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
+          </>
+        )}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-3 shadow-card">
+        <label className="space-y-1 text-xs text-muted-foreground">{t("من تاريخ")}<DateField value={from} onChange={setFrom} /></label>
+        <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
+        {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
+      </div>
+      {pendingHere.size > 0 && (
+        <p className="mt-3 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning">
+          {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
+        </p>
+      )}
+      <div className="mt-3 grid grid-cols-1 gap-2">
+        {voucherButtons(partyType).map((choice) => (
+          <Button
+            key={choice.dir}
+            variant={choice.dir === normalDirection(partyType) ? "success" : "outline"}
+            className="h-12 w-full gap-2 text-sm"
+            onClick={() => {
+              setDir(choice.dir);
+              setPayOpen(true);
+            }}
+          >
+            <HandCoins className="size-5" /> {t(choice.label)}
+          </Button>
+        ))}
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDocPages(pagesHtml(), { text: text() })}><Printer />  {t("طباعة")}</Button>
+        <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
+        <Button
+          variant="whatsapp"
+          className="h-14 flex-col gap-1 text-xs"
+          onClick={() =>
+            party.phone
+              ? openWhatsapp(text(), party.phone, settings.whatsapp_country_code)
+              : toast.error(t("مفيش رقم محفوظ — ضيف رقم {name} في حسابه الأول", { name: party.name }))
+          }
+        >
+          <MessageCircle />  {t("واتساب")}
+        </Button>
+      </div>
+      <Button variant="outline" className="mt-2 h-12 w-full gap-2 rounded-xl" onClick={() => void whatsappPdf()} disabled={waBusy || pdfBusy}>
+        <FileDown className="size-5" /> {t("إرسال كشف الحساب PDF على واتساب")}
+      </Button>
+
+      {paymentsUnknown ? (
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 text-center shadow-card">
+          <p className="text-sm font-semibold">{t("سندات الحساب مش محفوظة على الجهاز")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("الحركات والأرصدة هتظهر بعد ما تتنزّل — الأرقام اللي من غيرها غلط.")}</p>
+          <div className="mt-3 flex justify-center"><DownloadNowButton /></div>
+        </div>
+      ) : (
+      <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
+          <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
+        </div>
+        {screenRows.map((r, i) => {
+          const body = (
+            <>
+              <div className="min-w-0">
+                <p className={r.info ? "text-sm font-semibold text-muted-foreground" : "truncate text-sm font-semibold"}>{r.label}</p>
+                {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
+              </div>
+              {r.info ? (
+                <span className="text-sm font-bold text-muted-foreground">—</span>
+              ) : (
+                <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? <>+<Money value={r.debit} settings={settings} /></> : <>-<Money value={r.credit} settings={settings} /></>}</span>
+              )}
+              <span className={`w-20 text-end text-sm font-semibold ${r.info ? "text-muted-foreground" : ""}`}><Money value={r.balance} settings={settings} /></span>
+            </>
+          );
+          const cls = "grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2.5 last:border-0";
+          if (r.paymentId) {
+            const payment = payments.find((x) => x.id === r.paymentId);
+            return (
+              <div
+                key={i}
+                className={`${cls} ${payment ? "cursor-pointer hover:bg-secondary" : ""}`}
+                role={payment ? "button" : undefined}
+                tabIndex={payment ? 0 : undefined}
+                onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))) : undefined}
+              >
+                {body}
+                {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
+                {payment && (
+                  <div className="col-span-3 -mt-1 flex items-center justify-end gap-3">
+                    <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
+                      <Pencil className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
+                      <Trash2 className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
+                      <Printer className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
+                      <Share2 className="size-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          }
+          return r.invoiceId ? (
+            <Link key={i} to="/invoice/$id" params={{ id: r.invoiceId }} className={`${cls} hover:bg-secondary`}>{body}</Link>
+          ) : (
+            <div key={i} className={cls}>{body}</div>
+          );
+        })}
+        {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("لا توجد حركات")}</EmptyState>)}
+      </div>
+      )}
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
+        <div className="mx-auto flex max-w-lg items-center justify-between">
+          <span className="font-semibold">{t("الرصيد النهائي")}</span>
+          {balance === null ? (
+            <span className="text-sm font-bold text-muted-foreground">{t("الرصيد غير متاح")}</span>
+          ) : (
+            <span className={`text-xl font-bold ${balCls}`}><Money value={balanceSide(balance, isSupplier) ? sideAmount(balance) : balance} settings={settings} after={balanceSide(balance, isSupplier)} /></span>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title={t("حذف السند")}
+        description={toDelete ? t("حذف السند بمبلغ {v0}؟ رصيد الحساب هيتغير.", { v0: moneyWithCurrency(Number(toDelete.amount), settings) }) : ""}
+        confirmLabel={t("حذف")}
+        onConfirm={() => toDelete && removePayment(toDelete)}
+      />
+      <Dialog open={payOpen} onOpenChange={(o) => (o ? setPayOpen(true) : closeDialog())}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل السند") : dir === "in" ? (isSupplier ? t("سند قبض من المورد") : t("سند قبض من العميل")) : isSupplier ? t("سند صرف للمورد") : t("سند صرف للعميل")}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary/40 p-1">
+              {voucherChoices(partyType).map((choice) => (
+                <button
+                  key={choice.dir}
+                  type="button"
+                  onClick={() => setDir(choice.dir)}
+                  className={`rounded-lg px-2 py-2 text-[11px] font-bold leading-tight ${
+                    dir === choice.dir ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
+                  }`}
+                >
+                  {t(choice.label)}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-muted-foreground">{t("على فاتورة (اختياري)")}</span>
+              <Select value={invoiceId ?? "none"} onValueChange={(v) => setInvoiceId(v === "none" ? null : v)}>
+                <SelectTrigger aria-label={t("على فاتورة (اختياري)")}>
+                  <SelectValue placeholder={t("بدون فاتورة")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t("بدون فاتورة — على رصيد الحساب")}</SelectItem>
+                  {invoices.map((inv) => (
+                    <SelectItem key={inv.id} value={inv.id}>
+                      {t("فاتورة {n}", { n: String(inv.number ?? "") })} · <Money value={Number(inv.total) || 0} settings={settings} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {parts.map((part, i) => (
+              <div key={i} className="space-y-1.5 rounded-xl border border-border p-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-muted-foreground">
+                    {parts.length > 1 ? t("الجزء {n}", { n: String(i + 1) }) : t("المبلغ")}
+                  </span>
+                  {parts.length > 1 && (
+                    <button
+                      type="button"
+                      className="text-xs font-bold text-destructive"
+                      onClick={() => setParts(parts.filter((_, j) => j !== i))}
+                    >
+                      {t("احذف")}
+                    </button>
+                  )}
+                </div>
+                <NumberField autoFocus={i === 0} placeholder={t("سيبه فاضي لو مفيش")} value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
+                <Select value={part.method} onValueChange={(m) => setParts(parts.map((x, j) => (j === i ? { ...x, method: m } : x)))}>
+                  <SelectTrigger aria-label={t("طريقة الدفع")}>
+                    <SelectValue placeholder={t("طريقة الدفع")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PAY_METHODS.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {t(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {needsReference(part.method) && (
+                  <Input
+                    placeholder={part.method === "شيك" ? t("رقم الشيك") : t("رقم التحويل")}
+                    value={part.reference}
+                    onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, reference: e.target.value } : x)))}
+                  />
+                )}
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => setParts([...parts, { amount: 0, method: "نقدي", reference: "" }])}
+            >
+              {t("+ جزء بطريقة تانية")}
+            </Button>
+            {parts.length > 1 && (
+              <p className="text-center text-sm font-bold text-primary">
+                {t("إجمالي السند: {v0}", { v0: moneyWithCurrency(parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), settings) })}
+              </p>
+            )}
+            {/* The balance this voucher leaves behind, as he types: a receipt that takes the account
+                below zero is a credit to the customer, and that is a number he should see before
+                saving, not discover on the statement afterwards. */}
+            {(() => {
+              const typed = parts.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+              if (!(typed > 0)) return null;
+              const effect = parts.reduce(
+                (sum, x) => sum + voucherEffect(partyType, dir, Number(x.amount) || 0),
+                0,
+              );
+              const after = Math.round(((balance ?? 0) + effect) * 100) / 100;
+              return (
+                <div className="rounded-xl border border-border bg-secondary/40 p-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">{t("الرصيد قبل")}</span>
+                    <span className="font-bold">
+                      <Money value={balance} settings={settings} />
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
+                    <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                      <Money value={balanceSide(after, isSupplier) ? sideAmount(after) : after} settings={settings} after={balanceSide(after, isSupplier)} />
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+            <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
+            {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={editDate} onChange={setEditDate} /></label>}
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={closeDialog}>{t("إلغاء")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

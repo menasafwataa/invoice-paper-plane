@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<title>طلب من المندوب</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #f7f5f0;
+    --card: #fffdfa;
+    --fg: #1f2a28;
+    --muted: #6b7772;
+    --border: #e6e1d8;
+    --primary: #0f766e;
+    --primary-fg: #ffffff;
+    --danger: #b3261e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: Cairo, system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding-bottom: 132px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5; background: var(--card);
+    border-bottom: 1px solid var(--border); padding: 12px 16px;
+  }
+  header .k { font-size: 12px; color: var(--muted); }
+  header h1 { margin: 2px 0 0; font-size: 19px; font-weight: 800; }
+  main { padding: 12px; display: grid; gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+  input, textarea {
+    width: 100%; font: inherit; color: inherit; background: #fff;
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  label { display: block; font-size: 12px; font-weight: 700; margin: 10px 0 4px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li.item {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+  }
+  .item .txt { flex: 1; min-width: 0; }
+  .item .name { font-size: 14px; font-weight: 700; }
+  .item .sub { font-size: 12px; color: var(--muted); }
+  .step { display: flex; align-items: center; gap: 6px; }
+  .step button {
+    width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border);
+    background: #fff; font-size: 18px; line-height: 1; color: var(--fg);
+  }
+  .step input { width: 48px; text-align: center; padding: 6px 0; }
+  footer {
+    position: fixed; inset-inline: 0; bottom: 0; background: var(--card);
+    border-top: 1px solid var(--border); padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  .sum { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .sum b { color: var(--fg); }
+  button.send {
+    width: 100%; border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 800;
+    background: var(--primary); color: var(--primary-fg);
+  }
+  button.send:disabled { opacity: .5; }
+  .why { margin: 6px 0 0; font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
+  .note { margin: 0 0 8px; font-size: 12px; color: var(--muted); text-align: center; }
+  .err { color: var(--danger); font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 8px; }
+  .center { min-height: 80vh; display: grid; place-items: center; text-align: center; padding: 24px; font-size: 14px; }
+  .tick { width: 56px; height: 56px; border-radius: 50%; background: #e6f4f1; color: var(--primary); display: grid; place-items: center; font-size: 26px; margin: 0 auto 12px; }
+  .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .priv { display: block; text-align: center; font-size: 11px; color: var(--muted); text-decoration: none; padding: 10px 0 4px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
+  .chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--fg); }
+  .chip.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <div class="k">طلب من</div>
+  <h1 id="shop">…</h1>
+</header>
+
+<main id="app">
+  <div class="center">لحظة…</div>
+</main>
+
+<footer id="bar" hidden>
+  <div class="sum">
+    <span id="count">لسه مختارتش أصناف</span>
+    <b id="total"></b>
+  </div>
+  <p class="note">الأسعار هتتأكد مع المندوب</p>
+  <div class="err" id="err" hidden></div>
+  <button class="send" id="send" disabled>ابعت الطلب</button>
+  <p class="why" id="why"></p>
+  <a class="priv" href="privacy.html">سياسة الخصوصية</a>
+</footer>
+
+<script>
+  // عنوان قاعدة البيانات والمفتاح العام نفسه اللي في البرنامج — القراءة والكتابة بتم عن طريق دالتين
+  // على السيرفر، ومفيش أي وصول مباشر لجداول الشركة من هنا.
+  // إعداد جاهز للمستقبل: الصفحة العامة من غير أسعار. لو الشركة حبت توري الأسعار يوم من الأيام،
+  // بتتحوّل لـ true (والسيرفر كمان لازم يبعت الأسعار). الافتراضي: مفيش أي رقم فلوس في الصفحة.
+  var SHOW_PRICES = false;
+  var API = "https://c--51f462b8-20b1-4225-b026-f5429f20d456-prod.lovable.cloud";
+  var KEY = "sb_publishable_Vpcm-P29vT4T7oiGl0bxsQ_aiTKFeHM";
+
+  var token = new URLSearchParams(location.search).get("t") || "";
+  var items = [];
+  var qty = {};
+  var shop = "";
+  var cat = "";
+  var search = "";
+
+  var $app = document.getElementById("app");
+  var $shop = document.getElementById("shop");
+  var $bar = document.getElementById("bar");
+  var $count = document.getElementById("count");
+  var $total = document.getElementById("total");
+  var $send = document.getElementById("send");
+  var $why = document.getElementById("why");
+  var $err = document.getElementById("err");
+
+  function rpc(name, body) {
+    return fetch(API + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    });
+  }
+
+  function money(n) {
+    var v = Number(n) || 0;
+    return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  /** الأرقام في الصفحة كلها لاتينية، حتى لو الاسم نفسه متسجل بأرقام عربية. */
+  function latin(s) {
+    return String(s == null ? "" : s).replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function badLink() {
+    $app.innerHTML = '<div class="center">اللينك مش صحيح أو الشركة مش متاحة.<br><span class="hint">اطلب من المندوب يبعتلك اللينك تاني.</span></div>';
+    $bar.hidden = true;
+  }
+
+  function paint() {
+    if (!items.length) {
+      $app.innerHTML = '<div class="center">الشركة لسه مضافتش أصناف.</div>';
+      return;
+    }
+    // الاسم والرقم فوق الأصناف: مع ١١ صنف كانوا بينزلوا تحت القايمة كلها ومحدش يلاقيهم.
+    var html = '<div class="card">' +
+      '<label for="name">اسمك *</label><input id="name" placeholder="اسم المحل أو الشخص" />' +
+      '<label for="phone">رقم الموبايل *</label><input id="phone" inputmode="tel" dir="ltr" placeholder="01xxxxxxxxx" />' +
+      '<label for="note">ملاحظات</label><textarea id="note" placeholder="أي حاجة تحب تقولها للمندوب"></textarea>' +
+      '</div>' +
+      '<div class="chips" id="chips"></div>' +
+      '<div class="card"><input id="q" placeholder="دوّر على صنف" /></div><ul id="list"></ul>';
+    $app.innerHTML = html;
+    renderChips();
+    renderList();
+    document.getElementById("q").addEventListener("input", function (e) { search = e.target.value.trim(); renderList(); });
+    ["name", "phone", "note"].forEach(function (id) {
+      document.getElementById(id).addEventListener("input", update);
+    });
+    $bar.hidden = false;
+    update();
+  }
+
+  /** أقسام الأصناف زي ما هي في القاعدة، بترتيب ظهورها. */
+  function cats() {
+    var out = [];
+    items.forEach(function (i) {
+      var c = String(i.category || "").trim();
+      if (c && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
+
+  function renderChips() {
+    var box = document.getElementById("chips");
+    if (!box) return;
+    var cs = cats();
+    if (!cs.length) { box.innerHTML = ""; box.style.display = "none"; return; }
+    box.style.display = "";
+    box.innerHTML = '<button type="button" class="chip' + (cat ? "" : " on") + '" data-cat="">الكل</button>' +
+      cs.map(function (c) {
+        return '<button type="button" class="chip' + (cat === c ? " on" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join("");
+  }
+
+  // فلترة بالأقسام: الضغط على قسم بيعيد رسم القايمة، والكميات اللي اتختارت بتفضل زي ما هي.
+  document.addEventListener("click", function (e) {
+    var chip = e.target.closest("[data-cat]");
+    if (!chip) return;
+    cat = chip.getAttribute("data-cat") || "";
+    renderChips();
+    renderList();
+  });
+
+  function renderList() {
+    var list = document.getElementById("list");
+    var shown = items.filter(function (i) {
+      var okCat = !cat || String(i.category || "").trim() === cat;
+      var okSearch = !search || String(i.name).indexOf(search) >= 0;
+      return okCat && okSearch;
+    });
+    if (!shown.length) { list.innerHTML = '<li class="item"><div class="txt"><div class="name">مفيش صنف بالاسم ده</div></div></li>'; return; }
+    list.innerHTML = shown.map(function (i) {
+      var n = qty[i.id] || 0;
+      // مفيش أسعار في الصفحة العامة: الاسم والوحدة وبس. لو الشركة فعّلت الأسعار يوم من الأيام، بتظهر هنا.
+      var price = SHOW_PRICES && Number(i.price) > 0 ? money(i.price) : "";
+      return '<li class="item">' +
+        '<div class="txt"><div class="name">' + esc(latin(i.name)) + '</div>' + (i.unit || price ? '<div class="sub">' +
+        esc(latin(i.unit || "")) + (i.unit && price ? " · " : "") + price + '</div>' : '') + '</div>' +
+        '<div class="step"><button type="button" data-dec="' + i.id + '" aria-label="أقل">−</button>' +
+        '<input inputmode="numeric" data-qty="' + i.id + '" value="' + (n || "") + '" aria-label="كمية ' + esc(i.name) + '" />' +
+        '<button type="button" data-inc="' + i.id + '" aria-label="أكتر">+</button></div>' +
+        '</li>';
+    }).join("");
+  }
+
+  // الضغط على + أو - بيعدل الحقل نفسه من غير ما يعيد رسم القايمة، عشان الضغط السريع ما يضيعش
+  document.addEventListener("click", function (e) {
+    var inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
+    if (!inc && !dec) return;
+    var id = (inc || dec).getAttribute(inc ? "data-inc" : "data-dec");
+    var next = inc ? Math.min(100000, (qty[id] || 0) + 1) : Math.max(0, (qty[id] || 0) - 1);
+    qty[id] = next;
+    var field = document.querySelector('[data-qty="' + id + '"]');
+    if (field) field.value = next || "";
+    update();
+  });
+
+  document.addEventListener("input", function (e) {
+    var id = e.target.getAttribute && e.target.getAttribute("data-qty");
+    if (!id) return;
+    var n = Number(String(e.target.value).replace(/[^\d]/g, "")) || 0;
+    qty[id] = Math.min(100000, n);
+    update();
+  });
+
+  function lines() {
+    return items.filter(function (i) { return (qty[i.id] || 0) > 0; })
+      .map(function (i) { return { id: i.id, name: i.name, unit: i.unit || "", price: Number(i.price) || 0, qty: qty[i.id] }; });
+  }
+
+  function update() {
+    var l = lines();
+    var total = l.reduce(function (n, x) { return n + x.price * x.qty; }, 0);
+    $count.textContent = l.length ? l.length + " صنف" : "لسه مختارتش أصناف";
+    // الإجمالي بيظهر بس لو الشركة بتوري أسعار؛ الأصل إن الصفحة من غير أي أرقام فلوس
+    $total.textContent = SHOW_PRICES && total > 0 ? money(total) : "";
+    var name = (document.getElementById("name") || {}).value || "";
+    var phone = (document.getElementById("phone") || {}).value || "";
+    var missing = !l.length
+      ? "اختار الأصناف الأول"
+      : !name.trim()
+        ? "اكتب اسمك"
+        : !goodPhone(phone)
+          ? "اكتب رقم موبايل صح"
+          : "";
+    $send.disabled = !!missing;
+    if ($why) $why.textContent = missing;
+  }
+
+  /** A phone he can actually be called on: digits only, at least 8 of them. */
+  function goodPhone(v) {
+    var digits = String(v || "").replace(/[^0-9]/g, "");
+    return digits.length >= 8;
+  }
+
+  $send.addEventListener("click", function () {
+    var l = lines();
+    var name = (document.getElementById("name").value || "").trim();
+    var phone = (document.getElementById("phone").value || "").trim();
+    if (!l.length || !name || !goodPhone(phone)) { update(); return; }
+    $send.disabled = true;
+    $send.textContent = "بنبعت…";
+    $err.hidden = true;
+    rpc("public_submit_order", {
+      p_token: token,
+      p_name: name,
+      p_phone: (document.getElementById("phone").value || "").trim(),
+      p_note: (document.getElementById("note").value || "").trim(),
+      p_items: l.map(function (x) { return { product_id: x.id, product_name: x.name, unit: x.unit, qty: x.qty }; }),
+    }).then(function (res) {
+      if (res && res.ok) {
+        $bar.hidden = true;
+        $app.innerHTML = '<div class="center"><div><div class="tick">✓</div>' +
+          '<div style="font-size:18px;font-weight:800">وصل طلبك</div>' +
+          '<div class="hint">رقم الطلب ' + esc(res.number) + '. المندوب هيراجعه ويبعتلك.</div></div></div>';
+      } else {
+        fail(res && res.reason === "name" ? "اكتب اسمك" : "مقدرناش نستلم الطلب — جرّب تاني");
+      }
+    }).catch(function () { fail("مفيش نت أو حصلت مشكلة — جرّب تاني"); });
+  });
+
+  function fail(msg) {
+    $err.textContent = msg;
+    $err.hidden = false;
+    $send.disabled = false;
+    $send.textContent = "ابعت الطلب";
+  }
+
+  if (!token) { badLink(); }
+  else {
+    rpc("public_order_catalog", { p_token: token }).then(function (res) {
+      if (!res || !res.ok) { badLink(); return; }
+      shop = res.company || "المندوب";
+      $shop.textContent = shop;
+      items = res.items || [];
+      paint();
+    }).catch(function () { badLink(); });
+  }
+</script>
+</body>
+</html>

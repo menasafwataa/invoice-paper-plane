@@ -1,0 +1,4037 @@
+import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  Calculator as CalculatorIcon,
+  Copy,
+  FileDown,
+  FileInput,
+  FilePlus2,
+  Mic,
+  Plus,
+  Printer,
+  ScanLine,
+  Search,
+  StickyNote,
+  TrendingDown,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { currentUserId } from "@/lib/session";
+import { storedUserId } from "@/lib/auth-session";
+import { markPrinted } from "@/lib/number-changes";
+import {
+  priceListPricesForQuery,
+  priceListsQuery,
+  searchInvoicesByNumber,
+  savePaidParts,
+} from "@/lib/data";
+import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
+import { reserveInvoiceNumbers } from "@/lib/data";
+import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued } from "@/lib/offline-queue";
+import type { NewInvoice as NewInvoiceData } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
+import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
+import {
+  allStoredPurchasePrices,
+  lastSupplierPurchasePrices,
+  newestPurchaseLine,
+  readStoredPurchasePrice,
+  writeStoredPurchasePrice,
+} from "@/lib/purchase-price";
+import {
+  fetchPurchaseLines,
+  invoiceQuery,
+  invoicesQuery,
+  markOrderInvoiced,
+  markQuotationInvoiced,
+  ordersQuery,
+  returnInvoicesQuery,
+  lineTotal,
+  partiesQuery,
+  partyItemsQuery,
+  paymentsQuery,
+  productsQuery,
+  promotionsQuery,
+  notifyLargeInvoiceOnce,
+  pushNotification,
+  partyInvoicesQuery,
+  partyPaymentsQuery,
+  quotationsQuery,
+  KindSwitchError,
+  saveInvoiceOnce,
+  settingsQuery,
+  stockQuery,
+  teamQuery,
+  updateInvoice,
+  warehousesQuery,
+} from "@/lib/data";
+import { copyAsOf } from "@/lib/paper-balance";
+import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
+import type { Payment } from "@/lib/types";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
+import { isNotLoaded } from "@/lib/offline-cache";
+import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
+import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
+import { recordVisitForInvoice } from "@/lib/visits";
+import {
+  displayedBalance,
+  type InvoiceBalance,
+  lastPartyNetPrices,
+  lastPartyPrices,
+  liveLineCost,
+  priceVsCost,
+  remainingOf,
+} from "@/lib/accounting";
+import { balanceSide, sideAmount, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import {
+  balanceAfterEdit,
+  balanceStaysPut,
+  collectibleOnEdit,
+  formIsDirty,
+  kindSwitchBlocked,
+  paidAmountOnSave,
+  storedKindOf,
+  type PayKind,
+} from "@/lib/invoice-edit-save";
+import { mergeAddedLine } from "@/lib/invoice-lines";
+import { saveActionFor } from "@/lib/invoice-save-button";
+import { seedReturnLines } from "@/lib/return-lines";
+import { REQUIRE_RETURN_PRICE, firstLineMissingPrice } from "@/lib/return-price-required";
+import { refundPlan } from "@/lib/return-refund";
+import { repriceUntouchedLines } from "@/lib/invoice-reprice";
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  invoiceNo,
+  parseNumber,
+  round2, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
+import { Money } from "@/components/app/Money";
+import { isTaxLine, rateOfTaxLine, rememberTaxRate, savedTaxRate, taxAmount, taxCharge } from "@/lib/tax";
+import {
+  EXTRA_CHARGE_PRESETS,
+  INVOICE_TYPE_LABELS,
+  EMPTY_SETTINGS,
+  formatStockQty,
+  hasUnit2,
+  invoiceExtras,
+  isStopped,
+  unitFactorFor,
+  type ExtraCharge,
+  type Invoice,
+  type InvoiceItem,
+  type InvoiceType,
+  type Party,
+  type Product,
+} from "@/lib/types";
+import { applyPromotions, nextPromo } from "@/lib/promotions";
+import { DateField } from "@/components/app/DateField";
+import { PageHeader } from "@/components/app/PageHeader";
+import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
+import type { VoiceOrder } from "@/lib/voice-order";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { interstitialAtBreak } from "@/lib/ads";
+import { NumberField } from "@/components/app/NumberField";
+import { printDoc } from "@/lib/print-doc";
+import { Calculator } from "@/components/app/Calculator";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { BarcodeScanner } from "@/components/app/BarcodeScanner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+import {
+  applyQueuedPartyWrites,
+  useInvoicesWithPending,
+  usePartyBalanceMapIfReady,
+  usePendingWrites,
+  useProductsWithPending,
+  useWarehousesWithPending,
+} from "@/lib/pending";
+import { openingPrice } from "@/lib/pricing";
+import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
+import { withServerBranch } from "@/lib/branch-pin";
+import { useBranchView, useBranchStock } from "@/lib/branch-view";
+import { stockText } from "@/components/app/BranchScope";
+import { activeBranchId } from "@/lib/scope";
+import { cairoDay } from "@/lib/cairo-time";
+import { INVOICE_METHODS } from "@/lib/pay-methods";
+import { itemNote, partyNote } from "@/lib/new-invoice-notes";
+
+/** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
+function ToolButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-muted-foreground active:bg-muted"
+    >
+      <span className="grid size-6 place-items-center">{children}</span>
+      <span className="text-[10px] font-semibold leading-none">{label}</span>
+    </button>
+  );
+}
+
+type Kind = "sale" | "purchase" | "sale_return" | "purchase_return" | "quote";
+const KINDS: Kind[] = ["sale", "purchase", "sale_return", "purchase_return", "quote"];
+
+export const Route = createFileRoute("/_authenticated/new-invoice")({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): {
+    type: Kind;
+    edit?: string | undefined;
+    return_of?: string | undefined;
+    copy?: string | undefined;
+    quote?: string | undefined;
+    pos?: string | undefined;
+    order?: string | undefined;
+  } => ({
+    type: KINDS.includes(s["type"] as Kind) ? (s["type"] as Kind) : "sale",
+    edit: typeof s["edit"] === "string" ? (s["edit"] as string) : undefined,
+    return_of: typeof s["return_of"] === "string" ? (s["return_of"] as string) : undefined,
+    copy: typeof s["copy"] === "string" ? (s["copy"] as string) : undefined,
+    quote: typeof s["quote"] === "string" ? (s["quote"] as string) : undefined,
+    pos: typeof s["pos"] === "string" ? (s["pos"] as string) : undefined,
+    order: typeof s["order"] === "string" ? (s["order"] as string) : undefined,
+  }),
+  head: () => ({
+    meta: [
+      { title: "فاتورة جديدة — المندوب" },
+      {
+        name: "description",
+        content: "إنشاء فاتورة بيع أو شراء أو مرتجع مع البحث عن الأصناف ومسح الباركود.",
+      },
+      { property: "og:title", content: "فاتورة جديدة — المندوب" },
+      { property: "og:description", content: "إنشاء فاتورة بيع أو شراء أو مرتجع." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loaderDeps: ({ search }) => ({
+    edit: search.edit,
+    copy: search.copy,
+    return_of: search.return_of,
+  }),
+  // الشاشة ترسم من الجهاز فورًا: كل قراءة هنا بتبدأ في الخلفية، والـloader ما بيستناش حاجة.
+  // (قاعدة مينا: مفيش شاشة تستنى نت قبل أول رسم.)
+  loader: ({ context: { queryClient: qc }, deps }) => {
+    if (deps.edit || deps.copy || deps.return_of)
+      void qc.ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!)).catch(() => null);
+    void qc.ensureQueryData(productsQuery()).catch(() => null);
+    void qc.ensureQueryData(promotionsQuery()).catch(() => null);
+    void qc.ensureQueryData(invoicesQuery()).catch(() => null);
+    void qc.ensureQueryData(paymentsQuery()).catch(() => null);
+    void qc.ensureQueryData(settingsQuery()).catch(() => null);
+    void qc.ensureQueryData(quotationsQuery()).catch(() => null);
+    void qc.ensureQueryData(teamQuery()).catch(() => null);
+    void qc.ensureQueryData(warehousesQuery()).catch(() => []);
+    void qc.prefetchQuery(partiesQuery("customers"));
+    void qc.prefetchQuery(partiesQuery("suppliers"));
+  },
+  component: NewInvoiceGate,
+});
+
+const METHODS = INVOICE_METHODS;
+type Method = (typeof METHODS)[number]["key"];
+
+/**
+ * The methods he can actually record money with. «آجل» stays in METHODS only because the invoice
+ * type is held in the same state; it is not a way money arrived and must never be offered as one —
+ * offering it is what put «آجل: 1,600» under «المدفوع 1,600» on the same invoice.
+ */
+const METHOD_CHOICES = METHODS.filter((m) => m.key !== "credit");
+
+/**
+ * A copy or a return is one invoice, and the form is built from it the moment it is in hand: the
+ * fields take their first value once and keep it. Waiting here for that one invoice means the screen
+ * either draws filled or says it could not load it - never an empty draft wearing the old invoice's
+ * number.
+ */
+function NewInvoiceGate() {
+  const { copy, return_of, order } = Route.useSearch();
+  const id = copy ?? return_of;
+  const { data, isError } = useQuery({ ...invoiceQuery(id ?? ""), enabled: !!id });
+  // An order is invoiced here: wait for it, so the draft starts with its customer and lines.
+  const { data: orderRows, isError: orderFailed } = useQuery({
+    ...ordersQuery(),
+    enabled: !!order,
+  });
+  if (order && !orderRows) {
+    if (!orderFailed) {
+      return (
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("جارٍ تحميل الطلبية…")}
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("الطلبية اللي عايز تحوّلها")} queryKey={["orders"]} />
+      </div>
+    );
+  }
+  if (id && !data) {
+    if (!isError) {
+      return (
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("جارٍ تحميل الفاتورة…")}
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("الفاتورة اللي عايز تنسخها")} queryKey={["invoice", id]} />
+      </div>
+    );
+  }
+  // A suspension is not a failure: the items are still arriving. Without this the thrown promise
+  // reached the route's error boundary, which drew «تعذر تحميل الصفحة» for a screen that was only
+  // fetching — the screen that converts an order died on the tap because of it. The draft's other
+  // lists no longer suspend, so this covers the items alone.
+  return (
+    <Suspense
+      fallback={
+        <div className="p-4" role="status">
+          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
+            {t("بنجهّز الفاتورة…")}
+          </div>
+        </div>
+      }
+    >
+      <NewInvoice key={id ?? order ?? "new"} />
+    </Suspense>
+  );
+}
+
+function NewInvoice() {
+  const { type: kind, edit, return_of, copy, quote, pos, order } = Route.useSearch();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const products = useProductsWithPending();
+  // None of the draft's lists suspends. A phone that has not finished downloading them yet is a
+  // phone that has to open the draft anyway: the customer name, the items and the paper are made
+  // from what is here, and an empty promotion or quotation list costs a suggestion, not the screen.
+  // Suspending on them is what turned a missing device copy into «تعذر تحميل الصفحة» on the tap
+  // that converts an order.
+  const { data: promos = [] } = useQuery(promotionsQuery());
+  // الأطراف اللي لسه على الجهاز بتتضم للاختيار: عميل اتكتب من غير شبكة لازم يتعمل له فاتورة
+  // في نفس اللحظة، وإلا الكتابة على الجهاز ملهاش لازمة.
+  const pendingWrites = usePendingWrites();
+  // The list itself, not only its rows: a name typed while the list is still coming is not a new
+  // customer, and the screen has to know the difference before it says so.
+  const customersQuery = useQuery(partiesQuery("customers"));
+  const suppliersQuery = useQuery(partiesQuery("suppliers"));
+  const serverCustomers = customersQuery.data ?? [];
+  const serverSuppliers = suppliersQuery.data ?? [];
+  const customers = useMemo(() => applyQueuedPartyWrites(serverCustomers, pendingWrites, "customers"), [serverCustomers, pendingWrites]);
+  const suppliers = useMemo(() => applyQueuedPartyWrites(serverSuppliers, pendingWrites, "suppliers"), [serverSuppliers, pendingWrites]);
+  // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
+  // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
+  const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
+  const invoices = invoiceRows ?? [];
+  // A draft with no settings still has to print a paper: the empty set keeps the currency and the
+  // global price mode, which is what a shop that never changed its settings would have anyway.
+  const { data: storedSettings } = useQuery(settingsQuery());
+  const settings = storedSettings ?? EMPTY_SETTINGS;
+  const { data: quotations = [] } = useQuery(quotationsQuery());
+  // Includes a warehouse made on the device that has not reached the server yet.
+  const warehouses = useWarehousesWithPending();
+  const { data: team } = useQuery(teamQuery());
+
+  const isQuote = kind === "quote";
+  const isSale = kind === "sale" || isQuote;
+  const isPurchase = kind === "purchase" || kind === "purchase_return";
+  // An edit, a copy or a return reads its own invoice with its lines - the loader already put it in
+  // the cache, so the form starts filled even with no connection. Nothing here waits on the whole
+  // history: that load never settled on his ten thousand invoices.
+  const { data: editTarget } = useQuery({ ...invoiceQuery(edit ?? ""), enabled: !!edit });
+  const { data: copyTarget } = useQuery({ ...invoiceQuery(copy ?? ""), enabled: !!copy });
+  const { data: returnTarget } = useQuery({
+    ...invoiceQuery(return_of ?? ""),
+    enabled: !!return_of,
+  });
+  const editing = edit ? (editTarget ?? null) : null;
+  const source = return_of ? (returnTarget ?? null) : null;
+  // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
+  const copying = copy ? (copyTarget ?? null) : null;
+  // What is left to return needs the returns already made against this invoice - and only those.
+  const { data: returnsOfSource = [], isError: returnsFailed } = useQuery({
+    ...returnInvoicesQuery(return_of ?? ""),
+    enabled: !!return_of,
+  });
+  const lineInvoices = useMemo(
+    () => (source ? [source, ...returnsOfSource] : invoices),
+    [source, returnsOfSource, invoices],
+  );
+  // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
+  const quoting = quote ? (quotations.find((q) => q.id === quote) ?? null) : null;
+  // An order being invoiced: same customer and lines, and the type is picked here in «دفع».
+  const { data: orderRows } = useQuery({ ...ordersQuery(), enabled: !!order });
+  const ordering = order ? (orderRows?.find((o) => o.id === order) ?? null) : null;
+  /** Quantity of each product still returnable from the original invoice, in BASE units. */
+  const returnable = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!source) return map;
+    for (const it of source.invoice_items ?? [])
+      if (it.product_id)
+        map.set(
+          it.product_id,
+          (map.get(it.product_id) ?? 0) + Number(it.qty) * (Number(it.unit_factor) || 1),
+        );
+    for (const inv of lineInvoices) {
+      if (inv.ref_invoice_id !== source.id) continue;
+      for (const it of inv.invoice_items ?? [])
+        if (it.product_id)
+          map.set(
+            it.product_id,
+            (map.get(it.product_id) ?? 0) - Number(it.qty) * (Number(it.unit_factor) || 1),
+          );
+    }
+    return map;
+  }, [source, lineInvoices]);
+  const [saleKind, setSaleKind] = useState<"cash" | "credit">(
+    editing?.invoice_type === "credit_sale" || copying?.invoice_type === "credit_sale"
+      ? "credit"
+      : "cash",
+  );
+  // A purchase is one type in the database: cash means paid in full when it is saved, credit means
+  // it lands on the supplier's balance. Editing reads it back from what was paid.
+  const [purchaseKind, setPurchaseKind] = useState<"cash" | "credit">(() => {
+    if (!editing || editing.invoice_type !== "purchase") return "credit";
+    const total = Number(editing.total) || 0;
+    return total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit";
+  });
+  const [method, setMethod] = useState<Method>(
+    editing?.invoice_type === "credit_sale" ? "credit" : "cash",
+  );
+  const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
+  /**
+   * نقدي/آجل as the screen has it now, and as the invoice is stored. A saved invoice can change it,
+   * a sale by its own type and a purchase by what was paid — so both kinds of invoice get the same
+   * choice, and the money follows it.
+   */
+  const screenKind: PayKind = isPurchase ? purchaseKind : saleKind;
+  const storedKind = storedKindOf(editing, Number(editing?.total) || 0);
+  const kindChanged = !!editing && !!storedKind && screenKind !== storedKind;
+  const parties = isPurchase ? suppliers : customers;
+  // «سيتم إضافة كعميل جديد» is a decision about the customer list, so it waits for the list: an
+  // empty list while it downloads read as "this customer does not exist" on the very first letters
+  // he typed, and the invoice offered to create a twin of a customer the phone simply had not read.
+  const partiesState = isPurchase ? suppliersQuery : customersQuery;
+  const partyListKey = isPurchase ? "suppliers" : "customers";
+  const partyListMissing = useNotLoaded(partyListKey);
+  const partiesReady = !partiesState.isPending && !partyListMissing;
+  const partyType: "supplier" | "customer" = isPurchase ? "supplier" : "customer";
+  const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
+
+  const base = editing ?? source ?? copying ?? quoting;
+  // An order carries the customer as customer_name/customer_id, an invoice as party_name/party_id.
+  const [partyName, setPartyName] = useState(base?.party_name ?? ordering?.customer_name ?? "");
+  const [partyId, setPartyId] = useState<string | null>(
+    base?.party_id ?? ordering?.customer_id ?? null,
+  );
+  const [showParties, setShowParties] = useState(false);
+  const costByProduct = useMemo(
+    () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
+    [products],
+  );
+
+  /**
+   * The cost frozen onto a sale line at the moment it is saved: the item's cost today, scaled to the
+   * unit being sold. It is written into the line and never recalculated, so changing a purchase
+   * price afterwards cannot move this sale's profit or any report that reads it.
+   */
+  const freezeCost = (productId: string | null | undefined, factor?: number | null) => {
+    const c = (costByProduct.get(productId ?? "") ?? 0) * (Number(factor) || 1);
+    return c > 0 ? round2(c) : null;
+  };
+
+  const [items, setItems] = useState<InvoiceItem[]>(() => {
+    if (copying)
+      return (copying.invoice_items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    if (ordering)
+      return (ordering.items ?? []).map((i) => {
+        // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice
+        // made the sale deduct pieces: the item's own carton size answers instead.
+        const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+        const factor =
+          Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+        return {
+          product_id: i.product_id,
+          product_name: i.product_name,
+          unit: i.unit,
+          qty: Number(i.qty),
+          price: Number(i.price),
+          discount: Number(i.discount) || 0,
+          unit_factor: factor,
+          total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+        };
+      });
+    if (quoting)
+      return (quoting.items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    if (editing)
+      return (editing.invoice_items ?? []).map((i) => ({
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: Number(i.unit_factor) || 1,
+        // The cost this line was saved with: editing it must not re-price an old month. When the
+        // line has none yet, the item's cost at this moment is frozen onto it here — the only
+        // moment the card cost may touch a sale, because the sale is being written right now.
+        unit_cost:
+          Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      }));
+    // Keep the line's unit factor and discount: dropping them would return cartons as single
+    // pieces in stock. The same function fills them again if the original invoice arrives late.
+    if (source) return seedReturnLines(source, returnable, freezeCost);
+    return [];
+  });
+  /**
+   * The order a sale is converted from is read from the list, and that list can land after this
+   * screen has already drawn — or never, when the phone has no copy of it. The initializer above
+   * runs once, so a draft that opened before the order arrived stayed empty for good: the person
+   * saw a conversion that "worked" and an invoice with nothing on it. Fill it when the order lands,
+   * and only while the draft is still untouched, so nothing he has typed is ever replaced.
+   */
+  const filledFromOrder = useRef(Boolean(ordering));
+  useEffect(() => {
+    if (!ordering || filledFromOrder.current) return;
+    filledFromOrder.current = true;
+    const lines = (ordering.items ?? []).map((i) => {
+      // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice made
+      // the sale deduct pieces: the item's own carton size answers instead.
+      const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+      const factor =
+        Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+      return {
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: factor,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      } as InvoiceItem;
+    });
+    setItems((current) => (current.length ? current : lines));
+    setPartyName((current) => current || ordering.customer_name || "");
+    setPartyId((current) => current ?? ordering.customer_id ?? null);
+    // Nothing was typed here: a draft the order filled is not an edit he can lose by leaving.
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+    }, 0);
+    return () => clearTimeout(settle);
+  }, [ordering, products]);
+  /**
+   * The original invoice of a return can arrive after this screen has already drawn: the initializer
+   * above runs once, so a return opened from an invoice that was not in the cache started with no
+   * lines and never got them — every item had to be typed again, priced from the item's cost instead
+   * of from the invoice being returned.
+   *
+   * Fills them when it lands, and only while he has not typed a line himself: his work always wins
+   * over the original invoice's.
+   */
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const filledFromSource = useRef(!return_of || Boolean(source));
+  useEffect(() => {
+    if (!source || filledFromSource.current) return;
+    filledFromSource.current = true;
+    if (itemsNow.current.length > 0) return;
+    const lines = seedReturnLines(source, returnable, freezeCost);
+    if (lines.length === 0) return;
+    setItems(lines);
+    // Nothing was typed here: a draft the original invoice filled is not work he can lose.
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+    }, 0);
+    return () => clearTimeout(settle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
+  const [productSearch, setProductSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const qtyRef = useRef<HTMLInputElement | null>(null);
+  const [pick, setPick] = useState<Product | null>(null);
+  // Lines whose price a person set by hand. A customer's price never overwrites one of those.
+  const chosenLines = useRef(new Set<string>());
+  const lineKey = (it: { product_id: string | null; product_name: string }) =>
+    it.product_id ?? it.product_name.trim().toLowerCase();
+  const markChosen = (idx: number) => {
+    const it = items[idx];
+    if (it) chosenLines.current.add(lineKey(it));
+  };
+  const [pickQty, setPickQty] = useState("");
+  const [pickPrice, setPickPrice] = useState("");
+  const [payOpen, setPayOpen] = useState(false);
+  const [discount, setDiscount] = useState<number>(() => {
+    const src = editing ?? copying ?? quoting;
+    return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
+  });
+  const [discountPct, setDiscountPct] = useState(false);
+  const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
+    const src = editing ?? copying ?? quoting;
+    return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
+  });
+  /**
+   * نسبة الضريبة. فاتورة بتتعدّل: نسبة سطرها هي الأصل. فاتورة جديدة: النسبة اللي اتفتكرت على الجهاز.
+   * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
+   */
+  const [taxRate, setTaxRate] = useState<number>(() => {
+    const src = editing ?? copying ?? quoting;
+    const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
+    return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
+  });
+  const [paid, setPaid] = useState<number>(
+    editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
+  );
+  const [notes, setNotes] = useState(
+    editing?.notes ??
+      copying?.notes ??
+      (ordering?.number ? `${t("طلبية")} ${invoiceNo(ordering.number)}` : ""),
+  );
+  const [scanning, setScanning] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSearch, setImportSearch] = useState("");
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copySearch, setCopySearch] = useState("");
+  const [saving, setSaving] = useState(false);
+  const { data: stockRows = [] } = useQuery(stockQuery());
+  // Owner or manager in one branch: the picker shows that branch's shelves, not the whole company's.
+  const branchView = useBranchView();
+  const branchStock = useBranchStock(branchView);
+  // The key for this invoice, made once when the screen opens. A retry sends the same key, so the
+  // database returns the invoice already saved instead of making a second one.
+  const saveKey = useRef<string>(
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
+  const newVoucherId = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+  // What the last save attempt was sending, so a connection failure can park it on the device.
+  const numberRef = useRef<{ key: string; number: string; type: InvoiceType } | null>(null);
+  const editAttempt = useRef<{
+    payload: unknown;
+    items: InvoiceItem[];
+  } | null>(null);
+  const lastAttempt = useRef<{
+    payload: NewInvoiceData;
+    items: InvoiceItem[];
+  } | null>(null);
+  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  /**
+   * The invoice is stamped with the branch the device is working in, so it may only draw from that
+   * branch's shelves: an invoice in one branch taking stock out of another would be one number with
+   * two owners. A warehouse with no branch (made offline, or a legacy row) stays visible, and an
+   * invoice being edited keeps its own warehouse even when that one is in another branch.
+   */
+  const branchWarehouses = useMemo(() => {
+    const b = activeBranchId();
+    if (!b) return warehouses;
+    const inBranch = warehouses.filter((w) => !w.branch_id || w.branch_id === b);
+    const own = editing?.warehouse_id ? warehouses.find((w) => w.id === editing.warehouse_id) : undefined;
+    return own && !inBranch.some((w) => w.id === own.id) ? [...inBranch, own] : inBranch;
+  }, [warehouses, editing?.warehouse_id]);
+  const mainWarehouse = branchWarehouses.find((w) => w.kind === "main") ?? branchWarehouses[0] ?? null;
+  const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
+  // POS quick sale: cash only, no customer needed.
+  const [noParty, setNoParty] = useState(pos === "1" && !edit && !copy && !quote);
+
+  // Quantity promotions: applied instantly (no network needed, promotions are cached), removed when the quantity drops.
+  const promoUnits = useMemo(
+    () => new Map(products.map((p) => [p.id, { unit: p.unit }])),
+    [products],
+  );
+  // The local day, not the UTC one: between midnight and 2 AM in Cairo `toISOString` still says
+  // yesterday, so a new invoice defaulted to yesterday and the quantity promotions were checked
+  // against yesterday's dates.
+  const today = cairoDay(new Date());
+  /**
+   * The day written on the invoice. An existing invoice keeps its own day. A new one is dated today,
+   * including a copy and a return started from an old invoice: copying a sale from last month is a
+   * sale made now, and it used to open on the original's date.
+   */
+  const [invDate, setInvDate] = useState<string>(() => {
+    const src = editing?.created_at;
+    if (!src) return today;
+    return cairoDay(src);
+  });
+  /** The day the invoice already carries, so a save can tell a changed date from an untouched one. */
+  const originalDay = useRef(invDate);
+  useEffect(() => {
+    if (!isSale || editing) return;
+    const next = applyPromotions(items, promos, promoUnits, today);
+    if (JSON.stringify(next) !== JSON.stringify(items)) setItems(next);
+  }, [items, promos, promoUnits, isSale, editing, today]);
+
+  const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
+  const discountValue = discountPct
+    ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
+    : Math.min(Math.max(discount, 0), subtotal);
+  const extraLines: ExtraCharge[] = extras
+    .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
+    .filter((e) => e.amount > 0);
+  // سطر الضريبة بيتحسب من الصافي بعد الخصم، ويتحدّث لو الإجمالي أو النسبة اتغيّروا. سطر واحد بس:
+  // تعديل النسبة بيستبدل السطر مش بيضيف تاني، والمرتجع بياخد نسبته من سطره زي أي فاتورة.
+  const taxBase = round2(Math.max(subtotal - discountValue, 0));
+  useEffect(() => {
+    setExtras((l) => {
+      const rest = l.filter((e) => !isTaxLine(e.name));
+      const line = taxCharge(taxBase, taxRate);
+      if (!line) return rest;
+      const existing = l.find((e) => isTaxLine(e.name));
+      if (existing && existing.name === line.name && existing.amount === line.amount) return l;
+      return [...rest, line];
+    });
+  }, [taxBase, taxRate]);
+  useEffect(() => {
+    rememberTaxRate(taxRate);
+  }, [taxRate]);
+
+  const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
+  const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
+  const selected = parties.find((p) => p.id === partyId) ?? null;
+  // الأرصدة بتيجي من السيرفر (party_balances) مش من تحميل كل فواتير الشركة على الجهاز.
+  // تحميل كل الفواتير (١١ طلب ورا بعض) كان بيعدّي الـ٤ ثواني على شبكة بطيئة، والشاشة كانت بترجع
+  // لنسخة قديمة محفوظة على الجهاز: عميل رصيده صفر كان بيظهر سالب بقيمة إجمالي سنداته.
+  // The balance beside a name is a bonus, never something the list waits for: this reads what the
+  // device already has and never fetches every customer's balance to draw a name list.
+  const balanceView = usePartyBalanceMapIfReady();
+  const balMap = balanceView ?? { map: new Map<string, number>(), withOpening: true, disagreements: [], missingDocs: 0 };
+  // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
+  // الأرصدة مش موثوقة لو الخدمة لسه ما اشتغلتش والنسخة اللي على الجهاز قديمة: السطر ما يظهرش.
+  // The item list answered from the copy on the device instead of the server: the prices on this
+  // invoice may be yesterday's. He is told before he types, not after the customer sees it.
+  const priceCopyAt = useServedSavedAt("products");
+  // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
+  const balancesMissing = balanceView === null;
+  const balance = selected
+    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
+    : 0;
+  const isReturnType = type === "sale_return" || type === "purchase_return";
+  const cashSale = isSale && saleKind === "cash";
+  const cashPurchase = type === "purchase" && purchaseKind === "cash";
+  const cashMode = cashSale || cashPurchase;
+  const typedPaid = Math.max(paid, 0);
+  const [paidSplit, setPaidSplit] = useState<DraftPart[]>(() =>
+    (editing?.paid_parts ?? []).map((p) => ({
+      amount: Number(p.amount) || 0,
+      method: p.method,
+      reference: p.reference ?? "",
+    })),
+  );
+
+  /**
+   * Leaving with unsaved work.
+   *
+   * The form is plain state: the moment this screen unmounts, everything typed into it is gone —
+   * and the back arrow, the Android back gesture and any link out all did it without asking. Two
+   * things stand in the way now. A question before leaving while the form differs from the invoice
+   * as it was loaded, and a copy of the edit kept on the device under the invoice id, so an exit
+   * that gets past the question still costs nothing: reopening the invoice brings the edit back.
+   */
+  const [draftNotice, setDraftNotice] = useState(false);
+  const cleanSnapshot = useRef<string | null>(null);
+  const leavingAfterSave = useRef(false);
+  const savedOk = useRef(false);
+  const mountedRef = useRef(true);
+  const snapshotOf = () =>
+    JSON.stringify({
+      items: items.map((it) => [
+        it.product_id,
+        it.product_name,
+        it.unit,
+        it.qty,
+        it.price,
+        it.discount,
+        it.unit_factor,
+        it.total,
+      ]),
+      partyName,
+      partyId,
+      saleKind,
+      purchaseKind,
+      method,
+      discount,
+      discountPct,
+      extras,
+      paid,
+      paidSplit,
+      notes,
+      invDate,
+      warehouseId,
+      noParty,
+    });
+  const snapshotRef = useRef(snapshotOf);
+  snapshotRef.current = snapshotOf;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = formIsDirty(cleanSnapshot.current, snapshotRef.current());
+  // The bar reads this on every render, so the screen says out loud that the edit is not saved yet.
+  const dirty = dirtyRef.current;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // The invoice as it stands, then the kept edit laid over it — in that order, so the snapshot the
+  // guard compares against is the invoice as saved and a restored edit still counts as unsaved work.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+      const kept = edit ? readInvoiceDraft(edit) : null;
+      if (!kept) return;
+      setItems(kept.items);
+      setPartyName(kept.partyName);
+      setPartyId(kept.partyId);
+      setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
+      setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
+      setMethod(kept.method as Method);
+      setDiscount(kept.discount);
+      setDiscountPct(kept.discountPct);
+      setExtras(kept.extras);
+      setPaid(kept.paid);
+      setPaidSplit(kept.paidSplit);
+      setNotes(kept.notes);
+      if (kept.invDate) setInvDate(kept.invDate);
+      setWarehouseId(kept.warehouseId);
+      setNoParty(kept.noParty);
+      setDraftNotice(true);
+    }, 0);
+    return () => clearTimeout(settle);
+  }, [edit]);
+
+  // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
+  useEffect(() => {
+    if (!edit || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    const timer = setTimeout(() => {
+      writeInvoiceDraft({
+        version: 1,
+        invoiceId: edit,
+        savedAt: Date.now(),
+        items,
+        partyName,
+        partyId,
+        saleKind,
+        purchaseKind,
+        method,
+        discount,
+        discountPct,
+        extras,
+        paid,
+        paidSplit,
+        notes,
+        invDate,
+        warehouseId,
+        noParty,
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [
+    edit,
+    items,
+    partyName,
+    partyId,
+    saleKind,
+    purchaseKind,
+    method,
+    discount,
+    discountPct,
+    extras,
+    paid,
+    paidSplit,
+    notes,
+    invDate,
+    warehouseId,
+    noParty,
+  ]);
+
+  /**
+   * A way out that costs nothing: the invoice is written, so there is nothing to ask about and no
+   * kept edit left behind.
+   */
+  const beforeLeaveSaved = () => {
+    if (edit) clearInvoiceDraft(edit);
+    savedOk.current = true;
+    leavingAfterSave.current = true;
+  };
+
+  // The question itself. shouldBlockFn is asked for every way out — the header arrow, the Android
+  // back gesture, an in-app link — and enableBeforeUnload covers closing the browser tab.
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirtyRef.current && !leavingAfterSave.current,
+    enableBeforeUnload: () => dirtyRef.current && !leavingAfterSave.current,
+    withResolver: true,
+  });
+  // A paid amount can arrive by more than one method. Empty means the single field below is used,
+  // exactly as before; once he splits it, the parts are the record and their sum is what was paid.
+  const splitTotal = partsTotal(paidSplit);
+  /**
+   * What the invoice records as paid. The paid figure is money that actually moved, so it is kept as
+   * he typed it: a figure above the invoice total is not a second document. The difference comes off
+   * the party's previous balance, and the printed invoice carries it on its own «المدفوع» line —
+   * Mena's five-line layout (10 December 2026), no separate voucher.
+   */
+  const paidNow = paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: typedPaid });
+  // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
+  // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
+  const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
+  const editedPaid =
+    paidBoxShown && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
+      ? Math.max(Number(paid) || 0, 0)
+      : null;
+  const paidToSave = paidAmountOnSave({
+    isReturn: isReturnType,
+    editing,
+    paidNow,
+    kind: screenKind,
+    total,
+    editedPaid,
+  });
+  /**
+   * The parts are how the paid amount was split across methods, not a second paid amount: the
+   * «المدفوع» figure is the money, the parts say where it came from. When the two disagree it is said
+   * on the spot — a part that silently changes nothing is the kind of quiet wrongness he cannot see.
+   */
+  const partsDiff = paidSplit.length ? paidPartsGap(paidSplit, Number(paidToSave) || 0) : 0;
+  // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
+  // new one goes in; a new invoice only adds its own.
+  // نفس الدالة في الحالتين: فاتورة جديدة = حالة مخزّنة صفرية. المعادلة المكتوبة هنا كانت نسخة
+  // تانية من نفس القاعدة، وأي فرق بينهم = «الرصيد بعد الفاتورة» يخالف أثر الحفظ (مراجعة ١٨ ديسمبر).
+  const balanceAfter = balanceAfterEdit({
+    balance,
+    stored: editing ?? { invoice_type: null, total: 0, paid_amount: 0 },
+    next: { isReturn: isReturnType, total, paid: paidToSave },
+  });
+  /** What the change does to the party's balance: shown next to the choice, before it is saved. */
+  const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
+  /** The row may only say «الرصيد زي ما هو» when this save cannot move the balance. */
+  const cashNoteTrue = balanceStaysPut({ cashMode, extraPaid: 0, stored: editing ?? null });
+
+  // Lines of the picked party's invoices, fetched only when a party is chosen (price history).
+  const { data: partyItems, isFetched: partyItemsFetched } = useQuery({
+    ...partyItemsQuery(selected?.id ?? ""),
+    enabled: !!selected?.id,
+  });
+  const partyInvoices = useMemo(() => {
+    if (!selected || !partyItems) return [];
+    const byInvoice = new Map<string, Invoice["invoice_items"]>();
+    for (const it of partyItems) {
+      if (!it.invoice_id) continue;
+      const list = byInvoice.get(it.invoice_id);
+      if (list) list.push(it);
+      else byInvoice.set(it.invoice_id, [it]);
+    }
+    return invoices
+      .filter((i) => i.party_id === selected.id)
+      .map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
+  }, [selected, partyItems, invoices]);
+  const partyPrices = useMemo(
+    // Both sides: a customer's last price for the item, and a supplier's last price for it too.
+    () =>
+      // في وضع القايمة كمان: آخر سعر للعميل بيظهر كمرجع جنب السطر، والسعر الافتراضي يفضل سعر القايمة.
+      selected && (settings.pricing_mode === "party" || settings.pricing_mode === "list")
+        ? lastPartyPrices(
+            selected.id,
+            partyInvoices,
+            isPurchase ? ["purchase", "purchase_return"] : ["cash_sale", "credit_sale"],
+          )
+        : new Map<string, number>(),
+    [selected, isPurchase, settings.pricing_mode, partyInvoices],
+  );
+
+  // Standalone returns default to the net price this party was actually charged (after line and
+  // quantity-promotion discounts): a sales return goes back at what this customer paid, a purchase
+  // return at what this supplier charged. Falls back to the current price when there is no history.
+  const returnPrices = useMemo(
+    () =>
+      isReturnType && selected
+        ? lastPartyNetPrices(
+            selected.id,
+            partyInvoices,
+            isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"],
+          )
+        : new Map<string, number>(),
+    [isReturnType, selected, isPurchase, partyInvoices],
+  );
+
+  /** What this supplier last charged for each item, with the day of that invoice. */
+  const supplierPurchase = useMemo(
+    () =>
+      isPurchase
+        ? lastSupplierPurchasePrices(selected?.id, partyInvoices)
+        : new Map<string, { price: number; at: string }>(),
+    [isPurchase, selected?.id, partyInvoices],
+  );
+
+  /**
+   * The same item bought from someone else: shown when this supplier has never sold it, named so he
+   * can see whose price it is. The lookup is one item at a time and its last answer stays on the
+   * device, so a second delivery is priced with no connection.
+   */
+  const [otherPrices, setOtherPrices] = useState<
+    Record<string, { price: number; supplier: string; at: string }>
+  >({});
+  // Re-read when a lookup lands, so a price written on this screen is on the next render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const storedPrices = useMemo(() => allStoredPurchasePrices(selected?.name ?? null), [otherPrices, selected?.name]);
+  const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
+  const { data: pickedLines, isError: pickedLinesFailed } = useQuery({
+    queryKey: ["purchase_lines_pick", lastPick?.id],
+    enabled: isPurchase && !!lastPick?.id,
+    staleTime: 300_000,
+    queryFn: async () => {
+      try {
+        return await fetchPurchaseLines(lastPick?.id ?? null, lastPick?.name ?? "", 50);
+      } catch {
+        // بلع صامت كان معناه: الفاتورة تفتح بسعر مش آخر سعر، ومحدش يقول ليه (P71).
+        return [] as Awaited<ReturnType<typeof fetchPurchaseLines>>;
+      }
+    },
+  });
+  // آخر أسعار المورد ما وصلتش: نقولها مرة، واللي في الخانة يفضل من آخر مرة على الجهاز.
+  const priceMissReported = useRef(false);
+  useEffect(() => {
+    if (!pickedLinesFailed || priceMissReported.current) return;
+    priceMissReported.current = true;
+    toast.warning(
+      t("مش عارف آخر أسعار {s} دلوقتي — السعر اللي في الخانة من آخر مرة على الجهاز", { s: lastPick?.name ?? "" }),
+    );
+  }, [pickedLinesFailed, lastPick?.name]);
+  useEffect(() => {
+    if (!lastPick?.id || !pickedLines?.length) return;
+    const line = newestPurchaseLine(pickedLines, lastPick.id, lastPick.name);
+    const price = Number(line?.price) || 0;
+    if (!line || !(price > 0)) return;
+    const info = { price, supplier: line.party_name ?? "", at: line.created_at };
+    const before = readStoredPurchasePrice(lastPick.id, selected?.name ?? null);
+    writeStoredPurchasePrice(lastPick.id, { ...info, sameSupplier: false });
+    setOtherPrices((cur) => ({ ...cur, [lastPick.id]: info }));
+    // The line takes the price only while it is still the price the screen put there: a number he
+    // typed himself is his, and nothing on this screen overwrites it.
+    setItems((cur) =>
+      cur.map((it) => {
+        if (it.product_id !== lastPick.id) return it;
+        const shown = Number(it.price) || 0;
+        const untouched = shown === 0 || (!!before && Math.abs(shown - before.price) < 0.005);
+        if (!untouched) return it;
+        return { ...it, price, total: lineTotal(it.qty, price, Number(it.discount) || 0) };
+      }),
+    );
+  }, [pickedLines, lastPick]);
+
+  // Names are lowercased once per list, and the search reads that, instead of rebuilding every name
+  // on every render — twice — while he types.
+  const partyIdx = useMemo(() => partyIndex(parties), [parties]);
+  const partyMatches = useMemo(() => matchParties(partyIdx, partyName), [partyIdx, partyName]);
+  const matched = partyMatches.rows;
+  const exact = partyMatches.exact;
+  // The note under the name box waits for the list, and says it is searching until it has it.
+  const partyNoteHere = partyNote({ typed: partyName.trim(), exact: !!exact, matches: partyMatches.count, ready: partiesReady, missing: partyListMissing });
+  // Nothing matched by name: the shop may still be in the list under the spelling he did not use.
+  // Suggestions he picks from — never picked for him, because the wrong customer is money on the
+  // wrong account.
+  const nearParties = useMemo(
+    () => (partyMatches.count === 0 && partyName.trim().length >= 3 ? nearPartyMatches(partyIdx, partyName) : []),
+    [partyIdx, partyName, partyMatches.count],
+  );
+
+  const ps = productSearch.trim().toLowerCase();
+  // Two rows with the same name read as one item to him. The list keeps both - each has its own
+  // stock and cost - and marks them so the duplicate is seen and merged, not silently picked.
+  const duplicatedNames = useMemo(() => duplicateNameKeys(products), [products]);
+  const productMatches = ps
+    ? products
+        .filter(
+          (p) =>
+            // الأصناف الموقوفة مش بتتعرض للبيع. الاسم بالظبط تحت بيفضل يلاقيها عشان تعديل فاتورة قديمة.
+            !isStopped(p) &&
+            (`${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) ||
+              nameKey(p.name).includes(nameKey(ps))),
+        )
+        .slice(0, 8)
+    : [];
+  // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
+  // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
+  const productsMissing = useNotLoaded("products");
+  const productsReady = !productsMissing;
+  const itemNoteHere = itemNote({ typed: ps, ready: productsReady, missing: productsMissing });
+  const exactProduct = ps
+    ? (products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps))
+    : undefined;
+  // An exact code works like an exact name: typing the code and pressing Enter adds the item.
+  const exactCode = ps
+    ? products.find((p) => (p.code ?? "").trim().toLowerCase() === ps)
+    : undefined;
+
+  /** Adds a line for a product that does not exist yet; it is created when the invoice is saved. */
+  const addNewProduct = () => {
+    const name = productSearch.trim();
+    if (!name) return;
+    setProductSearch("");
+    setItems((cur) => {
+      const ex = cur.find(
+        (it) => !it.product_id && it.product_name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (ex)
+        return cur.map((it) =>
+          it === ex ? { ...it, qty: it.qty + 1, total: lineTotal(it.qty + 1, it.price, Number(it.discount) || 0) } : it,
+        );
+      return [
+        ...cur,
+        { product_id: null, product_name: name, unit: "قطعة", qty: 1, price: 0, total: 0 },
+      ];
+    });
+    toast.success(t('سيُضاف "{name}" للأصناف عند حفظ الفاتورة — اكتب السعر', { name }));
+  };
+
+  // قايمة أسعار العميل: هي الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنب السطر كمرجع.
+  const listMode = settings.pricing_mode === "list" && !isPurchase;
+  const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
+  // قايمة العميل، وإلا الافتراضية. أسعار القايمة دي بس اللي بتتقري.
+  const chosenList = useMemo(
+    () =>
+      listMode
+        ? ((selected as { price_list_id?: string | null } | null)?.price_list_id ??
+          priceLists.find((l) => l.is_default)?.id ??
+          null)
+        : null,
+    [listMode, selected, priceLists],
+  );
+  const { data: listPrices = [], isFetched: listPricesFetched } = useQuery(
+    priceListPricesForQuery(chosenList),
+  );
+  const listPriceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    // حارس زيادة: السطور المفروض كلها للقايمة المختارة، وأي سطر من قايمة تانية ميتحطش.
+    for (const row of listPrices)
+      if (!chosenList || row.list_id === chosenList) map.set(row.product_id, Number(row.price));
+    return map;
+  }, [listPrices, chosenList]);
+
+  // سعر القايمة الأول (لو الوضع «قايمة أسعار»)، وبعده آخر سعر للعميل، وبعده سعر الصنف.
+  /**
+   * A purchase line opens on what the item last cost from this supplier, then on the last price paid
+   * for it anywhere, and only then on the item's own cost. Re-pricing every delivery by hand from
+   * the last bill was the whole complaint.
+   */
+  const priceFor = (p: Product) => {
+    // A purchase return is priced at what this supplier actually charged (net), not at the last
+    // price paid, so the return keeps its own rule.
+    if (isPurchase && !isReturnType) {
+      const fromSupplier = supplierPurchase.get(p.id);
+      if (fromSupplier) return fromSupplier.price;
+      const fromAnyone = readStoredPurchasePrice(p.id);
+      if (fromAnyone) return fromAnyone.price;
+    }
+    // A return keeps the price of the sale it returns; everything else follows the one chain:
+    // the customer's list price, then what he last paid for the item, then the item's own price.
+    // A zero in the list or in his history means «not set», never «free».
+    return (
+      returnPrices.get(p.id) ??
+      openingPrice({
+        listPrice: listPriceMap.get(p.id),
+        lastPaid: partyPrices.get(p.id),
+        itemPrice: Number(p[priceField]) || 0,
+      })
+    );
+  };
+
+  /**
+   * The customer's price reaches the lines the moment he is chosen, and a draft filled from an order
+   * gets priced at all — a customer's own order link carries no prices, so every line arrives at
+   * zero. A price somebody typed is never touched; that is what `chosenLines` is for.
+   */
+  useEffect(() => {
+    if (editing || source) return;
+    setItems((cur) =>
+      repriceUntouchedLines(
+        cur,
+        (id) => {
+          const p = products.find((x) => x.id === id);
+          return p ? priceFor(p) : 0;
+        },
+        (id) => Number(products.find((x) => x.id === id)?.[priceField]) || 0,
+        (it) => chosenLines.current.has(lineKey(it)),
+      ),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partyId, partyPrices, listPriceMap, products, priceField, editing, source]);
+
+  // الأمر الصوتي: الكلام بيتقرا لعميل وأصناف، وبعد ما العميل يتظبط السطور بتتحسب على قايمته.
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voicePending, setVoicePending] = useState<VoiceOrder | null>(null);
+  const applyVoice = (order: VoiceOrder) => {
+    if (order.customerId) {
+      setPartyId(order.customerId);
+      setPartyName(order.customerName ?? "");
+    }
+    if (!isPurchase && order.payment) setSaleKind(order.payment);
+    setVoicePending(order);
+  };
+  useEffect(() => {
+    if (!voicePending) return;
+    // سعر السطر بيعتمد على العميل: لو الوضع «قايمة» أو «آخر سعر»، بنستنى بيانات العميل توصل
+    // عشان السطر ما يتحسبش بسعر الصنف العادي بدل سعره الحقيقي.
+    if (listMode && chosenList && !listPricesFetched) return;
+    if (settings.pricing_mode === "party" && voicePending.customerId && !partyItemsFetched) return;
+    const lines: InvoiceItem[] = [];
+    for (const it of voicePending.items) {
+      const p = products.find((x) => x.id === it.productId);
+      if (!p) continue;
+      const price = priceFor(p);
+      lines.push({
+        product_id: p.id,
+        product_name: p.name,
+        unit: p.unit,
+        qty: it.qty,
+        price,
+        total: round2(price * it.qty),
+        unit_factor: 1,
+      });
+    }
+    if (lines.length) {
+      setItems((cur) => {
+        const next = [...cur];
+        for (const line of lines) {
+          const at = next.findIndex((x) => x.product_id === line.product_id);
+          const existing = at >= 0 ? next[at] : undefined;
+          if (existing) {
+            const qty = round2(existing.qty + line.qty);
+            next[at] = { ...existing, qty, total: lineTotal(qty, Number(existing.price) || 0, Number(existing.discount) || 0) };
+          } else next.push(line);
+        }
+        return next;
+      });
+    }
+    setVoicePending(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    voicePending,
+    selected,
+    listPrices,
+    listPricesFetched,
+    partyItemsFetched,
+    listMode,
+    chosenList,
+  ]);
+
+  const addProduct = useCallback(
+    (p: Product) => {
+      setProductSearch("");
+      if (isPurchase) setLastPick({ id: p.id, name: p.name });
+      setItems((cur) => {
+        const ex = cur.find((it) => it.product_id === p.id);
+        if (ex)
+          return cur.map((it) =>
+            it.product_id === p.id
+              ? { ...it, qty: it.qty + 1, total: lineTotal(it.qty + 1, it.price, Number(it.discount) || 0) }
+              : it,
+          );
+        const price = priceFor(p);
+        return [
+          ...cur,
+          {
+            product_id: p.id,
+            product_name: p.name,
+            unit: p.unit,
+            qty: 1,
+            price,
+            total: price,
+            unit_factor: 1,
+          },
+        ];
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [partyPrices, priceField, supplierPurchase, isReturnType, isPurchase],
+  );
+
+  /**
+   * A line on the invoice, cleared and back in the item field.
+   *
+   * The screen used to need four moves for one item: pick, quantity, price, «اضف». A tap on the
+   * item he typed is now the whole line — quantity 1 at the price the item opens on — and the
+   * quantity and price are corrected in the row itself if they need to be.
+   */
+  const pushLine = (line: InvoiceItem, cap?: number) => {
+    setItems((cur) => mergeAddedLine(cur, line, cap));
+    setProductSearch("");
+    setPick(null);
+    setPickQty("");
+    setPickPrice("");
+    // Back in the item field, keyboard up, so the next item starts typing straight away.
+    searchRef.current?.focus();
+  };
+
+  /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
+  const addLine = () => {
+    const name = productSearch.trim();
+    if (!name) return;
+    // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
+    // العروسة» used to become a second item with no stock and no cost, and the sale then touched
+    // nothing real. One match is offered and filled; several are left to him to pick from the list.
+    const typedKey = nameKey(name);
+    const near =
+      !pick && typedKey.length >= 2
+        ? products.filter((p) => !isStopped(p) && nameKey(p.name).startsWith(typedKey))
+        : [];
+    if (!pick && near.length === 1) {
+      const only = near[0]!;
+      setPick(only);
+      setProductSearch(only.name);
+      setPickQty("1");
+      setPickPrice(String(priceFor(only)));
+      // نص واضح يقول له يعمل إيه بدل ما يتكلم عن «صنف جديد» وهو بيضيف سطر في فاتورة.
+        toast.info(t("اختار «{n}» من القايمة عشان السعر والكمية يتحسبوا", { n: only.name }));
+      return;
+    }
+    if (!pick && near.length > 1) {
+      toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
+      return;
+    }
+    const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
+    const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
+    if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
+    const price =
+      pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
+    if (pickPrice.trim() !== "")
+      chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
+    // On a return, «اضف» lands on the line that is already there and stops at what is still
+    // returnable of the original sale — otherwise tapping it again hands back more than was sold.
+    let cap: number | undefined;
+    if (source && known) {
+      const left = returnable.get(known.id);
+      if (left !== undefined) {
+        const same = items.find((it) => it.product_id === known.id);
+        cap = round2(left / (Number(same?.unit_factor) || 1));
+        if ((Number(same?.qty) || 0) + qty > cap + 0.004)
+          toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatQty(cap) }));
+      }
+    }
+    pushLine(
+      known
+        ? {
+            product_id: known.id,
+            product_name: known.name,
+            unit: known.unit,
+            qty,
+            price,
+            total: lineTotal(qty, price),
+            unit_factor: 1,
+          }
+        : {
+            product_id: null,
+            product_name: name,
+            unit: "قطعة",
+            qty,
+            price,
+            total: lineTotal(qty, price),
+          },
+      cap,
+    );
+  };
+
+  /**
+   * A tap on a suggestion fills the line, then puts him in the quantity box.
+   *
+   * The item and its price are known the moment he picks it, so typing them again is wasted work:
+   * the name lands, the quantity arrives as 1 and selected, and the price arrives at the price this
+   * item opens on. He types the real quantity over it and taps «اضف». The line is not added on the
+   * tap — he asked to keep «اضف» as the moment it lands.
+   */
+  const onPickProduct = (p: Product) => {
+    setPick(p);
+    setProductSearch(p.name);
+    setPickQty("1");
+    setPickPrice(String(priceFor(p)));
+    // The quantity, with the number pad up and the 1 already selected, so one digit replaces it.
+    requestAnimationFrame(() => {
+      qtyRef.current?.focus();
+      qtyRef.current?.select();
+    });
+  };
+  const onEnterAdd = (e: { key: string; preventDefault: () => void }) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addLine();
+    }
+  };
+  /** Android keyboards fire a form submit from the IME action button, not an Enter keydown. */
+  const onPickerSubmit = (e: { preventDefault: () => void }) => {
+    e.preventDefault();
+    addLine();
+  };
+  /** Imports the lines of an older invoice into this draft (the customer may differ). */
+  const importFrom = async (inv: { id: string }) => {
+    // The sheet closes **after** the lines arrive. It used to close first and the catch returned in
+    // silence, so a failed fetch looked like a dead button: the sheet vanished and nothing was added.
+    // Now a failure keeps the sheet open and says what happened.
+    // The list is headers-only, so the picked invoice's lines are fetched here.
+    let full: Invoice;
+    try {
+      full = (await qc.fetchQuery(invoiceQuery(inv.id))) as Invoice;
+    } catch (e) {
+      toast.error(
+        isNetworkFailure(e)
+          ? t("ما قدرتش أجيب بنود الفاتورة دي — مشكلة في الاتصال. جرّب تاني، الفاتورة زي ما هي.")
+          : t("ما قدرتش أجيب بنود الفاتورة دي. جرّب تاني، الفاتورة زي ما هي."),
+        { duration: 8000 },
+      );
+      return;
+    }
+    if (!full) {
+      toast.error(t("الفاتورة دي مش موجودة على الجهاز — افتحها الأول وبعدين استورد منها."), { duration: 8000 });
+      return;
+    }
+    setImportOpen(false);
+    setItems((cur) => {
+      const next = [...cur];
+      for (const li of full.invoice_items ?? []) {
+        const ex = li.product_id
+          ? next.find((it) => it.product_id === li.product_id)
+          : next.find(
+              (it) =>
+                !it.product_id &&
+                it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase(),
+            );
+        if (ex) {
+          const i = next.indexOf(ex);
+          next[i] = {
+            ...ex,
+            qty: round2(ex.qty + Number(li.qty)),
+            total: lineTotal(ex.qty + Number(li.qty), ex.price, Number(ex.discount) || 0),
+          };
+        } else {
+          next.push({
+            product_id: li.product_id,
+            product_name: li.product_name,
+            unit: li.unit,
+            qty: Number(li.qty),
+            price: Number(li.price),
+            discount: Number(li.discount) || 0,
+            unit_factor: Number(li.unit_factor) || 1,
+            total: lineTotal(Number(li.qty), Number(li.price), Number(li.discount) || 0),
+          });
+        }
+      }
+      return next;
+    });
+    if (!partyName.trim() && full.party_name) {
+      setPartyName(full.party_name);
+      setPartyId(full.party_id ?? null);
+    }
+    toast.success(t("استُوردت أصناف الفاتورة {n}", { n: invoiceNo(full.number) }));
+  };
+
+  const handleScan = useCallback(
+    (code: string) => {
+      setScanning(false);
+      const match = products.find(
+        (p) => (p.code ?? "").trim().toLowerCase() === code.trim().toLowerCase(),
+      );
+      if (match) {
+        addProduct(match);
+        toast.success(t("أُضيف: {name}", { name: match.name }));
+      } else toast.error(t("لا يوجد صنف بهذا الباركود: {code}", { code: code }));
+    },
+    [products, addProduct],
+  );
+
+  const setQty = (idx: number, qty: number) => {
+    const cur = items[idx];
+    const max = source && cur?.product_id ? returnable.get(cur.product_id) : undefined;
+    if (max !== undefined) {
+      // returnable is in base units; compare in the line's own unit.
+      const factor = Number(cur?.unit_factor) || 1;
+      const maxLine = max / factor;
+      if (qty > maxLine) {
+        toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatQty(maxLine) }));
+        qty = maxLine;
+      }
+    }
+    setItems((list) =>
+      list.map((it, i) =>
+        i === idx && qty > 0
+          ? { ...it, qty, total: lineTotal(qty, it.price, Number(it.discount) || 0) }
+          : it,
+      ),
+    );
+  };
+  const setDisc = (idx: number, d: number) =>
+    setItems((cur) =>
+      cur.map((it, i) =>
+        i === idx
+          ? {
+              ...it,
+              discount: Math.min(Math.max(d, 0), 100),
+              total: lineTotal(it.qty, it.price, d),
+              promo_id: null,
+              promo_name: null,
+              promo_kind: null,
+              promo_discount: 0,
+            }
+          : it,
+      ),
+    );
+  /** Switches a line between the base unit and the second unit (carton), adjusting the price. */
+  const setUnit = (idx: number, second: boolean) => {
+    const it = items[idx];
+    if (!it?.product_id) return;
+    const prod = products.find((p) => p.id === it.product_id);
+    if (!prod || !hasUnit2(prod)) return;
+    if (second) {
+      const factor = Number(prod.unit2_factor) || 1;
+      const price =
+        Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod) * factor);
+      setItems((cur) =>
+        cur.map((x, i) =>
+          i === idx
+            ? {
+                ...x,
+                unit: prod.unit2_name as string,
+                unit_factor: factor,
+                price,
+                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+              }
+            : x,
+        ),
+      );
+    } else {
+      const price = priceFor(prod);
+      setItems((cur) =>
+        cur.map((x, i) =>
+          i === idx
+            ? {
+                ...x,
+                unit: prod.unit,
+                unit_factor: 1,
+                price,
+                total: lineTotal(x.qty, price, Number(x.discount) || 0),
+              }
+            : x,
+        ),
+      );
+    }
+  };
+  // السعر بيتقرّب خانتين **لحظة الإدخال**: عمود السعر في القاعدة numeric بخانتين، فلو خزّنّا 10.005
+  // الشاشة تقول 20.01 والسيرفر يحفظ 20.02 — رقم ظاهر ورقم محفوظ مختلفين على نفس السطر.
+  const setPrice = (idx: number, price: number) =>
+    setItems((cur) =>
+      cur.map((it, i) =>
+        i === idx
+          ? {
+              ...it,
+              price: Math.max(round2(price), 0),
+              total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0),
+            }
+          : it,
+      ),
+    );
+  // What each item costs per base unit, so a line sold by the carton is measured against the carton.
+  // After a network failure (not a refusal by the server), keep the invoice on the device under the
+  // same key. Returns true when it was parked.
+  const keepFailedSave = async (e: unknown): Promise<boolean> => {
+    const a = lastAttempt.current;
+    if (!a || editing) return false;
+    const err = e as { code?: string; message?: string } | null;
+    const network =
+      (typeof navigator !== "undefined" && !navigator.onLine) ||
+      (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
+    if (!network) return false;
+    const uid = await currentUserId();
+    if (!uid) return false;
+    enqueueInvoice(uid, a.payload, a.items, Date.now(), saveKey.current);
+    beforeLeaveSaved();
+    navigate({ to: "/invoices" });
+    return true;
+  };
+
+  // ---- The tool row under the totals ------------------------------------------------
+  // Seven small tools, in his order, each doing its own job. Nothing here blocks a sale: a tool that
+  // cannot do its thing says so and leaves the invoice exactly as it was.
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupQuery, setLookupQuery] = useState("");
+  const [lookupProductId, setLookupProductId] = useState<string | null>(null);
+  /** The line he tapped: تعديل / حذف / إلغاء, the way he does it on his old app. */
+  const [rowMenu, setRowMenu] = useState<number | null>(null);
+  const [rowEdit, setRowEdit] = useState(false);
+  const [rowQty, setRowQty] = useState("");
+  const [rowPrice, setRowPrice] = useState("");
+  const [lookupSearched, setLookupSearched] = useState(false);
+  /**
+   * The purchase history lives on the invoice lines, and the invoice list in memory is headers only:
+   * the lines of the last 90 days are fetched on demand. The lookup used to read the headers, so it
+   * answered «مفيش مشتريات» for every item. It now asks for the lines as soon as the box opens.
+   */
+  const lookupWords = useMemo(() => nameKey(lookupQuery).split(" ").filter(Boolean), [lookupQuery]);
+  /**
+   * One item at a time. The box used to pull every purchase invoice with its lines, and on his
+   * restored history (ten thousand invoices, sixty thousand lines) that never came back: the modal
+   * sat on «يتم تحميل فواتير الشراء». Nothing is fetched until an item is chosen, then only that
+   * item's supplier lines, capped at two hundred.
+   */
+  const {
+    data: lookupLines,
+    isLoading: lookupLoading,
+    isError: lookupFailed,
+  } = useQuery({
+    queryKey: ["purchase_lines", lookupProductId, lookupWords.join(" ")],
+    enabled: lookupSearched && (!!lookupProductId || lookupWords.join(" ").length >= 2),
+    staleTime: 60_000,
+    queryFn: () => fetchPurchaseLines(lookupProductId, lookupQuery),
+  });
+
+  /**
+   * The number the paper carries, taken before the invoice is saved.
+   *
+   * A sheet that goes to a customer with «مسودة» where the number should be is a sheet he cannot
+   * hand over. The number comes from the block the server reserved for this device, it is kept, and
+   * the save that follows uses the same one - a paper with one number and a record with another is
+   * worse than no paper at all.
+   */
+  const paperNumber = (): string | null => {
+    if (editing) return editing.number ?? null;
+    const uid = storedUserId();
+    const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+    if (!uid || !me) return null;
+    const wanted = (noParty ? "cash_sale" : type) as InvoiceType;
+    if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
+      const taken = takeInvoiceNumber(uid, wanted, me.rep_code);
+      numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
+    }
+    return numberRef.current?.number ?? null;
+  };
+
+  /** What is on the form right now, shaped like a saved invoice, so print and PDF can read it. */
+  const draftInvoice = (): Invoice =>
+    ({
+      id: editing?.id ?? "draft",
+      number: editing?.number ?? paperNumber(),
+      // A draft has to print with the name it will be saved under: «فاتورة بيع» not an empty label.
+      invoice_type: kind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : kind,
+      party_id: partyId,
+      party_name: noParty ? null : partyName.trim() || null,
+      party_phone: null,
+      subtotal,
+      discount: discountValue,
+      extra_charges: extraLines.length ? extraLines : null,
+      extra_total: extraTotal,
+      total,
+      // The figure the save writes, not the form's: an edit whose paid amount he changed prints
+      // the amount he typed, so the sheet and the invoice cannot disagree.
+      paid_amount: paidToSave,
+      notes: notes.trim() || null,
+      stock_applied: false,
+      created_at: editing?.created_at ?? new Date().toISOString(),
+    }) as Invoice;
+
+  /**
+   * Paper and PDF read the screen, not the books. On an edited invoice that is only honest if he
+   * knows it: the sheet would carry figures that are not saved yet.
+   */
+  const unsavedPrintOk = async () => {
+    if (!editing || !dirty) return true;
+    return askConfirm({
+      message: t("فيه تعديلات مش محفوظة — الورق هيطلع باللي على الشاشة، مش باللي محفوظ. تكمل؟"),
+      confirmLabel: t("اطبع"),
+      cancelLabel: t("رجوع"),
+    });
+  };
+
+  /**
+   * The account lines for the sheet of the form on screen: the party's balance read from the server
+   * now, plus this invoice. Offline, or when the read comes from the copy on the device, there is no
+   * number (a wrong «حساب سابق» is money) and the sheet says «الرصيد غير متاح» instead of dropping the line.
+   */
+  const draftBalance = async (inv: Invoice): Promise<InvoiceBalance | undefined | null> => {
+    const side: "customer" | "supplier" = isPurchase ? "supplier" : "customer";
+    // A customer typed on this invoice: he is created when the invoice is saved, so he has no history
+    // yet and his account starts at zero. This used to print «الرصيد غير متاح» (Mena, 14 Dec 2026).
+    if (!inv.party_id) {
+      const bal = paperAccountFor({ invoice: inv, partyType: side, openingBalance: 0, invoices: [], payments: [] });
+      return bal ?? undefined;
+    }
+    // The party's own rows on the device — his invoices and his receipts — whatever the company-wide
+    // balance list is doing. «حساب سابق» needs his history, not every customer's balance.
+    const party = parties.find((p) => p.id === inv.party_id) ?? null;
+    const [invs, pays] = await Promise.all([
+      qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
+      qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
+    ]);
+    // His own saved receipts, or the company-wide list the download fills: an empty list is not
+    // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
+    // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).
+    const companyPays = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null;
+    const paysKnown = paperPaymentsFor(pays, companyPays, !isNotLoaded("payments"));
+    const nothingAboutHim =
+      !party ||
+      !invs ||
+      !paysKnown ||
+      (invs.length === 0 && isNotLoaded("invoices"));
+    if (!nothingAboutHim) {
+      const bal = paperAccountFor({
+        invoice: inv,
+        partyType: side,
+        openingBalance: Number(party.opening_balance) || 0,
+        invoices: invs,
+        payments: paysKnown,
+      });
+      if (bal) {
+        const asOf = copyAsOf(["party_balances", "invoices", "payments", "customers", "suppliers"]);
+        return asOf ? { ...bal, asOf } : bal;
+      }
+    }
+    // The device has nothing about this party: the sheet would print «الرصيد غير متاح» where the
+    // customer's account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
+    return (await askConfirm({
+      message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+      confirmLabel: t("اطبع"),
+      cancelLabel: t("رجوع"),
+    }))
+      ? undefined
+      : null;
+  };
+
+  const doPrint = async () => {
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    if (!(await unsavedPrintOk())) return;
+    try {
+      const inv = draftInvoice();
+      // A sheet with no number is one he cannot hand to a customer: worth one question, never a
+      // silent «مسودة» on paper that leaves the shop.
+      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
+      const bal = await draftBalance(inv);
+      if (bal === null) return;
+      await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
+        text: invoiceText(inv, settings, bal),
+      });
+      // The sheet carries this number: if the server later refuses it, the change must be visible.
+      const paperUid = storedUserId();
+      if (paperUid) markPrinted(paperUid, inv.number);
+    } catch {
+      toast.error(t("تعذر فتح الطباعة — اقفل الشاشة وافتحها تاني"));
+    }
+  };
+
+  const doPdf = async () => {
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    if (!(await unsavedPrintOk())) return;
+    try {
+      const inv = draftInvoice();
+      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
+      const bal = await draftBalance(inv);
+      if (bal === null) return;
+      const { file } = await sharePdf(
+        invoiceHtml(inv, items, settings, bal, "a4"),
+        t("فاتورة-{v0}.pdf", { v0: invoiceNo(inv.number) || t("جديدة") }),
+        "a4",
+      );
+      if ((await shareOrDownloadFile(file)) === "downloaded")
+        toast.success(t("تم تنزيل ملف الفاتورة"));
+      const paperUid = storedUserId();
+      if (paperUid) markPrinted(paperUid, inv.number);
+    } catch {
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
+    }
+  };
+
+  /**
+   * The same goods on a fresh invoice: the lines stay, the customer, the paid amount and the note are
+   * the old invoice's business. A saved invoice is copied through its own id, so nothing is invented.
+   */
+  const copyLines = () => {
+    if (items.length === 0) {
+      // Nothing typed yet: pick the invoice to copy from a list of headers instead of guessing.
+      setCopySearch("");
+      setCopyOpen(true);
+      return;
+    }
+    if (editing) {
+      navigate({ to: "/new-invoice", search: { type: kind, copy: editing.id } });
+      return;
+    }
+    setItems((list) => list.map((it) => ({ ...it })));
+    setPartyId(null);
+    setPartyName("");
+    setPaid(0);
+    setDiscount(0);
+    setDiscountPct(false);
+    setExtras([]);
+    setNotes("");
+    saveKey.current =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    toast.success(t("تم نسخ البنود في فاتورة جديدة"));
+  };
+
+  /**
+   * Every time he bought what he typed, from supplier invoices only: the sale invoice in front of him
+   * is where the question is asked, and the answer is what the item cost him, from whom, and when.
+   * Newest first, and the date reads the way it does on the paper: dd-mm-yyyy.
+   */
+  const purchaseRows = useMemo(() => {
+    const rows: Array<{ party: string; when: string; date: string; price: number }> = [];
+    if (!lookupLines) return rows;
+    for (const it of lookupLines) {
+      const stored = nameKey(it.product_name ?? "");
+      const sameItem = !!lookupProductId && it.product_id === lookupProductId;
+      // Every word he typed appears in the stored name, in any order: a restored line says
+      // «كبد وقوانص البسمة» where his item says «البسمة كبد وقوانص».
+      const sameName = lookupWords.length > 0 && lookupWords.every((w) => stored.includes(w));
+      if (!sameItem && !sameName) continue;
+      // التاريخ بتوقيت القاهرة زي كل شاشة وورقة في البرنامج (`cairoDay`)، مش بتوقيت الموبايل:
+      // فاتورة شراء الساعة ٢٣:٣٠ كانت بتظهر هنا بيوم وباقي البرنامج بيوم تاني.
+      const date = cairoDay(it.created_at).split("-").reverse().join("-");
+      rows.push({ party: it.party_name ?? "", when: it.created_at, date, price: it.price });
+    }
+    return rows.sort((a, b) => (a.when < b.when ? 1 : -1));
+  }, [lookupLines, lookupProductId, lookupWords]);
+
+  /**
+   * The item the lookup is about, so an item with no supplier invoice still answers with the price
+   * recorded on the item itself. Matched the way his restored names are written: spacing, hamza
+   * forms, ة/ه and ى/ي do not make two names different.
+   */
+  const lookupItem = useMemo(() => {
+    if (lookupProductId) return products.find((p) => p.id === lookupProductId) ?? null;
+    const q = nameKey(lookupQuery);
+    if (!q) return null;
+    return (
+      products.find((p) => nameKey(p.name) === q) ??
+      products.find((p) => nameKey(p.name).includes(q)) ??
+      null
+    );
+  }, [lookupProductId, lookupQuery, products]);
+
+  /** His own items, two letters in: the picker he asked for instead of typing a name blind. */
+  const lookupMatches = useMemo(() => {
+    const words = nameKey(lookupQuery).split(" ").filter(Boolean);
+    if (words.join(" ").length < 2) return [] as Product[];
+    return products
+      .filter((p) => {
+        if (isStopped(p)) return false;
+        const key = nameKey(p.name);
+        return key.includes(words.join(" ")) || words.every((w) => key.includes(w));
+      })
+      .slice(0, 8);
+  }, [lookupQuery, products]);
+
+  const save = async () => {
+    savedOk.current = false;
+    // The split of methods after this edit, worked out once: undefined means the paid amount did not
+    // move, so the stored split stays as it is.
+    let editedParts: ReturnType<typeof partsAfterPaidChange>;
+    if (items.length === 0) {
+      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      return;
+    }
+    // A standalone purchase return has no original invoice to take a price from, so a line whose
+    // price fell through to zero would be saved as a real, wrong number. The question is Mena's
+    // (stop the save, or accept zero), so this sits behind a flag that is off.
+    if (REQUIRE_RETURN_PRICE && isReturnType && !source && !editing) {
+      const missing = firstLineMissingPrice(items);
+      if (missing) {
+        toast.error(t("الصنف {name} مالوش سعر — اكتب السعر", { name: missing }));
+        return;
+      }
+    }
+    const name = partyName.trim();
+    if (!noParty && !name) {
+      toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
+      return;
+    }
+    if (!discountPct && discount > subtotal) {
+      toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
+      return;
+    }
+    // Changing نقدي/آجل rewrites the paid amount, so a paid figure already above the total would be
+    // thrown away with the switch. One line tells him what to do first instead of losing the money.
+    if (
+      kindSwitchBlocked({
+        stored: storedKindOf(editing ?? null, Number(editing?.total) || 0),
+        kind: screenKind,
+        paid: Number(paidToSave) || 0,
+        total,
+      })
+    ) {
+      toast.error(
+        t("المدفوع أكبر من إجمالي الفاتورة — اقفل المدفوع الأول وبعدين غيّر النوع"),
+      );
+      return;
+    }
+    if (items.some((it) => !(it.qty > 0))) {
+      toast.error(t("الكمية يجب أن تكون أكبر من صفر"));
+      return;
+    }
+    // A free line the promotion added by itself is not a price he forgot to type: asking about it
+    // on every invoice with a bonus made him confirm something he never chose.
+    if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
+      if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) return;
+    }
+    if (isSale || type === "purchase_return") {
+      // Stock of the warehouse this invoice draws from, not the company total: a carton in the
+      // main store is no help to a rep selling from a vehicle that has none.
+      const wid = warehouseId || mainWarehouse?.id || "";
+      const have = (pid: string) => {
+        const row = wid
+          ? stockRows.find((r) => r.product_id === pid && r.warehouse_id === wid)
+          : undefined;
+        const base = wid
+          ? Number(row?.qty ?? 0)
+          : Number(products.find((p) => p.id === pid)?.qty ?? 0);
+        // Editing: this invoice's own earlier deduction in the same warehouse is already out of stock.
+        const own =
+          editing && (editing.warehouse_id ?? mainWarehouse?.id ?? "") === wid
+            ? (editing.invoice_items ?? [])
+                .filter((x) => x.product_id === pid)
+                .reduce((sum, x) => sum + Number(x.qty) * (Number(x.unit_factor) || 1), 0)
+            : 0;
+        return base + own;
+      };
+      const need = new Map<string, number>();
+      for (const it of items)
+        if (it.product_id)
+          need.set(
+            it.product_id,
+            (need.get(it.product_id) ?? 0) + it.qty * (Number(it.unit_factor) || 1),
+          );
+      // Only an item that actually had stock can run short of it. A merchant who does not record his
+      // purchases sells from zero every day, and a question on every invoice is a warning he has to
+      // click through each time - not a check that helps him. A zero here means "never received", so
+      // the sale goes through quietly.
+      const short = [...need.entries()].filter(([pid, n]) => {
+        if (!products.some((p) => p.id === pid)) return false;
+        const available = have(pid);
+        return available > 0.0001 && n > available + 0.0001;
+      });
+      if (
+        short.length &&
+        !(await askConfirm({
+          message: t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }),
+          confirmLabel: t("احفظ"),
+          cancelLabel: t("رجوع"),
+        }))
+      )
+        return;
+    }
+    // A return without its original invoice is a manager-only action (the server enforces it too).
+    if (isReturnType && !source && !editing && !isAdmin) {
+      toast.error(
+        t(
+          "مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية",
+        ),
+      );
+      return;
+    }
+    let queuedUid: string | null = null;
+    let creditOverride: { name: string; projected: number; limit: number } | null = null;
+    if (!isQuote && type === "credit_sale" && selected) {
+      // Nothing about this sale is asked of the server before it is saved. The limit and the balance
+      // are the ones the device already holds for this customer: a rep's screen hides them, and a
+      // customer whose limit is not on the device is not questioned at all — the invoice is saved
+      // and the server's own figure is picked up in the background afterwards.
+      const limit = Number(selected.credit_limit);
+      const current = balance;
+      if (limit > 0) {
+        const projected = current + (total - paidNow);
+        if (projected > limit + 0.004) {
+          if (
+            !(await askConfirm({
+              message: t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", {
+                name: selected.name,
+                limit: moneyWithCurrency(limit, settings),
+                proj: moneyWithCurrency(projected, settings),
+              }),
+              confirmLabel: t("احفظ"),
+              cancelLabel: t("رجوع"),
+            }))
+          )
+            return;
+          creditOverride = { name: selected.name, projected, limit };
+        }
+      }
+    }
+    setSaving(true);
+    try {
+      if (isQuote) {
+        const quoteOutcome = await writeOrQueue({
+          op: "quotation",
+          args: {
+            // Opening a saved quotation in the quote form edits it in place instead of making a copy.
+            ...(quote ? { id: quote } : {}),
+            party_id: exact?.id ?? partyId,
+            party_name: name,
+            party_phone: selected?.phone ?? null,
+            items: items.map((it) => ({
+              ...it,
+              total: lineTotal(it.qty, it.price, Number(it.discount) || 0),
+            })),
+            discount: discountValue,
+            extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
+            total,
+            notes: notes.trim() || null,
+          },
+        });
+        await qc.invalidateQueries({ queryKey: ["quotations"] });
+        toast.success(
+          quoteOutcome === "queued"
+            ? t("اتحفظ على الجهاز وبيتبعت لوحده")
+            : quote
+              ? t("تم تعديل عرض السعر")
+              : t("تم حفظ عرض السعر"),
+        );
+        navigate({ to: "/quotations" });
+        return;
+      }
+      // The cost every line goes out with, frozen now. The server snapshots the item's card cost when
+      // the line lands, but a queued invoice can land hours later, after a purchase moved the price,
+      // and the copy on the device needs the cost to show the profit straight away — a free bonus
+      // line costs exactly what a sold one does. A line that already carries its cost (an edit, a
+      // return) keeps it. A purchase is not frozen: its cost is the price he is paying.
+      const savedItems = isSale
+        ? items.map((it) => ({
+            ...it,
+            unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+          }))
+        : items;
+      const methodLabel =
+        isSale && method !== "cash" && method !== "credit"
+          ? t("طريقة التحصيل: {label}", {
+              label: t(METHODS.find((m) => m.key === method)?.label ?? ""),
+            })
+          : "";
+      // One place records the methods from now on: the parts on the invoice, not the notes.
+      // A credit invoice's paid amount has no method: he never chose one, the screen just sat on
+      // «آجل». Storing that word as a method is what made the paper contradict itself.
+      const methodPart = {
+        method: method === "credit" ? "" : t(METHODS.find((m) => m.key === method)?.label ?? ""),
+        amount: paidNow,
+      };
+      const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
+      const payload = {
+        invoice_type: noParty ? "cash_sale" : type,
+        // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
+        ...(editing
+          ? editedPaid != null
+            ? { paid_parts: normalizePaidParts(null, paidToSave, { method: t(METHODS.find((m) => m.key === "cash")?.label ?? ""), amount: paidToSave }) }
+            : {}
+          : { paid_parts: partsToSave }),
+        party_id: noParty ? null : (exact?.id ?? partyId),
+        party_name: noParty ? "" : name,
+        subtotal,
+        discount: discountValue,
+        extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
+        total,
+        // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
+        // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
+        paid_amount: paidToSave,
+        // The method used to be written into the notes as free text; it lives in paid_parts now.
+        notes: notes.trim() || null,
+        ref_invoice_id: source?.id ?? null,
+        // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
+        // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
+        ...(isReturnType && source
+          ? (() => {
+              const plan = refundPlan({
+                returnTotal: total,
+                paidOnSource: Number(source.paid_amount) || 0,
+                // كل كاش اترد قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح — نفس القاعدة اللي
+                // في السيرفر (`20261212120000_return_refund_kind.sql:177-182`). من غيرها الجهاز بيحسب
+                // كاش أكبر من اللي اترد فعلاً، ورصيد العميل على الجهاز يبقى غلط لحد ما المزامنة توصل.
+                alreadyRefundedCash: returnsOfSource
+                  .filter((r) => r.id !== editing?.id)
+                  .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0),
+                wantsCash: refundCash,
+              });
+              // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
+              // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
+              return { refund_kind: plan.kind, refund_cash: plan.cashAmount };
+            })()
+          : {}),
+        warehouse_id: warehouseId || null,
+        // The day on the screen is the day on the invoice. An edit sends it only when it changed,
+        // so a save that does not touch the date leaves the original timestamp alone.
+        ...(editing && invDate === originalDay.current
+          ? {}
+          : { created_at: new Date(`${invDate}T12:00:00`).toISOString() }),
+      };
+      // A new invoice gets its final number here, on the device, from the block the server reserved
+      // for this user: the paper that prints carries the number the server will keep, and nothing
+      // waits on the network for it. The same attempt keeps the same number (a retry never burns a
+      // second one). No block yet (never online, or the server lacks the function): the number comes
+      // from the server after sending, as it always did.
+      if (!editing) {
+        const numberUid = await currentUserId();
+        const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+        // No team row yet: the rep code is unknown, so the number is left to the server as before
+        // rather than writing a number the server would refuse.
+        if (numberUid && me) {
+          const wanted = payload.invoice_type as InvoiceType;
+          if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
+            const taken = takeInvoiceNumber(numberUid, wanted, me?.rep_code);
+            numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
+          }
+          if (numberRef.current) Object.assign(payload, { number: numberRef.current.number });
+          void ensureNumbers(numberUid, reserveInvoiceNumbers, me?.rep_code);
+        }
+      }
+      // An edit that moved the paid amount keeps the split of methods in step with it. Computed
+      // here so the device copy, the direct save and the queued edit all write the same thing.
+      editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
+      if (editing) {
+        // The edit is on the device before the request leaves, the same way a new invoice is: the
+        // screen shows the edited figures at once and the queue sends it in the background. Waiting
+        // on the network first cost eleven seconds on a phone that was online but had no connection.
+        const uid = await currentUserId();
+        if (uid) {
+          const attempt = { payload, items: savedItems };
+          editAttempt.current = attempt;
+          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts, {
+            invoice_type: editing.invoice_type,
+            party_id: editing.party_id,
+            total: editing.total,
+            paid_amount: editing.paid_amount,
+          });
+          const merged = {
+            ...editing,
+            ...payload,
+            invoice_items: savedItems.map((it) => ({
+              ...it,
+              total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+            })),
+          } as unknown as Invoice;
+          qc.setQueryData(["invoice", editing.id], merged);
+          rememberInvoice(qc, merged);
+          toast.success(t("اتحفظ التعديل على الجهاز وبيتبعت لوحده"));
+          beforeLeaveSaved();
+          navigate({ to: "/invoice/$id", params: { id: editing.id } });
+          window.dispatchEvent(new Event("oqueue-flush"));
+          return;
+        }
+      }
+      if (!editing && typeof navigator !== "undefined" && !navigator.onLine) {
+        const uid = await currentUserId();
+        if (uid) {
+          const parked = enqueueInvoice(uid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          // ذاكرة الجهاز اتملأت: الفاتورة **مش** على الجهاز. ما ننتقلش ولا نقول «اتحفظت» — ده
+          // ضياع صامت لفاتورة (مراجعة ٦).
+          if (!parked.stored) {
+            toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
+            setSaving(false);
+            return;
+          }
+          toast.success(
+            t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
+          );
+          beforeLeaveSaved();
+          navigate({ to: "/invoices" });
+          return;
+        }
+      }
+      // One save, keyed: the same key never makes a second invoice.
+      // The alert a manager gets when a credit limit is overridden. It names the invoice by its
+      // number: the alert used to arrive with no invoice at all, so nobody could tell which sale
+      // went over the limit.
+      const creditAlertText = (number?: string | null) =>
+        `${t("تجاوز حد الائتمان")}: ${creditOverride?.name ?? ""} — ${t("رصيده")} ${moneyWithCurrency(creditOverride?.projected ?? 0, settings)} (${t("الحد")} ${moneyWithCurrency(creditOverride?.limit ?? 0, settings)})` +
+        (number ? ` — ${t("فاتورة")} ${invoiceNo(number)}` : "");
+      lastAttempt.current = editing ? null : { payload, items: savedItems };
+      // A new invoice is on the device BEFORE the request leaves: if the app is killed while the
+      // request is in the air, or the answer never comes back, the sale is still here and goes out
+      // again under the same key (the server returns the same invoice, never a second one).
+      if (!editing) {
+        queuedUid = await currentUserId();
+        if (queuedUid) {
+          const parked = enqueueInvoice(queuedUid, payload, savedItems, Date.now(), saveKey.current, order ?? undefined, quote && !isQuote ? quote : undefined);
+          if (!parked.stored) {
+            toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
+            setSaving(false);
+            return;
+          }
+          // The sale is on the device: that IS the save. The screen closes now and the send goes out
+          // in the background (the queue sends it, retries it, and tells him when it has landed), so
+          // nothing here waits on the network. The same key makes a repeat harmless.
+          if (creditOverride) {
+            // The invoice is still on the device, so it has no server id yet: the alert names the
+            // number he has, which is the number on the paper and the one the server will keep.
+            pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
+          }
+          toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+          beforeLeaveSaved();
+          navigate({ to: "/invoices" });
+          window.dispatchEvent(new Event("oqueue-flush"));
+          return;
+        }
+      }
+      // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
+      // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
+      if (editing) editAttempt.current = { payload, items: savedItems };
+      const inv = editing
+        ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
+        : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
+      // The server has it: it no longer waits on the device.
+      if (queuedUid) {
+        removeQueued(queuedUid, saveKey.current);
+        queuedUid = null;
+      }
+      // save_invoice ignores the key it does not know, so the breakdown is written here, on the row
+      // it just returned. A set, so a retry writes the same value; a failure costs the breakdown,
+      // never the invoice or the money.
+      // Only a new invoice writes its method breakdown here. An edit leaves the stored split alone,
+      // so correcting a price cannot restate how the customer paid.
+      // An edit that moved the paid amount keeps the split in step with it, so the invoice never
+      // shows methods that add up to a different figure than the one paid.
+      if (editing && editedParts !== undefined) {
+        try {
+          await withSaveDeadline(savePaidParts(inv.id, editedParts));
+        } catch {
+          toast.error(t("الفاتورة اتعدلت — تعذر تحديث طرق الدفع"));
+        }
+      }
+      if (!editing) {
+        try {
+          await withSaveDeadline(savePaidParts(inv.id, partsToSave));
+        } catch {
+          toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
+        }
+      }
+      // The invoice is on the device the moment it is saved. The screen that opens next reads this
+      // key, and without it a just-created invoice asks the server for its own lines and dies on a
+      // connection that is not there — the invoice he made a second ago, refusing to open.
+      // The lines go with it: a header with a total and no items prints as a real, empty invoice.
+      const savedLines = savedItems.map((it) => ({
+        ...it,
+        total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+      }));
+      qc.setQueryData(["invoice", inv.id], {
+        ...inv,
+        invoice_items: savedLines,
+      } as unknown as Invoice);
+      // Show it on every list straight away instead of waiting for the history to download again.
+      rememberInvoice(qc, inv);
+      // And written to the device itself, now: the screen's own cache entry is dropped when the
+      // person leaves the screen, and a phone that goes offline a minute later could not open the
+      // invoice he just made (it is newer than the saved lines of the reports, so those cannot
+      // answer for it either).
+      try {
+        const adoptUid = await currentUserId();
+        if (adoptUid) {
+          await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+          // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
+          await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+        }
+      } catch {
+        /* the invoice is saved; the device copy is retried the next time the invoice is opened online */
+      }
+      // The order this invoice came from is done now, and remembers which invoice it became. A failure
+      // here never undoes the saved invoice: it only leaves the order marked as still waiting.
+      if (order && !editing) {
+        // The invoice is saved already: the order is told in the background, and a failure says so
+        // without holding the screen.
+        void markOrderInvoiced(order, inv.id)
+          .then(() => qc.invalidateQueries({ queryKey: ["orders"] }))
+          .catch(() => toast.error(t("الفاتورة اتحفظت — تعذر تعليم الطلبية")));
+      }
+      // The quotation this invoice came from is used up: leaving it open let a second tap invoice
+      // the same offer again, and the customer owed the money twice.
+      if (quote && !editing && !isQuote) {
+        void markQuotationInvoiced(quote, inv.id)
+          .then(() => qc.invalidateQueries({ queryKey: ["quotations"] }))
+          .catch(() => toast.error(t("الفاتورة اتحفظت — تعذر تعليم عرض السعر")));
+      }
+      // The manager's alert for a big sale: the phone writes it too, so it no longer depends on the
+      // database trigger alone. After the save, so a slow alert can never hold «جارٍ الحفظ».
+      void notifyLargeInvoiceOnce({
+        id: inv.id,
+        number: inv.number ?? null,
+        total: Number(inv.total) || 0,
+        invoice_type: inv.invoice_type,
+      })
+        .then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))
+        .catch(() => undefined);
+      if (!editing) {
+        // A visit is a side effect of the sale, not part of saving it. The invoice is done the moment
+        // the server has it, so this runs after the screen has moved on: a slow visit write can never
+        // hold «جاري الحفظ» or the confirmation. The saved invoice carries the customer the database
+        // created for a newly typed name.
+        // The visit belongs to the invoice's own day, not to the moment it was typed: an invoice
+        // dated back to yesterday would otherwise count as a visit today, and «زيارات اليوم»
+        // would credit him for a customer he saw yesterday.
+        void recordVisitForInvoice(
+          {
+            invoice_type: inv.invoice_type,
+            party_id: inv.party_id,
+            party_name: inv.party_name ?? "",
+          },
+          new Date(inv.created_at),
+        )
+          .then((wrote) => {
+            if (wrote) void qc.invalidateQueries({ queryKey: ["visits"] });
+          })
+          .catch(() => undefined);
+      }
+      if (creditOverride && !editing) {
+        // Tell the managers a credit limit was overridden.
+        pushNotification("credit_limit", creditAlertText(inv.number ?? numberRef.current?.number), inv.id).catch(() => undefined);
+      }
+      // The invoice is saved: say so and move at once. Refreshing the lists behind him is not
+      // something he should wait for, so it runs after the screen has changed.
+      toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
+      beforeLeaveSaved();
+      navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
+      // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
+      interstitialAtBreak();
+      void qc.invalidateQueries();
+      // الأرصدة اللي الفاتورة دي حركتها: تتقرأ تاني دلوقتي، مش لما شاشة تفتح بعد شوية.
+      refreshBalancesNow(qc);
+    } catch (e) {
+      // The type change is the one step that stops the save: nothing else was written, the invoice is
+      // still as it was, and saying so is the difference between a save that failed and a save that
+      // silently kept the old due.
+      if (e instanceof KindSwitchError) {
+        toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
+        return;
+      }
+      // A save that fails while the phone still thinks it is online is not thrown away: it waits on
+      // the device under the same key, so sending it later cannot make a second invoice.
+      if (queuedUid && !editing && !isDefiniteRejection(e)) {
+        // No answer, a lost connection, a gateway error: the invoice is already parked on the device
+        // under its key. It is a saved sale, not a failure, and the list shows it at once.
+        toast.success(t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
+        beforeLeaveSaved();
+        navigate({ to: "/invoices" });
+        return;
+      }
+      // An edit that got no answer (not a refusal) waits on the device and is sent by itself. The
+      // edit is idempotent: it sets the same values again, so a late answer cannot double anything.
+      if (editing && editAttempt.current && !isDefiniteRejection(e)) {
+        const uid = await currentUserId();
+        if (uid) {
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts);
+          toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
+          beforeLeaveSaved();
+          navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
+          window.dispatchEvent(new Event("oqueue-flush"));
+          return;
+        }
+      }
+      if (queuedUid && !editing) removeQueued(queuedUid, saveKey.current);
+      const queued = queuedUid ? false : await keepFailedSave(e);
+      if (queued)
+        toast.success(
+          t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
+        );
+      // Only something the data itself cannot be accepted for ends here, and what he typed stays on screen.
+      else if (isDefiniteRejection(e)) toast.error(userFacingError(e) || t("الفاتورة ما اتقبلتش. راجع البيانات وحاول تاني."));
+      else toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
+      if (!queued && e instanceof Error && e.message) console.warn(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
+  const leaveSaving = async () => {
+    leavingAfterSave.current = true;
+    await save();
+    if (mountedRef.current && !savedOk.current) {
+      leavingAfterSave.current = false;
+      blocker.reset?.();
+    }
+  };
+
+  /** «تجاهل التعديلات» in the question: throw the edit away and go where he was going. */
+  const discardAndLeave = () => {
+    if (edit) clearInvoiceDraft(edit);
+    setDraftNotice(false);
+    leavingAfterSave.current = true;
+    blocker.proceed?.();
+  };
+
+  /** «تجاهل التعديلات» on the bar: the invoice as saved, without the restored edit. */
+  const discardKeptEdit = () => {
+    if (!edit) return;
+    clearInvoiceDraft(edit);
+    setDraftNotice(false);
+    beforeLeaveSaved();
+    navigate({ to: "/invoice/$id", params: { id: edit } });
+  };
+
+  /**
+   * «دفع» on an edit is a receipt, not a save: it opens the party's statement with the receipt
+   * dialog already up, so the money is written where money is written.
+   */
+  const goCollect = () => {
+    const partyId = editing?.party_id ?? selected?.id;
+    if (!partyId) return;
+    const side: "customers" | "suppliers" = isPurchase ? "suppliers" : "customers";
+    navigate({ to: "/statement/$kind/$id", params: { kind: side, id: partyId }, search: { pay: true } });
+  };
+
+  const selectParty = (p: Party) => {
+    setPartyId(p.id);
+    setPartyName(p.name);
+    setShowParties(false);
+  };
+
+  const discountAmountShown = discountPct ? discountValue : discount;
+  const discountPctShown = discountPct
+    ? discount
+    : discountValue > 0 && subtotal > 0
+      ? round2((discountValue / subtotal) * 100)
+      : 0;
+  const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  const canPay = !isQuote;
+  // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
+  const [refundCash, setRefundCash] = useState(false);
+  // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
+  // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
+  const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
+  /** An edited invoice can still take money: a named party and something left to collect. */
+  const collectible = collectibleOnEdit(editing ?? null);
+  // What is still owed, from the figure this save will write — not from the form's cash-mode total.
+  // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
+  // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
+  // to save ١٠٥ and print it (Mena, 14 December 2026).
+  // نفس دالة المكتبة: صيغة تانية لـ«المتبقي» في الشاشة كانت بتعمل فرق بعدين.
+  const remainingNow = isReturnType ? 0 : remainingOf({ total, paid_amount: paidToSave });
+
+  // Without the returns already made, the screen cannot say what is left to return - better to say
+  // it is not loaded than to let him hand back more than he took.
+  if (return_of && returnsFailed) {
+    return (
+      <div className="p-4">
+        <NotLoadedState what={t("مرتجعات الفاتورة")} queryKey={["returns_of", return_of]} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="nv pb-44">
+      <style>{`
+        .nv input:not([type=checkbox]),.nv select,.nv textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
+        .nv .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}
+        .nv table.items{width:100%;border-collapse:collapse;font-size:14px}
+        .nv table.items th{background:var(--secondary);border:2px solid var(--primary);padding:6px;font-weight:700}
+        .nv table.items td{border:2px solid var(--primary);padding:4px;text-align:center;background:var(--card);vertical-align:middle}
+        .nv table.items td.nm{text-align:start}
+        .nv table.items td input{height:34px;width:100%;min-width:0;text-align:center;border-width:1px}
+        .nv table.items.screen{table-layout:fixed;border:1px solid var(--border)}
+        .nv table.items.screen th{padding:5px 2px;font-size:11px;font-weight:700;color:var(--muted-foreground);background:var(--secondary);border:1px solid var(--border)}
+        .nv table.items.screen td{padding:4px 2px;font-size:13px;vertical-align:middle;border:1px solid var(--border);background:transparent}
+        .nv table.items.screen td.nm{padding:5px 6px;text-align:start}
+        .nv table.items.screen td input{height:26px;padding:0;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;font-size:13px;font-weight:600;text-align:center;color:inherit}
+        .nv table.items.screen td input.disc{width:2.25rem !important;font-size:12px}
+        .nv table.items.screen td input:focus{outline:none;box-shadow:inset 0 -2px 0 var(--primary) !important}
+        .nv .tot td{background:var(--secondary);font-weight:700;border:2px solid var(--primary);text-align:center;padding:8px}
+        .nv .lbl{font-size:11px;font-weight:600;margin-bottom:2px}
+      `}</style>
+      <PageHeader
+        back
+        title={
+          editing
+            ? t("تعديل فاتورة {n}", { n: invoiceNo(editing.number) })
+            : isQuote
+              ? quote
+                ? t("تعديل عرض السعر {n}", { n: quoting?.number ?? "" })
+                : t("عرض سعر جديد")
+              : isSale
+                ? t("فاتورة بيع")
+                : INVOICE_TYPE_LABELS[type]
+        }
+      />
+
+      {draftNotice && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          <span>{t("رجّعنا التعديلات اللي كانت مفتوحة على الفاتورة دي — لسه ما اتحفظتش")}</span>
+          <button
+            type="button"
+            className="shrink-0 rounded-lg border border-warning/60 px-2 py-1"
+            onClick={discardKeptEdit}
+          >
+            {t("تجاهلها")}
+          </button>
+        </div>
+      )}
+
+      {priceCopyAt !== undefined && (
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+            when: formatDateTime(new Date(priceCopyAt).toISOString()),
+          })}
+        </div>
+      )}
+
+      {isSale && !isQuote && !editing && (
+        <div className="mb-3 flex gap-1.5">
+          <Button
+            size="chip"
+            variant={noParty ? "chipActive" : "chip"}
+            onClick={() => {
+              setNoParty(true);
+              setSaleKind("cash");
+              setMethod("cash");
+              setPartyId(null);
+              setPartyName("");
+            }}
+          >
+            {t("بيع سريع بدون عميل")}
+          </Button>
+          {noParty && (
+            <Button size="chip" variant="chip" onClick={() => setNoParty(false)}>
+              {t("فاتورة باسم عميل")}
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        {!noParty ? (
+          <div className="relative">
+            <p className="lbl">{isPurchase ? t("المورد") : t("العميل")} *</p>
+            <Input
+              className="h-11"
+              value={partyName}
+              onFocus={() => setShowParties(true)}
+              onBlur={() => setTimeout(() => setShowParties(false), 150)}
+              onChange={(e) => {
+                setPartyName(e.target.value);
+                setShowParties(true);
+                const m = parties.find(
+                  (p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase(),
+                );
+                setPartyId(m ? m.id : null);
+              }}
+            />
+            {showParties && matched.length > 0 && (
+              <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+                {matched.slice(0, 8).map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectParty(p)}
+                      className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
+                    >
+                      <p className="text-sm font-semibold">{p.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {p.phone || t("بدون هاتف")}
+                        {!balancesMissing && (
+                          <>
+                            {" "}
+                            {t("• رصيد:")}{" "}
+                            <Money
+                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance)}
+                              settings={settings}
+                            />
+                          </>
+                        )}
+                      </p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <div />
+        )}
+        <div>
+          <p className="lbl">{t("التاريخ")}</p>
+          {/* The same tap-to-open picker on a new invoice and on an edit: a saved invoice can be
+              dated back too, and a read-only box only looked like it could be typed into. */}
+          <DateField
+            id="inv-date"
+            className="h-11 w-36 justify-center text-center"
+            value={invDate}
+            onChange={setInvDate}
+            aria-label={t("التاريخ")}
+          />
+        </div>
+      </div>
+      {editing && !isQuote && !isReturnType && (
+        <div className="mb-2">
+          <p className="lbl">{t("نوع الفاتورة")}</p>
+          {/* The one place a saved invoice's نقدي/آجل changes. Both choices stay visible and one tap
+              switches; the money follows on save, in both directions. */}
+          <span className="flex gap-1.5">
+            <Button
+              type="button"
+              size="chip"
+              variant={screenKind === "cash" ? "chipActive" : "chip"}
+              onClick={() => (isPurchase ? setPurchaseKind("cash") : setSaleKind("cash"))}
+            >
+              {t("نقدي")}
+            </Button>
+            <Button
+              type="button"
+              size="chip"
+              variant={screenKind === "credit" ? "chipActive" : "chip"}
+              onClick={() => (isPurchase ? setPurchaseKind("credit") : setSaleKind("credit"))}
+            >
+              {t("آجل")}
+            </Button>
+          </span>
+          {kindChanged && balanceMove !== 0 && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {screenKind === "cash"
+                ? t("هتبقى مدفوعة بالكامل — {amount} هتتشال من رصيد {name}", {
+                    amount: moneyWithCurrency(Math.abs(balanceMove), settings),
+                    name: partyName.trim(),
+                  })
+                : t("هتبقى آجل — {amount} هتتحول دين على {name}", {
+                    amount: moneyWithCurrency(Math.abs(balanceMove), settings),
+                    name: partyName.trim(),
+                  })}
+            </p>
+          )}
+        </div>
+      )}
+      {paidBoxShown && (
+        <div className="mb-2">
+          <p className="lbl">{isPurchase ? t("المدفوع للمورد") : t("المدفوع")}</p>
+          <NumberField
+            className="h-10 w-36 text-center"
+            value={paid}
+            onValue={setPaid}
+            placeholder={t("سيبه فاضي لو مفيش")}
+          />
+          {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
+              ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
+          {Number(paid) > total + 0.004 && (
+            <p className="mt-1 text-[11px] text-warning">
+              {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
+                v: moneyWithCurrency(round2(Number(paid) - total), settings),
+                name: partyName.trim(),
+              })}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("المتبقي على الفاتورة: {v}", { v: moneyWithCurrency(round2(Math.max(total - paidToSave, 0)), settings) })}
+          </p>
+        </div>
+      )}
+      {!noParty && selected && !balancesMissing && (
+        <p className="mb-2 text-xs">
+          <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
+          <b
+            className={
+              balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"
+            }
+          >
+            <Money
+              value={balanceSide(balance, isPurchase) ? sideAmount(balance) : balance}
+              settings={settings}
+              after={balanceSide(balance, isPurchase)}
+            />
+          </b>
+          {items.length > 0 && (
+            <span className="text-muted-foreground">
+              {" • "}
+              {t("بعد هذه الفاتورة:")}{" "}
+              <Money
+                value={balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter}
+                settings={settings}
+                after={balanceSide(balanceAfter, isPurchase)}
+              />
+              {cashMode && (
+                <span className="text-[10px]">
+                  {" ("}
+                  {/* The note claims the balance did not move, so it is said only when that is
+                      true of this save. */}
+                  {cashNoteTrue ? t("مدفوعة نقداً — الرصيد زي ما هو") : t("مدفوعة نقداً")}
+                  {")"}
+                </span>
+              )}
+              {cashMode && editing && selected && !balancesMissing && Math.abs(round2(balance)) > 0.004 && (
+                <button
+                  type="button"
+                  className="ms-1 text-[10px] text-primary underline"
+                  onClick={goCollect}
+                >
+                  {t("دفع زيادة على الحساب")}
+                </button>
+              )}
+            </span>
+          )}
+        </p>
+      )}
+      {!noParty && nearParties.length > 0 && (
+        <div className="mb-2 rounded-xl border border-amber-500/50 bg-amber-50 p-2 text-xs dark:bg-amber-950/30">
+          <p className="font-semibold text-amber-900 dark:text-amber-200">
+            {isPurchase ? t("مفيش مورد بالاسم ده — قريب منه:") : t("مفيش عميل بالاسم ده — قريب منه:")}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {nearParties.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="rounded-md border border-amber-500/60 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                onClick={() => selectParty(p)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!noParty && partyNoteHere === "new" && (
+        <p className="mb-2 text-xs text-muted-foreground">
+          {isPurchase
+            ? t('سيتم إضافة "{name}" كمورد جديد تلقائياً', { name: partyName.trim() })
+            : t('سيتم إضافة "{name}" كعميل جديد تلقائياً', { name: partyName.trim() })}
+        </p>
+      )}
+      {!noParty && (partyNoteHere === "searching" || partyNoteHere === "missing") && (
+        <div className="mb-2 text-xs text-muted-foreground">
+          {partyNoteHere === "missing"
+            ? isPurchase
+              ? t("قايمة الموردين لسه مش على الموبايل — محتاجة نت مرة واحدة")
+              : t("قايمة العملاء لسه مش على الموبايل — محتاجة نت مرة واحدة")
+            : isPurchase
+              ? t("بيدوّر على الموردين…")
+              : t("بيدوّر على العملاء…")}
+          {partyNoteHere === "missing" && (
+            <div>
+              <DownloadNowButton what={isPurchase ? t("الموردين") : t("العملاء")} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {branchWarehouses.length > 1 && (
+        <div className="mb-2">
+          <p className="lbl">{t("المخزن")}</p>
+          {editing ? (
+            // A saved invoice's warehouse does not move: update_invoice reverses and re-applies the
+            // stock against the invoice's own warehouse, so a selector here only looked like it
+            // worked. Moving stock between warehouses has its own screen.
+            <>
+              <p className="flex h-11 items-center rounded-xl border-2 border-primary bg-card px-3 text-sm text-muted-foreground">
+                {warehouses.find((w) => w.id === (editing.warehouse_id ?? ""))?.name ??
+                  mainWarehouse?.name ??
+                  t("المخزن الرئيسي")}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("مخزن الفاتورة ما بيتغيرش بعد الحفظ — لنقل المخزون استخدم شاشة المخازن")}
+              </p>
+            </>
+          ) : (
+            <select
+              className="h-11 w-full px-3 text-sm"
+              value={warehouseId || mainWarehouse?.id || ""}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              aria-label={t("المخزن")}
+            >
+              {branchWarehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      <form className="contents" onSubmit={onPickerSubmit}>
+        <div className="relative mb-2">
+          <p className="lbl">{t("الصنف")}</p>
+          <Input
+            ref={searchRef}
+            enterKeyHint="next"
+            className="h-11"
+            value={productSearch}
+            onChange={(e) => {
+              setProductSearch(e.target.value);
+              setPick(null);
+            }}
+            onKeyDown={onEnterAdd}
+          />
+          {ps && !pick && productMatches.length === 0 && itemNoteHere !== "none" && (
+            <p className="mb-1 text-xs text-muted-foreground">
+              {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
+              {itemNoteHere === "missing" && (
+                <span className="ms-1 inline-block">
+                  <DownloadNowButton what={t("الأصناف")} />
+                </span>
+              )}
+            </p>
+          )}
+          {ps && !pick && productMatches.length > 0 && (
+            <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+              {productMatches.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    // Tapping a suggestion must not pull the keyboard down and up again: the focus
+                    // moves straight to the quantity box that the tap fills.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => onPickProduct(p)}
+                    className="w-full border-b border-border px-3 py-2.5 text-start last:border-0 hover:bg-secondary"
+                  >
+                    <p className="text-sm font-semibold">{p.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {branchView.filtering ? stockText(p, branchView, branchStock) : `${t("متوفر:")} ${formatStockQty(p)}`} {t("• سعر:")} <Money value={priceFor(p)} settings={settings} />
+                      {duplicatedNames.has(nameKey(p.name)) && (
+                        <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
+                      )}
+                    </p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+          <div>
+            <p className="lbl">{t("الكمية")}</p>
+            <Input
+              ref={qtyRef}
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="next"
+              value={pickQty}
+              onChange={(e) => setPickQty(e.target.value)}
+              onKeyDown={onEnterAdd}
+            />
+          </div>
+          <div>
+            <p className="lbl">{t("السعر")}</p>
+            <Input
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="done"
+              value={pickPrice}
+              onChange={(e) => setPickPrice(e.target.value)}
+              onKeyDown={onEnterAdd}
+            />
+          </div>
+          <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
+            <Plus className="size-5" /> {t("اضف")}
+          </Button>
+        </div>
+      </form>
+
+      {/*
+        The columns are fixed in pixels, not guessed by the browser and not percentages: on a phone
+        the name column used to eat whatever it liked and the number columns ended up two digits
+        wide, so a price of 100.00 showed as "00". Six digits are the floor he asked for, so every
+        number column is wide enough for 999999 with two decimals and a thousands separator at 11px,
+        with no wrapping: the number cells never break a figure onto a second line. The name column
+        takes whatever is left.
+      */}
+      <table className="items screen w-full">
+        <colgroup>
+          <col style={{ width: 24 }} />
+          <col />
+          <col style={{ width: 46 }} />
+          <col style={{ width: 66 }} />
+          <col style={{ width: 74 }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{t("الصنف")}</th>
+            <th>{t("الكمية")}</th>
+            <th>{t("السعر")}</th>
+            <th>{t("الإجمالي")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((it, idx) => {
+            const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
+            const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
+            // Selling at or below what the item cost: shown on the line while he types. Never blocks.
+            const costWarn = isSale
+              ? priceVsCost(
+                  Number(it.price) || 0,
+                  liveLineCost(it, costByProduct),
+                  Number(it.discount) || 0,
+                )
+              : null;
+            return (
+              <tr
+                key={`${it.product_id}-${idx}`}
+                className="align-middle"
+                onClick={(e) => {
+                  const el = e.target as HTMLElement;
+                  if (el.closest("input,button,select,textarea")) return;
+                  setRowEdit(false);
+                  setRowMenu(idx);
+                }}
+              >
+                <td>
+                  <button
+                    type="button"
+                    aria-label={t("حذف البند")}
+                    onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))}
+                    className="text-destructive"
+                  >
+                    <Trash2 className="mx-auto size-4" />
+                  </button>
+                  <span className="block text-[10px] leading-none text-muted-foreground">
+                    {idx + 1}
+                  </span>
+                </td>
+                <td className="nm">
+                  <p className="flex items-center gap-1 text-[13px] font-bold leading-tight">
+                    {costWarn && (
+                      <TrendingDown
+                        className="size-4 shrink-0 text-destructive"
+                        aria-label={t("لا يمكن البيع بأقل من التكلفة")}
+                      />
+                    )}
+                    <span>{it.product_name}</span>
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                    <span className="flex items-center gap-1 whitespace-nowrap">
+                      {t("خصم٪")}
+                      <NumberField
+                        className="disc shrink-0 tabular-nums"
+                        dir="ltr"
+                        value={Number(it.discount) || 0}
+                        onValue={(v) => { markChosen(idx); setDisc(idx, v); }}
+                        aria-label={t("خصم ٪")}
+                        placeholder={t("مفيش")}
+                      />
+                    </span>
+                    <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
+                  </div>
+                  {(() => {
+                    // آخر سعر باع بيه للعميل ده فعلًا: مرجع بضغطة، مش بديل للسعر.
+                    const last = it.product_id ? partyPrices.get(it.product_id) : undefined;
+                    if (
+                      !listMode ||
+                      last === undefined ||
+                      Math.abs(last - (Number(it.price) || 0)) < 0.005
+                    )
+                      return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => { markChosen(idx); setPrice(idx, last); }}
+                        className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
+                      >
+                        {t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
+                      </button>
+                    );
+                  })()}
+                  {(() => {
+                    // فاتورة شراء: السعر جاي منين — مرجع صغير هادي، عشان يبقى عارف الرقم ده من إيه قبل ما يحفظ.
+                    if (!isPurchase || !it.product_id) return null;
+                    const price = Number(it.price) || 0;
+                    const own = supplierPurchase.get(it.product_id);
+                    const other = otherPrices[it.product_id] ?? storedPrices[it.product_id];
+                    const cost = Number(prod?.cost_price) || 0;
+                    if (own)
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("آخر سعر من {name} — {date}", {
+                            name: selected?.name ?? "",
+                            date: formatDate(own.at),
+                          })}
+                        </p>
+                      );
+                    if (other && other.supplier)
+                      return (
+                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+                          {t("آخر سعر من {name} — {date}", {
+                            name: other.supplier,
+                            date: other.at ? formatDate(other.at) : "",
+                          })}
+                          {other.price > 0 ? (
+                            <>
+                              {" ("}
+                              <Money value={other.price} settings={settings} />
+                              {")"}
+                            </>
+                          ) : (
+                            ""
+                          )}
+                        </p>
+                      );
+                    if (cost > 0 && Math.abs(cost - price) < 0.005)
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("سعر التكلفة المسجل على الصنف")}
+                        </p>
+                      );
+                    if (!(price > 0))
+                      return (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {t("سجّل سعر الشراء من شاشة الأصناف")}
+                        </p>
+                      );
+                    return null;
+                  })()}
+                  {it.promo_name && (
+                    <p
+                      className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success"
+                      role="status"
+                    >
+                      🎁 {t("عرض مطبق:")} {it.promo_name}
+                      {it.promo_kind === "bonus"
+                        ? Number(it.price) === 0
+                          ? ` — ${t("وحدات مجانية")}`
+                          : ""
+                        : (
+                            <>
+                              {" — "}
+                              {t("وفّرت")} <Money value={Number(it.promo_discount) || 0} settings={settings} />
+                            </>
+                          )}
+                    </p>
+                  )}
+                  {nxt && (
+                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
+                      {t("أضف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
+                    </p>
+                  )}
+                  {costWarn && (
+                    <p
+                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive"
+                      style={{ whiteSpace: "normal", lineHeight: 1.6 }}
+                      role="status"
+                    >
+                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")}{" "}
+                      <Money value={costWarn.cost} settings={settings} />
+                    </p>
+                  )}
+                  {prod && hasUnit2(prod) && (
+                    <div className="mt-1 flex gap-1">
+                      <Button
+                        type="button"
+                        size="chip"
+                        variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"}
+                        onClick={() => { markChosen(idx); setUnit(idx, false); }}
+                      >
+                        {prod.unit}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="chip"
+                        variant={Number(it.unit_factor) > 1 ? "chipActive" : "chip"}
+                        onClick={() => { markChosen(idx); setUnit(idx, true); }}
+                      >
+                        {prod.unit2_name} ({formatQty(Number(prod.unit2_factor) || 0)})
+                      </Button>
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <NumberField
+                    className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
+                    dir="ltr"
+                    value={Number(it.qty) || 0}
+                    onValue={(v) => { markChosen(idx); setQty(idx, v); }}
+                    aria-label={t("الكمية")}
+                  />
+                </td>
+                <td className={costWarn ? "relative bg-warning/50" : "relative"}>
+                  {/* Selling under the purchase price is a normal case for him: an item can be slow
+                      and he clears it at a loss on purpose. So this is a mark, not a gate: it says
+                      the price is under what the item cost, it never blocks adding the line or
+                      saving, and it clears itself the moment the price goes above the cost. The
+                      warning that pops up is short; this is the part that stays. */}
+                  {costWarn && (
+                    <span
+                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning text-[10px] font-bold leading-none text-warning-foreground shadow"
+                      aria-hidden
+                    >
+                      !
+                    </span>
+                  )}
+                  <NumberField
+                    className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
+                    dir="ltr"
+                    value={Number(it.price) || 0}
+                    onValue={(v) => {
+                      markChosen(idx);
+                      setPrice(idx, v);
+                      const warn = priceVsCost(
+                        v,
+                        liveLineCost(it, costByProduct),
+                        Number(it.discount) || 0,
+                      );
+                      if (warn) {
+                        toast.warning(
+                          t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", {
+                            v0: moneyWithCurrency(warn.cost, settings),
+                          }),
+                          { id: "price-below-cost", duration: 2000 },
+                        );
+                      }
+                    }}
+                    aria-label={t("السعر")}
+                  />
+                </td>
+                <td className="whitespace-nowrap text-[13px] font-bold leading-tight tabular-nums">
+                  <Money value={it.total} settings={settings} />
+                </td>
+              </tr>
+            );
+          })}
+          {items.length === 0 && (
+            <tr>
+              <td colSpan={5} className="py-6 text-sm text-muted-foreground">
+                {t("أضف أصنافا للفاتورة")}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
+        <div className="mx-auto max-w-lg">
+          {editing && dirty && (
+            <p className="mb-1 text-center text-[11px] font-bold text-warning">
+              {t("فيه تعديلات مش محفوظة")}
+            </p>
+          )}
+          {/* Each number carries its own word. The strip used to be one bare figure beside
+              «الإجمالي» and a second bare figure beside it, so the piece count read as the money
+              total — and an invoice converted from a customer's order (every price zero) looked
+              like a total that disagreed with its own lines. */}
+          <table className="items mb-2 w-full" dir="rtl">
+            <tbody>
+              <tr className="tot">
+                <td className="whitespace-nowrap tabular-nums">
+                  <span className="lbl block">{t("الإجمالي")}</span>
+                  <span className="block text-base"><Money value={total} settings={settings} /></span>
+                </td>
+                <td style={{ width: 92 }} className="whitespace-nowrap tabular-nums">
+                  <span className="lbl block">{t("القطع")}</span>
+                  <span className="block text-sm">{formatQty(qtyTotal)}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="flex items-end gap-2">
+            {editing ? (
+              // An edit is a new invoice's screen: the money it carries (المدفوع، الخصم، المصاريف،
+              // الملاحظات، وطريقة الدفع) lives in the same «دفع» dialog, so it is reachable here too.
+              // Without this button the edit screen had no way at all to reach what was paid.
+              <div className="flex flex-1 gap-2">
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                  {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
+                </Button>
+                {canPay && (
+                  <Button
+                    variant="outline"
+                    className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                    onClick={() => setPayOpen(true)}
+                    disabled={saving}
+                  >
+                    <Wallet className="size-5" /> {t("دفع")}
+                  </Button>
+                )}
+              </div>
+            ) : saveAction === "return" ? (
+              // سؤال واحد: الكاش رجع للعميل ولا إشعار دائن على حسابه؟ الخزنة بتتحرك في الأول بس.
+              <div className="flex flex-1 flex-col gap-2">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 accent-[hsl(var(--primary))]"
+                    checked={refundCash}
+                    onChange={(e) => setRefundCash(e.target.checked)}
+                  />
+                  <span>
+                    {t("ردّ الكاش للعميل من الخزنة")}
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {t("لو سايبه من غير علامة، المبلغ بيتسجل إشعار دائن على حساب العميل.")}
+                    </span>
+                  </span>
+                </label>
+                <div className="flex gap-2">
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                    {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
+                  </Button>
+                  {canPay && (
+                    <Button
+                      variant="outline"
+                      className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
+                      onClick={() => setPayOpen(true)}
+                      disabled={saving}
+                    >
+                      <Wallet className="size-5" /> {t("دفع")}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : canPay ? (
+              <Button
+                className="gbtn h-12 flex-1 gap-1 text-base"
+                onClick={() => setPayOpen(true)}
+                disabled={saving}
+              >
+                <Wallet className="size-5" /> {t("دفع")}
+              </Button>
+            ) : (
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                {saving
+                  ? t("جارٍ الحفظ...")
+                  : t("حفظ عرض السعر — {v0}", { v0: moneyWithCurrency(total, settings) })}
+              </Button>
+            )}
+            {/* Hidden while a receipt is a separate row from the invoice's own paid amount: the same
+                money typed in «المدفوع» and recorded here would be counted twice. */}
+            {false && editing && collectible && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("دفع")}
+                  onClick={goCollect}
+                  disabled={saving}
+                >
+                  <Wallet className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("دفع")}
+                </span>
+              </div>
+            )}
+            {/* Each icon carries its word: a row of bare glyphs says nothing, and two of them read as
+                one shape. Same width, same gap, and the label under the button, so the row is read
+                rather than guessed. */}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-11 rounded-xl"
+                aria-label={t("مسح باركود")}
+                onClick={() => setScanning(true)}
+              >
+                <ScanLine className="size-5" />
+              </Button>
+              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                {t("باركود")}
+              </span>
+            </div>
+            {!isPurchase && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("الأمر الصوتي")}
+                  onClick={() => setVoiceOpen(true)}
+                >
+                  <Mic className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("صوت")}
+                </span>
+              </div>
+            )}
+            {!editing && !source && (
+              <div className="flex shrink-0 flex-col items-center gap-0.5">
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="size-11 rounded-xl"
+                  aria-label={t("استيراد أصناف من فاتورة قديمة")}
+                  onClick={() => setImportOpen(true)}
+                >
+                  <FileInput className="size-5" />
+                </Button>
+                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                  {t("استيراد")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* His seven tools, right to left in the order he gave them, each with its own word. */}
+          <div className="mt-2 grid grid-cols-6 items-stretch gap-1.5">
+            <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
+              <CalculatorIcon className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("طباعة")} onClick={() => void doPrint()}>
+              <Printer className="size-5" />
+            </ToolButton>
+            <ToolButton label="PDF" onClick={() => void doPdf()}>
+              <FileDown className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("ملحوظة")} onClick={() => setNoteOpen(true)}>
+              <StickyNote className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
+              <Search className="size-5" />
+            </ToolButton>
+            {/* One action, not two: these lines, carried into another new invoice. */}
+            <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
+              <Copy className="size-5" />
+            </ToolButton>
+          </div>
+        </div>
+      </div>
+
+      {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />
+
+      {voiceOpen && (
+        <VoiceOrderDialog
+          open={voiceOpen}
+          onOpenChange={setVoiceOpen}
+          parties={parties.map((p) => ({ id: p.id, name: p.name }))}
+          products={products.filter((p) => !isStopped(p)).map((p) => ({ id: p.id, name: p.name }))}
+          onApply={applyVoice}
+        />
+      )}
+
+      {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
+      <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-2xl p-4">
+          <DialogTitle className="text-start text-base font-bold">
+            {t("ملحوظة أسفل الفاتورة")}
+          </DialogTitle>
+          <Textarea
+            autoFocus
+            className="min-h-24"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t("تطبع تحت الفاتورة")}
+          />
+          <Button className="gbtn h-11 w-full" onClick={() => setNoteOpen(false)}>
+            {t("تم")}
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+      {/* What the item cost him, from whom, and when: a sale is priced from the supplier invoices. */}
+      <Dialog
+        open={lookupOpen}
+        onOpenChange={(v) => {
+          setLookupOpen(v);
+          if (!v) {
+            setLookupQuery("");
+            setLookupProductId(null);
+            setLookupSearched(false);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-xl border-2 border-primary p-4">
+          <DialogTitle className="text-center text-sm font-bold text-blue-700">
+            {t("الاستعلام عن سعر شراء صنف (من فواتير الموردين)")}
+          </DialogTitle>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setLookupSearched(true);
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-xs font-bold">{t("اسم الصنف")}</span>
+              <Input
+                className="h-11 flex-1"
+                value={lookupQuery}
+                onChange={(e) => {
+                  setLookupQuery(e.target.value);
+                  setLookupProductId(null);
+                  setLookupSearched(false);
+                }}
+                placeholder={t("اسم الصنف")}
+              />
+            </div>
+            {/* The list takes its own room under the field instead of floating over the buttons:
+                a suggestion he cannot tap because بحث is on top of it is worse than no list. */}
+            {lookupMatches.length > 0 && !lookupProductId && (
+              <ul className="mt-2 max-h-40 overflow-auto rounded-xl border border-border bg-card">
+                {lookupMatches.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLookupQuery(p.name);
+                        setLookupProductId(p.id);
+                        setLookupSearched(true);
+                      }}
+                      className="w-full truncate border-b border-border px-3 py-2.5 text-start text-sm font-semibold last:border-0 hover:bg-secondary"
+                    >
+                      {p.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <Button type="submit" className="gbtn h-11 w-32">
+                {t("بحث")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-32"
+                onClick={() => setLookupOpen(false)}
+              >
+                {t("إلغاء")}
+              </Button>
+            </div>
+          </form>
+          {lookupSearched && (
+            <div className="max-h-[45vh] overflow-y-auto">
+              {purchaseRows.length === 0 ? (
+                <div className="rounded-lg bg-muted px-3 py-2 text-xs">
+                  {lookupFailed && (
+                    <p className="mb-1 font-bold text-destructive">
+                      {t("مش قادر أجيب فواتير الشراء دلوقتي — جرب تاني لما الشبكة ترجع.")}
+                    </p>
+                  )}
+                  {lookupItem && Number(lookupItem.cost_price) > 0 ? (
+                    <>
+                      <p className="font-bold">
+                        {t("سعر الشراء المسجل:")} <Money value={lookupItem.cost_price} settings={settings} />
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        {t("مفيش فواتير شراء من موردين للصنف ده — الرقم ده مسجل على الصنف نفسه.")}
+                      </p>
+                    </>
+                  ) : lookupLoading ? null : (
+                    <p className="text-muted-foreground">
+                      {t(
+                        "مفيش فواتير شراء من موردين للصنف ده، ومفيش سعر شراء مسجل عليه. سجّل سعر الشراء من شاشة الأصناف.",
+                      )}
+                    </p>
+                  )}
+                  {lookupLoading && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {t("بيتم تحميل فواتير الشراء…")}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {purchaseRows.map((r, i) => (
+                    <li
+                      key={i}
+                      className="flex items-center justify-between gap-2 px-1 py-2 text-sm"
+                    >
+                      <span className="truncate font-semibold">{r.party || t("بدون مورد")}</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        ({r.date})
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums">
+                        (<Money value={r.price} settings={settings} />)
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* A tap on a line offers its three actions: no hunting for the small icons on the row. */}
+      <Dialog
+        open={rowMenu !== null}
+        onOpenChange={(v) => {
+          if (!v) {
+            setRowMenu(null);
+            setRowEdit(false);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[20rem] gap-3 rounded-xl p-4">
+          {rowMenu !== null && items[rowMenu] ? (
+            <>
+              <DialogTitle className="text-center text-base font-bold">
+                {items[rowMenu].product_name}
+              </DialogTitle>
+              <p className="text-center text-sm text-muted-foreground">
+                {formatQty(items[rowMenu].qty)} {items[rowMenu].unit} —{" "}
+                <Money value={items[rowMenu].total} settings={settings} />
+              </p>
+              {rowEdit && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="lbl">{t("الكمية")}</p>
+                    <Input
+                      className="h-11 text-center tabular-nums"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={rowQty}
+                      onChange={(e) => setRowQty(e.target.value)}
+                      aria-label={t("الكمية")}
+                    />
+                  </div>
+                  <div>
+                    <p className="lbl">{t("السعر")}</p>
+                    <Input
+                      className="h-11 text-center tabular-nums"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={rowPrice}
+                      onChange={(e) => setRowPrice(e.target.value)}
+                      aria-label={t("السعر")}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                {rowEdit ? (
+                  <>
+                    <Button
+                      className="gbtn h-11 flex-1"
+                      onClick={() => {
+                        const idx = rowMenu;
+                        if (idx === null) return;
+                        markChosen(idx);
+                        setQty(idx, parseNumber(rowQty));
+                        setPrice(idx, parseNumber(rowPrice));
+                        setRowEdit(false);
+                        setRowMenu(null);
+                      }}
+                    >
+                      {t("حفظ")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-11 flex-1"
+                      onClick={() => setRowEdit(false)}
+                    >
+                      {t("إلغاء")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      className="gbtn h-11 flex-1"
+                      onClick={() => {
+                        const it = rowMenu === null ? null : items[rowMenu];
+                        setRowQty(String(it?.qty ?? 0));
+                        setRowPrice(String(it?.price ?? 0));
+                        setRowEdit(true);
+                      }}
+                    >
+                      {t("تعديل")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-11 flex-1 border-destructive text-destructive"
+                      onClick={() => {
+                        const idx = rowMenu;
+                        if (idx !== null) setItems((cur) => cur.filter((_, i) => i !== idx));
+                        setRowMenu(null);
+                        setRowEdit(false);
+                      }}
+                    >
+                      {t("حذف")}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="h-11 flex-1"
+                      onClick={() => setRowMenu(null)}
+                    >
+                      {t("إلغاء")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-primary">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("دفع")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2.5">
+            <Row label={t("إجمالي الفاتورة")}>
+              <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2 font-bold text-blue-700">
+                <Money value={total} settings={settings} />
+              </div>
+            </Row>
+            {isSale && !isQuote && (
+              <Row label={t("نوع الفاتورة")}>
+                {/* The one place the type is set, so both choices are always visible and one tap switches. */}
+                <span className="flex gap-1.5">
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={saleKind === "cash" ? "chipActive" : "chip"}
+                    onClick={() => {
+                      setSaleKind("cash");
+                      setMethod("cash");
+                    }}
+                  >
+                    {t("نقدي")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={saleKind === "credit" ? "chipActive" : "chip"}
+                    onClick={() => {
+                      setSaleKind("credit");
+                      setMethod("credit");
+                    }}
+                  >
+                    {t("آجل")}
+                  </Button>
+                </span>
+              </Row>
+            )}
+            {type === "purchase" && (
+              <Row label={t("نوع الفاتورة")}>
+                <span className="flex gap-1.5">
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={purchaseKind === "cash" ? "chipActive" : "chip"}
+                    onClick={() => setPurchaseKind("cash")}
+                  >
+                    {t("نقدي")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant={purchaseKind === "credit" ? "chipActive" : "chip"}
+                    onClick={() => setPurchaseKind("credit")}
+                  >
+                    {t("آجل")}
+                  </Button>
+                </span>
+              </Row>
+            )}
+            {isSale && !editing && !noParty && (
+              <Row label={t("طريقة الدفع")}>
+                <select
+                  className="h-10 w-36 px-2 text-sm"
+                  value={method}
+                  onChange={(e) => {
+                    // The method no longer decides the type: «آجل» is the type, set by its own chip.
+                    const m = e.target.value as Method;
+                    setMethod(m);
+                    if (m === "cash") setSaleKind("cash");
+                  }}
+                >
+                  {METHOD_CHOICES.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      {t(m.label)}
+                    </option>
+                  ))}
+                </select>
+              </Row>
+            )}
+            {!isReturnType && paidSplit.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {t("أجزاء المدفوع — كل جزء بطريقة دفع")}
+                </p>
+                {paidSplit.map((part, i) => (
+                  <div key={i} className="flex items-center gap-1.5">
+                    <NumberField
+                      className="h-10 w-24 text-center"
+                      placeholder={t("مفيش")}
+                      value={part.amount}
+                      onValue={(v) =>
+                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))
+                      }
+                    />
+                    <select
+                      className="h-10 min-w-0 flex-1 px-2 text-sm"
+                      aria-label={t("طريقة الدفع")}
+                      value={part.method}
+                      onChange={(e) =>
+                        setPaidSplit(
+                          paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)),
+                        )
+                      }
+                    >
+                      {METHOD_CHOICES.map((m) => (
+                        <option key={m.key} value={t(m.label)}>
+                          {t(m.label)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="text-xs font-bold text-destructive"
+                      onClick={() => setPaidSplit(paidSplit.filter((_, j) => j !== i))}
+                    >
+                      {t("احذف")}
+                    </button>
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">
+                  {t("مجموع الأجزاء: {v0} — المدفوع: {v1}", {
+                    v0: moneyWithCurrency(splitTotal, settings),
+                    v1: moneyWithCurrency(Number(paidToSave) || 0, settings),
+                  })}
+                </p>
+                {Math.abs(partsDiff) > 0.004 && (
+                  <p className="text-xs font-semibold text-destructive">
+                    {partsDiff > 0
+                      ? t("الأجزاء أكبر من المدفوع بـ {v0} — قلّل الأجزاء أو زوّد المدفوع قبل الحفظ", {
+                          v0: moneyWithCurrency(partsDiff, settings),
+                        })
+                      : t("الأجزاء أقل من المدفوع بـ {v0} — كمّل الأجزاء أو قلّل المدفوع قبل الحفظ", {
+                          v0: moneyWithCurrency(Math.abs(partsDiff), settings),
+                        })}
+                  </p>
+                )}
+              </div>
+            )}
+            {!isReturnType && (
+              <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
+                <NumberField
+                  className="h-10 w-36 text-center"
+                  readOnly={cashMode || paidSplit.length > 0}
+                  // The figure that will actually be saved, not the parts' sum: an edit keeps the
+                  // invoice's own paid amount, so showing the parts total here said 800 while the line
+                  // above it said المدفوع 700. One figure, the one that gets written.
+                  value={cashMode || paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
+                  onValue={setPaid}
+                  placeholder={t("سيبه فاضي لو مفيش")}
+                />
+              </Row>
+            )}
+            {!isReturnType && !cashMode && paidSplit.length === 0 && (
+              <button
+                type="button"
+                className="text-xs font-bold text-primary"
+                onClick={() =>
+                  setPaidSplit([
+                    {
+                      amount: typedPaid > 0 ? typedPaid : 0,
+                      method: t(METHOD_CHOICES.find((m) => m.key === method)?.label ?? METHOD_CHOICES[0]!.label),
+                    },
+                  ])
+                }
+              >
+                {t("+ قسّم المدفوع على أكتر من طريقة")}
+              </button>
+            )}
+            {!isReturnType && !cashMode && paidSplit.length > 0 && (
+              <button
+                type="button"
+                className="text-xs font-bold text-primary"
+                onClick={() =>
+                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }])
+                }
+              >
+                {t("+ جزء بطريقة تانية")}
+              </button>
+            )}
+            {!isReturnType && !cashSale && typedPaid > total + 0.004 && (
+              <p className="text-xs font-semibold text-muted-foreground">
+                {t("المدفوع أكبر من الفاتورة — الزيادة ({a}) هتخصم من رصيده في الحساب", {
+                  a: moneyWithCurrency(round2(typedPaid - total), settings),
+                })}
+              </p>
+            )}
+            <Row label={t("خصم")}>
+              <span className="flex items-center gap-1.5">
+                <NumberField
+                  className="h-10 w-20 text-center"
+                  value={discountAmountShown}
+                  onValue={(v) => {
+                    setDiscountPct(false);
+                    setDiscount(v);
+                  }}
+                  placeholder={t("مفيش")}
+                  aria-label={t("خصم مبلغ")}
+                />
+                <span className="text-sm">{currencyOf(settings)}</span>
+                <NumberField
+                  className="h-10 w-16 text-center"
+                  value={discountPctShown}
+                  onValue={(v) => {
+                    setDiscountPct(true);
+                    setDiscount(v);
+                  }}
+                  placeholder={t("مفيش")}
+                  aria-label={t("خصم ٪")}
+                />
+                <span className="text-sm">%</span>
+              </span>
+            </Row>
+            {!isReturnType && (
+              <div className="rounded-lg border border-dashed border-border p-2">
+                <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
+                  {t("مصاريف إضافية")}
+                </p>
+                {extras.map((e, i) => (
+                  <div key={i} className="mb-1.5 flex items-center gap-1.5">
+                    <Input
+                      className="h-9 flex-1"
+                      value={e.name}
+                      onChange={(ev) =>
+                        setExtras((l) =>
+                          l.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)),
+                        )
+                      }
+                      placeholder={t("اسم المصروف")}
+                    />
+                    <NumberField
+                      className="h-9 w-20"
+                      value={e.amount}
+                      onValue={(v) =>
+                        setExtras((l) => l.map((x, j) => (j === i ? { ...x, amount: v } : x)))
+                      }
+                      placeholder={t("مفيش")}
+                    />
+                    <button
+                      type="button"
+                      aria-label={t("حذف")}
+                      className="px-2 text-destructive"
+                      onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap gap-1.5">
+                  {EXTRA_CHARGE_PRESETS.map((n) => (
+                    <Button
+                      key={n}
+                      type="button"
+                      size="chip"
+                      variant="chip"
+                      onClick={() => setExtras((l) => [...l, { name: t(n), amount: 0 }])}
+                    >
+                      + {t(n)}
+                    </Button>
+                  ))}
+                  <Button
+                    type="button"
+                    size="chip"
+                    variant="chip"
+                    onClick={() => setExtras((l) => [...l, { name: "", amount: 0 }])}
+                  >
+                    + {t("أخرى")}
+                  </Button>
+                </div>
+                {/* الضريبة: نسبة واحدة، والبرنامج يحسب السطر. مفيش كتابة مبلغ بإيد عشان ما يتناقضش
+                    مع الإجمالي بعد أي تعديل. النسبة بتتفتكر على الجهاز للفاتورة الجاية. */}
+                <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
+                  <span className="text-xs font-bold">{t("نسبة الضريبة")}</span>
+                  <Input
+                    inputMode="decimal"
+                    className="h-9 w-20 text-center"
+                    value={taxRate ? String(taxRate) : ""}
+                    onChange={(e) => setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0))}
+                    aria-label={t("نسبة الضريبة")}
+                  />
+                  <span className="text-xs text-muted-foreground">%</span>
+                  <span className="ms-auto text-xs font-semibold tabular-nums">
+                    {taxRate > 0 ? <Money value={taxAmount(taxBase, taxRate)} settings={settings} /> : t("مفيش ضريبة")}
+                  </span>
+                </div>
+              </div>
+            )}
+            {!noParty && (
+              <Row label={isPurchase ? t("المورد") : t("العميل")}>
+                <Input readOnly className="h-10 w-44 bg-muted" value={partyName} />
+              </Row>
+            )}
+            {!noParty && !partyName.trim() && (
+              // The reason «حفظ» will not save is behind the dialog, so it is said here: a toast
+              // that came from another screen left the button looking dead.
+              <p className="text-xs font-bold text-destructive">
+                {t("محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»")}
+              </p>
+            )}
+            {!isReturnType && (
+              <Row label={t("الباقي")}>
+                <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2">
+                  <Money value={remainingNow} settings={settings} />
+                </div>
+              </Row>
+            )}
+            {!noParty && selected && (
+              <Row label={t("الحساب الحالي")}>
+                <div className="flex h-10 w-36 items-center justify-center rounded-md border border-input bg-muted px-2 font-bold text-blue-700">
+                  <Money value={balanceAfter} settings={settings} />
+                </div>
+              </Row>
+            )}
+            <div>
+              <p className="lbl">{t("ملاحظات")}</p>
+              <Textarea
+                ref={notesRef}
+                className="min-h-16"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t("ملاحظات إضافية...")}
+              />
+            </div>
+            <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
+              <Button className="gbtn h-11" onClick={save} disabled={saving}>
+                {saving ? t("جارٍ الحفظ...") : t("حفظ")}
+              </Button>
+              <Button
+                variant="outline"
+                className="h-11 rounded-xl"
+                onClick={() => setPayOpen(false)}
+              >
+                {t("إلغاء")}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("استيراد أصناف من فاتورة قديمة")}</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={importSearch}
+            onChange={(e) => setImportSearch(e.target.value)}
+            placeholder={t("بحث برقم الفاتورة أو الاسم")}
+            aria-label={t("بحث في الفواتير")}
+          />
+          <ImportInvoiceList
+            search={importSearch}
+            invoices={invoices}
+            isPurchase={isPurchase}
+            onPick={importFrom}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent className="max-h-[80vh] max-w-sm overflow-y-auto">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("نسخ لفاتورة")}</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={copySearch}
+            onChange={(e) => setCopySearch(e.target.value)}
+            placeholder={t("بحث برقم الفاتورة أو الاسم")}
+            aria-label={t("بحث في الفواتير")}
+          />
+          <ImportInvoiceList
+            search={copySearch}
+            invoices={invoices}
+            isPurchase={isPurchase}
+            onPick={(inv: { id: string }) => {
+              setCopyOpen(false);
+              navigate({ to: "/new-invoice", search: { type: kind, copy: inv.id } });
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={blocker.status === "blocked"}>
+        <DialogContent
+          dir="rtl"
+          className="w-[calc(100%-2rem)] max-w-[23.5rem] gap-3 rounded-2xl"
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="text-start text-base font-bold">
+              {t("تحفظ التغييرات؟")}
+            </DialogTitle>
+            <DialogDescription className="text-start text-sm leading-6 text-muted-foreground">
+              {t(
+                "فيه تعديلات على الفاتورة دي لسه ما اتحفظتش. لو خرجت، التعديل هيفضل محفوظ على الجهاز وهترجعله لما تفتح الفاتورة تاني.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Button className="h-11" onClick={() => void leaveSaving()}>
+              {t("حفظ")}
+            </Button>
+            <Button variant="outline" className="h-11" onClick={discardAndLeave}>
+              {t("تجاهل التعديلات")}
+            </Button>
+            <Button variant="ghost" className="h-11" onClick={() => blocker.reset?.()}>
+              {t("رجوع")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      {children}
+    </div>
+  );
+}

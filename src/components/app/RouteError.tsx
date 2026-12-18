@@ -1,0 +1,61 @@
+import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
+import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+
+/**
+ * What a screen shows when it cannot be filled in.
+ *
+ * Before this, a screen whose figures were not on the device sat on its spinner forever with no
+ * way out, which looks exactly like an app that is still working. Two different things are said:
+ * a screen that needs the connection says so, and anything else says a page failed and offers a
+ * retry.
+ */
+export function RouteError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  const reason = blankReason(error);
+  const loading = reason === "loading";
+  const detail = errorDetail(error);
+  const offline = reason === "offline";
+  return (
+    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
+      <div className="max-w-sm">
+        <p className="text-lg font-bold text-foreground">
+          {loading ? t("لسه بنحمّل…") : offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {loading
+            ? t("الشاشة دي بتجهّز أرقامها — ثانية وتفتح.")
+            : offline
+              ? t("الشاشة دي بتحتاج نت عشان تجيب أرقامها — افتحها لما الشبكة ترجع.")
+              : reason === "not-on-device"
+                ? t(
+                    "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
+                  )
+                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+        </p>
+        {!loading && (
+          <p
+            dir="ltr"
+            className="mt-3 break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+          >
+            {detail}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button
+            onClick={() => {
+              void router.invalidate();
+              reset();
+            }}
+          >
+            {t("إعادة المحاولة")}
+          </Button>
+          <Button variant="outline" onClick={() => void router.navigate({ to: "/" })}>
+            {t("الرئيسية")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

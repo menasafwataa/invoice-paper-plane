@@ -1,0 +1,13 @@
+/// <reference types="vite/client" />
+
+/**
+ * مفاتيح البناء اللي البرنامج بيقراها. `VITE_ADS=off` هي نسخة أمازون (من غير إعلانات) — انظر
+ * `android-apk/build.sh`. تعريفها هنا بيخلي القراءة `import.meta.env.VITE_ADS` قانونية للنوع،
+ * وVite بيستبدلها وقت البناء فيقدر يشيل كود الإعلانات بالكامل من النسخة دي.
+ */
+interface ImportMetaEnv {
+  readonly VITE_ADS?: string;
+  readonly VITE_ADS_TRIAL?: string;
+  readonly VITE_BUILD_TIME?: string;
+  readonly VITE_COMMIT?: string;
+}

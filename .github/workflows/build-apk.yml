@@ -1,0 +1,21 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    env:
+      PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash android-apk/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: almandoub-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

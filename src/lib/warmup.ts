@@ -1,0 +1,617 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { lastAbortReason } from "./offline-errors";
+import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import {
+  expensesQuery,
+  chequesQuery,
+  invoicesFirstPageQuery,
+  invoicesQuery,
+  ordersQuery,
+  priceListsQuery,
+  partiesQuery,
+  partyBalancesQuery,
+  categoriesQuery,
+  paymentsQuery,
+  productsQuery,
+  recentInvoicesQuery,
+  promotionsQuery,
+  quotationsQuery,
+  stockQuery,
+  targetsQuery,
+  partyAgingQuery,
+  docCountsQuery,
+  activityQuery,
+  teamQuery,
+  transfersQuery,
+  advancesQuery,
+  homeSummaryQuery,
+  notificationsQuery,
+  settingsQuery,
+  visitsQuery,
+  warehousesQuery,
+  warmLinesMirror,
+  lastLinesMirrorError,
+  priceListPricesQuery,
+  LINES_WINDOW_DAYS,
+} from "./data";
+import {
+  downloadRequestCount,
+  probeDownloadStats,
+  resetDownloadBudget,
+  saveStepTraces,
+  type StepTrace,
+} from "./download-stats";
+import type { OfflineKey } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
+import { t } from "./i18n";
+
+/**
+ * Filling the device on purpose, instead of hoping he opens every screen once while online.
+ *
+ * The app is built to work with no connection, but the store only holds what has already been
+ * fetched. A rep who installs the app and drives off gets empty screens, and the screens used to
+ * say «لا توجد فواتير» for it. This runs once after the first login, and again whenever he asks,
+ * so every list is on the phone before he needs it without a signal.
+ *
+ * The full invoice history is last: the newest page, the parties, the items and the receipts are
+ * what a day's work needs, and the heavy list only makes search over old invoices work offline.
+ */
+export interface WarmStep {
+  key: OfflineKey;
+  /** Arabic key, translated where it is shown. */
+  label: string;
+  ensure: (qc: QueryClient, userId: string) => Promise<unknown>;
+  /**
+   * A step that downloads a lot. On a weak connection it is left for later instead of running while
+   * the app is in use: the phone cannot carry it and the screen he is on at the same time, and the
+   * heavy run is what kept every list on the device copy.
+   */
+  heavy?: boolean;
+  /**
+   * The lists this step is responsible for, checked after it runs. Empty for a step that saves
+   * something other than a list (the 90-day invoice lines), which reports for itself.
+   */
+  covers?: OfflineKey[];
+  /**
+   * A step that saves page by page as it goes, so a deadline in the middle costs one page and the
+   * next run carries on from there. Such a step gets NO whole-step deadline: on a 5 KB/s link a year
+   * of invoice lines is minutes of transfer, and killing it at three minutes meant it could never
+   * finish - every run failed the step and kept a little more. The per-page deadline is what bounds
+   * it now (DOWNLOAD_WAIT_MS in offline-cache).
+   */
+  resumable?: boolean;
+}
+
+export const WARM_STEPS: WarmStep[] = [
+  { key: "settings", label: "الإعدادات", ensure: (qc) => qc.ensureQueryData(settingsQuery()) },
+  { key: "products", label: "الأصناف", ensure: (qc) => qc.ensureQueryData(productsQuery()) },
+  // شاشة الاستيراد بتقراها بـ`useSuspenseQuery`، فمن غير الخطوة دي جهاز جديد أوفلاين بيفتحها فاضية
+  // (نفس حكاية party_aging وactivity).
+  { key: "product_categories", label: "أقسام الأصناف", ensure: (qc) => qc.ensureQueryData(categoriesQuery()) },
+  {
+    key: "customers",
+    label: "العملاء",
+    ensure: (qc) => qc.ensureQueryData(partiesQuery("customers")),
+  },
+  {
+    key: "suppliers",
+    label: "الموردين",
+    ensure: (qc) => qc.ensureQueryData(partiesQuery("suppliers")),
+  },
+  {
+    key: "invoices_page",
+    label: "آخر الفواتير",
+    ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
+  },
+  // resumable: السندات كانت الخطوة الوحيدة الكبيرة اللي تحت سقف ١٨٠ ثانية. على نت الموبايل ٣٨٩٧
+  // سند ما بيخلصوش في ٣ دقايق، فالخطوة كانت بتتقطع عند ٢٠٠٠ صف (٤ صفحات)، وكل محاولة تبدأ من الأول
+  // وتتقطع في نفس المكان — فالقايمة ما بتكملش أبدًا، والشاشة تقول «ناقص 1897 مستند» (مينا، 16 ديسمبر).
+  // الاستكمال بيرجّعها من آخر صفحة وصلت. مش heavy: السندات جزء من الأرصدة، ما ينفعش تتأجل على نت بطيء.
+  { key: "payments", label: "السندات", resumable: true, ensure: (qc) => qc.ensureQueryData(paymentsQuery()) },
+  // A cheque and an order are lists he opens in the street too, and a list that was never fetched
+  // here is a screen that asks for the network once - the same defect as the customers list.
+  { key: "cheques", label: "الشيكات", ensure: (qc) => qc.ensureQueryData(chequesQuery()) },
+  { key: "orders", label: "الطلبات", ensure: (qc) => qc.ensureQueryData(ordersQuery()) },
+  { key: "price_lists", label: "قوايم الأسعار", ensure: (qc) => qc.ensureQueryData(priceListsQuery()) },
+  { key: "expenses", label: "المصروفات", ensure: (qc) => qc.ensureQueryData(expensesQuery()) },
+  {
+    key: "quotations",
+    label: "عروض الأسعار",
+    ensure: (qc) => qc.ensureQueryData(quotationsQuery()),
+  },
+  { key: "visits", label: "الزيارات", ensure: (qc) => qc.ensureQueryData(visitsQuery()) },
+  {
+    key: "promotions",
+    label: "عروض الكميات",
+    ensure: (qc) => qc.ensureQueryData(promotionsQuery()),
+  },
+  { key: "warehouses", label: "المخازن", ensure: (qc) => qc.ensureQueryData(warehousesQuery()) },
+  { key: "product_stock", label: "أرصدة المخازن", ensure: (qc) => qc.ensureQueryData(stockQuery()) },
+  { key: "stock_transfers", label: "تحويلات المخازن", ensure: (qc) => qc.ensureQueryData(transfersQuery()) },
+  { key: "team", label: "الفريق", ensure: (qc) => qc.ensureQueryData(teamQuery()) },
+  { key: "targets", label: "التارجت", ensure: (qc) => qc.ensureQueryData(targetsQuery()) },
+  { key: "advances", label: "العهدة", ensure: (qc) => qc.ensureQueryData(advancesQuery()) },
+  { key: "notifications", label: "التنبيهات", ensure: (qc) => qc.ensureQueryData(notificationsQuery()) },
+  // The reports screen reads the aging table with useSuspenseQuery: with no copy it threw, the route
+  // boundary showed an empty page, and the phone said nothing at all - no figure, no note.
+  // An empty activity log and a log that was never downloaded looked the same: «لا يوجد نشاط مسجل
+  // بعد». The list is small, so it is downloaded with the rest.
+  { key: "activity", label: "سجل النشاط", ensure: (qc) => qc.ensureQueryData(activityQuery()) },
+  // A price list has to price a sale with no signal: the whole table is small and is kept once.
+  { key: "price_list_prices", label: "أسعار القوايم", ensure: (qc) => qc.ensureQueryData(priceListPricesQuery()) },
+  { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
+  { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
+  // A year of invoices with their items, so an invoice and every report inside the year open
+  // offline without having been opened online first. Not forced: a copy that is fresh and already
+  // reaches the whole year is not downloaded again, which matters at about 20 MB a time.
+  // The invoice rows without their lines come BEFORE the lines, and before the server's balance
+  // tables: every balance, report and list on the device is counted from these rows, and the rows
+  // are a fifth of the bytes of the lines. With them the numbers are right over the whole history
+  // while the lines are still arriving (Mena, 14 December 2026).
+  // resumable: السقف ١٨٠ ثانية كان بيقطع القايمة الكبيرة في النص على شبكة الموبايل. الاستكمال
+  // بيخلّي السقف لكل جزء (٥٠٠ صف، ٣ محاولات) بدل سقف واحد للجدول كله.
+  { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+  // Server-side aggregates last: the device counts balances and aging from the invoice rows now, so
+  // these are a cross-check, not the source. They used to run before the invoices and delayed the
+  // numbers he actually reads.
+  {
+    key: "party_balances",
+    label: "الأرصدة",
+    ensure: (qc) => qc.ensureQueryData(partyBalancesQuery()),
+  },
+  { key: "doc_counts", label: "عدد المستندات", ensure: (qc) => qc.ensureQueryData(docCountsQuery()) },
+  { key: "party_aging", label: "أعمار الديون", ensure: (qc) => qc.ensureQueryData(partyAgingQuery()) },
+  // Lines last: a year of them is the heaviest thing the phone keeps, and everything above works
+  // without them.
+  // مفتاح مختلف عن «كل الفواتير»: نفس المفتاح كان بيخلّي removeQueries بتاع الخطوة دي يلغي
+  // قراءة الخطوة التانية اللي شغالة في نفس اللحظة.
+  { key: "invoice_items", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
+    const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS, false, (rows, total) => {
+      setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
+    });
+    if (!saved) throw new Error(`lines mirror not saved — ${lastLinesMirrorError() ?? "السبب غير مسجل"}`);
+  }, covers: [] },
+];
+
+/**
+ * v2: v1 recorded a run that had left the heavy downloads for a better connection as a filled
+ * phone, so every device that ran it is holding a mark that is not true. A new key costs those
+ * devices one walk of the light steps and gives them back the truth — and the card with the button
+ * that downloads the rest.
+ */
+const WARMED_KEY = "mandoob-warm:v2";
+
+/**
+ * A connection the phone should not be asked to carry a big download over.
+ *
+ * His link runs at about 6 KB/s. The Network Information API says so on Android; where it is not
+ * available, or where it is optimistically wrong, the heavy steps are still kept off the startup
+ * run and wait for a better moment instead of competing with the screen he is on.
+ */
+export function isSlowLink(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const c = (navigator as unknown as {
+    connection?: { effectiveType?: string; saveData?: boolean; downlink?: number };
+  }).connection;
+  if (!c) return false;
+  if (c.saveData) return true;
+  if (c.effectiveType === "slow-2g" || c.effectiveType === "2g") return true;
+  return typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.5;
+}
+
+export interface WarmState {
+  running: boolean;
+  done: number;
+  total: number;
+  /** Arabic key of the step running now. */
+  label: string;
+  failed: number;
+  /**
+   * The steps that did not land, by name. A count alone let the app say «الباقي هيكمل» without ever
+   * saying which list was missing, so the man saw «قائمة العملاء لسه مش على الموبايل» with no idea
+   * that the download had quietly lost it (Mena, 14 December 2026).
+   */
+  failedLabels: string[];
+  /** الخطوات اللي فشلت بأرقامها: «الخطوة ٢٥ من ٢٩ — كل الفواتير». */
+  failedSteps?: Array<{ n: number; label: string }>;
+  /** آخر سبب فشل بالحرف، عشان الشاشة تقوله بدل ما تسكت. */
+  lastError?: string | undefined;
+  /** سطر تفصيلي للخطوة اللي شغالة (مثلًا: بنود الفواتير — ١٢٠٠٠ من ٦٧٩٥٤). */
+  detail?: string;
+  /**
+   * The lists a day's work needs are on the phone: settings, items, customers, suppliers, balances.
+   * From here the app can make an invoice and print it with no connection, so the card stops saying
+   * «بينزل» and says what he can do now while the rest arrives (Mena, 14 December 2026).
+   */
+  usable: boolean;
+  /**
+   * The steps that finished in the last walk, by name. One word for three different states is how a
+   * phone that can sell and a phone that only has the settings looked the same: «جاهز للبيع أوفلاين»
+   * is the core lists, «السجل نزل» is the invoice history, «النسخة كاملة» is the lines.
+   */
+  finishedLabels: string[];
+  /** Heavy steps left for a better connection, not failures. */
+  deferred: number;
+  finishedAt: number;
+}
+
+/**
+ * How long one step may hold the whole walk.
+ *
+ * A step that never answers is worse than one that fails: the walk sits on it for ever, every later
+ * list is never tried, and the card says «بينزل» with a percentage that never moves. One endpoint
+ * that accepts the connection and says nothing was enough to freeze the download on a real phone
+ * (Mena, 14 December 2026). Past this limit the step counts as failed, by name, and the walk goes on.
+ */
+const STEP_LIMIT_MS = 180_000;
+
+/** How many lists download at the same time. */
+const WARM_CONCURRENCY = 4;
+
+/** The steps that make the app usable with no connection. The rest is history and extras. */
+const CORE_KEYS: ReadonlySet<string> = new Set(["settings", "products", "customers", "suppliers", "party_balances"]);
+
+const IDLE: WarmState = {
+  running: false,
+  done: 0,
+  total: WARM_STEPS.length,
+  label: "",
+  failed: 0,
+  failedLabels: [],
+  usable: false,
+  finishedLabels: [],
+  deferred: 0,
+  finishedAt: 0,
+};
+
+let state: WarmState = IDLE;
+const listeners = new Set<() => void>();
+
+function setState(next: WarmState): void {
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+/** سطر تفصيلي تحت شريط التنزيل، بيتحدّث من الخطوة اللي شغالة. */
+export function setWarmDetail(detail: string): void {
+  if (!state.running) return;
+  state = { ...state, detail };
+  for (const listener of listeners) listener();
+}
+
+export function warmStateSnapshot(): WarmState {
+  return state;
+}
+
+export function subscribeWarmState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useWarmState(): WarmState {
+  return useSyncExternalStore(subscribeWarmState, warmStateSnapshot, warmStateSnapshot);
+}
+
+/** True until this device has filled itself once for this account. */
+/** Every list this step is responsible for. */
+function keysOf(step: WarmStep): OfflineKey[] {
+  return step.covers && step.covers.length ? step.covers : [step.key];
+}
+
+/** The first step whose lists are not on the device at all: a walk starts there, not at the top. */
+export function firstMissingStep(): number {
+  for (let i = 0; i < WARM_STEPS.length; i += 1) {
+    if (keysOf(WARM_STEPS[i]!).some((key) => isNotLoaded(key))) return i;
+  }
+  return 0;
+}
+
+/**
+ * Whether this device still owes itself a download — a run it never finished, or a list that is
+ * missing from it. The second half is new: a phone marked «خلص» in an older build never looked
+ * again, so every list added after that build stayed off it for good.
+ */
+export function needsAnyDownload(userId: string): boolean {
+  if (needsWarmUp(userId) || leftUndone(userId)) return true;
+  return WARM_STEPS.some((step) => keysOf(step).some((key) => isNotLoaded(key)));
+}
+
+export function needsWarmUp(userId: string): boolean {
+  try {
+    return !localStorage.getItem(`${WARMED_KEY}:${userId}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True only when a run has actually finished on this device and left something undone. A device
+ * that has not run yet (a brand-new account in its first seconds) is not "incomplete": there is
+ * nothing it failed to download, and saying so on the first screen is a warning about nothing.
+ */
+const LEFT_KEY = "mandoob-warm-left:v2";
+export function leftUndone(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${LEFT_KEY}:${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setLeftUndone(userId: string, left: boolean): void {
+  try {
+    if (left) localStorage.setItem(`${LEFT_KEY}:${userId}`, "1");
+    else localStorage.removeItem(`${LEFT_KEY}:${userId}`);
+  } catch {
+    // Not remembering it only hides the card until the next run says so again.
+  }
+}
+
+/**
+ * How long to wait before trying again after a run that did not fill the phone. The first try is
+ * immediate, then it backs off: a link that dropped for a moment is back before the next try, and
+ * one that is gone for an hour is not asked every few seconds.
+ */
+const RETRY_MS = [0, 15_000, 60_000, 300_000] as const;
+
+interface WarmSchedule {
+  qc: QueryClient;
+  userId: string;
+  timer: ReturnType<typeof setTimeout> | null;
+  attempt: number;
+}
+
+let schedule: WarmSchedule | null = null;
+
+/**
+ * Where the next walk starts. A run that lost a step remembers it, so the retry carries on from
+ * there instead of downloading the settings and the items again on every attempt — which on a 6 KB/s
+ * link is most of the bandwidth it has.
+ */
+let resumeAt = 0;
+
+/** For tests: the step the next walk will start from. */
+export function resumeStep(): number {
+  return resumeAt;
+}
+
+export function resetResume(): void {
+  resumeAt = 0;
+}
+
+function linkIsUp(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine;
+}
+
+/**
+ * Fills the phone on its own, wherever the app learns that the link is up: opening it, the network
+ * coming back, a login, or a sync that just landed.
+ *
+ * The one-shot run this replaces asked once at startup and gave up silently when the app was opened
+ * with no signal - which is how a rep opens it, in the street. He then found every list empty and a
+ * line saying it needed the network once, with no way back except reopening the app. A run that
+ * leaves something behind now comes back on its own until the lists are on the phone.
+ */
+export function scheduleWarmUp(qc: QueryClient, userId: string): void {
+  if (!userId) return;
+  schedule = { qc, userId, timer: schedule?.timer ?? null, attempt: schedule?.attempt ?? 0 };
+  if (state.running) return;
+  if (!needsAnyDownload(userId)) return;
+  // Nothing to do while the link is down: the online listener calls back the moment it is up.
+  if (!linkIsUp()) return;
+  if (schedule.timer !== null) return;
+  const delay = RETRY_MS[Math.min(schedule.attempt, RETRY_MS.length - 1)]!;
+  schedule.timer = setTimeout(() => {
+    void warmNow();
+  }, delay);
+}
+
+async function warmNow(): Promise<void> {
+  const current = schedule;
+  if (!current) return;
+  if (current.timer !== null) {
+    clearTimeout(current.timer);
+    current.timer = null;
+  }
+  if (state.running || !linkIsUp()) return;
+  await startWarmUp(current.qc, current.userId);
+  if (needsAnyDownload(current.userId)) {
+    current.attempt += 1;
+    scheduleWarmUp(current.qc, current.userId);
+  } else {
+    current.attempt = 0;
+  }
+}
+
+/** Forgets a pending retry: the screen that asked is gone, or a test is done with it. */
+export function stopWarmUpSchedule(): void {
+  if (schedule?.timer != null) clearTimeout(schedule.timer);
+  schedule = null;
+}
+
+if (typeof window !== "undefined") {
+  // The fast path: the network came back. A WebView that misses this event is covered by the
+  // retries above, so nothing depends on it arriving.
+  window.addEventListener("online", () => {
+    if (schedule) scheduleWarmUp(schedule.qc, schedule.userId);
+  });
+}
+
+export function markWarmed(userId: string): void {
+  try {
+    localStorage.setItem(`${WARMED_KEY}:${userId}`, new Date().toISOString());
+  } catch {
+    // Not being able to remember it only means it runs again next start.
+  }
+}
+
+/**
+ * Fetches every list once, one at a time so the phone is not asked for ten requests at once.
+ * A step that fails does not stop the rest: half the data on the device is worth more than none.
+ */
+export async function startWarmUp(
+  qc: QueryClient,
+  userId: string,
+  /** He asked for it: run the heavy steps even on a weak link. */
+  opts: { force?: boolean; from?: number; steps?: WarmStep[] } = {},
+): Promise<void> {
+  if (state.running) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  setState({ ...IDLE, running: true });
+  let failed = 0;
+  const failedLabels: string[] = [];
+  const failedSteps: Array<{ n: number; label: string }> = [];
+  let lastError: string | undefined;
+  const traces: StepTrace[] = [];
+  const finishedLabels: string[] = [];
+  let deferred = 0;
+  const steps = opts.steps ?? WARM_STEPS;
+  const slow = isSlowLink() && !opts.force;
+  // Every read in this walk may take its time: the deadline a screen uses is far too short for a
+  // page on a slow link, and losing it is what left the phone without a customer list.
+  setDownloadMode(true);
+  // A fresh count for this walk: the cap is about what this run puts on the phone.
+  resetDownloadBudget();
+  // What the link actually carries, once per run: the sizes in the plan for a slow connection are
+  // estimates until a phone reports its own. Sizes and headers only, and it never blocks the walk.
+  if (!opts.steps) void probeDownloadStats();
+  const startAt = opts.from ?? Math.max(resumeAt, opts.steps ? 0 : firstMissingStep());
+  /**
+   * One step, start to finish: drop a stale cache entry, download, and record a miss by name.
+   *
+   * Written as a function so the walk can run several of them at once. On a link where each request
+   * carries seconds of waiting, one list after another made a first download take the better part of
+   * an hour (29 steps, each waiting its turn); the lists do not depend on each other, so four at a
+   * time is the same data in a quarter of the waiting.
+   */
+  const runStep = async (i: number): Promise<void> => {
+    const step = steps[i]!;
+    const startedAt = Date.now();
+    const requestsBefore = downloadRequestCount();
+    let stepFailed = false;
+    // A big download on a weak link does not run while he is using the app: it never finishes, and
+    // it takes the bandwidth of the screen he is on with it.
+    if (slow && step.heavy) {
+      deferred += 1;
+      setState({ ...state, done: state.done + 1 });
+      return;
+    }
+    setState({ ...state, label: step.label });
+    // ensureQueryData hands back whatever is in the cache without asking the server (query-core
+    // 5.x: it only prefetches when revalidateIfStale is set, and no screen sets it). A list read
+    // with no link is in that cache as an empty answer, so the walk counted it as downloaded and
+    // the phone stayed empty while every screen said it needed the network once. Dropping that
+    // entry is what makes this step a real download; the copy on the device is untouched, so a
+    // failed read still falls back to it.
+    for (const key of step.covers?.length ? step.covers : [step.key]) {
+      if (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key)) {
+        qc.removeQueries({ queryKey: [key] });
+      }
+    }
+    try {
+      // A resumable step is bounded page by page instead: see the `resumable` note above.
+      await (step.resumable
+        ? step.ensure(qc, userId)
+        : Promise.race([
+            step.ensure(qc, userId),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), STEP_LIMIT_MS),
+            ),
+          ]));
+      // A step that answered from the device copy, or with a substituted empty list, did not put
+      // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
+      // it, and how the next start never tries again: it has to count as a miss.
+      const fromDevice = new Set(servedCopiesSnapshot().map((copy) => copy.key));
+      const missed = (step.covers ?? [step.key]).some(
+        (key) => isNotLoaded(key) || fromDevice.has(key),
+      );
+      if (missed) {
+        failed += 1;
+        stepFailed = true;
+        failedLabels.push(step.label);
+        failedSteps.push({ n: i + 1, label: step.label });
+        if (!resumeAt || i < resumeAt) resumeAt = i;
+      }
+    } catch (e) {
+      failed += 1;
+      stepFailed = true;
+      failedLabels.push(step.label);
+      failedSteps.push({ n: i + 1, label: step.label });
+      const err = e as { message?: string; code?: string; status?: number; details?: string } | null;
+      const msg = [
+        err?.status ? `HTTP ${err.status}` : null,
+        err?.code ?? null,
+        err?.message ?? (e instanceof Error ? e.message : String(e ?? "unknown")),
+        err?.details ?? null,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+      lastError = /cancel|abort/i.test(msg)
+        ? `${msg} (اتلغى من جوه التطبيق — المصدر: ${lastAbortReason() ?? "غير مسجّل"})`
+        : msg;
+      if (!resumeAt || i < resumeAt) resumeAt = i;
+    }
+    traces.push({
+      key: step.key,
+      label: step.label,
+      ms: Date.now() - startedAt,
+      requests: downloadRequestCount() - requestsBefore,
+      ok: !stepFailed,
+    });
+    if (!stepFailed) finishedLabels.push(step.label);
+    // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
+    const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
+    setState({ ...state, done: state.done + 1, usable: state.usable || usableNow, detail: "", finishedLabels: [...finishedLabels] });
+  };
+  try {
+    // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is
+    // not asked to carry four downloads of the same list at once.
+    let next = startAt;
+    const workers = Array.from({ length: Math.min(WARM_CONCURRENCY, Math.max(1, steps.length - startAt)) }, async () => {
+      for (;;) {
+        const i = next;
+        next += 1;
+        if (i >= steps.length) return;
+        await runStep(i);
+      }
+    });
+    await Promise.all(workers);
+  } finally {
+    // The screens go back to their own short deadline whatever happened here.
+    setDownloadMode(false);
+  }
+  // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
+  // for a better connection. Remembering either as finished is how a phone ends up with an empty app
+  // and a fresh "last updated" line: the next start would never try again, and the copy on the
+  // device sits at the hour of that run for good. Deferred counts, not only failed.
+  const complete = failed === 0 && deferred === 0;
+  // الشريط بيتقفل هنا — قبل الحفظ على القرص.
+  //
+  // كان بيتقفل بعده: الحفظ الجماعي (flushOfflineCache) كان مستنًى قبل running: false، وهو
+  // بتكتب نسخة الجهاز كلها في معاملة IndexedDB واحدة (عشرات الميجا على حساب مينا) ومفيش عليها مهلة.
+  // النتيجة: الشريط بيقف على «29 من 29 — أصناف فواتير آخر سنة» دقايق أو للأبد، وmarkWarmed ما
+  // بيتكتبش، والبرنامج بيفضل فاكر إنه محتاج تنزيل (مينا، 16 ديسمبر). كل قايمة بتتكتب على الجهاز
+  // وقت نزولها (savePartialList / markListComplete)، فالحفظ الجماعي ده أمان إضافي مش شرط للعرض.
+  setState({ ...state, running: false, label: "", failed, failedLabels, failedSteps, lastError, finishedLabels, deferred, finishedAt: Date.now() });
+  if (complete) {
+    markWarmed(userId);
+    resumeAt = 0;
+  }
+  // Which list was slow, and how many reads it fired: kept on the device for the next look.
+  saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
+  setLeftUndone(userId, !complete);
+  // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
+  void flushOfflineCache(qc, userId).catch(() => undefined);
+  if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  else if (failedLabels.length)
+    // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
+    toast(
+      t("ما نزلش: {list} — جرّب تاني لما الشبكة تبقى أحسن.", {
+        list: failedSteps.map((f) => `الخطوة ${f.n} من ${WARM_STEPS.length} — ${f.label}`).join("، "),
+      }),
+    );
+  else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
+}

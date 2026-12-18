@@ -1,0 +1,1394 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { rememberTaxNumber, savedTaxNumber } from "@/lib/tax";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  Building2,
+  Bell,
+  Sparkles,
+  Tag,
+  Headset,
+  Info,
+  MessageCircle,
+  Facebook,
+  SlidersHorizontal,
+  ClipboardList,
+  Lock,
+  LockOpen,
+  Printer,
+  ShieldCheck,
+  Trash2,
+  Coins,
+  Languages,
+  LogOut,
+  MonitorSmartphone,
+  Moon,
+  Percent,
+  Save,
+  Sun,
+  UserCog,
+  Link2,
+  ChevronLeft,
+  RefreshCw,
+  Gauge,
+  Mail,
+} from "lucide-react";
+import {
+  deleteMyAccount,
+  logoUrl,
+  saveSettings,
+  setNotifyThresholds,
+  installStatsQuery,
+  settingsQuery,
+  teamQuery,
+  saveCompanyLogo,
+  uploadLogo,
+} from "@/lib/data";
+import { flushSettings, queueSettings } from "@/lib/settings-sync";
+import type { AppSettings } from "@/lib/types";
+import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { writeOrQueue } from "@/lib/write-queue";
+import { dropPendingLogo, getPendingLogo, putPendingLogo } from "@/lib/pending-logo";
+import { rememberPendingLogoFile, setPendingLogo } from "@/lib/share";
+import {
+  getLogoSize,
+  getPaper,
+  getPrintRoute,
+  getTextSize,
+  PAPERS,
+  setLogoSize,
+  setPaper,
+  setPrintRoute,
+  setTextSize,
+  SIZES,
+  type Paper,
+  type PrintRoute,
+  type SizeStep,
+} from "@/lib/print-settings";
+import { rawbtSupported } from "@/lib/rawbt";
+import { canSeeInstallStats, installStats } from "@/lib/install-stats";
+import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
+import { useNotLoaded } from "@/lib/offline-status";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
+import { OrderLinkCard } from "@/components/app/OrderLinkCard";
+import { PrinterDialog } from "@/components/app/PrinterDialog";
+import { SubscriptionCard } from "@/components/app/SubscriptionCard";
+import { hashPin } from "@/lib/pin";
+import { clearOfflineMirror } from "@/lib/offline-cache";
+import { readQueue } from "@/lib/offline-queue";
+import { readWrites } from "@/lib/write-queue";
+import { openWhatsapp, rememberLogoFile } from "@/lib/share";
+import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
+import { openExternal } from "@/lib/native-bridge";
+import { featureUnlocked } from "@/lib/license";
+import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
+
+/** Technical support WhatsApp (the app owner's number). */
+const SUPPORT_WHATSAPP = "+201227525066";
+// صفحة البرنامج على فيسبوك. لينك شير مش لينك الصفحة الدائم، بس هو اللي عندنا.
+/** The program's support inbox, next to WhatsApp and Facebook. */
+const SUPPORT_EMAIL = "almandoubapp@gmail.com";
+import { getLang, LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { userMessage } from "@/lib/user-error";
+import { supabase } from "@/integrations/supabase/client";
+import { lockNow } from "@/lib/lock";
+import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
+import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
+import { formatMoney, formatDateLong } from "@/lib/format";
+import { buildInfo, buildTimeLabel } from "@/lib/build-info";
+import { FACEBOOK_PAGE_URL } from "@/lib/about";
+import { NumberField } from "@/components/app/NumberField";
+import { PageHeader } from "@/components/app/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { TeamSection } from "@/components/app/TeamSection";
+import { useSignOut } from "@/hooks/use-sign-out";
+
+export const Route = createFileRoute("/_authenticated/settings")({
+  head: () => ({
+    meta: [
+      { title: "الإعدادات — المندوب" },
+      {
+        name: "description",
+        content: "اللغة والعملة والحماية وبيانات الشركة والمندوب ونوع التسعير وتذييل الفاتورة.",
+      },
+      { property: "og:title", content: "الإعدادات — المندوب" },
+      { property: "og:description", content: "إعدادات اللغة والعملة والحماية والشركة." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  // الشاشة ترسم من الجهاز فورًا، والقراءتين بيكمّلوا في الخلفية (قاعدة مينا: مفيش انتظار نت قبل الرسم).
+  loader: ({ context: { queryClient } }) => {
+    void queryClient.ensureQueryData(settingsQuery()).catch(() => null);
+    void queryClient.ensureQueryData(teamQuery()).catch(() => null);
+  },
+  validateSearch: (search: Record<string, unknown>) => ({
+    sec: typeof search["sec"] === "string" ? (search["sec"] as string) : undefined,
+  }),
+  component: SettingsPage,
+});
+
+/** Settings home: one tile per section; tapping a tile opens that section's page. */
+const SECTIONS = [
+  {
+    key: "general",
+    title: "عام",
+    sub: "اللغة والمظهر والعملة",
+    icon: SlidersHorizontal,
+    tile: "bg-tile-1",
+  },
+  {
+    key: "account",
+    title: "حسابك",
+    sub: "اربط بريدك عشان بياناتك ما تضيعش",
+    icon: UserCog,
+    tile: "bg-tile-2",
+  },
+  {
+    key: "company",
+    title: "الشركة والفريق",
+    sub: "الشركة والمندوب والفريق",
+    icon: Building2,
+    tile: "bg-tile-3",
+  },
+  {
+    key: "printing",
+    title: "الطباعة",
+    sub: "مقاس الورق وتذييل الفاتورة",
+    icon: Printer,
+    tile: "bg-tile-5",
+  },
+  { key: "security", title: "الأمان", sub: "قفل البرنامج برقم سري", icon: Lock, tile: "bg-tile-7" },
+  {
+    key: "perf",
+    title: "قياسات التنقل",
+    sub: "زمن فتح كل شاشة على الموبايل ده",
+    icon: Gauge,
+    tile: "bg-tile-5",
+  },
+  {
+    key: "support",
+    title: "الدعم والخصوصية",
+    sub: "الدعم الفني وبياناتك",
+    icon: Headset,
+    tile: "bg-tile-9",
+  },
+] as const;
+
+const LOCK_TIMEOUTS = [-1, 0, 1, 5, 15, 30] as const;
+const PIN_RE = /^\d{4,8}$/;
+
+function Section({
+  icon,
+  title,
+  hint,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+      <div className="flex items-center gap-2 font-bold">
+        {icon}
+        {title}
+      </div>
+      {hint && <p className="-mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+      {children}
+    </section>
+  );
+}
+
+/**
+ * قياس التنقل على موبايله هو: آخر/متوسط/أسوأ زمن لكل شاشة من آخر 50 تنقل.
+ *
+ * الأرقام دي بتتسجل في الخلفية (نداءين وقت لكل تنقل، وكتابة مؤجّلة واحدة) — مفيش أي عمل على مسار
+ * الرسم. النص بيتنسخ أو بيتشارك عشان يتبعت زي ما هو.
+ */
+function NavTimingPanel() {
+  const [rows, setRows] = useState<NavEntry[]>(() => readNavList());
+  const stats = navStats(rows);
+  const report = navReport(rows);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      toast.error(t("تعذر النسخ — اكتب الأرقام من الشاشة"));
+    }
+  };
+  return (
+    <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر 50 تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
+      {stats.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}</p>
+      ) : (
+        <div className="space-y-2">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr>
+                <th className="py-1 text-start">{t("الشاشة")}</th>
+                <th className="py-1 text-center">{t("آخر")}</th>
+                <th className="py-1 text-center">{t("متوسط")}</th>
+                <th className="py-1 text-center">{t("أسوأ")}</th>
+                <th className="py-1 text-center">{t("مرات")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.map((s) => (
+                <tr key={s.screen} className="border-t border-border/60">
+                  <td className="py-1 text-start font-semibold" dir="ltr">{s.screen}</td>
+                  <td className="py-1 text-center tabular-nums">{s.last}</td>
+                  <td className="py-1 text-center font-bold tabular-nums">{s.avg}</td>
+                  <td className="py-1 text-center tabular-nums">{s.worst}</td>
+                  <td className="py-1 text-center tabular-nums">{s.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => setRows(readNavList())}>
+              <RefreshCw /> {t("تحديث")}
+            </Button>
+            <Button onClick={() => void copy()}>
+              {copied ? t("اتنسخت") : t("انسخ الأرقام")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function GroupLabel({ children }: { children: ReactNode }) {
+  return <h2 className="px-1 pt-3 text-xs font-bold text-muted-foreground">{children}</h2>;
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function timeoutLabel(m: number) {
+  if (m === -1) return t("عند إعادة فتح البرنامج فقط");
+  if (m === 0) return t("فور الخروج من البرنامج");
+  return t("بعد {n} دقيقة بدون استخدام", { n: String(m) });
+}
+
+/** Manager notification thresholds (admins only; hidden for reps and older databases). */
+function NotifySection() {
+  const { data } = useQuery(teamQuery());
+  const qc = useQueryClient();
+  const me = data?.me ?? null;
+  const company = data?.company ?? null;
+  const isAdmin = me?.role === "owner" || me?.role === "manager";
+  const [over, setOver] = useState(0);
+  const [pct, setPct] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  if (!isAdmin || !company) return null;
+  if (!loaded) {
+    setOver(Number(company.notify_invoice_over ?? 5000));
+    setPct(Number(company.notify_discount_pct ?? 3));
+    setLoaded(true);
+  }
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const how = await writeOrQueue({
+        op: "notify_thresholds",
+        args: { companyId: company.id, invoiceOver: Math.max(over, 0), discountPct: Math.min(Math.max(pct, 0), 100) },
+      });
+      // الحفظ اتم على الجهاز خلاص: تحديث القايمة بيمشي في الخلفية، والزرار ما يستناش الشبكة.
+      void qc.invalidateQueries({ queryKey: ["team"] });
+      toast.success(how === "queued" ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ التنبيهات"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+      <div className="flex items-center gap-2 font-bold">
+        <Bell className="size-5 text-warning" /> {t("تنبيهات المدير")}
+      </div>
+      <p className="-mt-1.5 text-xs text-muted-foreground">
+        {t("يصلك تنبيه في شاشة التنبيهات عند تجاوز هذه الحدود. صفر يعني إيقاف التنبيه.")}
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t("فاتورة بيع أكبر من")} htmlFor="ntf-over">
+          <NumberField id="ntf-over" value={over} onValue={setOver} />
+        </Field>
+        <Field label={t("خصم ٪ أكبر من")} htmlFor="ntf-pct">
+          <NumberField id="ntf-pct" value={pct} onValue={setPct} />
+        </Field>
+      </div>
+      <Button variant="outline" className="w-full" onClick={save} disabled={busy}>
+        {busy ? "..." : t("حفظ التنبيهات")}
+      </Button>
+    </section>
+  );
+}
+
+
+function SettingsPage() {
+  const { data: s } = useSuspenseQuery(settingsQuery());
+  // «مش منزّلة» ≠ «إعدادات فاضية»: الفرق ده هو الفرق بين حفظ صح ومسح إعدادات.
+  const settingsMissing = useNotLoaded("settings");
+  const { user } = Route.useRouteContext();
+  const { sec } = Route.useSearch();
+  const qc = useQueryClient();
+  const signOut = useSignOut();
+  // Every field read from the row has a fallback: a row written by an older version, or one the
+  // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
+  const { data: adsTeam } = useQuery(teamQuery());
+  const isOwner = adsTeam?.me?.role === "owner";
+  // اللوجو واحد للشركة، فبيظبطه المالك أو المدير. لو الدور لسه ما اتعرفش (أوفلاين من غير نسخة
+  // فريق) الحقل **مقفول**، مش مفتوح: قبل كده كان `!me` بيفتحه لأي حد، والحفظ بيترفض على السيرفر
+  // بعد ما المستخدم يعدّل — «مش متاح دلوقتي» أصدق من تعديل مصيره الرفض.
+  // القاعدة: صلاحية مش معروفة = مرفوضة.
+  const canEditLogo = adsTeam?.me?.role === "owner" || adsTeam?.me?.role === "manager";
+  const [storeName, setStoreName] = useState(s.store_name ?? "");
+  // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
+  const [taxNumber, setTaxNumber] = useState(() => savedTaxNumber());
+  const [phone, setPhone] = useState(s.phone ?? "");
+  const [address, setAddress] = useState(s.address ?? "");
+  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
+  const [currency, setCurrency] = useState(s.currency ?? "");
+  const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
+  const [footer, setFooter] = useState(s.invoice_footer ?? "");
+  const [pricingMode, setPricingMode] = useState(s.pricing_mode ?? "party");
+  const [repName, setRepName] = useState(s.rep_name ?? "");
+  const [repPhone, setRepPhone] = useState(s.rep_phone ?? "");
+  const [logoPath, setLogoPath] = useState(s.logo_path ?? "");
+  const [logoBusy, setLogoBusy] = useState(false);
+  // A logo picked on this phone that has not reached the server yet: the picture is shown from the
+  // device itself, so the screen answers in the same tap it was chosen in.
+  const [pendingLogoUrl, setPendingLogoUrl] = useState<string | null>(null);
+  const logoRef = useRef<HTMLInputElement>(null);
+  const hasPin = !!s.app_pin_hash;
+  const [lockOn, setLockOn] = useState(hasPin);
+  const [currentPin, setCurrentPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [newPin2, setNewPin2] = useState("");
+  const [lockTimeout, setLockTimeout] = useState(s.lock_timeout_minutes ?? -1);
+  const [pinForDelete, setPinForDelete] = useState(s.pin_for_delete ?? false);
+  const [saving, setSaving] = useState(false);
+  const [langBusy, setLangBusy] = useState(false);
+  const [paper, setPaperState] = useState<Paper>(getPaper());
+  // The invoice's own text and logo size: the sheet is read from arm's length in a shop.
+  const [textSize, setTextSizeState] = useState<SizeStep>(getTextSize());
+  const [logoSize, setLogoSizeState] = useState<SizeStep>(getLogoSize());
+
+  // The picture waiting on this phone, if there is one. It is re-read whenever the queue moves, so
+  // the moment the upload lands the screen goes back to the company's own logo.
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void getPendingLogo(user.id).then((file) => {
+        if (!alive) return;
+        if (!file) {
+          setPendingLogoUrl(null);
+          return;
+        }
+        setPendingLogoUrl((old) => old ?? URL.createObjectURL(file));
+      });
+    };
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, [user.id]);
+
+  const pickLogo = async (file: File) => {
+    setLogoBusy(true);
+    try {
+      // The picture stays on the device first: a shop with no signal still sets its logo, and the
+      // upload runs behind it. The honest word comes only if the upload finally cannot go.
+      await putPendingLogo(user.id, file);
+      // The paper uses this picture from now on, before any upload: a logo set with no signal still
+      // shows on the invoice printed five minutes later.
+      await rememberPendingLogoFile(file);
+      setPendingLogoUrl(URL.createObjectURL(file));
+      const how = await writeOrQueue({ op: "logo", args: { userId: user.id } });
+      toast.success(
+        how === "queued"
+          ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
+          : t("اتحفظ الشعار — هيظهر على كل الفواتير المطبوعة"),
+      );
+      // نفس القاعدة: الشعار اتحفظ على الجهاز، والتحديث مش شرط لرجوع الزرار.
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (e) {
+      toast.error(userMessage(e, t("تعذر حفظ الشعار على الموبايل")));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const removeLogo = async () => {
+    setLogoBusy(true);
+    try {
+      // Off the screen at once; the server hears about it in the background.
+      await dropPendingLogo(user.id);
+      setPendingLogo(null);
+      setPendingLogoUrl(null);
+      setLogoPath("");
+      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id } });
+      toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (e) {
+      toast.error(userMessage(e, t("تعذر شيل الشعار")));
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+  const [receiptPrinter, setReceiptPrinter] = useState<SavedPrinter | null>(() =>
+    savedPrinterConfig(),
+  );
+  const [printerOpen, setPrinterOpen] = useState(false);
+  const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const build = buildInfo();
+  const commit = build.commit;
+  const builtAt = buildTimeLabel(build);
+  // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
+  // الحساب على device_id مختلف، مش على عدد الصفوف، عشان الجهاز اللي اتحدّث ما يتعدّش مرتين.
+  // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
+  // صاحب الحساب بس — نفس قاعدة شاشة الأجهزة (P38).
+  const canSeeDevices = canSeeInstallStats(adsTeam?.me?.role);
+  const { data: installRows } = useQuery({ ...installStatsQuery(), enabled: !!canSeeDevices });
+  // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
+  // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.
+  const deviceStats = useMemo(() => installStats(installRows ?? []), [installRows]);
+  const [confirmAccount, setConfirmAccount] = useState(false);
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
+
+  const THEMES: Array<[Theme, string, ReactNode]> = [
+    ["light", "فاتح", <Sun key="l" className="size-4" />],
+    ["dark", "داكن", <Moon key="d" className="size-4" />],
+    ["system", "تلقائي", <MonitorSmartphone key="s" className="size-4" />],
+  ];
+
+  const changeLanguage = async (code: Lang) => {
+    setLangBusy(true);
+    const patch = { language: code };
+    // The language is this phone's own setting: it changes now and is sent when it can be.
+    qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
+    await setLang(code);
+    // The server hears about it in the background: a phone setting never waits on a request.
+    // A change the device could not store is still sent this session; saying so is what keeps
+    // «اتحفظ» from being a promise the phone cannot keep after a restart.
+    if (!queueSettings(user.id, patch)) toast.warning(t("اللغة اتغيرت، بس الجهاز مش قادر يحفظ التغيير بعد ما تقفل البرنامج — جرّب تاني."));
+    void flushSettings(user.id);
+    setLangBusy(false);
+  };
+
+  const pickCurrency = (code: string) => {
+    setCurrencyCode(code);
+    setCurrency(defaultCurrencySymbol(code));
+  };
+
+  const save = async () => {
+    // الحفظ بيبعت الإعدادات كلها. لو الإعدادات مش على الجهاز، الشاشة شايفة القيم الافتراضية — والحفظ
+    // عليها بيمسح اسم المتجر والعملة اللي على السيرفر. الأول ننزّل، وبعدين نحفظ.
+    if (settingsMissing) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
+    if (!storeName.trim()) return void toast.error(t("اكتب اسم الشركة"));
+    const changingPin = !!newPin.trim();
+    if (lockOn && !hasPin && !changingPin)
+      return void toast.error(t("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل"));
+    if (changingPin && !PIN_RE.test(newPin.trim()))
+      return void toast.error(t("الرقم السري من 4 إلى 8 أرقام"));
+    if (changingPin && newPin.trim() !== newPin2.trim())
+      return void toast.error(t("تأكيد الرقم السري غير مطابق"));
+    // Changing or removing an existing PIN needs the current one.
+    if (hasPin && (changingPin || !lockOn)) {
+      if ((await hashPin(currentPin.trim(), user.id)) !== s.app_pin_hash)
+        return void toast.error(t("الرقم السري الحالي غير صحيح"));
+    }
+    setSaving(true);
+    try {
+      const pinHash = lockOn
+        ? changingPin
+          ? await hashPin(newPin.trim(), user.id)
+          : s.app_pin_hash
+        : null;
+      const patch: Partial<Omit<AppSettings, "user_id">> = {
+        store_name: storeName.trim(),
+        phone: phone.trim() || null,
+        address: address.trim() || null,
+        currency: currency.trim() || (currencyCode ? defaultCurrencySymbol(currencyCode) : "ج.م"),
+        currency_code: currencyCode || null,
+        whatsapp_country_code: countryCode.replace(/\D/g, "") || "20",
+        invoice_footer: footer.trim() || null,
+        pricing_mode: pricingMode,
+        rep_name: repName.trim() || null,
+        rep_phone: repPhone.trim() || null,
+        app_pin_hash: pinHash,
+        lock_timeout_minutes: lockTimeout,
+        pin_for_delete: lockOn ? pinForDelete : false,
+      };
+      // Saved here first: these are the phone's own preferences, and making the answer wait on a
+      // request is what turned saving into «تعذر حفظ الإعدادات» with no connection.
+      qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) =>
+        old ? { ...old, ...patch } : old,
+      );
+      // Nothing here waits on the server: the patch is on the device and the send happens in the
+      // background, so a preference saves with or without a connection.
+      if (!queueSettings(user.id, patch)) toast.warning(t("الإعدادات اتغيرت، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
+      void flushSettings(user.id);
+      if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
+      setCurrentPin("");
+      setNewPin("");
+      setNewPin2("");
+      // مينا (١٧ ديسمبر): «زرار الحفظ واقف على جارٍ الحفظ... بيلف ومش بيخلص».
+      // السبب كان السطر ده: الحفظ بيتم على الجهاز في السطور اللي فوق، وبعدين الزرار يستنى
+      // رد السيرفر قبل ما يرجع من حالة التحميل. بقى في الخلفية، والزرار يرجع فورًا.
+      void qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
+      toast.success(t("تم حفظ الإعدادات"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  /**
+   * ربط بريد بالحساب اللي على الجهاز. الحساب بيفضل هو هو (نفس الشركة ونفس الفواتير) وبس بيتضاف له
+   * بريد يقدر يدخل بيه من أي موبايل. سوبابيز بيبعت لينك تأكيد، والبريد ما بيتأكدش غير لما المستخدم
+   * يضغط عليه.
+   */
+  const attachContact = async () => {
+    const email = accountEmail.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      toast.error(t("اكتب بريد إلكتروني صحيح"));
+      return;
+    }
+    const password = accountPassword.trim();
+    if (password && password.length < 6) {
+      toast.error(t("كلمة السر لازم 6 حروف على الأقل"));
+      return;
+    }
+    if (!isOnline()) {
+      toast.error(t(NEEDS_CONNECTION));
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser(password ? { email, password } : { email });
+      if (error) throw error;
+      toast.success(t("بعتنالك لينك تأكيد على البريد. اضغط عليه وبياناتك تبقى مربوطة بحسابك."));
+      setAccountEmail("");
+      setAccountPassword("");
+    } catch {
+      toast.error(t("تعذر ربط البريد. جرّب تاني."));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const current = SECTIONS.find((x) => x.key === sec);
+  return (
+    <div>
+      {current ? (
+        <PageHeader back title={t(current.title)} subtitle={t(current.sub)} />
+      ) : (
+        <PageHeader title={t("الإعدادات")} subtitle={<span dir="ltr">{user.email}</span>} />
+      )}
+      <div className="space-y-3">
+        {!current && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {SECTIONS.map((x) => (
+              <Link
+                key={x.key}
+                to="/settings"
+                search={{ sec: x.key }}
+                className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-card transition-transform active:scale-95"
+              >
+                <span
+                  className={`mb-2 grid size-12 place-items-center rounded-xl text-tile-foreground ${x.tile}`}
+                >
+                  <x.icon className="size-6" />
+                </span>
+                <span className="text-sm font-bold">{t(x.title)}</span>
+                <span className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                  {t(x.sub)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+        {sec === "general" && (
+          <>
+            <Section
+              icon={<Languages className="size-5 text-primary" />}
+              title={t("اللغة")}
+              hint={t("لغة شاشات البرنامج والفواتير المطبوعة والمشاركة")}
+            >
+              <Select
+                value={getLang()}
+                onValueChange={(v) => void changeLanguage(v as Lang)}
+                disabled={langBusy}
+              >
+                <SelectTrigger aria-label={t("اللغة")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="max-h-80">
+                  {LANGUAGES.map((l) => (
+                    <SelectItem key={l.code} value={l.code}>
+                      <span lang={l.code} dir={l.dir}>
+                        {l.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Section>
+
+            <Section
+              icon={<Moon className="size-5 text-info" />}
+              title={t("المظهر")}
+              hint={t("تلقائي يتبع إعداد الهاتف")}
+            >
+              <div className="grid grid-cols-3 gap-2">
+                {THEMES.map(([key, label, icon]) => (
+                  <Button
+                    key={key}
+                    variant={theme === key ? "default" : "outline"}
+                    onClick={() => setTheme(key)}
+                  >
+                    {icon} {t(label)}
+                  </Button>
+                ))}
+              </div>
+            </Section>
+
+            <Section
+              icon={<Coins className="size-5 text-warning" />}
+              title={t("العملة")}
+              hint={t("تظهر بجانب المبالغ في الشاشات والفواتير")}
+            >
+              <Field label={t("نوع العملة")}>
+                <Select value={currencyCode} onValueChange={pickCurrency}>
+                  <SelectTrigger aria-label={t("نوع العملة")}>
+                    <SelectValue placeholder={t("اختر العملة")} />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80">
+                    {CURRENCY_CODES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {currencyName(c)}{" "}
+                        <span className="text-muted-foreground" dir="ltr">
+                          ({c})
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t("رمز العملة")} htmlFor="cur-sym">
+                  <Input
+                    id="cur-sym"
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    placeholder="ج.م"
+                  />
+                </Field>
+                <Field label={t("مثال")}>
+                  <p className="flex h-10 items-center rounded-md bg-secondary px-3 text-sm font-semibold">
+                    {formatMoney(1250.5)} {currency}
+                  </p>
+                </Field>
+              </div>
+            </Section>
+          </>
+        )}
+        {sec === "general" && (
+          <Section
+            icon={<Sparkles className="size-5 text-primary" />}
+            title={t("النسخة والتفعيل")}
+            hint={t("إيه المتاح في المجاني وإيه اللي بيتفتح بالدفع")}
+          >
+            <SubscriptionCard />
+          </Section>
+        )}
+
+        {sec === "account" && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-card p-3 text-sm">
+              <p className="font-bold">{t("الحساب الحالي")}</p>
+              <p className="mt-1 text-muted-foreground" dir="ltr">
+                {user.email || user.phone || t("حساب على الجهاز ده بس")}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("الحساب اللي على الجهاز ده بيتفتح من الجهاز ده بس. لو مسحت البرنامج أو غيّرت الموبايل، اربط بريد (أو رقم) هنا الأول عشان ترجع لشغلك.")}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-3">
+              <p className="font-bold">{t("اربط بريد إلكتروني")}</p>
+              <Label className="mt-2" htmlFor="account-email">
+                {t("البريد الإلكتروني")}
+              </Label>
+              <Input
+                id="account-email"
+                type="email"
+                dir="ltr"
+                inputMode="email"
+                autoComplete="email"
+                value={accountEmail}
+                onChange={(e) => setAccountEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+              <Label className="mt-3" htmlFor="account-password">
+                {t("كلمة سر (اختياري)")}
+              </Label>
+              <Input
+                id="account-password"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                value={accountPassword}
+                onChange={(e) => setAccountPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+              <Button className="mt-3 w-full" disabled={accountBusy} onClick={() => void attachContact()}>
+                {accountBusy ? t("جاري الربط…") : t("اربط الحساب")}
+              </Button>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("هنبعتلك لينك تأكيد على البريد. بياناتك وفواتيرك بتفضل زي ما هي، وما بيتعملش حساب جديد.")}
+              </p>
+            </div>
+          </div>
+        )}
+        {sec === "company" && (
+          <>
+            <Link
+              to="/companies"
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-tile-3 text-tile-foreground">
+                <Building2 className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">{t("الشركات والفروع")}</span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {featureUnlocked("multiCompany")
+                    ? t("بدّل بين شركاتك وفروعك")
+                    : t("بتفتح بالتفعيل — اضغط هنا")}
+                </span>
+              </span>
+              <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+            <Section
+              icon={<Building2 className="size-5 text-primary" />}
+              title={t("بيانات الشركة")}
+              hint={t("تظهر في فواتير البيع والشراء عند الطباعة والمشاركة")}
+            >
+              <Field label={t("اسم الشركة *")}>
+                <Input
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  placeholder={t("مثال: شركة النور للتوزيع")}
+                />
+              </Field>
+              {/* الرقم الضريبي على الجهاز بس (قرار مينا ١٧ ديسمبر): مفيش عمود على السيرفر، ولو الجهاز
+                  اتمسح يترجع يدوي. بيطبع في هيدر الفاتورة على A4 و80 مم. */}
+              <Field label={t("الرقم الضريبي (على الجهاز ده)")}>
+                <Input
+                  value={taxNumber}
+                  onChange={(e) => setTaxNumber(e.target.value)}
+                  onBlur={() => rememberTaxNumber(taxNumber)}
+                  dir="ltr"
+                  inputMode="numeric"
+                  placeholder={t("مثال: 123-456-789")}
+                />
+              </Field>
+              <Field label={t("الهاتف")}>
+                <Input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  inputMode="tel"
+                  dir="ltr"
+                  placeholder="01xxxxxxxxx"
+                />
+              </Field>
+              <Field label={t("العنوان")}>
+                <Input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder={t("المدينة — الشارع")}
+                />
+              </Field>
+              <Field label={t("كود دولة واتساب")}>
+                <Input
+                  value={countryCode}
+                  onChange={(e) => setCountryCode(e.target.value)}
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="20"
+                />
+              </Field>
+              {canEditLogo && (
+              <Field label={t("شعار الشركة (يظهر على كل الفواتير المطبوعة وPDF لكل المستخدمين)")}>
+                <input
+                  ref={logoRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void pickLogo(f);
+                  }}
+                />
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => logoRef.current?.click()}
+                    disabled={logoBusy}
+                  >
+                    {logoBusy ? "..." : t("اختر صورة الشعار")}
+                  </Button>
+                  {pendingLogoUrl ? (
+                    <img
+                      src={pendingLogoUrl}
+                      alt={t("الشعار")}
+                      className="h-12 w-12 rounded-lg border border-border object-contain"
+                    />
+                  ) : (
+                    logoPath &&
+                    logoUrl(logoPath) && (
+                      <img
+                        src={logoUrl(logoPath) as string}
+                        alt={t("الشعار")}
+                        className="h-12 w-12 rounded-lg border border-border object-contain"
+                      />
+                    )
+                  )}
+                  {(pendingLogoUrl || logoPath) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-destructive"
+                      onClick={() => void removeLogo()}
+                    >
+                      {t("إزالة")}
+                    </Button>
+                  )}
+                </div>
+              </Field>
+              )}
+            </Section>
+
+            <Section
+              icon={<UserCog className="size-5 text-info" />}
+              title={t("بيانات المندوب")}
+              hint={t("تظهر في أعلى الشاشة الرئيسية بجانب اسم الشركة")}
+            >
+              <Field label={t("اسم المندوب")}>
+                <Input
+                  value={repName}
+                  onChange={(e) => setRepName(e.target.value)}
+                  placeholder={t("مثال: محمد أحمد")}
+                />
+              </Field>
+              <Field label={t("رقم هاتف المندوب")}>
+                <Input
+                  value={repPhone}
+                  onChange={(e) => setRepPhone(e.target.value)}
+                  inputMode="tel"
+                  dir="ltr"
+                  placeholder="01xxxxxxxxx"
+                />
+              </Field>
+            </Section>
+
+            <Section
+              icon={<Percent className="size-5 text-info" />}
+              title={t("نوع التسعير الافتراضي")}
+              hint={t("يحدد أي سعر يُقترح عند البيع")}
+            >
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  variant={pricingMode === "global" ? "default" : "outline"}
+                  className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                  onClick={() => setPricingMode("global")}
+                >
+                  {t("آخر سعر بيع عام")}
+                </Button>
+                <Button
+                  variant={pricingMode === "party" ? "info" : "outline"}
+                  className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                  onClick={() => setPricingMode("party")}
+                >
+                  {t("آخر سعر لنفس التاجر")}
+                </Button>
+                <Button
+                  variant={pricingMode === "list" ? "info" : "outline"}
+                  className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                  onClick={() => setPricingMode("list")}
+                >
+                  {t("قايمة أسعار")}
+                </Button>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {pricingMode === "list"
+                  ? t(
+                      "السطر بياخد سعر قايمة العميل، وجنبه آخر سعر باع بيه للعميل ده تدوس عليه لو عايزه.",
+                    )
+                  : t(
+                      "السطر بياخد آخر سعر باع بيه للعميل، أو آخر سعر بيع عام لو مفيش تاريخ مع العميل.",
+                    )}
+              </p>
+              <Link
+                to="/price-lists"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary"
+              >
+                <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
+              </Link>
+            </Section>
+
+
+            <OrderLinkCard />
+
+            <TeamSection />
+
+            <NotifySection />
+          </>
+        )}
+        {sec === "printing" && (
+          <>
+            <Section
+              icon={<Printer className="size-5 text-info" />}
+              title={t("الطباعة")}
+              hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}
+            >
+              <div className="grid grid-cols-3 gap-2">
+                {PAPERS.map((p) => (
+                  <Button
+                    key={p.key}
+                    variant={paper === p.key ? "default" : "outline"}
+                    className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                    onClick={() => {
+                      setPaper(p.key);
+                      setPaperState(p.key);
+                    }}
+                  >
+                    {t(p.label)}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(PAPERS.find((p) => p.key === paper)?.hint ?? "")}
+              </p>
+              <div className="mt-3">
+                <p className="mb-1 text-xs font-bold">{t("حجم خط الفاتورة")}</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {SIZES.map((z) => (
+                    <Button
+                      key={z.key}
+                      variant={textSize === z.key ? "default" : "outline"}
+                      className="h-9 text-xs"
+                      onClick={() => {
+                        setTextSize(z.key);
+                        setTextSizeState(z.key);
+                      }}
+                    >
+                      {t(z.label)}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3">
+                <p className="mb-1 text-xs font-bold">{t("حجم الشعار")}</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {SIZES.map((z) => (
+                    <Button
+                      key={z.key}
+                      variant={logoSize === z.key ? "default" : "outline"}
+                      className="h-9 text-xs"
+                      onClick={() => {
+                        setLogoSize(z.key);
+                        setLogoSizeState(z.key);
+                      }}
+                    >
+                      {t(z.label)}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3 rounded-lg border border-border p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">{t("طابعة الإيصالات")}</p>
+                    <p className="mt-1 truncate text-xs text-muted-foreground">
+                      {receiptPrinter ? printerLabel(receiptPrinter) : t("لسه مفيش طابعة متختارة")}
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setPrinterOpen(true)}>
+                    <Printer className="size-4" /> {receiptPrinter ? t("تغيير") : t("اختيار")}
+                  </Button>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t(
+                    "بلوتوث أو شبكة (واي فاي) أو USB — الإيصال يخرج من البرنامج على طول، من غير تطبيق تاني.",
+                  )}
+                </p>
+              </div>
+              <PrinterDialog
+                open={printerOpen}
+                onOpenChange={setPrinterOpen}
+                onSaved={setReceiptPrinter}
+              />
+              <div className="mt-3 rounded-lg border border-border p-2">
+                <p className="text-xs font-bold">{t("طريقة الطباعة")}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Button
+                    variant={route === "ble" ? "default" : "outline"}
+                    className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                    onClick={() => {
+                      setPrintRoute("ble");
+                      setRouteState("ble");
+                    }}
+                  >
+                    {t("من البرنامج")}
+                  </Button>
+                  <Button
+                    variant={route === "rawbt" ? "default" : "outline"}
+                    className="h-auto min-h-10 whitespace-normal px-1 text-xs"
+                    disabled={!rawbtSupported()}
+                    onClick={() => {
+                      setPrintRoute("rawbt");
+                      setRouteState("rawbt");
+                    }}
+                  >
+                    RawBT
+                  </Button>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {route === "rawbt"
+                    ? t(
+                        "الزرار هيبعت الإيصال لـ RawBT على طول. لو RawBT مش متسطب، الرابط هيفتح صفحته على بلاي ستور.",
+                      )
+                    : t(
+                        "الزرار بيوصل بالطابعة من البرنامج نفسه. لو مش عارف يوصل، بيظهرلك اختيار «جرّب RawBT».",
+                      )}
+                </p>
+              </div>
+            </Section>
+
+            <Section
+              icon={<ClipboardList className="size-5 text-info" />}
+              title={t("تذييل الفاتورة")}
+            >
+              <Textarea
+                value={footer}
+                onChange={(e) => setFooter(e.target.value)}
+                placeholder={t("مثال: شكراً لتعاملكم معنا — السلعة المباعة لا تُرد بعد 14 يوماً")}
+              />
+            </Section>
+          </>
+        )}
+        {sec === "security" && (
+          <>
+            <Section
+              icon={<Lock className="size-5 text-success" />}
+              title={t("قفل البرنامج برقم سري")}
+              hint={t(
+                "يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.",
+              )}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}>
+                  <Lock /> {t("تفعيل القفل")}
+                </Button>
+                <Button variant={!lockOn ? "default" : "outline"} onClick={() => setLockOn(false)}>
+                  <LockOpen /> {t("بدون قفل")}
+                </Button>
+              </div>
+              {lockOn && (
+                <>
+                  {hasPin && (
+                    <Field label={t("الرقم السري الحالي")} htmlFor="cur-pin">
+                      <Input
+                        id="cur-pin"
+                        type="password"
+                        inputMode="numeric"
+                        value={currentPin}
+                        onChange={(e) => setCurrentPin(e.target.value)}
+                        placeholder="••••"
+                      />
+                    </Field>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label={hasPin ? t("رقم سري جديد") : t("الرقم السري")} htmlFor="new-pin">
+                      <Input
+                        id="new-pin"
+                        type="password"
+                        inputMode="numeric"
+                        value={newPin}
+                        onChange={(e) => setNewPin(e.target.value)}
+                        placeholder="••••"
+                      />
+                    </Field>
+                    <Field label={t("تأكيد الرقم")} htmlFor="new-pin2">
+                      <Input
+                        id="new-pin2"
+                        type="password"
+                        inputMode="numeric"
+                        value={newPin2}
+                        onChange={(e) => setNewPin2(e.target.value)}
+                        placeholder="••••"
+                      />
+                    </Field>
+                  </div>
+                  <Field label={t("متى يُقفل البرنامج؟")}>
+                    <Select
+                      value={String(lockTimeout)}
+                      onValueChange={(v) => setLockTimeout(Number(v))}
+                    >
+                      <SelectTrigger aria-label={t("وقت القفل")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LOCK_TIMEOUTS.map((m) => (
+                          <SelectItem key={m} value={String(m)}>
+                            {timeoutLabel(m)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={pinForDelete}
+                      onChange={(e) => setPinForDelete(e.target.checked)}
+                    />
+                    {t("اطلب الرقم السري قبل حذف فاتورة أو سند")}
+                  </label>
+                  {hasPin && (
+                    <Button variant="outline" className="w-full" onClick={() => lockNow()}>
+                      <Lock /> {t("اقفل البرنامج الآن")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </Section>
+          </>
+        )}
+        {sec === "perf" && <NavTimingPanel />}
+
+        {sec === "support" && (
+          <>
+            <Link
+              to="/about"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-card"
+            >
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <Info className="size-5 text-primary" /> {t("عن البرنامج")}
+              </span>
+              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+            </Link>
+
+            <Section
+              icon={<Headset className="size-5 text-primary" />}
+              title={t("الدعم الفني")}
+              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا على واتساب أو فيسبوك")}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
+                  }
+                >
+                  <MessageCircle /> {t("واتساب")}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => openExternal(FACEBOOK_PAGE_URL)}
+                >
+                  <Facebook /> {t("فيسبوك")}
+                </Button>
+              </div>
+              <Button
+                variant="outline"
+                className="mt-2 w-full"
+                onClick={() =>
+                  openExternal(
+                    `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("استفسار عن برنامج المندوب"))}`,
+                  )
+                }
+              >
+                <Mail /> {t("البريد الإلكتروني")} — {SUPPORT_EMAIL}
+              </Button>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("ده بريد الدعم الرسمي للبرنامج — بيوصلنا عليه أي استفسار أو اقتراح.")}
+              </p>
+            </Section>
+
+            <Section
+              icon={<ShieldCheck className="size-5 text-success" />}
+              title={t("الخصوصية وبياناتك")}
+            >
+              <Link to="/privacy" className="block text-sm font-semibold text-primary">
+                {t("سياسة الخصوصية")}
+              </Link>
+              <Link to="/import-legacy" className="block text-sm font-semibold text-primary">
+                {t("استيراد بيانات من برنامج تاني")}
+              </Link>
+              <Link to="/import-sheet" className="block text-sm font-semibold text-primary">
+                {t("استيراد عملاء وأصناف من Excel")}
+              </Link>
+              <Link to="/balance-audit" className="block text-sm font-semibold text-primary">
+                {t("فحص الأرصدة (كل الأصناف والفواتير)")}
+              </Link>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  // Never while something exists only here: queued invoices, queued vouchers or
+                  // their photos would go with the copy.
+                  if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
+                    toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول وبعدين امسح النسخة"));
+                    return;
+                  }
+                  clearOfflineMirror(user.id);
+                  toast.success(t("اتمسحت النسخة المحفوظة — جاري إعادة التحميل"));
+                  setTimeout(() => window.location.reload(), 600);
+                }}
+              >
+                <RefreshCw /> {t("مسح النسخة المحفوظة وإعادة التحميل")}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {t("بيمسح الأرقام واللستات المحفوظة على الجهاز وينزّلها تاني من السيرفر. بياناتك على السيرفر ما تتأثرش.")}
+              </p>
+              <Button
+                variant="outline"
+                className="w-full text-destructive"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 /> {t("حذف بياناتي")}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.",
+                )}
+              </p>
+              <Button
+                variant="outline"
+                className="w-full text-destructive"
+                onClick={() => setConfirmAccount(true)}
+              >
+                <Trash2 /> {t("حذف حسابي نهائياً")}
+              </Button>
+            </Section>
+
+            <Section
+              icon={<Info className="size-5 text-muted-foreground" />}
+              title={t("نسخة هذا الجهاز")}
+              hint={t(
+                "لو التطبيق رفض يتثبت أو فيه حاجة غريبة، السطرين دول بيقولوا للدعم أنهي نسخة عندك",
+              )}
+            >
+              <div className="space-y-1.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
+                  <span dir="ltr" className="font-mono text-xs">
+                    {commit || t("غير معروف")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("وقت البناء")}</span>
+                  <span className="text-xs">{builtAt || t("غير معروف")}</span>
+                </div>
+                {canSeeDevices && (
+                  <Link
+                    to="/install-stats"
+                    className="-mx-1 flex items-center justify-between gap-3 rounded-lg px-1 py-1 hover:bg-secondary"
+                  >
+                    <span className="text-muted-foreground">{t("الأجهزة")}</span>
+                    <span className="flex items-center gap-1 text-xs tabular-nums" dir="ltr">
+                      {deviceStats ? deviceStats.devices : "—"}
+                      <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+                    </span>
+                  </Link>
+                )}
+              </div>
+            </Section>
+          </>
+        )}
+
+        {current && (
+          <>
+            <Button size="xl" className="w-full" onClick={save} disabled={saving || settingsMissing}>
+              <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
+            </Button>
+            <Button variant="outline" className="w-full" onClick={signOut}>
+              <LogOut /> {t("تسجيل الخروج")}
+            </Button>
+          </>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirmAccount}
+        onOpenChange={setConfirmAccount}
+        title={t("حذف حسابي نهائياً")}
+        description={t(
+          "سيتم حذف حسابك وكل بياناته نهائياً (وبيانات الشركة إن كنت مالكها الوحيد). لا يمكن التراجع.",
+        )}
+        confirmLabel={t("نعم، احذف حسابي")}
+        onConfirm={async () => {
+          try {
+            await deleteMyAccount();
+            toast.success(t("تم حذف حسابك"));
+            await signOut();
+          } catch (e) {
+            toast.error(userMessage(e, t("تعذر حذف الحساب")));
+          }
+        }}
+      />
+      <DeleteDataDialog open={confirmDelete} onOpenChange={setConfirmDelete} />
+    </div>
+  );
+}

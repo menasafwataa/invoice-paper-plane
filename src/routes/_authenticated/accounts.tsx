@@ -1,0 +1,130 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { cairoDay } from "@/lib/cairo-time";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
+import { toast } from "sonner";
+import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
+import { balancesTrusted, displayedBalance,
+} from "@/lib/accounting";
+import { round2, currencyOf } from "@/lib/format";
+import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { Button } from "@/components/ui/button";
+import { useNotLoaded } from "@/lib/offline-status";
+import { PageHeader } from "@/components/app/PageHeader";
+
+import { usePartyBalanceMap } from "@/lib/pending";
+import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
+
+export const Route = createFileRoute("/_authenticated/accounts")({
+  head: () => ({
+    meta: [
+      { title: "الحسابات — المندوب" },
+      { name: "description", content: "حسابات العملاء والموردين وكشوف الحساب والمستحقات." },
+      { property: "og:title", content: "الحسابات — المندوب" },
+      { property: "og:description", content: "حسابات العملاء والموردين." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
+  component: Accounts,
+});
+
+function Accounts() {
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.
+  // هوك على يمين `||` بيتنداه مرة ويتخطى مرة، فترتيب الهوكس يتغيّر بين رندر ورندر. الاتنين بيتندوا
+  // دايماً، والنتيجة هي اللي بتتجمع.
+  const customersMissing = useNotLoaded("customers");
+  const suppliersMissing = useNotLoaded("suppliers");
+  const partiesMissing = customersMissing || suppliersMissing;
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const balMap = usePartyBalanceMap();
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const summary = () => {
+    // Nothing rather than a wrong number: the printed sheet leaves the section out when the figure
+    // and the party list are not equally fresh, instead of printing a mixed total.
+    const rows = (list: typeof customers, type: "customer" | "supplier") =>
+      !balancesTrusted(balMap, type === "customer" ? "customers" : "suppliers")
+        ? []
+        : list
+            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance)) }))
+            .filter((r) => Math.abs(r.balance) > 0.004);
+    const store = settings.store_name || t("مبيعاتي");
+    const sections = [
+      { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },
+      { title: t("الموردين"), balanceLabel: t("المستحق للمورد"), rows: rows(suppliers, "supplier") },
+    ];
+    return { store, sections };
+  };
+  const printAll = () => {
+    const { store, sections } = summary();
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), { text: accountsSummaryText(store, sections, currencyOf(settings)) });
+  };
+  const pdfAll = async () => {
+    try {
+      const { store, sections } = summary();
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
+  const items = [
+    { kind: "customers" as const, title: "العملاء", sub: "حسابات العملاء وكشوف الحساب والمستحقات", icon: Users, tile: "bg-tile-6" },
+    { kind: "suppliers" as const, title: "الموردين", sub: "حسابات الموردين وكشوف الحساب والمستحقات", icon: UserCog, tile: "bg-tile-7" },
+  ];
+  return (
+    <div>
+      <PageHeader title={t("الحسابات")} />
+      {partiesMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام والقوايم تحت ناقصة، مش صفر.")}
+        </p>
+      )}
+      <div className="space-y-2.5">
+        {items.map((i) => (
+          <Link key={i.kind} to="/parties" search={{ kind: i.kind }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+            <span className={`grid size-12 place-items-center rounded-xl text-tile-foreground ${i.tile}`}>
+              <i.icon className="size-6" />
+            </span>
+            <div className="flex-1">
+              <p className="font-bold">{t(i.title)}</p>
+              <p className="text-xs text-muted-foreground">{t(i.sub)}</p>
+            </div>
+            <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
+          </Link>
+        ))}
+        <Link to="/custody" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <span className="grid size-12 place-items-center rounded-xl bg-tile-3 text-tile-foreground">
+            <HandCoins className="size-6" />
+          </span>
+          <div className="flex-1">
+            <p className="font-bold">{t("العهدة والسلف")}</p>
+            <p className="text-xs text-muted-foreground">{t("صندوق نقدية كل مندوب وتسوياته")}</p>
+          </div>
+          <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
+        </Link>
+        <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={printAll}>
+          <Printer className="size-5" /> {t("طباعة كشف كل العملاء والموردين (إجمالي)")}
+        </Button>
+        <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={() => void pdfAll()}>
+          <FileDown className="size-5" /> {t("مشاركة الكشف PDF")}
+        </Button>
+        <Link to="/collections" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <span className="grid size-12 place-items-center rounded-xl bg-tile-9 text-tile-foreground">
+            <HandCoins className="size-6" />
+          </span>
+          <div className="flex-1">
+            <p className="font-bold">{t("التحصيلات وأعمار الديون")}</p>
+            <p className="text-xs text-muted-foreground">{t("من يتأخر في السداد ومنذ متى، مع تذكير واتساب")}</p>
+          </div>
+          <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
+        </Link>
+      </div>
+    </div>
+  );
+}

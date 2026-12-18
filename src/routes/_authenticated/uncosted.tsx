@@ -1,0 +1,157 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { settingsQuery } from "@/lib/data";
+import { Money } from "@/components/app/Money";
+import { formatQty } from "@/lib/format";
+import { useState } from "react";
+import { ChevronLeft } from "lucide-react";
+import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
+import { usePendingInvoices } from "@/lib/pending";
+import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
+import { formatMoney } from "@/lib/format";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
+import { SearchBox } from "@/components/app/SearchBox";
+import { useCostBackfill } from "@/lib/cost-backfill";
+import { useNotLoaded } from "@/lib/offline-status";
+import { Button } from "@/components/ui/button";
+
+import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
+
+const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
+
+/** How this list is ordered. There is no date on a row here, so the amount and the line count. */
+type UncostedSort = "name" | "salesDesc" | "salesAsc" | "linesDesc";
+const UNCOSTED_SORTS: Array<[UncostedSort, string]> = [
+  ["name", "أبجدي"],
+  ["salesDesc", "المبلغ الأكثر"],
+  ["salesAsc", "المبلغ الأقل"],
+  ["linesDesc", "البنود الأكثر"],
+];
+
+function sortUncosted(rows: UncostedItem[], sort: UncostedSort): UncostedItem[] {
+  const out = [...rows];
+  const byName = (a: UncostedItem, b: UncostedItem) => a.name.localeCompare(b.name, "ar");
+  if (sort === "salesDesc") return out.sort((a, b) => b.sales - a.sales || byName(a, b));
+  if (sort === "salesAsc") return out.sort((a, b) => a.sales - b.sales || byName(a, b));
+  if (sort === "linesDesc") return out.sort((a, b) => b.lines - a.lines || byName(a, b));
+  return out.sort(byName);
+}
+
+export const Route = createFileRoute("/_authenticated/uncosted")({
+  // from/to (YYYY-MM-DD) carry the exact period chosen on the reports screen, so this list
+  // adds up to the number on the banner that opened it.
+  validateSearch: (s: Record<string, unknown>): { range?: ReportRange | undefined; from?: string | undefined; to?: string | undefined } => {
+    const r = s["range"];
+    const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const from = day(s["from"]);
+    const to = day(s["to"]);
+    if (from && to) return { range: "custom", from, to };
+    return { range: r === "today" || r === "month" || r === "all" ? r : undefined };
+  },
+  head: () => ({
+    meta: [
+      { title: "أصناف من غير تكلفة — المندوب" },
+      { name: "description", content: "الأصناف التي اتباعت من غير سعر شراء مسجّل، عشان تسجّل التكلفة ويبقى الربح صح." },
+      { property: "og:title", content: "أصناف من غير تكلفة — المندوب" },
+      { property: "og:description", content: "أصناف اتباعت من غير تكلفة مسجّلة." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
+  loader: ({ context: { queryClient: qc }, deps }) =>
+    settleWithin([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))), qc.ensureQueryData(productsQuery())]),
+  component: UncostedPage,
+});
+
+function UncostedPage() {
+  const { range, from, to } = Route.useSearch();
+  const rangeKey: ReportRange = range ?? "month";
+  const win = rangeKey === "custom" && from && to ? { from, to } : null;
+  const { data: allSavedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  // The list is the branch's own sales with no cost on them, not the company's.
+  const branchView = useBranchView();
+  const savedInvoices = filterByBranch(allSavedInvoices, branchView);
+  // Unsent sales count here too, so this list adds up to the number on the profits banner.
+  const pending = usePendingInvoices();
+  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  const { data: products } = useSuspenseQuery(productsQuery());
+  // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرقام تحت ناقصة ومش أصفار حقيقية.
+  const productsMissing = useNotLoaded("products");
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<UncostedSort>("name");
+  const costFill = useCostBackfill();
+
+  // الحساب بيمشي على كل فاتورة وكل بند (عند مينا ١٠ آلاف فاتورة و٦٠ ألف بند): من غير `useMemo`
+  // كان بيعيد المشي في كل رندر — كل حرف في البحث، وكل ضغطة «اعرض أكتر». نفس قاعدة تقرير الأرباح
+  // في `reports.tsx`. «دلوقتي» بتتقري مرة عند فتح الشاشة، فالحدود ما بتتحركش تحت إيده.
+  const now = useMemo(() => new Date(), []);
+  const rows = useMemo(() => uncostedItems(invoices, products, rangeKey, now, win), [invoices, products, rangeKey, now, win]);
+  const s = search.trim().toLowerCase();
+  const list = sortUncosted(rows.filter((r) => !s || r.name.toLowerCase().includes(s)), sort);
+  const lines = rows.reduce((n, r) => n + r.lines, 0);
+  const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
+
+  return (
+    <div>
+      <PageHeader back title={t("أصناف من غير تكلفة")} />
+      <BranchLine view={branchView} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
+        </p>
+      )}
+      <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        {t("{n} بند في {c} صنف ({p}) اتسابوا من الربح لأن مفيش تكلفة مسجّلة. اللي قدامه فاتورة شراء بتاريخ قبل البيع بيتصلّح لوحده؛ واللي مفيش قدامه فاتورة بياخد سعر شراء الصنف مرة واحدة وبيتجمّد بعدها.", {
+          n: String(lines),
+          c: String(rows.length),
+          p: rangeLabel,
+        })}
+      </p>
+      {costFill.status === "missing" ? (
+        <p className="mt-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold leading-relaxed text-destructive">
+          {t("تصليح التكلفة مش شغال دلوقتي: قاعدة البيانات محتاجة ملف SQL. لحد ما يتشغّل، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
+        </p>
+      ) : costFill.status === "stuck" && costFill.remaining > 0 ? (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          {t("{n} بند لسه من غير تكلفة — مفيش فاتورة شراء ولا سعر على كارت الصنف، فمفيش حاجة تتاخد منها.", { n: String(costFill.remaining) })}
+        </p>
+      ) : null}
+      <div className="mt-3">
+        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {UNCOSTED_SORTS.map(([key, label]) => (
+          <Button key={key} size="chip" variant={sort === key ? "chipActive" : "chip"} onClick={() => setSort(key)}>
+            {t(label)}
+          </Button>
+        ))}
+      </div>
+      <div className="mt-3 space-y-2">
+        {list.map((r) => (
+          <Link
+            key={r.productId ?? r.name}
+            to="/products"
+            search={{ id: r.productId ?? undefined }}
+            className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold">{r.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {t("{n} بند", { n: String(r.lines) })} {"\u2022"} {t("المباع (وحدة أساسية):")} {formatQty(r.qty)} {"\u2022"} <Money value={r.sales} settings={settings} />
+              </p>
+            </div>
+            <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        ))}
+        {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}
+      </div>
+    </div>
+  );
+}

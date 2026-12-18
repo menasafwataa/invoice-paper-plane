@@ -1,0 +1,869 @@
+import { downloadModeOn } from "@/lib/offline-cache";
+import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
+import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { writeOrQueue } from "@/lib/write-queue";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
+import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
+import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/data";
+
+/** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
+const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
+import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { copyAsOf } from "@/lib/paper-balance";
+import { balanceGapFor, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
+import { refundLineOf } from "@/lib/return-refund";
+import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { supabase } from "@/integrations/supabase/client";
+import { invoiceBalance, liveLineCost, priceVsCost, remainingOf, type InvoiceBalance } from "@/lib/accounting";
+import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
+import { Money, moneyTone } from "@/components/app/Money";
+import { invoiceHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
+import { storedUserId } from "@/lib/auth-session";
+import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
+import { BranchBadge } from "@/components/app/BranchScope";
+import { knownBranches } from "@/lib/scope";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { RouteError } from "@/components/app/RouteError";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { applyQueuedPaymentWrites, asEditedInvoice, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
+
+import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
+import { paidPartLabel } from "@/lib/paid-parts";
+
+export const Route = createFileRoute("/_authenticated/invoice/$id")({
+  head: () => ({
+    meta: [
+      { title: "تفاصيل الفاتورة — المندوب" },
+      { name: "description", content: "عرض بنود الفاتورة وطباعتها ومشاركتها واتساب أو PDF." },
+      { property: "og:title", content: "تفاصيل الفاتورة — المندوب" },
+      { property: "og:description", content: "عرض الفاتورة وطباعتها ومشاركتها." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  // No loader: the screen reads the invoice itself, from the device first. Anything awaited here
+  // is time the person spends looking at nothing, and with no connection it is the whole timeout.
+  component: InvoiceDetail,
+  // An invoice whose lines are not on the device says exactly that, instead of a generic page
+  // about the connection: the way out is to open this invoice once with the network on.
+  errorComponent: InvoiceError,
+});
+
+function InvoiceError({ error, reset }: ErrorComponentProps) {
+  const router = useRouter();
+  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} />;
+  return <InvoiceOfflineNotice error={error} onRetry={() => { void router.invalidate(); reset(); }} />;
+}
+
+function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; onRetry: () => void }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { id } = Route.useParams();
+  const older = error.message === "older";
+  // The invoice's own row is on the phone even when its lines are not: the download keeps every
+  // invoice header, the lines are what has a window. So the screen paints the number, the date, the
+  // customer and the money from that row, and says the lines are what is missing - instead of the
+  // whole screen being replaced by a notice with no invoice on it (Mena, 14 December 2026).
+  const header = (qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? []).find((i) => i.id === id);
+  const [fetching, setFetching] = useState(false);
+  /**
+   * This invoice only: one request for one invoice's lines.
+   *
+   * The way out of «بنودها محتاجة نت» used to be «نزّل بنود كل الفواتير», which on a weak link is
+   * the same dead end as nothing: he wants the invoice in his hand, not the whole history. The lines
+   * are saved on the device, so the next open needs no connection at all.
+   */
+  const downloadThis = async () => {
+    const uid = storedUserId();
+    if (!uid) return;
+    setFetching(true);
+    try {
+      const live = await liveInvoice(id);
+      if (!live) {
+        toast.error(t("الفاتورة دي مش موجودة على السيرفر."));
+        return;
+      }
+      await saveLinesFromQuery([live], live.created_at ?? null, uid);
+      toast.success(t("بنود الفاتورة دي نزلت — هتفتح من غير نت بعد كده."));
+      onRetry();
+    } catch {
+      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+    } finally {
+      setFetching(false);
+    }
+  };
+  /**
+   * One tap puts the lines of the whole history on the device, so an invoice older than the window
+   * stops being a dead end: from then on it opens, prints and reports with no connection at all.
+   */
+  const downloadAll = async () => {
+    const uid = storedUserId();
+    if (!uid) return;
+    setFetching(true);
+    try {
+      const ok = await warmLinesMirror(uid, FULL_HISTORY_DAYS, true);
+      if (ok) {
+        toast.success(t("بنود كل الفواتير نزلت على الموبايل — هتفتح من غير نت بعد كده."));
+        onRetry();
+      } else {
+        toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+      }
+    } catch {
+      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+    } finally {
+      setFetching(false);
+    }
+  };
+  return (
+    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
+      <div className="max-w-sm">
+        {header && (
+          <div className="mb-4 rounded-xl border border-border bg-card p-4 text-start shadow-card">
+            <p className="text-sm font-bold">
+              {invoiceTypeLabel(header)} {invoiceNo(header.number) || header.id.slice(0, 8)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t("التاريخ:")} {formatDate(header.created_at)}
+              {header.party_name ? ` · ${header.party_name}` : ""}
+            </p>
+            <div className="mt-2 space-y-1 text-sm">
+              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
+              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              <Line
+                label={t("الباقي:")}
+                value={<Money value={remainingOf(header)} settings={null} />}
+                valueClass={remainingOf(header) > 0 ? "text-destructive" : ""}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {t("البنود مش على الموبايل — نزّلها مرة واحدة والنت شغال.")}
+            </p>
+          </div>
+        )}
+        <p className="text-lg font-bold text-foreground">
+          {older
+            ? t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها محتاجة نت", { m: String(MIRROR_MONTHS) })
+            : t("الفاتورة دي مش متحمّلة على الموبايل")}
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {older
+            ? t("البنود المحفوظة على الجهاز بترجع آخر {m} شهر. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.", { m: String(MIRROR_MONTHS) })
+            : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button disabled={fetching} onClick={() => void downloadThis()}>
+            {fetching ? t("بيتنزّل…") : t("نزّل بنود الفاتورة دي")}
+          </Button>
+          {older && (
+            <Button variant="outline" disabled={fetching} onClick={() => void downloadAll()}>
+              {t("نزّل بنود كل الفواتير")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onRetry}>{t("إعادة المحاولة")}</Button>
+          <Button variant="outline" onClick={() => void navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InvoiceDetail() {
+  const { id } = Route.useParams();
+  // Nothing on this screen is awaited in a loader: the invoice comes from the device first, and
+  // everything around it fills in without holding up the invoice itself.
+  // An invoice still on the device has its final number already, so it opens and prints right away,
+  // before it reaches the server. It is read from the queue, not from the server.
+  const isLocal = /^L-/.test(id);
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
+  // An edit to a saved invoice waits on the device the same way a new one does, and the screen
+  // shows what he typed - so it has to say that the server does not have it yet.
+  const queuedEdit = isLocal ? undefined : queuedUpdateFor(queue, id);
+  /**
+   * What the paper says when the sheet is printed from a device copy whose edit has not reached the
+   * server: the person holding it must not be told the books already have these lines. Without this
+   * the paper and the books disagreed and only the screen knew.
+   */
+  const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
+  const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
+  /**
+   * التعديل المعلّق بيتطبق فوق اللي جاي من السيرفر كمان، مش على نسخة الجهاز بس. الجهاز ممكن ما يكونش
+   * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
+   * محلية — التعديل لسه ما اتبعتش»: تناقض في نفس الشاشة (مينا، ١٦ ديسمبر ٢٠٢٦).
+   */
+  const invoice: Invoice | undefined =
+    (isLocal ? localInvoice : invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data) ??
+    undefined;
+  // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
+  const { data: products = [] } = useQuery(productsQuery());
+  // بيانات الأصناف مش على الجهاز: الفاتورة نفسها (اسم/سعر/وحدة) جاية من سطورها، فالتنبيه للكاشير
+  // في الشاشة بس — ومش بيروح على الورق. (مين، ١٧ ديسمبر ٢٠٢٦)
+  const productsMissing = useNotLoaded("products");
+  const { data: settings = null } = useQuery(settingsQuery());
+  const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal });
+  // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
+  // of the history. It stays empty for a cash invoice with no party.
+  const partyInvoicesRead = useQuery({
+    ...partyInvoicesQuery(invoice?.party_id ?? ""),
+    enabled: !!invoice?.party_id,
+  });
+  // The account block is worked out on the device, from the copy the phone holds: offline the query
+  // above answers from that same copy instead of the server, and this invoice and anything else
+  // still queued for the same party count in it the way they will once they land. A sale made a
+  // minute ago with no signal must not be missing from «الرصيد الحالي».
+  const queuedParty = invoice?.party_id
+    ? pendingAsInvoices(queue).filter((i) => i.party_id === invoice.party_id && i.id !== invoice.id)
+    : [];
+  // The company-wide invoice list the download fills, read from the cache only: this screen must not
+  // start a download of its own. The per-party read above has a saved copy only for a party whose
+  // statement was opened before, so offline it answers empty while his invoices sit right here.
+  const { data: companyInvoices } = useQuery({ ...invoicesQuery(), enabled: false });
+  const devicePartyInvoices = invoice?.party_id
+    ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
+    : [];
+  const partyInvoices = [
+    ...(isLocal && localInvoice ? [localInvoice] : []),
+    ...(partyInvoicesRead.data ?? []),
+    ...devicePartyInvoices,
+    ...queuedParty,
+  ].filter((inv, i, all) => all.findIndex((x) => x.id === inv.id) === i);
+  const paymentsRead = useQuery(paymentsQuery());
+  // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
+  // company, and this query keeps its rows on the device for the party it belongs to.
+  const partyPaymentsRead = useQuery({
+    ...partyPaymentsQuery(invoice?.party_id ?? ""),
+    enabled: !!invoice?.party_id,
+  });
+  const customersRead = useQuery(partiesQuery("customers"));
+  const suppliersRead = useQuery(partiesQuery("suppliers"));
+  // A voucher written on the device is part of the balance now, not after it syncs.
+  const payments = applyQueuedPaymentWrites(paymentsRead.data ?? [], writes);
+  const customers = customersRead.data ?? [];
+  const suppliers = suppliersRead.data ?? [];
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  /**
+   * A number the server refused was replaced by another one after this invoice had already gone onto
+   * paper. He is the only one who can see that the sheet in the customer's hand is out of date, so
+   * the invoice says it here, with the old and the new number, until it is printed again.
+   */
+  const [numberNotice, setNumberNotice] = useState<NumberChange | null>(null);
+  useEffect(() => {
+    const uid = storedUserId();
+    setNumberNotice(uid ? staleNumberNotice(uid, invoice?.number) : null);
+  }, [invoice?.number, localInvoice?.number]);
+
+  // These two read the offline stores, and they must run on every render of this screen: the loading
+  // and "not found" branches below return early, so calling them after those returns gave the screen
+  // one set of hooks on its first paint and a different set once the invoice arrived — React's
+  // "rendered more hooks than during the previous render" (#310), which is why the error page's
+  // «إعادة المحاولة» then opened the same invoice perfectly.
+  const partyInvoicesMissing = useNotLoaded("invoices");
+
+  // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
+  // the number, date and customer is the first thing he sees, even when the screen he came from was
+  // scrolled down (a converted order, a long list).
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [id]);
+
+  // Painted from the phone: ask the server for its copy in the background, so a change made
+  // somewhere else shows up without the person ever waiting for it.
+  useEffect(() => {
+    if (!invoice || !takeServedFromDevice(id)) return;
+    const timer = setTimeout(() => {
+      void liveInvoice(id)
+        .then((fresh) => { if (fresh) qc.setQueryData(["invoice", id], fresh); })
+        .catch(() => undefined);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [id, invoice?.id, qc]);
+
+  if (!isLocal && invoiceRead.isPending) {
+    return (
+      <div>
+        <PageHeader back backTo="/invoices" title={t("فاتورة")} />
+        <div className="space-y-2" aria-busy="true">
+          <div className="h-20 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+        </div>
+      </div>
+    );
+  }
+  if (!invoice) {
+    const e = invoiceRead.error;
+    if (e instanceof InvoiceOfflineError) {
+      return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
+    }
+    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} />;
+    return (
+      <div>
+        <PageHeader back backTo="/invoices" title={t("فاتورة")} />
+        <EmptyState>{t("لم يتم العثور على الفاتورة")}</EmptyState>
+        <div className="text-center"><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
+      </div>
+    );
+  }
+  const items = invoice.invoice_items ?? [];
+  const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]));
+  const saleSide = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale";
+  // The list kept on the device carries invoice headers only, so an invoice never opened on this
+  // phone has no lines offline. Printing or sharing it then would send a blank invoice.
+  const linesMissing = items.length === 0 && Number(invoice.total) > 0;
+  const needLines = () => {
+    if (!linesMissing) return false;
+    toast.error(t("الفاتورة دي محتاجة نت لتحميل أصنافها — افتحها وأنت متصل"));
+    return true;
+  };
+  const refund = refundLineOf(invoice as unknown as Parameters<typeof refundLineOf>[0]);
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
+
+  // The party's invoices answered from the copy on the device, not from the server. That copy can be
+  // days old, so the balance line stays off: a wrong «الرصيد السابق» on a customer's invoice, or in
+  // the message he sends him, is money. A dash is not.
+
+  // His invoices count as known when either copy answers — his own, or the company list on the
+  // device. Requiring his own was the whole defect: offline that one is empty for every party whose
+  // statement he never opened, and the screen said «غير متاح» about a customer it had every row for.
+  const invoicesKnown = partyRowsKnown(
+    partyInvoicesRead.data?.length,
+    partyInvoicesMissing,
+    devicePartyInvoices.length,
+  );
+  // Only the side this invoice belongs to. A sale needs the customer list, a purchase needs the
+  // supplier list — asking for both is what killed a customer's account block while the supplier
+  // list was still downloading (Mena, 14 December 2026, invoice 10688).
+  const sideList = purchaseSide ? "suppliers" : "customers";
+  const sideListReady =
+    (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined && !isNotLoaded(sideList);
+  // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
+  // would print a balance that ignores money already paid.
+  const paymentsReady = paymentsRead.data !== undefined && !isNotLoaded("payments");
+  const balanceGap = balanceGapFor({
+    partyId: invoice.party_id,
+    sideListReady,
+    paymentsReady,
+    invoicesKnown,
+  });
+  const balanceReady = !balanceGap;
+  // The opening balance comes from the customers/suppliers list, and any of these lists can be the
+  // copy saved on the phone rather than a live read. The balance is still worked out — it is the
+  // number he has — but it carries the day the oldest of them was saved, on the screen and on the
+  // paper, so an old number is never read as a fresh one.
+  const balAsOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
+  const bal = balanceReady
+    ? {
+        ...invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        ...(balAsOf ? { asOf: balAsOf } : {}),
+      }
+    : undefined;
+
+  const hasReturns = returns.length > 0;
+  const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
+  const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
+
+  const doDelete = async () => {
+    // Knowable on the device: an invoice that has returns cannot be deleted. Refused here, at the
+    // tap, instead of after the row has already gone from his screen.
+    if (hasReturns) {
+      toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
+      return;
+    }
+    // An edit of this invoice still waiting to be sent is moot now: the delete is what he asked for,
+    // and an edit that went out after the delete would be a change to a row that is gone.
+    const uid = storedUserId();
+    if (uid) dropQueuedEdit(uid, invoice.id);
+    setBusy(true);
+    try {
+      // The shelf goes back up on the device now, and the reversal travels with the delete so it is
+      // still right after a restart, when the invoice row itself is no longer on the phone.
+      const stock = reverseStockMovements(invoiceStockMovements(invoice, items));
+      const outcome = await writeOrQueue({
+        op: "invoice_delete",
+        args: { id: invoice.id, ...(stock.length ? { stock } : {}) },
+      });
+      // The row is gone on the server: take it out of the lists already on the phone and refresh
+      // the totals in the background. This used to wait for a full refetch of every invoice and
+      // payment, which is what made deleting an invoice feel like a download.
+      // ممنوع إلغاء قراءة شغالة أثناء التنزيل: حفظ فاتورة كان بيلغي تنزيل «كل الفواتير» ويرجّع
+      // CancelledError في نص الخطوات (مينا، 15 ديسمبر 2026).
+      if (!downloadModeOn()) {
+        await Promise.all(["invoices", "invoices_page", "invoices_recent"].map((k) => qc.cancelQueries({ queryKey: [k] })));
+      }
+      forgetInvoice(qc, invoice.id);
+      void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
+      refreshAfterInvoiceChange(qc);
+      toast.success(
+        outcome === "queued"
+          ? t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها")
+          : t("تم حذف الفاتورة وإرجاع الكميات للمخزون"),
+      );
+      navigate({ to: "/invoices", replace: true });
+    } catch (e) {
+      const msg = (e as Error)?.message ?? "";
+      if (msg.includes("has returns")) {
+        toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
+      } else if (isNetworkFailure(e)) {
+        toast.error(t(NEEDS_CONNECTION));
+      } else {
+        // The friendly line stays, and the server's own sentence goes under it: «تعذر حذف الفاتورة»
+        // alone sent him, and us, round a full round trip guessing at the reason.
+        toast.error(t("تعذر حذف الفاتورة — جرّب تاني"), msg ? { description: msg.slice(0, 200), duration: 12_000 } : undefined);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** What the delete confirmation spells out: stock back, balance adjusted, separate payments stay. */
+  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${invoice.party_id ? ` ${t("وسيتعدل رصيد {party} كأن الفاتورة لم تحدث", { party: purchaseSide ? t("المورد") : t("العميل") })}.` : ""} ${t("أي دفعة منفصلة سُجلت في التحصيلات لا تُحذف")} — ${t("احذفها من التحصيلات لو كانت بالخطأ")}. ${t("هل أنت متأكد؟")}`;
+
+  /**
+   * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
+   * its sources is a copy from the device or still loading, which is right for the screen, but a
+   * paper that quietly lacks «حساب سابق» is a worse answer than waiting a second: so before the
+   * paper is made the sources are read from the server, fresh, and the balance is worked out from
+   * those. Offline, or when a source cannot be read live, the paper goes out without the lines and
+   * says so, never with a number that might be days old.
+   */
+  const balanceForPaper = async (): Promise<{ bal: InvoiceBalance | undefined; inv: Invoice } | null> => {
+    if (bal) return { bal, inv: invoice };
+    const side = purchaseSide ? "supplier" : "customer";
+    // Nothing is read from the server here: the paper is made from what is on the device, and says
+    // when that copy was saved. Only a party with nothing saved at all prints «الرصيد غير متاح».
+    // The party's own rows are what «حساب سابق» needs: his invoices and his receipts. The company-wide
+    // lists (every customer, every voucher) were required too, and a missing one of those put
+    // «الرصيد غير متاح» on the paper while the rows the number is built from were right there.
+    const ready = !balanceGap;
+    // Two ways of knowing his receipts: the company-wide list the download fills, or his own saved
+    // copy. Anything else means the vouchers were not read, and a number without them is wrong.
+    const companyPaymentsOnDevice = !isNotLoaded("payments");
+    // `?? []` here printed 18,934.76 as «الحساب السابق» on a customer who had paid 17,934.74: an
+    // empty list is not "he has no vouchers", it is "we could not read them".
+    const partyPayments = paperPaymentsFor(partyPaymentsRead.data, payments, companyPaymentsOnDevice);
+    if (ready && (invoice.party_id || invoice.party_name?.trim())) {
+      let inv = invoice;
+      let invs = partyInvoices;
+      if (!invoice.party_id) {
+        // Saved with a typed name and no id: only an exact, single match on the device is used.
+        const nm = invoice.party_name!.trim().toLowerCase();
+        const hits = (purchaseSide ? suppliers : customers).filter((x) => x.name.trim().toLowerCase() === nm);
+        if (hits.length === 1) {
+          inv = { ...invoice, party_id: hits[0]!.id };
+          invs = (qc.getQueryData(partyInvoicesQuery(hits[0]!.id).queryKey) as Invoice[] | undefined) ?? [];
+        }
+      }
+      if (inv.party_id) {
+        const p = (purchaseSide ? suppliers : customers).find((x) => x.id === inv.party_id);
+        const b = paperAccountFor({
+          invoice: inv,
+          partyType: side,
+          openingBalance: Number(p?.opening_balance) || 0,
+          invoices: invs,
+          // His own receipts when they answered, else the company-wide list on the device, else
+          // «الرصيد غير متاح». Never the invoices alone.
+          payments: partyPayments,
+        });
+        if (b) {
+          const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
+          return { bal: asOf ? { ...b, asOf } : b, inv };
+        }
+      }
+    }
+    if (!invoice.party_id && invoice.party_name?.trim()) {
+      // Saved with a typed name and no customer row: nothing has happened to him, so his account
+      // starts at zero rather than printing a hole.
+      const b = paperAccountFor({ invoice, partyType: side, openingBalance: 0, invoices: [], payments: [] });
+      if (b) return { bal: b, inv: invoice };
+    }
+    if (invoice.party_id || invoice.party_name?.trim()) {
+      // A paper that says «الرصيد غير متاح» where the customer's account belongs is one he may not
+      // want to hand over: he decides, instead of finding out after it is printed.
+      const go = await askConfirm({
+        message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+        confirmLabel: t("اطبع"),
+        cancelLabel: t("رجوع"),
+      });
+      if (!go) return null;
+    }
+    return { bal: undefined, inv: invoice };
+  };
+
+  const pdf = async () => {
+    if (needLines()) return;
+    setBusy(true);
+    try {
+      const pb = await balanceForPaper();
+      if (!pb) return;
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      if (result === "shared" || result === "downloaded") noteOnPaper();
+      if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+      if (result === "needs-tap") {
+        toast(t("ملف الفاتورة جاهز"), {
+          duration: 30_000,
+          action: {
+            label: t("مشاركة"),
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+            },
+          },
+        });
+      }
+    } catch {
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Shares the invoice PDF straight to the customer's WhatsApp chat when a phone is known. */
+  const pdfWhatsapp = async () => {
+    if (needLines()) return;
+    setBusy(true);
+    try {
+      const pb = await balanceForPaper();
+      if (!pb) return;
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
+      if (result === "shared" || result === "downloaded") noteOnPaper();
+      if (result === "downloaded") {
+        toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
+        openWhatsapp(t("فاتورة {n}", { n: invoiceNo(invoice.number) }), invoice.party_phone, settings?.whatsapp_country_code);
+      }
+      if (result === "needs-tap") {
+        toast(t("ملف الفاتورة جاهز"), {
+          duration: 30_000,
+          action: {
+            label: t("مشاركة"),
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+            },
+          },
+        });
+      }
+    } catch {
+      toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** One tap: the receipt goes to paper through the same path every printed page uses. */
+  const doPrint = async () => {
+    if (needLines()) return;
+    setPrinting(true);
+    try {
+      const pb = await balanceForPaper();
+      if (!pb) return;
+      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), { text: invoiceText(pb.inv, settings, pb.bal, localCopyNote) });
+      // The paper now carries this number, so a notice about an older one has done its job.
+      const uid = storedUserId();
+      if (uid) {
+        markPrinted(uid, invoice.number);
+        clearNumberChange(uid, invoice.number);
+        setNumberNotice(null);
+      }
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  /** The invoice left the device: the number is with the customer, so a later change must be visible. */
+  const noteOnPaper = () => {
+    const uid = storedUserId();
+    if (uid) markPrinted(uid, invoice.number);
+  };
+
+  return (
+    <div className="pb-24">
+      <PageHeader back backTo="/invoices" title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      {productsMissing && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
+        </p>
+      )}
+      {/* The paper already left with the old number: the sheet in the customer's hand and this
+          invoice now disagree, and he is the only one who can put it right. */}
+      {numberNotice && (
+        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/10 p-3 text-xs text-destructive">
+          <p className="font-semibold">
+            {t("رقمها اتغيّر من {v0} إلى {v1} بعد الطباعة — اطبعها تاني", {
+              v0: invoiceNo(numberNotice.from),
+              v1: invoiceNo(numberNotice.to),
+            })}
+          </p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => void doPrint()} disabled={printing}>
+            {t("اطبعها تاني")}
+          </Button>
+        </div>
+      )}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+        <p className="text-lg font-bold text-primary">{invoiceTypeLabel(invoice)}</p>
+        {(() => {
+          const known = knownBranches();
+          return <BranchBadge id={invoice.branch_id} branches={known} multi={known.length > 1 || (known.length === 0 && !!invoice.branch_id)} />;
+        })()}
+        <p className="mt-1 text-sm text-muted-foreground">{t("رقم:")} {invoiceNo(invoice.number) || t("مسودة")}</p>
+        <p className="text-sm text-muted-foreground">{t("التاريخ:")} {formatDate(invoice.created_at)}</p>
+        <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
+      </div>
+      <div className="mt-3 space-y-2">
+        {items.map((it) => (
+          <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1 truncate text-sm font-bold">
+                {saleSide && priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0) && (
+                  <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
+                )}
+                {it.product_name}
+              </p>
+              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {it.unit} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}</p>
+              {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? (
+              <>
+                {" ("}
+                {t("وفّر")} <Money value={it.promo_discount ?? 0} settings={settings} />
+                {")"}
+              </>
+            ) : (
+              ""
+            )}</p>}
+            </div>
+            <span className="font-bold"><Money value={it.total} settings={settings} /></span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
+        <Line label={t("الإجمالي الفرعي")} value={<Money value={invoice.subtotal} settings={settings} />} />
+        <Line label={t("الخصم")} value={<Money value={invoice.discount} settings={settings} />} />
+        {items.some((it) => Number(it.promo_discount) > 0) && <Line label={t("منها عروض الكميات (داخل أسعار البنود)")} value={<Money value={items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0)} settings={settings} />} />}
+        {invoiceExtras(invoice).map((e, i) => (
+          <Line key={i} label={e.name} value={<Money value={e.amount} settings={settings} />} />
+        ))}
+        <div className="flex justify-between border-t border-border pt-2">
+          <span className="font-bold">{t("الصافي")}</span>
+          <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
+        </div>
+        {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
+        {!refund && <Line label={t("المدفوع")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />}
+        {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
+            القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
+        {refund && (
+          <Line
+            label={t(
+              refund.label === "cash"
+                ? purchaseSide
+                  ? "فلوس رجعت من المورد (كاش)"
+                  : "فلوس رجعت للعميل (كاش)"
+                : refund.label === "account"
+                  ? "إشعار دائن على الحساب"
+                  : "مرتجع قديم — قبل خيار الكاش/الإشعار",
+            )}
+            value={<Money value={refund.amount} settings={settings} />}
+            valueClass={refund.cash ? "text-destructive" : "text-muted-foreground"}
+          />
+        )}
+        {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
+            invoice and no method — the label says that instead of inventing one. */}
+        {Number(invoice.paid_amount) > 0 && (
+          // A breakdown that no longer adds up to the paid amount (the amount was corrected) is not shown.
+          invoice.paid_parts?.length && Math.abs(invoice.paid_parts.reduce((n, p) => n + Number(p.amount || 0), 0) - Number(invoice.paid_amount)) < 0.01 ? (
+            invoice.paid_parts.map((part, i) => (
+              <p key={i} className="text-xs text-muted-foreground">
+                {t(paidPartLabel(part.method))}
+                {part.reference ? ` • ${part.reference}` : ""}: <Money value={part.amount} settings={settings} />
+              </p>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("مدفوع مع الفاتورة")}</p>
+          )
+        )}
+        {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
+      </div>
+      {bal ? (
+      <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
+        <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
+        <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
+        <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
+        <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />
+        <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
+        {Number(bal.overpaid) > 0 && (
+          // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر
+          // في «الرصيد الحالي» تحت. السطر ده بيقولها بالاسم بدل رقم أحمر بالسالب.
+          <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={<Money value={Number(bal.overpaid)} settings={settings} />} valueClass="text-success" />
+        )}
+        <div className="flex justify-between border-t border-border pt-2">
+          <span className="font-bold">{t("الرصيد الحالي:")}</span>
+          <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
+        </div>
+        {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
+      </div>
+      ) : (
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">
+          <p>
+            {balanceGap === "parties"
+              ? t("الرصيد مش ظاهر لأن قايمة {list} لسه مش على الموبايل.", {
+                  list: purchaseSide ? t("الموردين") : t("العملاء"),
+                })
+              : balanceGap === "payments"
+                ? t("الرصيد مش ظاهر لأن سجل السندات لسه مش على الموبايل.")
+                : balanceGap === "invoices"
+                  ? t("الرصيد مش ظاهر لأن فواتير {party} لسه مش على الموبايل.", {
+                      party: purchaseSide ? t("المورد ده") : t("العميل ده"),
+                    })
+                  : t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
+          </p>
+          {balanceGap && <DownloadNowButton />}
+        </div>
+      )}
+
+      {queuedEdit && (
+        <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p>{t("التعديل محفوظ على الجهاز ولسه ماوصلش للسيرفر. اللي على الشاشة هو اللي كتبته، والفاتورة على السيرفر هتتحدّث لما التعديل يتبعت.")}</p>
+          {queuedEdit.lastError && (
+            <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
+              <p className={queuedEdit.stuck ? "font-semibold text-destructive" : ""}>
+                {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(queuedEdit.lastError)}
+              </p>
+              {/* نص السيرفر الخام بيتعرض مترجم زي الرسالة فوق: صف قديم محفوظ من غير ترجمة كان
+                  بيوري جملة إنجليزي عن صلاحيات قاعدة البيانات لمينا. */}
+              {queuedEdit.lastErrorRaw && (
+                <p dir="auto" className="mt-1 text-[10px] opacity-80">
+                  {shownSendProblem(queuedEdit.lastErrorRaw)}
+                </p>
+              )}
+              {queuedEdit.stuck && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    const uid = storedUserId();
+                    if (uid) retryQueued(uid, queuedEdit.localId);
+                  }}
+                >
+                  {t("جرّب تاني")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isLocal && (
+        <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p>{t("الفاتورة محفوظة على الجهاز وبتتبعت لوحدها. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}</p>
+          {/* A send that has not succeeded yet stays quiet here. Only one that stopped trying says
+              why, in his words, with the server's own text under it so it can be read out. */}
+          {localInvoice?.lastError && (
+            <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
+              <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
+                {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(localInvoice.lastError)}
+              </p>
+              {localInvoice.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{localInvoice.lastErrorRaw}</p>}
+              {localInvoice.stuck && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => {
+                    const uid = storedUserId();
+                    if (uid) retryQueued(uid, localInvoice.localId);
+                  }}
+                >
+                  {t("جرّب تاني")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
+        {/* Money on the account is taken where money is written: the party's statement, with the
+            receipt open. Only when there is a balance to pay against. */}
+        {invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              navigate({
+                to: "/statement/$kind/$id",
+                params: { kind: purchaseSide ? "suppliers" : "customers", id: invoice.party_id! },
+                search: { pay: true },
+              })
+            }
+          >
+            {t("دفع")}
+          </Button>
+        )}
+        {!hasReturns && (
+          <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
+            {t("تعديل الفاتورة")}
+          </Button>
+        )}
+        {canReturn && (
+          <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: invoice.invoice_type === "purchase" ? "purchase_return" : "sale_return", return_of: invoice.id } })}>
+            {t("عمل مرتجع")}
+          </Button>
+        )}
+        <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), copy: invoice.id } })}>
+          {t("نسخ الفاتورة")}
+        </Button>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
+        <div className="mx-auto grid max-w-lg grid-cols-5 gap-2">
+          <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
+            <Printer />  {t("طباعة")}
+          </Button>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) { noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); } }}>
+            <MessageCircle />  {t("واتساب")}
+          </Button>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>
+            <FileDown />  {t("PDF واتساب")}
+          </Button>
+          <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
+            <FileDown />  {t("مشاركة PDF")}
+          </Button>
+          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy || isLocal}>
+            <Trash2 />  {t("حذف")}
+          </Button>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={t("حذف الفاتورة")}
+        description={deleteText}
+        confirmLabel={t("حذف")}
+        onConfirm={doDelete}
+      />
+    </div>
+  );
+}
+
+function Line({ label, value, valueClass = "" }: { label: string; value: ReactNode; valueClass?: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={`font-semibold ${valueClass}`}>{value}</span>
+    </div>
+  );
+}

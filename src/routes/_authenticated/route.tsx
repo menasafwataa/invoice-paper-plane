@@ -1,0 +1,896 @@
+import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
+import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { storedUserId } from "@/lib/auth-session";
+import { AnonymousNotice } from "@/components/app/AnonymousNotice";
+import { isDeviceOnlyAccount } from "@/lib/anon-notice";
+import { useInvoicesWithPending } from "@/lib/pending";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { BottomNav } from "@/components/app/BottomNav";
+import { PinLock } from "@/components/app/PinLock";
+import { StaleDataBanner } from "@/components/app/StaleDataBanner";
+import { SyncChip } from "@/components/app/SyncChip";
+import { WarmProgress } from "@/components/app/WarmProgress";
+import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
+import { UpdatePrompt } from "@/components/app/UpdatePrompt";
+import { RouteError } from "@/components/app/RouteError";
+import { PendingScreen } from "@/components/app/PendingScreen";
+import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
+import { ConfirmHost } from "@/components/app/ask-confirm";
+import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
+import { KeepAccountBanner } from "@/components/keep-account-banner";
+import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
+import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
+import { storedSession, verifySession } from "@/lib/auth-session";
+import type { User } from "@supabase/supabase-js";
+import { flushQueue, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
+import { migrateQueuedPayments } from "@/lib/local-payments";
+import { pendingAsPayments } from "@/lib/pending";
+import { startCostBackfill } from "@/lib/cost-backfill";
+import { flushWrites, readWrites } from "@/lib/write-queue";
+import { recordVisitForInvoice } from "@/lib/visits";
+import { toast } from "sonner";
+import { getLang, isLang, setLang, t } from "@/lib/i18n";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { createSyncScheduler } from "@/lib/sync-scheduler";
+import { refreshLandedWrites } from "@/lib/sync-refresh";
+import { cacheScope, ensureScope } from "@/lib/scope";
+import { enforceRoleScope } from "@/lib/role-scope";
+import { scheduleWarmUp } from "@/lib/warmup";
+import { preloadRouteChunks } from "@/lib/offline-routes";
+import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
+import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
+import type { AppSettings, Payment } from "@/lib/types";
+import { LOCK_EVENT, shouldAutoLock } from "@/lib/lock";
+import { useSignOut } from "@/hooks/use-sign-out";
+import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@/lib/ads";
+import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
+import { useAutoBackup } from "@/lib/auto-backup";
+
+export const Route = createFileRoute("/_authenticated")({
+  ssr: false,
+  beforeLoad: async ({ location, context }) => {
+    // Who is signed in is answered by the device first. A rep who signed in once opens the app with
+    // no connection, and the app does not go looking for a token refresh on the way in: that is the
+    // request that used to end on the login screen with no network to finish it.
+    const stored = storedSession();
+    let user = (stored?.user?.id
+      ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User)
+      : null) as User | null;
+    if (!user) {
+      // Nothing on the device (a fresh install, or the session was cleared): the client may still
+      // have one it read from its own storage, and it answers without a request.
+      const session = await withDeadline(
+        supabase.auth
+          .getSession()
+          .then(({ data }) => data.session)
+          .catch(() => null),
+        3000,
+      ).catch(() => null);
+      user = session?.user ?? null;
+    }
+    if (!user && isOnline()) {
+      // A first sign-in on this device has to reach the server; with no connection it is not asked
+      // at all, so the login screen can say what is missing instead of failing in the dark.
+      // 1.5s, not the 4s network default: this call is on the way into every screen, and a slow
+      // answer held the whole app on the pending screen. A session that arrives later still lands,
+      // and the next screen reads it.
+      user = await withDeadline(
+        supabase.auth
+          .getUser()
+          .then(({ data, error }) => (error ? null : data.user))
+          .catch(() => null),
+        1500,
+      ).catch(() => null);
+    }
+    if (!user) {
+      throw redirect({ to: "/auth", search: { redirect: location.href } });
+    }
+    // The copy on the device goes up first. A screen that waits out a network deadline before
+    // showing numbers the phone already holds is the freeze he calls «البرنامج بيهنج», and the copy
+    // is only ever read under the company the device already stored: with no stored scope there is
+    // nothing to read it under, so it waits for the scope as before instead of reaching for another
+    // company.
+    //
+    // Nothing has been read yet, so nothing can disagree: hydrating with no epoch keeps the copy and
+    // marks it as the device's, and every screen opens on it saying where it came from. The two
+    // checks that need the server run behind it and correct it.
+    const knownScope = cacheScope(user.id) !== "none";
+    if (knownScope) {
+      markCopyCheckPending(true);
+      // ممنوع نستنى تحميل الكاش قبل أول رسم: ده كان بيأخّر كل شاشة ثواني على جهاز فيه نسخة محفوظة.
+      // بنبدأ التحميل في الخلفية، والشاشات بترسم، والكويري بيتحدّث لما النسخة توصل.
+      void withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
+      // Not proven yet: a figure that needs the epoch still reads «—» until the check lands.
+      recordCopyFreshness(user.id, null);
+    }
+    void (async () => {
+      // Which company this device works in: the copy and the queue are keyed by it, and the
+      // server's answers depend on it too.
+      await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
+      // The cache is an optimisation: it must never be the reason a screen cannot open.
+      // Which data the company is on now. A copy saved under a different epoch is data about a
+      // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
+      const epoch = await withDeadline(
+        context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
+        2500,
+      ).catch(() => null);
+      // Only a copy that is about to be thrown away is worth a refetch here. Everything else on the
+      // screen is already stale from the time it was hydrated, so it refetches on mount by itself -
+      // invalidating every query at this point only starts a second wave of reads, and every answer
+      // writes the copy back to the device.
+      const cleared = epoch !== null && copyIsFromAnotherEpoch(user.id, epoch);
+      if (cleared || !knownScope) {
+        // The copy is thrown away and rebuilt from the server, or it was never put up early and this
+        // is the only hydration of the start.
+        await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
+      } else {
+        // The copy on the screen is the right one: only the stamp it is judged by next start changes.
+        stampCopyEpoch(user.id, epoch);
+        // العلامات بتطابق اللي على الجهاز بعد ما نسخة البيانات تبقى معروفة: كويري محفوظ طازج
+        // ما بينزّلش تاني، فمكانش بيجيله دور يكتب علامة الاكتمال.
+        void reconcileListMarks();
+      }
+      // What is on the device now was either just checked against the epoch or not: record which, so
+      // a screen showing a saved figure knows whether it can print it or has to show «—».
+      recordCopyFreshness(user.id, epoch ?? null);
+      markCopyCheckPending(false);
+      if (cleared) void context.queryClient.invalidateQueries().catch(() => undefined);
+    })();
+    return { user };
+  },
+  component: AppLayout,
+  // A screen that cannot be filled in says so instead of spinning forever.
+  errorComponent: RouteError,
+  pendingComponent: PendingScreen,
+});
+
+const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
+
+function AppLayout() {
+  const { user } = Route.useRouteContext();
+  // النسخة الاحتياطية التلقائية على الموبايل: بتشتغل أول ما البرنامج يفتح، مش لما حد يفتح شاشتها.
+  useAutoBackup(user?.id);
+  // A document of his own, on the device or waiting to be sent: the moment there is something real
+  // to lose is the moment the device-only account is worth mentioning in full.
+  const documentsOnDevice = useInvoicesWithPending().length;
+  // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
+  const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
+  const { pathname } = useLocation();
+  const qc = useQueryClient();
+  // An account created while the signup trigger was missing has no company row at all, and every
+  // screen behind this route assumes one exists. This heals it once, on open, instead of leaving a
+  // new user to discover it one refusal at a time.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const team = await qc.ensureQueryData(teamQuery());
+        if (team.me) return;
+        const id = await ensureMyCompany();
+        if (id) await qc.invalidateQueries();
+      } catch {
+        // Offline, or nothing to heal yet: the next open tries again.
+      }
+    })();
+  }, [qc]);
+  /**
+   * الدور اتغيّر (أو اتعرّف أول مرة): القوايم المحسوبة بنطاق قديم لازم تتحسب تاني.
+   *
+   * الفلتر بيمشي بالمنع الافتراضي: قبل ما الدور يتعرف، الشاشة بتعرض مستندات المستخدم نفسه بس.
+   * لما الدور يوصل «مالك» أو «مدير» النطاق بيتوسّع — والقايمة اللي اتخزنت بالنطاق الضيق كانت
+   * هتفضل ناقصة (المالك يشوف شغله هو بس) لحد ما الـstaleTime يخلص. القياس اللي كشفها: مالك أوفلاين
+   * كان بيشوف ٤ فواتير بدل ٨ (P76).
+   */
+  useEffect(() => {
+    const team = qc.getQueryData<{ me?: { role?: string | null } | null }>(teamQuery().queryKey);
+    const role = team?.me?.role ?? null;
+    if (!role) return;
+    if (roleOnDevice(storedUserId()) === role) return;
+    saveRoleOnDevice(storedUserId(), role);
+    void qc.invalidateQueries();
+  }, [qc, roleOfTeam]);
+
+  /**
+   * صلاحية الدور على الجهاز: القوايم بتتفلتر بالدور، ولما الدور ينزل لمندوب (أو الشركة تتغيّر)
+   * نسخة الشركة اللي على الموبايل بتتمسح وتتنزّل تاني باللي من حقه بس. من غير ده، موبايل كان
+   * لمدير واتسلّم لمندوب بيفضل شايل شغل الشركة كله أوفلاين (انظر src/lib/role-scope.ts).
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const team = await qc.ensureQueryData(teamQuery());
+        if (cancelled || !user?.id || !team.me) return;
+        const outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
+        if (outcome === "cleared") {
+          // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
+          await qc.invalidateQueries();
+          toast(t("النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي"));
+        }
+      } catch {
+        // أوفلاين قبل أول قراءة للفريق: الفلتر بيشتغل بالعلامة اللي على الجهاز، والمسح بيتأجل.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [qc, user?.id]);
+
+  /**
+   * فاتورة مستنية وصلت السيرفر: الدالة في القاعدة بتكون عملت عميلها الجديد من الاسم.
+   *
+   * القوايم (العملاء/الموردين) محفوظة على الجهاز، فلازم تتقرا تاني وإلا العميل بيفضل غايب عن
+   * «العملاء» لحد ما الـstaleTime يخلص — واللي شافه مينا: كتب عميل، فتح العملاء، مش لاقيه
+   * (15 ديسمبر 2026). المستمع هنا في الغلاف عشان يشتغل والشاشة اللي اتكتب منها الفاتورة اتقفلت.
+   */
+  useEffect(() => {
+    const onLanded = () => {
+      void qc.invalidateQueries({ queryKey: ["customers"] });
+      void qc.invalidateQueries({ queryKey: ["suppliers"] });
+      void qc.invalidateQueries({ queryKey: ["party_balances"] });
+      void qc.refetchQueries({ queryKey: ["customers"] });
+      void qc.refetchQueries({ queryKey: ["suppliers"] });
+    };
+    window.addEventListener("oqueue-invoice-landed", onLanded);
+    return () => window.removeEventListener("oqueue-invoice-landed", onLanded);
+  }, [qc]);
+
+  const router = useRouter();
+  const { data: settings } = useQuery(settingsQuery());
+  const signOut = useSignOut();
+  const [online, setOnline] = useState(true);
+  const [pending, setPending] = useState(0);
+  // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
+  // "١ فاتورة" for one of them reads like a sale the man never made.
+  const [pendingMoves, setPendingMoves] = useState(0);
+  // المستندات المرفوضة: الشريط بتاعها ثابت مش بيختفي (مينا، ١٧ ديسمبر — كان بيدوس بعد ما اختفى).
+  const [refusedDocs, setRefusedDocs] = useState(0);
+  const [showPendingWrites, setShowPendingWrites] = useState(false);
+  // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
+  const offlineNotice = useTransientNotice(!online);
+  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
+  /**
+   * How far down the screen's own header reaches, so the notices float under it and never over
+   * the title or the back arrow. A tap on back during those two seconds has to land on back.
+   * Every screen puts a <header> at the top of the page, sticky or not, so one measurement
+   * covers all of them; it is redone when the screen changes or the phone turns.
+   */
+  const unlockKey = `pin-unlocked:${user.id}`;
+  const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  // التنبيهات عائمة، فالمحتوى بياخد مسافة سفلية وقت ظهورها بدل ما تتغطى سطر منه.
+  const lastActive = useRef(Date.now());
+  const hasPin = !!settings?.app_pin_hash;
+  const timeout = settings?.lock_timeout_minutes ?? -1;
+
+  useEffect(() => {
+    setUnlocked(sessionStorage.getItem(unlockKey) === "1");
+    setShowOnboarding(!onboardingDone());
+  }, [unlockKey]);
+
+  // A session the server has really dropped ends here, with the login screen and a reason. A session
+  // that only lost its connection keeps the app exactly where it is, so nothing about being offline
+  // can sign the rep out.
+  useEffect(() => {
+    let stopped = false;
+    const check = () => {
+      void verifySession().then((rejected) => {
+        if (rejected && !stopped) window.location.replace("/auth?expired=1");
+      });
+    };
+    check();
+    window.addEventListener("online", check);
+    return () => {
+      stopped = true;
+      window.removeEventListener("online", check);
+    };
+  }, []);
+
+  // Where the ad banner belongs, and when it has to go. The strip is a native view under the page,
+  // so the app tells it on every move: every screen carries it, the lock screen shows nothing at all,
+  // and the keyboard or a dialog takes it away until they close.
+  useEffect(() => {
+    setBannerScreen(unlocked === false ? "" : pathname);
+  }, [pathname, unlocked]);
+
+  // سياسة الإعلانات مرة واحدة عند الفتح: نفس شرط الترخيص بيوصل للـnative، فإعلان فتح التطبيق
+  // ما يظهرش على جهاز الترخيص فيه شغال والشريط مخفي.
+  useEffect(() => {
+    applyAdsPolicy();
+  }, []);
+
+  // الطباعة نافذة نظام فوق التطبيق: الشريط يختفي وهي مفتوحة ويرجع بعدها.
+  useEffect(() => {
+    const hide = () => setBannerBlocked(true);
+    const back = () => setBannerBlocked(false);
+    window.addEventListener("beforeprint", hide);
+    window.addEventListener("afterprint", back);
+    return () => {
+      window.removeEventListener("beforeprint", hide);
+      window.removeEventListener("afterprint", back);
+    };
+  }, []);
+
+  useEffect(() => {
+    // A dialog over the list, or the keyboard for a field, takes the bottom of the screen. The banner
+    // cannot slide away from a keyboard, so it leaves until the dialog closes and the field is done.
+    const TEXT_FIELDS = new Set([
+      "text", "search", "number", "tel", "email", "password", "url", "date",
+      "datetime-local", "month", "time", "week",
+    ]);
+    const typing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || !el.tagName) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "textarea" || tag === "select") return true;
+      return tag === "input" && TEXT_FIELDS.has(((el as HTMLInputElement).type || "text").toLowerCase());
+    };
+    const dialogOpen = () =>
+      document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') !== null;
+    // A timer, not a frame: the frame callback stops coming while the app is in the background or the
+    // screen is off, and a pending frame would then freeze the banner on whatever it was showing.
+    let timer: number | undefined;
+    const sync = () => {
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        setBannerBlocked(typing() || dialogOpen());
+      }, 60);
+    };
+    // Capture, so a component that stops the event on its way up cannot hide the keyboard rule.
+    document.addEventListener("focusin", sync, true);
+    document.addEventListener("focusout", sync, true);
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    sync();
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("focusin", sync, true);
+      document.removeEventListener("focusout", sync, true);
+      observer.disconnect();
+      setBannerBlocked(false);
+      setBannerScreen("");
+    };
+  }, []);
+
+  // Keep the offline mirror of the app's lists up to date.
+  useEffect(() => persistOfflineCache(qc, user.id), [qc, user.id]);
+
+  // A cost sweep that could not finish last time (the app closed, or the server did not answer)
+  // carries on here by itself, in small rounds. He is never asked to save the cost again.
+  useEffect(() => {
+    resumeCostBackfillIfPending(qc);
+  }, [qc]);
+
+  // Every invoice line on the device, so a backup taken in the street holds the whole paper and
+  // not just the invoice headers. Runs once per session, quietly, a few seconds after the app is
+  // usable; it is a big list and nothing waits on it.
+  useEffect(() => {
+    if (!navigator.onLine) return undefined;
+    const timer = setTimeout(() => {
+      void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [qc]);
+
+  // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
+  // open with no connection inside the periods he actually reports on. Once a day, a few seconds
+  // after the app is usable.
+  useEffect(() => {
+    if (!navigator.onLine) return undefined;
+    const timer = setTimeout(() => {
+      void warmLinesMirror(user.id).catch(() => undefined);
+    }, 3000);
+    // Coming back online is the best moment to fill it, before the next trip out of coverage.
+    const onOnline = () => {
+      void warmLinesMirror(user.id).catch(() => undefined);
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [user.id]);
+
+  // First login on this phone: fetch every list once, so a trip out of coverage is not the moment
+  // he finds out the app only held the screens he happened to open. Once per account, then only
+  // when he asks for it from the home card.
+  //
+  // The lists are the data; the screens are the code, and each route is its own hashed file. The
+  // second step puts every screen's code on the phone, once per build, so a screen he has never
+  // opened still works with no signal. It runs after the warm-up so two downloads never compete for
+  // the same weak link.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void (async () => {
+        // Asked on every open, not only on the first: a run that was cut off by a bad link comes
+        // back by itself instead of leaving the lists off the phone until he presses something.
+        scheduleWarmUp(qc, user.id);
+        if (navigator.onLine) await preloadRouteChunks(router);
+      })();
+    }, 2500);
+    // An app kept open in the background is opened again without remounting this screen, and that
+    // is the moment he is about to walk out of coverage.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleWarmUp(qc, user.id);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [qc, router, user.id]);
+
+  useEffect(() => {
+    // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
+    const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const waitingMoves = () => readWrites(user.id).length;
+    // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
+    const refused = () =>
+      readQueue(user.id).filter((q) => q.stuck || q.lastError).length +
+      readWrites(user.id).filter((w) => !!w.lastError).length;
+    const count = () => {
+      setPending(waitingInvoices());
+      setPendingMoves(waitingMoves());
+      setRefusedDocs(refused());
+    };
+    let flushing = false;
+    const flush = async () => {
+      if (!navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
+      // One pass at a time. A second pass running beside the first is how a delete and an edit of
+      // the same invoice reach the server in the wrong order; whatever arrives while a pass runs is
+      // asked for again by the scheduler, after this one finishes (P56).
+      // Each entry carries its own deadline, so a hung request cannot hold the queue either.
+      if (flushing) return;
+      flushing = true;
+      const before = readQueue(user.id);
+      // The invoice each queued entry turned into, so the order it came from can be marked invoiced.
+      const savedByLocalId = new Map<string, string>();
+      // تفصيل طرق الدفع اللي ما اترفعش: الفاتورة بتروح للسيرفر، والتفصيل لوحده بيفشل. كان بيتبلع
+      // بصمت، فالسند يبان ناقص التفصيل ومحدش يعرف (P71).
+      const splitFailed = new Set<string>();
+      // A voucher is written on the device first and reaches the server a moment later, so the
+      // read that follows the tap is answered before the row is there.
+      let moneyLanded = false;
+      try {
+        const r = await flushQueue(
+          user.id,
+          (inv, items, localId, payment) =>
+            saveInvoiceOnce(inv, items, localId, payment).then(async (saved) => {
+              savedByLocalId.set(localId, saved.id);
+              // The breakdown rides in the payload, which save_invoice ignores, so it is written here
+              // on the row that came back: a parked invoice lands with its methods too.
+              try {
+                await savePaidParts(saved.id, inv.paid_parts ?? null);
+              } catch {
+                /* the invoice is in; a missing breakdown must not hold the queue entry */
+                splitFailed.add(saved.id);
+              }
+              // The invoice the server made from this entry is kept on the device, so it opens with
+              // no connection even though it is newer than the saved lines.
+              await adoptSavedInvoice(qc, user.id, saved, items).catch(() => undefined);
+              // الفاتورة اللي كانت في الطابور بقت على السيرفر: الأرصدة تتقرأ تاني قبل ما حد يفتح شاشة.
+              refreshBalancesNow(qc);
+              return saved;
+            }),
+          undefined,
+          // A voucher carries the id it was made with on the phone, so the same payment sent again
+          // after a lost answer is refused as a duplicate. That is the money already being in: the
+          // row is brought to the figures being sent instead of a second one being added or a real
+          // payment being reported as a failure.
+          async (p) => {
+            // The voucher is written down on the device the moment the server answers, and only
+            // then does the pending entry that carried it go. A phone that loses the signal in
+            // that moment had a receipt it had just taken disappear from it, because the entry was
+            // cleared and the list on the device had not been read since.
+            let landed: Payment | undefined;
+            try {
+              landed = await savePayment(p);
+            } catch (e) {
+              if (!p.id || !alreadyRecorded(e)) throw e;
+              await updatePayment(p.id, {
+                amount: p.amount,
+                notes: p.notes ?? null,
+                method: p.method ?? null,
+                reference: p.reference ?? null,
+              });
+              landed = { ...(p as unknown as Payment) };
+            }
+            moneyLanded = true;
+            if (landed?.id) {
+              const row = landed;
+              qc.setQueryData<Payment[]>(["payments"], (rows) => [
+                row,
+                ...(rows ?? []).filter((x) => x.id !== row.id),
+              ]);
+              void writeOfflineEntry(user.id, "payments", { data: qc.getQueryData(["payments"]), savedAt: Date.now() })
+                .catch(() => undefined);
+            }
+          },
+          (id, inv, items, paidParts) =>
+            updateInvoice(id, inv, items).then(async (saved) => {
+              // The edit moved what was paid: the split of methods moves with it, on the row that
+              // was just updated. A failure costs the split, never the edit.
+              if (paidParts !== undefined) {
+                try {
+                  await savePaidParts(id, paidParts);
+                } catch {
+                  /* the edit is in; the split is tried again only by the next edit */
+                  splitFailed.add(id);
+                }
+              }
+              // The row the server returned goes to the screen and to the copy on the device at
+              // once, before anything refetches: the edit is in, so no screen may keep showing the
+              // value it had before it.
+              await adoptSavedInvoice(qc, user.id, saved, items);
+              return saved;
+            }),
+          // A number the server refuses — used by a server-side save, outside the block, or invalid —
+          // is replaced from the device's own block and the invoice goes again in the same pass. Only
+          // when the block is spent is another one reserved, and only when that fails does it stop.
+          {
+            next: (inv) => {
+              const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+              return takeInvoiceNumber(user.id, inv.invoice_type, me?.rep_code ?? null);
+            },
+            reserve: async () => {
+              const block = await reserveInvoiceNumbers(RESERVE_STEP);
+              if (block) addBlock(user.id, block.first, block.last);
+            },
+          },
+        );
+        if (moneyLanded) refreshAfterMoneyChange(qc);
+        if (splitFailed.size > 0) {
+          // مش بنقول «اتحفظت» وخلاص: التفصيل ناقص، واللي بيقراه بعد كده لازم يعرف.
+          toast.warning(
+            t("{n} فاتورة اتحفظت من غير تفصيل طرق الدفع — لو عدّلتها وحفظت تاني هيتحاول", {
+              n: String(splitFailed.size),
+            }),
+          );
+        }
+        if (r.sent === 1 && savedByLocalId.size === 1) {
+          // The invoice he just made reached the server: one tap opens it to print or share.
+          const savedId = [...savedByLocalId.values()][0]!;
+          toast.success(t("اتبعتت الفاتورة"), {
+            duration: 15_000,
+            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId }, replace: true }) },
+          });
+        } else if (r.sent > 0) {
+          toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
+        }
+        // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
+        // Sent after the fact and not awaited: flushing invoices must not wait on visit writes.
+        const still = new Set(readQueue(user.id).map((q) => q.localId));
+        const pendingVisits = before.filter((q) => !still.has(q.localId) && (q.kind ?? "create") === "create");
+        if (pendingVisits.length > 0) {
+          void Promise.allSettled(pendingVisits.map((q) => recordVisitForInvoice(q.invoice, new Date(q.createdAt)))).then((results) => {
+            if (results.some((r) => r.status === "fulfilled" && r.value)) void qc.invalidateQueries({ queryKey: ["visits"] });
+          });
+        }
+        // An order invoiced with no signal is done now that its invoice landed: without this the
+        // order kept its «حوّلها لفاتورة» button and a second tap invoiced the same sale twice.
+        const sentOrders = before.filter((q) => q.orderId && savedByLocalId.has(q.localId));
+        if (sentOrders.length > 0) {
+          void Promise.allSettled(
+            sentOrders.map((q) => markOrderInvoiced(q.orderId as string, savedByLocalId.get(q.localId) as string)),
+          ).then((results) => {
+            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["orders"] });
+          });
+        }
+        const sentQuotes = before.filter((q) => q.quotationId && savedByLocalId.has(q.localId));
+        if (sentQuotes.length > 0) {
+          void Promise.allSettled(
+            sentQuotes.map((q) => markQuotationInvoiced(q.quotationId as string, savedByLocalId.get(q.localId) as string)),
+          ).then((results) => {
+            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["quotations"] });
+          });
+        }
+        if (r.updated > 0) {
+          toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
+        }
+        // P56: the figures the server owns, and only those. This used to be `invalidateQueries()`
+        // with no keys, which pulled every list back — the whole invoice history for one sale —
+        // while he was standing in the shop. The saved rows themselves are already on the screens
+        // and on the device copy (rememberInvoice/adoptSavedInvoice), so the history is not re-read.
+        if (r.sent > 0 || r.updated > 0) refreshAfterInvoiceChange(qc);
+        // تعديل اترفض رفضًا مستحيل ينجح خلال الدورة دي: يتشال دلوقتي مش بعد إعادة تشغيل.
+        sweep();
+        // The queue is background work: waiting for the network, or a refusal it is still retrying,
+        // is not news he should get in his face while he is selling. Only an invoice that has
+        // stopped trying and needs him speaks, once, and its reason is written on the invoice.
+        // الشريط ده كان شكله زرار ومش بيفتح حاجة (مينا، ١٧ ديسمبر): بقى فيه زرار «افتح» بيفتح
+        // قايمة المستندات المعلّقة بالسبب الخام من السيرفر وزرار محاولة لكل واحد.
+        // مفيش toast هنا: التنبيه العابر اختفى قبل ما مينا يدوس عليه (الـGitHub agent قاسه:
+        // ظاهر عند ٠٫٤ ثانية ومختفي عند ٣٫٤). المستند المرفوض شريطه ثابت تحت في نفس الصفحة.
+        // Receipts, expenses, advances, quotations, products and parties that waited on the device.
+        // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
+        // when the save came back, and now that saves are queued it starts when the queue has sent it.
+        const costEdited = readWrites(user.id).some((x) => x.op === "product" && !!x.args.id && Number((x.args.payload as { cost_price?: number }).cost_price) > 0);
+        // اللي في الطابور قبل الدورة: بنعرف بيه إيه اللي اتبعت فعلًا (سند مثلًا) عشان الأرصدة تتقرا تاني.
+        const beforeWrites = readWrites(user.id);
+        const w = await flushWrites(user.id);
+        if (w.sent > 0 && costEdited) void startCostBackfill(qc);
+        if (w.sent > 0) {
+          toast.success(t("اتبعتت {n} حركة", { n: w.sent }));
+          // سند قبض/صرف وصل السيرفر: الأرصدة اللي على الشاشات جاية من السيرفر (party_balances)، ولازم
+          // تتقرا تاني **وتتعلّم إن نسختها على الجهاز قديمة** — من غير كده إعادة فتح البرنامج بتحمّل
+          // نسخة الأرصدة اللي قبل السند، والرقم يرجع زي ما كان (بلاغ مينا، ١٨ ديسمبر).
+          const stillQueued = new Set(readWrites(user.id).map((x) => x.qid));
+          const landedOps = beforeWrites.filter((x) => !stillQueued.has(x.qid)).map((x) => x.op);
+          if (landedOps.some((op) => op === "payment" || op === "payment_update" || op === "cheque_collect" || op === "cheque_return")) {
+            refreshAfterMoneyChange(qc);
+          }
+          // ...and the lists those writes belong to: the voucher list, the items, the parties, the
+          // stock. Not the invoice history (P56) — one expense does not change it.
+          refreshLandedWrites(qc, landedOps);
+        }
+        // A sync that reached the server proves the link is real: the lists still missing from the
+        // phone are downloaded now, not on the next start.
+        if (r.sent > 0 || r.updated > 0 || w.sent > 0) scheduleWarmUp(qc, user.id);
+        // A refusal or a lost connection both stay on the device and are tried again; nothing is
+        // dropped. Same rule as the invoices: a send still trying is not news, so only a movement
+        // that has failed over and over speaks, and it says why.
+        const stuckWrites = readWrites(user.id).filter((x) => x.attempts >= 5);
+        if (stuckWrites.length > 0) {
+          toast.error(
+            t("{n} حركة مش بتوصل ومحتاجة تدخل منك — {why}", {
+              n: stuckWrites.length,
+              // The server's own words: a generic «فشل» is exactly what he asked us to stop showing.
+              why: String(stuckWrites[0]?.lastError ?? "").slice(0, 140) || t("السبب مش معروف"),
+            }),
+          );
+        }
+      } finally {
+        flushing = false;
+        count();
+      }
+    };
+    /**
+     * P56: the one place a sync cycle is asked for.
+     *
+     * Every queued change used to call `update()` — a warm-up, a number reservation and a full pass
+     * over both queues, then a read of every list. One voucher put a download behind it. A burst of
+     * changes is one cycle now, started in an idle slot, and never while the app is in the background
+     * or the phone is offline.
+     */
+    const scheduler = createSyncScheduler({ run: () => flush() });
+    const update = () => {
+      setOnline(navigator.onLine);
+      // Opening the app and the network coming back: the lists still missing from the phone are
+      // fetched, and the numbers for the next invoices are reserved — once, not on every save.
+      scheduleWarmUp(qc, user.id);
+      const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+      void ensureNumbers(user.id, reserveInvoiceNumbers, me?.rep_code);
+      // The link just came back: the queue goes now, not after the quiet window.
+      scheduler.request({ urgent: true });
+    };
+    /**
+     * التعديلات اللي السيرفر رفضها رفضًا مستحيل ينجح بتتشال لوحدها — مينا (١٧ ديسمبر): «أنا مش هعمل
+     * أي حاجة من عندي عشان تظبط لي الموضوع ده». الحالة الوحيدة: تحويل نوع فاتورة محفوظة، والسيرفر
+     * بيرفضه قبل أي كتابة، فالفاتورة الأصلية ما اتلمستش. إشعار واحد هادي، مش واحد لكل تعديل.
+     */
+    const sweep = () => {
+      const done = sweepImpossibleEdits(user.id);
+      if (done.removed === 0) return;
+      toast.success(
+        t("اتشال {n} تعديل مش ممكن يتحفظ (تحويل نوع فاتورة محفوظة) — فواتيرك زي ما هي.", {
+          n: String(done.removed),
+        }),
+      );
+      count();
+      void qc.invalidateQueries({ queryKey: ["invoices"] });
+    };
+    update();
+    count();
+    sweep();
+    // سندات لسه في الطابور من نسخة قديمة: بتتحول صفوف محلية مرة واحدة. بتضيف بس — ما بتمسحش entry،
+    // فالتحويل لو وقع في النص ما بيضيّعش حاجة.
+    void migrateQueuedPayments(user.id, pendingAsPayments(readWrites(user.id))).catch(() => undefined);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    window.addEventListener("oqueue-change", count);
+    // A save just parked an invoice: a cycle is asked for, and a burst of saves becomes one cycle.
+    window.addEventListener("oqueue-flush", () => scheduler.request());
+    // أي مكان في البرنامج يقدر يفتح قايمة اللي ما اترفعش (زرار «شامل N مستند» على الرئيسية).
+    const openPending = () => setShowPendingWrites(true);
+    window.addEventListener("open-pending-writes", openPending);
+    // The phone does not always announce that the network is back (a WebView can miss it), so the
+    // queue is also tried on a beat while anything is waiting, and whenever the app returns.
+    // The beat is short because the queue itself decides when an entry is due: a refused entry waits
+    // its own backoff, so a pass over nothing costs a read of the device list and no request. A long
+    // beat was how an edit that had been refused stayed on the phone while the shop kept selling.
+    const retry = setInterval(() => {
+      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) scheduler.request();
+    }, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      // A cycle held while the app was in the background starts now, and a queue that is waiting
+      // gets its chance the moment he is back — as before, through the same single gate.
+      scheduler.onVisible();
+      scheduler.request({ urgent: true });
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(retry);
+      scheduler.stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      window.removeEventListener("oqueue-change", count);
+      window.removeEventListener("oqueue-flush", update);
+      window.removeEventListener("open-pending-writes", openPending);
+    };
+  }, [qc, user.id]);
+
+  // Settings saved with no connection are sent the moment there is one, and their values stay on
+  // screen until then instead of being replaced by the server's older copy.
+  useEffect(() => {
+    const pending = readPendingSettings(user.id);
+    if (pending) qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) => (old ? { ...old, ...pending } : old));
+    const run = () => {
+      void flushSettings(user.id).then((done) => {
+        if (done) void qc.invalidateQueries({ queryKey: ["settings"] });
+      });
+    };
+    run();
+    window.addEventListener("online", run);
+    return () => window.removeEventListener("online", run);
+  }, [qc, user.id]);
+
+  // The account's saved language wins over the device's last choice.
+  useEffect(() => {
+    if (settings?.language && isLang(settings.language) && settings.language !== getLang()) void setLang(settings.language);
+  }, [settings?.language]);
+
+  useEffect(() => {
+    if (!hasPin) return undefined;
+    const lock = () => {
+      sessionStorage.removeItem(unlockKey);
+      setUnlocked(false);
+    };
+    const touch = () => {
+      lastActive.current = Date.now();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") {
+        touch();
+        return;
+      }
+      if (shouldAutoLock(timeout, Date.now() - lastActive.current)) lock();
+      touch();
+    };
+    const tick = setInterval(() => {
+      if (timeout > 0 && shouldAutoLock(timeout, Date.now() - lastActive.current)) lock();
+    }, 15_000);
+    window.addEventListener(LOCK_EVENT, lock);
+    window.addEventListener("pointerdown", touch);
+    window.addEventListener("keydown", touch);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener(LOCK_EVENT, lock);
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("keydown", touch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [hasPin, timeout, unlockKey]);
+
+  const showTabs = !NO_TABS.some((p) => pathname.startsWith(p));
+  const locked = hasPin && unlocked === false;
+
+  return (
+    <div className="mx-auto min-h-screen max-w-lg px-4">
+      {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
+      {adsTrialOn() && (
+        <div className="mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+          {t("وضع تجربة: الإعلانات شغالة")}
+        </div>
+      )}
+      <ActiveSessionGuard />
+      <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
+        {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
+        <WarmProgress />
+        {/*
+          The staleness notices are transient and out of the page flow.
+
+          They used to sit in the flow, permanently, and on a phone that works offline all day that
+          meant «لا يوجد اتصال», «آخر تحديث من السيرفر» and «الأرقام دي من نسخة محفوظة» were on every
+          screen all the time, saying the same thing. Now each one says its piece for two seconds and
+          fades out, and comes back the next time its condition becomes true again.
+
+          They render into an overlay that takes no room, so nothing under them moves when one
+          appears or goes. The overlay is anchored to the top: the old fixed layer was at the bottom
+          and landed on top of «عرض المزيد» in the invoices list, so a tap went to the wrong thing.
+        */}
+        {/*
+          مكان التنبيهات: تحت، فوق شريط التنقل — مش فوق.
+
+          كانت مثبّتة تحت الهيدر، والهيدر ملزوق فيه شرائح الفترة (اليوم / أسبوع / شهر)، فالستاك
+          العائم كان بيغطيها: مينا شاف «1 فاتورة مستنية» و«الأرقام من نسخة محفوظة» فوق شرائح
+          مش مقروءة. الشريطين نفسهم مش فوق بعض (الترتيب flex-col gap-1) — اللي كان متغطي هو
+          عناصر التحكم اللي تحتهم. فالنقل لتحت بيخلّي التغطية على محتوى مش على أزرار، والتنبيه
+          نفسه عائم زي ما هو فمفيش قفزة في المحتوى.
+        */}
+        <div className="mx-auto mb-2 flex max-w-lg flex-col gap-2">
+          {/*
+            شريط واحد بس في المرة: الستاك عائم، فلو ظهر تنبيهين في نفس اللحظة بيركبوا على بعض
+            في نفس المكان. الأولوية: مفيش اتصال، بعده فواتير مستنية، بعده الأرقام من نسخة
+            محفوظة. الباقي بيستنى دوره — ومش بيضيع، لأن كل تنبيه بيظهر تاني لما حالته ترجع.
+          */}
+          {offlineNotice.shown && (
+            <div
+              className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
+            >
+              {t("لا يوجد اتصال — البيانات من الموبايل")}
+            </div>
+          )}
+          {!offlineNotice.shown && pendingNotice.shown && (
+            <button
+              type="button"
+              className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
+              onClick={() => setShowPendingWrites(true)}
+            >
+              {pending > 0 && pendingMoves > 0
+                ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
+                : pending > 0
+                  ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
+                  : t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves })}
+            </button>
+          )}
+          <SyncChip />
+          <StaleDataBanner suppress={offlineNotice.shown || pendingNotice.shown} />
+
+        </div>
+      {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a
+          banner under them would be covered by the first toast that arrives. */}
+      <AnonymousNotice
+        userId={user.id}
+        deviceOnly={isDeviceOnlyAccount({ email: user.email })}
+        hasDocuments={documentsOnDevice > 0}
+      />
+      <UpdatePrompt />
+        {/* شريط ثابت: بيفضل على الشاشة طول ما فيه مستند مرفوض، وزرار بيفتح قايمة الأسباب.
+            مكانه في الصفحة مش في ستاك التنبيهات العائم، عشان ما يختفيش وما يتغطاش. */}
+        {refusedDocs > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowPendingWrites(true)}
+            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
+          >
+            <span>
+              {t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+            </span>
+            <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
+          </button>
+        )}
+        <Outlet />
+      </main>
+      {showTabs && <BottomNav />}
+      {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
+      <ConfirmHost />
+      <PendingWritesDialog
+        userId={user.id}
+        open={showPendingWrites}
+        onOpenChange={setShowPendingWrites}
+        onChanged={() => setPendingMoves(readWrites(user.id).length)}
+      />
+      {locked && settings?.app_pin_hash && (
+        <PinLock
+          pinHash={settings.app_pin_hash}
+          userId={user.id}
+          onSignOut={signOut}
+          onUnlock={() => {
+            sessionStorage.setItem(unlockKey, "1");
+            lastActive.current = Date.now();
+            setUnlocked(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+

@@ -1,0 +1,1666 @@
+import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
+import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
+import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
+import { directionOf, remainingOf } from "./accounting";
+import { getDir, getLang, t } from "./i18n";
+import { savedTaxNumber } from "./tax";
+import { cairoDay, cairoStamp } from "./cairo-time";
+import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
+import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
+
+/** A document can ask for a specific paper (the invoice PDF is always A4); otherwise the device setting applies. */
+let paperOverride: Paper | null = null;
+const getPaper = (): Paper => paperOverride ?? storedPaper();
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+import { logoScale, textScale } from "@/lib/print-settings";
+import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
+import { paginate } from "./pdf-pages";
+import { readLogos, saveLogo } from "./logo-store";
+
+/** Public URL of the company logo (the branding bucket is public). */
+export function logoPublicUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const { data } = supabase.storage.from("branding").getPublicUrl(path);
+  return data?.publicUrl ?? null;
+}
+
+/**
+ * The logo's own bytes, fetched once and kept for the session.
+ *
+ * A printed page is a canvas capture, and a canvas cannot draw an image it was not allowed to read:
+ * when the fetch behind the logo fails, the capture drops it and the paper comes out with no logo at
+ * all. Holding the bytes means the paper carries the logo even if the network drops at print time.
+ */
+const logoBytes = new Map<string, string>();
+
+/**
+ * A logo chosen on this phone that has not been uploaded yet.
+ *
+ * The printed page is the one place the new logo has to show up immediately: a shop that sets its
+ * logo with no signal and prints an invoice five minutes later must not get the old logo on the
+ * paper. The bytes are kept here (and in the phone's own storage) until the upload lands, and the
+ * print takes them ahead of the path the server knows.
+ */
+const PENDING_LOGO_KEY = "plogo-v1";
+
+let pendingLogoDataUrl: string | null = (() => {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage.getItem(PENDING_LOGO_KEY);
+  } catch {
+    return null;
+  }
+})();
+
+export function setPendingLogo(dataUrl: string | null): void {
+  pendingLogoDataUrl = dataUrl;
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (dataUrl) localStorage.setItem(PENDING_LOGO_KEY, dataUrl);
+    else localStorage.removeItem(PENDING_LOGO_KEY);
+  } catch {
+    // A phone that cannot keep it still prints it from memory for this run.
+  }
+}
+
+export function pendingLogo(): string | null {
+  return pendingLogoDataUrl;
+}
+
+/** The picture he just picked, cut down to print size and kept for the paper before any upload. */
+export async function rememberPendingLogoFile(file: File): Promise<void> {
+  try {
+    setPendingLogo(await shrinkToDataUrl(file, 512));
+  } catch {
+    // A picture the phone cannot read is still uploaded later; the paper keeps what it had.
+  }
+}
+
+/** Reads the logo the phone already holds into memory, so a print needs no network at all. */
+export async function hydrateLogoCache(): Promise<void> {
+  try {
+    for (const row of await readLogos()) logoBytes.set(row.url, row.dataUrl);
+  } catch {
+    // A phone that cannot read its own storage prints the logo the way it did before.
+  }
+}
+
+/** Keeps the bytes on the device from now on: memory for this run, storage for the next one. */
+function keepLogo(url: string, dataUrl: string): void {
+  logoBytes.set(url, dataUrl);
+  void saveLogo(url, dataUrl).catch(() => undefined);
+}
+
+export async function warmLogo(path: string | null | undefined): Promise<void> {
+  const url = logoPublicUrl(path);
+  if (!url || url.startsWith("data:") || logoBytes.has(url)) return;
+  // A phone on a weak connection drops one attempt often enough to matter; three tries is cheap.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      keepLogo(url, dataUrl);
+      return;
+    } catch {
+      // No bytes this time: the plain URL still goes into the page and the capture tries again.
+    }
+  }
+}
+
+/**
+ * The logo the moment it is chosen: the bytes are in the app's hands already, so they are kept right
+ * away instead of being fetched again later. The print then carries the logo even if the phone never
+ * sees the network again.
+ */
+export async function rememberLogoFile(path: string | null | undefined, file: File): Promise<void> {
+  const url = logoPublicUrl(path);
+  if (!url) return;
+  try {
+    keepLogo(url, await shrinkToDataUrl(file, 512));
+  } catch {
+    // A phone that cannot read the picture still uploaded it; the print falls back to fetching it.
+  }
+}
+
+/** A logo is printed at 40-64px high, so the bytes kept for printing are cut down to that size. */
+async function shrinkToDataUrl(file: File, maxWidth: number): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, maxWidth / Math.max(1, bitmap.width));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    // White behind it: a logo with a transparent background must not print as a black box.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+/** The logo to put in a printed page: the bytes we already hold when we have them. */
+export function logoSrc(path: string | null | undefined): string | null {
+  // The logo picked on this phone wins until it is uploaded: the paper shows what he chose.
+  if (pendingLogoDataUrl) return pendingLogoDataUrl;
+  const url = logoPublicUrl(path);
+  if (!url) return null;
+  return logoBytes.get(url) ?? url;
+}
+
+function logoImg(settings: AppSettings | null | undefined): string {
+  const url = logoSrc(settings?.logo_path);
+  return url ? `<img src="${escapeHtml(url)}" alt="" crossorigin="anonymous" style="max-height:64px;max-width:180px;object-fit:contain;margin-bottom:6px" />` : "";
+}
+
+export function escapeHtml(s: string | null | undefined): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/**
+ * النسبة كما تُكتب على الشاشة والورق والواتساب: خانتان عشريتان على الأكثر.
+ *
+ * عروض الكميات بتتحوّل من مبلغ إلى نسبة بأربع خانات (`Math.round(pct * 10000) / 10000` في
+ * `promotions.ts`)، فسطر عليه عرض كان بيطبع «(−30.003%)» على الشاشة والورق والرسالة. الرقم نفسه
+ * ما بيتغيّرش، اللي بيتغيّر هو كتابته.
+ */
+export function pctText(pct: number | string | null | undefined): string {
+  return String(Math.round((Number(pct) || 0) * 100) / 100);
+}
+
+/** The number as WhatsApp wants it: digits only, with the store's country code instead of a leading 0. */
+export function whatsappDigits(phone?: string | null, countryCode = "20"): string {
+  let digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (digits.startsWith("0")) digits = countryCode + digits.slice(1);
+  return digits;
+}
+
+/** Builds a wa.me link. Local numbers starting with 0 get the store's country code. */
+export function whatsappUrl(text: string, phone?: string | null, countryCode = "20"): string {
+  return `https://wa.me/${whatsappDigits(phone, countryCode)}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * A document on its way to the customer: the phone's own share sheet (WhatsApp included, file
+ * attached) when it can carry a file, otherwise the file is downloaded and WhatsApp opens on the
+ * customer's chat with the text ready, so he only has to attach it. Nothing leaves without his tap.
+ */
+export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened"> {
+  const { result } = await sharePdf(inner, fileName);
+  if (result === "shared") return "shared";
+  openExternal(whatsappUrl(text, phone, countryCode));
+  return "chat-opened";
+}
+
+export function openWhatsapp(text: string, phone?: string | null, countryCode?: string) {
+  openExternal(whatsappUrl(text, phone, countryCode));
+}
+
+/** What actually happened, so a screen can tell him the truth instead of a success it did not get. */
+export type ShareTextResult = "shared" | "copied" | "cancelled" | "failed";
+
+export async function shareText(text: string): Promise<ShareTextResult> {
+  // Inside the APK the WebView has no navigator.share at all: the app's own sheet carries the text.
+  if (isNativeApp()) {
+    try {
+      await nativeCall("shareText", { text, title: t("مشاركة") });
+      return "shared";
+    } catch {
+      /* older APK without the method, or the sheet refused: try the browser paths */
+    }
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+      return "shared";
+    } catch (e) {
+      // A cancelled sheet is not a failure and must not turn into "copied, done".
+      if ((e as DOMException)?.name === "AbortError") return "cancelled";
+      /* NotAllowedError and the rest: fall through and copy, and say that is what happened */
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return "copied";
+  } catch {
+    return "failed";
+  }
+}
+
+const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);
+
+/**
+ * Who a balance favors, من ناحية المحل: «(لنا)» لما الفلوس علينا لنا، و«(علينا)» لما إحنا مدينين.
+ *
+ * الكلمتين دول كانوا بيتقالوا بمعنيين مختلفين: الكشف كان بيقول «(عليكم)» بمعنى «العميل عليه»,
+ * وشاشة الحسابات كانت بتقول «(عليكم)» بمعنى «إحنا علينا». نفس الكلمتين بعكس المعنى, وده اللي خلّى
+ * رجل الكشف تبان معكوسة. من هنا ورايح الاصطلاح واحد في كل المخرجات: الكشف، PDF، واتساب، الطباعة.
+ */
+export function balanceSide(amount: number, purchaseSide: boolean): string {
+  const value = Number(amount) || 0;
+  // صفر مش دين على حد: مفيش كلمة تتكتب أصلًا.
+  if (Math.abs(value) < 0.004) return "";
+  const owedToShop = purchaseSide ? value < 0 : value > 0;
+  return owedToShop ? t("(لنا)") : t("(علينا)");
+}
+
+/**
+ * The figure as it reads beside a direction label.
+ *
+ * The label already says who the money is for, so the sign is dropped from the number: «-100 (لكم)»
+ * is two negatives in one line and leaves the person working out which one wins. The signed value is
+ * untouched everywhere it is stored, summed and compared - this is only how it is written next to
+ * its own label.
+ */
+export function sideAmount(amount: number | string | null | undefined): number {
+  return Math.abs(Number(amount) || 0);
+}
+
+export interface AccountLine {
+  label: string;
+  value: string;
+  /** The last line, the one the eye lands on. */
+  strong?: boolean;
+}
+
+/**
+ * The four lines every output of an invoice carries, in this order and always together:
+ * الحساب السابق، إجمالي الفاتورة، المدفوع، الحساب الحالي. Print, PDF, share and the text for WhatsApp
+ * all read this one function, so no surface can drop or reorder a line. When the balance could not
+ * be worked out the two account lines stay and say «الرصيد غير متاح». With no customer at all there is
+ * no account: total, paid, and what is left of this invoice.
+ * A return has no paid line.
+ */
+export function accountLines(
+  invoice: Invoice,
+  bal: InvoiceBalance | undefined,
+  money: (n: number | string | null | undefined) => string,
+  side: (amount: number, purchaseSide: boolean) => string,
+): AccountLine[] {
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const unavailable = t("الرصيد غير متاح");
+  const withSide = (label: string, amount: number) => [label, side(amount, purchaseSide)].filter(Boolean).join(" ");
+  // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
+  const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
+  const out: AccountLine[] = [];
+  // حساب الطرف موجود بس لما الفاتورة مربوطة بعميل/مورد مسجّل. اسم مكتوب على فاتورة نقدية مش حساب:
+  // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
+  // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
+  const hasParty = !!invoice.party_id;
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
+  out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
+  if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
+  else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
+  return out;
+}
+
+/**
+ * The words the paper carries. Both papers - the A4 sheet and the thermal receipt - read this one
+ * function, so the two can never say different things about the same invoice.
+ *
+ * The sheet is read by the other party, like the old program's: «عليكم» is what they owe on a sale,
+ * and a purchase keeps the shop's own wording, exactly as the A4 purchase already did.
+ */
+export function paperSide(amount: number, purchaseSide: boolean): string {
+  if (purchaseSide) return balanceSide(amount, purchaseSide);
+  const value = Number(amount) || 0;
+  if (Math.abs(value) < 0.004) return "";
+  return value > 0 ? t("(عليكم)") : t("(لكم)");
+}
+
+/** مرتجع (بيع أو شراء): التأثير على الحساب مش إجمالي الفاتورة. */
+function isReturnType(type: string): boolean {
+  return type === "sale_return" || type === "purchase_return";
+}
+
+export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
+  const items = invoice.invoice_items ?? [];
+  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
+  const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
+  return (
+    `${settings?.store_name || t("مبيعاتي")}\n` +
+    (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
+    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
+    `${party}: ${invoice.party_name || t("نقدي")}\n` +
+    `${t("التاريخ:")} ${formatDate(invoice.created_at)}\n` +
+    `------------------------\n` +
+    lines.join("\n") +
+    `\n------------------------\n` +
+    `${t("الإجمالي:")} ${formatMoney(invoice.subtotal)}\n` +
+    // نفس تنبيه الورق: البنود لو مجمعتش الإجمالي، الرسالة تقولها. العميل بيقرا بنود بتحمع رقم
+    // وتحتها إجمالي تاني من غير تفسير (مراجعة ٣١).
+    (() => {
+      const diff = Math.round(((invoice.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0) - (Number(invoice.subtotal) || 0)) * 100) / 100;
+      if (Math.abs(diff) <= 0.01) return "";
+      return `${diff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${formatMoney(Math.abs(diff))} — ${t("راجعها")}\n`;
+    })() +
+    `${t("الخصم:")} ${formatMoney(invoice.discount)}\n` +
+    (promoSaved(items) > 0 ? `${t("وفّرت من عروض الكميات:")} ${formatMoney(promoSaved(items))}\n` : "") +
+    invoiceExtras(invoice).map((e) => `${e.name}: ${formatMoney(e.amount)}\n`).join("") +
+    (invoice.notes ? `${t("ملاحظات:")} ${invoice.notes}\n` : "") +
+    accountLines(invoice, bal, (n) => `${formatMoney(n)}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, ""), balanceSide)
+      .map((l) => `${l.label}: ${l.value}`)
+      .join("\n") +
+    // نفس سطر «الإجمالي» اللي على الورق بالحرف: الحساب السابق + تأثير الفاتورة. من غيره كان
+    // المرتجع الكاش بيطلع للعميل «الإجمالي: 300» على واتساب و«−300» على الورق (مراجعة ٤٩).
+    (bal
+      ? `\n${t("الإجمالي")}: ${`${formatMoney((bal.previous ?? 0) + (isReturnType(invoice.invoice_type) ? returnAccountEffect(invoice) : Number(invoice.total)))}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, "")}`
+      : "") +
+    (note ? `\n${note}` : "") +
+    (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
+  );
+}
+
+/**
+ * An order as the message the customer reads on WhatsApp: the shop in bold on its own line, the
+ * greeting, then each item on two lines - its name, and under it the quantity, the price he was
+ * given and the line total - so nothing wraps mid-line on a phone. The total is bold on its own
+ * line. Numbers are Latin digits with two decimals, like the invoice he sends.
+ */
+export function orderWhatsappText(order: Order, settings: AppSettings | null): string {
+  const shop = settings?.store_name || t("مبيعاتي");
+  const cur = settings?.currency || "";
+  const num2 = (n: number | string) => latinDigits((Number(n) || 0).toFixed(2));
+  const money = (n: number | string) => `${num2(n)}${cur ? ` ${cur}` : ""}`;
+  const qtyText = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : num2(n));
+  const items = order.items ?? [];
+  const lines: string[] = [];
+  items.forEach((it, i) => {
+    const unit = it.unit ? ` ${it.unit}` : "";
+    lines.push(`${i + 1}) ${it.product_name}`);
+    lines.push(`${qtyText(it.qty)}${unit} × ${num2(it.price)} = ${money(it.total)}`);
+  });
+  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  return [
+    `*${shop}*`,
+    `${t("أهلاً")} ${order.customer_name || t("عميلنا العزيز")}، ${t("ده طلبك")}${order.number ? ` (${t("طلبية")} ${invoiceNo(order.number)})` : ""}:`,
+    "",
+    ...lines,
+    "",
+    `*${t("الإجمالي:")} ${money(total)}*`,
+    t("لو تمام رد بـ «تأكيد» أو ابعتلنا أي تعديل تحبه."),
+  ].join("\n");
+}
+
+const PRINT_CSS = `
+  /* text-size-adjust: a phone's WebView inflates text inside a wide off-screen block, and a document
+     drawn bigger than the sheet overflows it. The sheet is the paper; the text follows it. */
+  *{box-sizing:border-box;-webkit-text-size-adjust:100%;text-size-adjust:100%} body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
+  .doc{max-width:720px;margin:0 auto}
+  .head{text-align:center;border-bottom:2px solid #1d7471;padding-bottom:10px;margin-bottom:10px}
+  .head h2{margin:0;color:#1d7471;font-family:"Cairo",sans-serif}
+  .muted{color:#5d6b6b;margin:3px 0;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  th{background:#1d7471;color:#fff;padding:6px;border:1px solid #d9dede}
+  td{padding:6px;border:1px solid #d9dede;text-align:center}
+  td.name{text-align:start}
+  .sum p{margin:4px 0;font-size:14px}
+  .foot{margin-top:20px;text-align:center;color:#6b7777;font-size:12px}
+`;
+
+/** His chosen text and logo size, applied after the base sheet styles so they win. */
+function sizeCss(): string {
+  const t = textScale();
+  const l = logoScale();
+  return `<style>
+  .inv2{font-size:${Math.round(13 * t)}px}
+  .inv2 table{font-size:${Math.round(13 * t)}px}
+  .inv2 .note{font-size:${Math.round(11 * t)}px}
+  .inv2 .ft{font-size:${Math.round(12 * t)}px}
+  .inv2 .hd img{max-height:${Math.round(44 * l)}px;max-width:${Math.round(140 * l)}px}
+  .rc{font-size:${Math.round(12 * t)}px}
+  .rc .id .logo{max-height:${Math.round(44 * l)}px;max-width:${Math.round(40 * l)}mm}
+</style>`;
+}
+
+const A4_INVOICE_CSS = `<style>
+  .inv2{font-size:13px;color:#000}
+  .inv2 table{margin:0;font-size:13px}
+  .inv2 .hd{display:grid;grid-template-columns:1fr 1fr 1fr;row-gap:10px;font-weight:700;padding:4px 2px 12px;border-bottom:1px solid #000;margin-bottom:14px}
+  .inv2 .hd .c{text-align:center}.inv2 .hd .l{text-align:end}
+  .inv2 .hd img{max-height:44px;max-width:140px;vertical-align:middle}
+  .inv2 table.items th{background:#f1f1f1;color:#000;border:1px solid #bbb;padding:6px;font-weight:600}
+  .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center;white-space:nowrap}
+  .inv2 table.items td.name{text-align:start;white-space:normal}
+  .inv2 table.items tr.tot td{background:#f1f1f1;font-weight:700}
+  /* A row belongs to one page: the account block used to be cut in half by the page break. */
+  .inv2 table.items tr,.inv2 table.acc tr{break-inside:avoid;page-break-inside:avoid}
+  .inv2 table.acc{break-inside:avoid;page-break-inside:avoid}
+  .inv2 .ft{break-inside:avoid;page-break-inside:avoid}
+  /* The column headings follow the items onto the next sheet. */
+  .inv2 table.items thead{display:table-header-group}
+  .inv2 .hd{break-inside:avoid;break-after:avoid;page-break-after:avoid}
+  /* The header sits in a table head, so it comes back at the top of every sheet. */
+  .inv2 table.sheet{margin:0;border-collapse:collapse;table-layout:auto;width:100%}
+  .inv2 table.sheet>thead>tr>td,.inv2 table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
+  .inv2 .tail{break-inside:avoid;page-break-inside:avoid}
+  .inv2 .note{display:block;font-size:11px;color:#555}
+  /* بلوك الحساب جدول بعرض محتواه ومحاذي لليمين: قبل كده كان ممدود على الورقة كلها،
+     فكان بيطلع مستطيل فاضي على شماله والخط التقيل بيعدّي بره البلوك. */
+  .inv2 table.acc{margin-top:0;width:auto;margin-inline-start:auto;border-collapse:collapse;border-top:1px solid #000}
+  .inv2 table.acc td{border:0;border-bottom:1px solid #ddd;padding:7px 8px;text-align:start}
+  .inv2 table.acc td.k{width:230px;text-align:start;border-inline-start:0}
+  .inv2 table.acc td.v{width:120px;text-align:center;font-weight:700;border-inline-start:1px solid #bbb}
+  .inv2 table.acc tr.hl td{font-weight:800;border-top:2px solid #000}
+  /* الأخضر في المحاسبة معناه «اتسدد»، والورقة بتتكلم عن فلوس على العميل: اللون هنا بيكدب. */
+  .inv2 .z,.rci .z{color:#666;font-weight:400}
+  .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:left;direction:ltr}
+</style>`;
+
+/** A4 layout: header row, bordered items table with a totals row, then the account block. */
+function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, note?: string): string {
+  // The account block shows for every invoice with a customer/supplier, cash ones too.
+  // A customer typed on the invoice has an account too (it starts at zero), so his balance block
+  // belongs on the paper exactly like a saved customer's.
+  const bal = invoice.party_id || String(invoice.party_name ?? "").trim() ? balIn : undefined;
+  // Latin digits on the A4 print, whatever the app language.
+  // الورق بيمشي بنفس قواعد الشاشة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
+  const cur = currencyOf(settings);
+  const money = (n: number | string | null | undefined) => {
+    const v = Number(n) || 0;
+    const txt = `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`;
+    // الصفر محايد: مفيش فلوس تتحرك، فمفيش لون ولا خط عريض يشد العين.
+    return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
+  };
+  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // الخانة اللي مش موجودة على الورق تتطبع «—» مش فاضية ومش صفر: صفر معناها رقم حقيقي (بند هدية
+  // سعره صفر)، والخانة الفاضية بتقرا كخطأ في الطباعة. (مين، ١٧ ديسمبر ٢٠٢٦)
+  const blank = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
+  const qtyCell = (n: number | string | null | undefined) => (blank(n) ? "—" : qtyText(n));
+  const moneyCell = (n: number | string | null | undefined) => (blank(n) ? "—" : money(n));
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  // نفس صيغة التاريخ اللي على الشاشة: 14/12/2026 04:55 ص
+  const stamp = (d: Date) => formatDateTime(d.toISOString());
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const rows = items
+    .map(
+      (it, i) =>
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyCell(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${moneyCell(it.price)}</td><td>${moneyCell(it.total)}</td></tr>`,
+    )
+    .join("");
+  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  // الرقم الضريبي على الجهاز (قرار مينا ١٧ ديسمبر): بيطبع في هيدر الفاتورة لما يكون متسجل.
+  const taxNo = savedTaxNumber();
+  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td></tr>`;
+  const extras = invoiceExtras(invoice);
+  const promo = promoSaved(items);
+  const previous = bal?.previous ?? 0;
+  // المرتجع الكاش: الورقة بتحسب نفس اللي الشاشة بتحسبه. قبل كده كانت بتطرح إجمالي المرتجع كله،
+  // فسطر «الإجمالي» كان يطلع أقل من «الحساب الحالي» اللي تحته بنفس قيمة الكاش اللي رجع.
+  const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
+  const day = new Date(invoice.created_at);
+  const iso = formatDate(invoice.created_at);
+  // The order Mena asked for: total, paid, previous account, what is left. «الباقي» is the account
+  // after this invoice when the party has one, and the unpaid part of the invoice when it does not.
+  const left = bal ? bal.current : isReturn ? 0 : remainingOf(invoice);
+  // الورق بيطبع مجموع البنود من السطور، والإجمالي من الفاتورة. لو الاتنين اختلفوا (فاتورة اتعدّلت أو
+  // اتستوردت) الورقة كانت بتطبع رقمين مختلفين من غير تفسير — دلوقتي بتطبع الفرق وتقول راجعها.
+  const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
+  const showLinesDiff = Math.abs(linesDiff) > 0.01;
+  const acc = [
+    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    // الفرق بيتكتب كلام مش إشارة: «−70» في ورقة عربية بتتقرا «70-» ومحدش يعرف مين أنقص من مين.
+    showLinesDiff
+      ? row(
+          t("فرق في الفاتورة"),
+          `${linesDiff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${money(Math.abs(linesDiff))} — ${t("راجعها")}`,
+        )
+      : "",
+    Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
+    promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
+    ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
+    ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
+      // Zero on the paper is neutral too: nothing is owed, so nothing is highlighted.
+      const out = [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
+      // The old program's sheet adds previous account and invoice up, right under the invoice total.
+      if (bal && l.label === t("إجمالي الفاتورة")) out.push(row(t("الإجمالي"), money(previous + invoiceEffect)));
+      return out;
+    }),
+  ].join("");
+  return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
+    <table class="sheet"><thead><tr><td><div class="hd">
+      <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
+      <div class="c">${invoiceTypeLabel(invoice)}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
+      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
+      <div class="c">${iso}</div>
+      <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تستره ولا تستبدل"))}</div>
+    </div></td></tr></thead><tbody><tr><td>
+    <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+    <tr class="tot"><td></td><td></td><td>${qtyText(qtyTotal)}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
+    </td></tr></tbody></table>
+  </div>`;
+}
+
+const RECEIPT_TABLE_CSS = `<style>
+  /* Boxed table, like the shop's old program: nothing floats, every value sits in a cell. */
+  .rc{font-size:12px;line-height:1.3;color:#000;padding:0;margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  .rc .id{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px 4px}
+  .rc .id .logo{max-height:44px;max-width:40mm}
+  .rc .who{text-align:start;min-width:0}
+  .rc .store{font-size:15px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+  .rc .sub{font-size:11px;margin-top:1px}
+  .rc .title{border:1px solid #000;text-align:center;font-size:13px;font-weight:700;padding:4px 3px}
+  .rc .kv{display:flex;border:1px solid #000;margin-top:-1px}
+  .rc .kv .k{flex:1;padding:3px 5px;text-align:start;white-space:nowrap}
+  .rc .kv .v{width:46%;padding:3px 5px;text-align:center;border-inline-start:1px solid #000;word-break:break-word;overflow-wrap:anywhere}
+  .rc table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:-1px}
+  .rc th,.rc td{border:1px solid #000;padding:3px 2px;font-size:12px;vertical-align:middle;overflow-wrap:anywhere}
+  .rc th{font-weight:700;text-align:center;background:#fff;color:#000;white-space:nowrap}
+  .rc td{text-align:center}
+  .rc td.name{text-align:start;font-weight:600;word-break:break-word}
+  .rc td.money{text-align:right;font-weight:700;white-space:nowrap}
+  .rc tr.tot td{font-weight:800}
+  .rc .note{display:block;font-size:10px;font-weight:400;white-space:nowrap}
+  .rc .acc{margin-top:-1px}
+  .rc .kv .v.money{text-align:right;font-weight:700}
+  .rc .acc .k,.rc .acc .v{font-weight:700}
+  .rc tr.grp td{font-weight:800;text-align:start;background:#fff}
+  .rc tr.grp .note{display:block;font-size:10px;font-weight:400}
+  .rc .bkt{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}
+  .rc .bkt td{border:0;border-inline-start:1px solid #000;padding:2px 1px;font-size:11px;font-weight:700;text-align:center;line-height:1.15}
+  .rc .bkt td:first-child{border-inline-start:0}
+  .rc .bkt .note{display:block;font-size:9px;font-weight:400;white-space:nowrap}
+  .rc .ft{margin-top:4px;padding:0 3px;font-size:11.5px;text-align:start}
+  .rc .notes{padding:2px 3px 0;font-size:11px}
+</style>`;
+
+/**
+ * One sheet for every printed page, whatever the document is: identity line, bordered title box,
+ * bordered label/value boxes, then the document's own body and the salesperson's line at the foot.
+ * The receipt, the report, the statement and the rest all wear this, so a shop that prints them all
+ * reads one program instead of four.
+ */
+export interface DocIdentity {
+  storeName: string;
+  contact: string;
+  logoUrl: string | null;
+  footer: string;
+}
+
+function identityOf(settings: AppSettings | null | undefined, storeName?: string | null): DocIdentity {
+  return {
+    storeName: settings?.store_name || storeName || t("مبيعاتي"),
+    contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
+    logoUrl: logoSrc(settings?.logo_path),
+    footer: [settings?.rep_name, settings?.rep_phone].filter(Boolean).join(" "),
+  };
+}
+
+/** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
+const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const p2 = (n: number) => String(n).padStart(2, "0");
+// الورق بيطبع التاريخ زي الشاشة: 18/12/2026 (و18/12/2026 11:01 ص لو محتاج وقت)، مش ISO.
+// رقم على الورق لازم يتقري زي نفس الرقم في البرنامج.
+const pdate = (value: string | Date) =>
+  formatDate(value instanceof Date ? value.toISOString() : value);
+const pstamp = (value: string | Date = new Date()) =>
+  `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(value instanceof Date ? value.toISOString() : value)}</span>`;
+
+/** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
+const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
+
+const kvRow = (k: string, v: string) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+
+function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> = []): string {
+  const logo = id.logoUrl ? `<img class="logo" src="${escapeHtml(id.logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  return `<div class="id"><div class="who"><div class="store">${escapeHtml(id.storeName)}</div>${id.contact ? `<div class="sub">${escapeHtml(id.contact)}</div>` : ""}</div>${logo}</div>
+    <div class="title">${title}</div>
+    ${meta.map(([k, v]) => kvRow(k, v)).join("")}`;
+}
+
+const docFoot = (id: DocIdentity, extra?: string | null) => {
+  const line = [id.footer ? escapeHtml(id.footer) : "", extra ? escapeHtml(extra) : ""].filter(Boolean).join(" — ");
+  return line ? `<div class="ft">${line}</div>` : "";
+};
+
+export interface DocCol {
+  label: string;
+  width?: number;
+  kind?: "name" | "money";
+}
+
+/** The bordered table every document body uses: header row, bordered rows, optional totals row. */
+function docTable(cols: DocCol[], rows: string[][], totals?: string[], empty?: string): string {
+  const cell = (c: string, i: number, tag: "td" | "th") => {
+    const kind = tag === "td" && cols[i]?.kind ? ` class="${cols[i].kind}"` : "";
+    const width = tag === "th" && cols[i]?.width ? ` style="width:${cols[i].width}px"` : "";
+    const body = tag === "td" && cols[i]?.kind === "money" && c ? pnum(c) : c;
+    return `<${tag}${kind}${width}>${body}</${tag}>`;
+  };
+  const head = cols.map((c, i) => cell(c.label, i, "th")).join("");
+  const body = rows.length ? rows.map((r) => `<tr>${r.map((c, i) => cell(c, i, "td")).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}">${empty ?? t("لا توجد بيانات")}</td></tr>`;
+  const foot = totals ? `<tr class="tot">${totals.map((c, i) => cell(c, i, "td")).join("")}</tr>` : "";
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
+}
+
+const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;
+
+/**
+ * Thermal receipt, drawn as the boxed table the shop already reads: identity on one line, a title
+ * box, three label/value boxes, the item table with its own totals row, the account block, and the
+ * salesperson's line at the foot with no border.
+ *
+ * An 80mm roll prints 72mm, which is 272 CSS pixels at 96dpi. The five columns keep their cells and
+ * their borders, and the money column is right-aligned inside its cell so the numbers line up down
+ * the page. Latin digits, like the A4 invoice.
+ */
+function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80", note?: string): string {
+  // A customer typed on the invoice has an account too (it starts at zero), so his balance block
+  // belongs on the paper exactly like a saved customer's.
+  const bal = invoice.party_id || String(invoice.party_name ?? "").trim() ? balIn : undefined;
+  // نفس قواعد الشاشة والورقة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
+  const cur = currencyOf(settings);
+  const narrow = paper === "thermal58";
+  // على ٥٨ مم الوحدة في رأس العمود بدل ما تزنق الرقم في خانة ضيقة.
+  const cellMoney = (n: number | string | null | undefined) =>
+    narrow ? pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })) : money(n);
+  // الوحدة تحت اسم العمود في سطر تاني: ٤٨ مم مش بتاخد «الإجمالي (ج.م)» في خانة واحدة.
+  const colUnit = narrow && cur ? `<br><span class="u">${escapeHtml(cur)}</span>` : "";
+  // الوحدة أصغر سنة زي باقي البرنامج، عشان «100 ج.م» تدخل خانة السعر في ٢٧٢ بكسل من غير ما تخبط في الكمية.
+  // الرقم معزول LTR لوحده، والوحدة برّاه: في سطر عربي الوحدة تيجي على شمال الرقم زي الـA4
+  // بالحرف. لو عزلنا الاتنين مع بعض، الوحدة تطلع على يمين الرقم ويتقري «ج.م ٣٠٠».
+  const unit = cur ? ` <span class="u">${escapeHtml(cur)}</span>` : "";
+  const money = (n: number | string | null | undefined) =>
+    `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${unit}`;
+  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // نفس قاعدة الورق: خانة مش موجودة = «—»، مش صفر ومش فاضية.
+  const blankCell = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const purchaseSide = isPurchaseSide(invoice.invoice_type);
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+
+  const logoUrl = logoSrc(settings?.logo_path);
+  const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  const store = escapeHtml(settings?.store_name || t("مبيعاتي"));
+  // One real line each for the address and the phone, so a long name or address wraps by words
+  // under the name instead of being squeezed beside the logo one word per line.
+  const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
+  const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
+  // نفس الرقم الضريبي على ٨٠ مم — الورقة الصغيرة لازم تقول نفس اللي بتقوله الكبيرة.
+  const taxNo = savedTaxNumber();
+  const taxLine = taxNo ? `<div class="sub">${t("الرقم الضريبي:")} <span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(taxNo)}</span></div>` : "";
+  const day = new Date(invoice.created_at);
+  const isoDate = formatDate(invoice.created_at);
+  const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
+
+  const itemRows = items
+    .map(
+      (it, i) =>
+        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`,
+    )
+    .join("");
+
+  const qtyTotal = items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+
+  const extras = invoiceExtras(invoice);
+  const promo = promoSaved(items);
+  const previous = bal?.previous ?? 0;
+  // نفس دالة الـA4 بالحرف: المرتجع الكاش بيأثر بالباقي الحقيقي مش بإجمالي المرتجع. الحساب المكرر
+  // هنا هو اللي كان بيخلي نفس الفاتورة تطبع ١٠٠٠ على A4 و٧٠٠ على الحراري (مراجعة ٤٣).
+  const invoiceEffect = isReturn ? returnAccountEffect(invoice) : Number(invoice.total);
+
+  const kv = (label: string, value: string) => `<div class="kv"><div class="k">${label}</div><div class="v">${value}</div></div>`;
+  const left = bal ? bal.current : isReturn ? 0 : remainingOf(invoice);
+  const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
+  const showLinesDiff = Math.abs(linesDiff) > 0.01;
+  const accRows = [
+    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    showLinesDiff
+      ? kv(
+          t("فرق في الفاتورة"),
+          `${linesDiff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${money(Math.abs(linesDiff))} — ${t("راجعها")}`,
+        )
+      : "",
+    Number(invoice.discount) > 0 ? kv(t("الخصم"), `− ${money(invoice.discount)}`) : "",
+    promo > 0 ? kv(t("وفّرت من عروض الكميات"), money(promo)) : "",
+    ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
+    ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
+      const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : l.value}</div></div>` : kv(l.label, l.value)];
+      // The same footer the A4 sheet carries: previous account and invoice added up, right under the
+      // invoice total, so the narrow paper says the five lines he is used to, not four.
+      // من غير `sideAmount`: الرصيد السالب (لصالح العميل) لازم يفضل سالب على الورق — القيمة
+      // المطلقة كانت بتقلب الإشارة وتمحي معنى الرقم.
+      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الإجمالي"), money(previous + invoiceEffect)));
+      return out;
+    }),
+  ].join("");
+
+  const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
+  const notes = invoice.notes ? `<div class="notes">${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : "";
+
+  const ts = textScale();
+  const base = Math.round((narrow ? 10 : 12) * ts);
+  // Fixed widths in px for the four narrow columns; the item name takes whatever is left and is the
+  // only cell allowed to wrap. 58mm prints 48mm, about 181px: 13+28+36+46 leaves 58px for the name. Widths are border-box, padding included.
+  const w = narrow ? { ix: 13, qty: 28, price: 38, tot: 48 } : { ix: 18, qty: 52, price: 58, tot: 60 };
+  const css = `<style>
+  .rci{font-size:${base}px;line-height:1.3}
+  .rci .hdr{text-align:center;padding:0 2px 4px;margin-bottom:4px;border-bottom:1px solid #000}
+  .rci .hdr .logo{display:block;margin:0 auto 3px;max-width:100%}
+  .rci .hdr .store{font-size:${base + 3}px;font-weight:800;line-height:1.25;overflow-wrap:normal;word-break:normal}
+  .rci .hdr .sub{font-size:${base - 1}px;margin-top:1px}
+  .rci .title{font-size:${base + 2}px;font-weight:800;padding:3px 2px;background:#000;color:#fff}
+  .rci .meta{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;border-top:0}
+  .rci .meta .c{padding:2px 4px;min-width:0}
+  .rci .meta .c+.c{border-inline-start:1px solid #000}
+  .rci .meta .c.full{grid-column:1/-1;border-top:1px solid #000;border-inline-start:0}
+  .rci .meta .k{display:block;font-size:${base - 2}px;font-weight:400}
+  .rci .meta .v{display:block;font-weight:800;overflow-wrap:anywhere}
+  .rci table{table-layout:fixed;width:100%}
+  .rci th,.rci td{box-sizing:border-box}
+  .rci th,.rci td{padding:3px 2px;font-size:${base}px}
+  .rci th{font-size:${base - 2}px;padding-inline:1px;letter-spacing:-0.2px}
+  .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:${narrow ? 3 : 2}px}
+  .rci td.ix{white-space:nowrap;overflow-wrap:normal}
+  .rci .u{font-size:${narrow ? base - 5 : base - 3}px;font-weight:400;margin-inline-start:1px;white-space:nowrap}
+  .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
+  .rci .acc .kv{align-items:center}
+  .rci .acc .k{flex:1;min-width:0;white-space:normal}
+  .rci .acc .v{flex:none;width:auto;min-width:${w.tot}px;text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
+  .rci .acc .rem{border-top:2px solid #000;font-size:${base + 1}px}
+  .rci .ft{text-align:center}
+</style>`;
+  const cell = (label: string, value: string, full = false) => `<div class="c${full ? " full" : ""}"><span class="k">${label}</span><span class="v">${value}</span></div>`;
+
+  return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci" dir="${getDir()}" lang="${getLang()}">
+    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}${taxLine}</div>
+    <div class="title">${invoiceTypeLabel(invoice)}</div>
+    <div class="meta">
+      ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
+      ${cell(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
+      ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
+    </div>
+    <table>
+      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
+      <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+        <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
+      </tbody>
+    </table>
+    <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
+    ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
+    ${rep ? `<div class="ft">${rep}</div>` : ""}
+    ${notes}
+  </div>`;
+}
+
+/**
+ * `note` is a line the paper carries under the seller's details: used when the sheet is a copy of a
+ * document that is still on the device (an edit that has not reached the server yet), so the person
+ * holding the paper is never told the books already have it.
+ */
+export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {
+  if (paper === "a4") return invoiceHtmlA4(invoice, items, settings, bal, note);
+  return invoiceHtmlThermal(invoice, items, settings, bal, paper, note);
+}
+
+/**
+ * مجموع المدين ومجموع الدائن للحركات اللي على الورقة — جنب الرصيد النهائي.
+ *
+ * الرصيد لوحده بيقول إحنا فين، مش بيقول دخل وخرج قد إيه. الأرقام دي بتتجمع من نفس الصفوف
+ * اللي بتتطبع، فالورق بيجمع على الشاشة بالقرش.
+ */
+function statementTotals(rows: StatementRow[]): { debit: number; credit: number } {
+  let debit = 0;
+  let credit = 0;
+  for (const r of rows) {
+    debit += Number(r.debit) || 0;
+    credit += Number(r.credit) || 0;
+  }
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { debit: round(debit), credit: round(credit) };
+}
+
+/** سطرين الإجماليين، بنفس شكل سطر «الرصيد النهائي» — بيطلعوا على ٥٨ و٨٠مم زي A4. */
+function statementTotalsRows(rows: StatementRow[], cur: string): string {
+  const { debit, credit } = statementTotals(rows);
+  return kvRow(t("إجمالي مدين"), `${pmoney(debit)} ${cur}`) + kvRow(t("إجمالي دائن"), `${pmoney(credit)} ${cur}`);
+}
+
+export function statementHtml(
+  title: string,
+  partyName: string,
+  rows: StatementRow[],
+  /**
+   * الرصيد النهائي، أو `null` لما السندات مش متقريّة على الجهاز. رقم من غير السندات أسوأ من
+   * «غير متاح»: كشف حساب فيه 18,934.76 بدل 1,000.02 هو نفس باج الورق (مني، 14 ديسمبر 2026).
+   */
+  finalBalance: number | null,
+  currency: string,
+  sideLabel = "",
+  settings?: AppSettings | null,
+): string {
+  const id = identityOf(settings);
+  // The same three columns the screen shows: what moved, and where the balance landed after it.
+  const cur = escapeHtml(currency);
+  const body = docTable(
+    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }],
+    rows.map((r) => [
+      `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
+      r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+      pmoney(r.balance),
+    ]),
+    undefined,
+    t("لا توجد حركات"),
+  );
+  const total = kvRow(
+    t("الصافي"),
+    finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
+  );
+  return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${statementTotalsRows(rows, cur)}${total}${docFoot(id)}`);
+}
+
+/** Statement rows per printed sheet: a row is two lines (label and date), so fewer than the stock report. */
+const STATEMENT_PAGE_ROWS = 28;
+
+/**
+ * The statement as one sheet per STATEMENT_PAGE_ROWS rows. A customer with hundreds of movements
+ * used to become one canvas thousands of pixels tall: drawing it and turning it into printer bytes
+ * froze the phone. Each sheet is small; the balance line sits on the last one. A short statement is
+ * one sheet, exactly as before.
+ */
+export function statementPagesHtml(
+  title: string,
+  partyName: string,
+  rows: StatementRow[],
+  finalBalance: number | null,
+  currency: string,
+  sideLabel = "",
+  settings?: AppSettings | null,
+  perPage: number = STATEMENT_PAGE_ROWS,
+): string[] {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  if (pages === 1) return [statementHtml(title, partyName, rows, finalBalance, currency, sideLabel, settings)];
+  const id = identityOf(settings);
+  const cur = escapeHtml(currency);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
+  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }];
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = rows.slice(i * perPage, (i + 1) * perPage);
+    const body = docTable(
+      cols,
+      slice.map((r) => [
+        `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
+        r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+        pmoney(r.balance),
+      ]),
+    );
+    const last = i === pages - 1;
+    const total = last
+      ? statementTotalsRows(rows, cur) + kvRow(
+          t("الصافي"),
+          finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
+        )
+      : "";
+    const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
+    out.push(docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${pageLine}${body}${total}${docFoot(id)}`));
+  }
+  return out;
+}
+
+export function inventoryHtml(
+  storeName: string,
+  rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+): string {
+  const id = identityOf(settings, storeName);
+  const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
+  const body = docTable(
+    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }],
+    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+    [t("الإجمالي"), "", "", pmoney(total)],
+  );
+  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
+}
+
+/** Rows per thermal page: about what one RawBT job carries as a 576-dot raster. */
+export const INVENTORY_PAGE_ROWS = 55;
+
+/**
+ * The inventory report cut into pages for a thermal printer. Every page is a whole boxed sheet of
+ * its own (store, title, «صفحة ١ من ٧», its rows); the grand total sits on the last page only.
+ * A short report is one page and carries no page line, exactly as before.
+ */
+export function inventoryPagesHtml(
+  storeName: string,
+  rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+  perPage: number = INVENTORY_PAGE_ROWS,
+): string[] {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
+  const id = identityOf(settings, storeName);
+  const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
+  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }];
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = rows.slice(i * perPage, (i + 1) * perPage);
+    const last = i === pages - 1;
+    const body = docTable(
+      cols,
+      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+      last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
+    );
+    const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
+    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
+  }
+  return out;
+}
+
+/** A receipt/payment voucher (سند قبض / سند صرف): the same sheet, filled with one payment. */
+export function voucherHtml(
+  settings: AppSettings | null,
+  payment: Payment,
+  partyName: string,
+  balanceAfter: number | null,
+  /** A split voucher's parts. One voucher, one piece of paper, and the total is the sum of its own parts. */
+  parts?: Array<{ method: string | null; amount: number; reference: string | null }> | undefined,
+): string {
+  const id = identityOf(settings);
+  const cur = escapeHtml(settings?.currency);
+  // الورق بيتكلم عن اتجاه الفلوس: «استلمنا من» للسند القبض، «دفعنا إلى» للسند الصرف — بغض النظر
+  // عن نوع الطرف. سند صرف لعميل (مرتجع كاش) كان بيتطبع «سند قبض / استلمنا من» وهو فلوس خارجة.
+  const isReceipt = directionOf(payment) === "in";
+  // The paper has to answer the question by itself: what the account stood at, what this payment
+  // did, and where it left the account. A payment always moves the balance down by its own amount,
+  // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
+  const split = parts && parts.length > 1 ? parts : null;
+  const amount = split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0;
+  const after = balanceAfter === null ? null : Number(balanceAfter) || 0;
+  const before = after === null ? null : after + amount;
+  const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
+  const meta: Array<[string, string]> = [
+    [t("التاريخ"), pstamp(payment.created_at)],
+    [isReceipt ? t("استلمنا من") : t("دفعنا إلى"), escapeHtml(partyName)],
+  ];
+  // With no invoice list on the device the account figures are unknown, and a paper that prints
+  // zeros for them is worse than one that leaves them out.
+  const account =
+    after === null || before === null
+      ? moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount)
+      : moneyRow(isReceipt ? t("الحساب قبل التحصيل") : t("الحساب قبل الصرف"), before) +
+        moneyRow(isReceipt ? t("المبلغ المحصّل") : t("المبلغ المصروف"), amount) +
+        moneyRow(isReceipt ? t("الحساب بعد التحصيل") : t("الحساب بعد الصرف"), after);
+  // How the money arrived, when the record knows: a cheque or a transfer also carries its number.
+  // A split voucher prints each part on its own line, so the parts on the paper add up to the total
+  // printed above them and the paper can be checked against what actually came in.
+  const method = split
+    ? kvRow(t("طريقة التحصيل"), escapeHtml(t("مقسم على {n} طرق", { n: split.length }))) +
+      split
+        .map((part) =>
+          kvRow(
+            escapeHtml([part.method ? t(part.method) : t("بدون طريقة"), part.reference ?? ""].filter(Boolean).join(" • ")),
+            `<span class="money">${pnum(`${pmoney(Number(part.amount) || 0)} ${cur}`)}</span>`,
+          ),
+        )
+        .join("")
+    : payment.method
+      ? kvRow(t("طريقة الدفع"), escapeHtml(t(payment.method)))
+      : "";
+  const reference = !split && payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
+  const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id, settings?.invoice_footer)}`);
+}
+
+export interface AccountsSection {
+  title: string;
+  /** Label of the balance column, e.g. "المستحق على العميل". */
+  balanceLabel: string;
+  rows: Array<{ name: string; phone?: string | null; balance: number }>;
+  /**
+   * The same figure over everyone, before the search or «أصحاب الأرصدة فقط» narrowed the rows.
+   * When it differs from the rows handed in, the paper prints both, so a filtered total can never
+   * be read as the whole book.
+   */
+  allTotal?: number | undefined;
+}
+
+/** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
+export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null): string {
+  const id = identityOf(settings, storeName);
+  const cur = escapeHtml(currency);
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:112px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
+    .map((section) => {
+      const total = section.rows.reduce((sum, r) => sum + r.balance, 0);
+      const narrowed = section.allTotal !== undefined && Math.abs(section.allTotal - total) > 0.004;
+      const rows = section.rows
+        .map((r) => `<tr><td class="name">${escapeHtml(r.name)}${r.phone ? `<span class="note">${escapeHtml(r.phone)}</span>` : ""}</td><td class="money">${pnum(pmoney(r.balance))}</td></tr>`)
+        .join("");
+      return (
+        `<tr class="grp"><td colspan="2">${escapeHtml(section.title)}<span class="note">${escapeHtml(section.balanceLabel)}</span></td></tr>` +
+        (rows || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`) +
+        `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` +
+        (narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(section.allTotal ?? 0))}</td></tr>` : "")
+      );
+    })
+    .join("")}</tbody></table>`;
+  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+}
+
+export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string): string {
+  return (
+    `${storeName}\n${t("كشف الحسابات")}\n` +
+    sections
+      .map((s) => {
+        const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
+        const narrowed = s.allTotal !== undefined && Math.abs(s.allTotal - total) > 0.004;
+        return (
+          `------------------------\n${s.title}\n` +
+          s.rows.map((r, i) => `${i + 1}. ${r.name}: ${formatMoney(r.balance)}`).join("\n") +
+          `\n${narrowed ? t("إجمالي المعروض:") : t("الإجمالي:")} ${formatMoney(total)} ${currency}` +
+          (narrowed ? `\n${t("إجمالي الكل قبل الفلتر:")} ${formatMoney(s.allTotal ?? 0)} ${currency}` : "")
+        );
+      })
+      .join("\n")
+  );
+}
+
+/**
+ * Collections / debt aging printout (التحصيل): who owes, how much, and since when.
+ *
+ * Seven columns do not fit 72mm of paper, so each customer is two bordered rows: the name and what
+ * they owe, then their four age buckets side by side under it. Every field survives, and the money
+ * still lines up in one column.
+ */
+export function collectionsHtml(
+  storeName: string,
+  title: string,
+  rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
+  currency: string,
+  settings?: AppSettings | null,
+  /** What everyone owes, before the bucket or the search narrowed the rows: printed beside the shown total. */
+  allTotal?: number | undefined,
+): string {
+  const id = identityOf(settings, storeName);
+  const cur = escapeHtml(currency);
+  const total = rows.reduce((s, r) => s + r.owed, 0);
+  const narrowed = allTotal !== undefined && Math.abs(allTotal - total) > 0.004;
+  const bucket = (label: string, value: number) => `<td><span class="note">${label}</span>${pnum(pmoney(value))}</td>`;
+  const body = rows
+    .map(
+      (r) =>
+        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
+        `<tr class="bk"><td colspan="2" style="padding:0"><table class="bkt"><tbody><tr>${bucket(t("حتى 30"), r.d0_30)}${bucket("31–60", r.d31_60)}${bucket("61–90", r.d61_90)}${bucket("+90", r.over90)}</tr></tbody></table></td></tr>`,
+    )
+    .join("");
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("المستحق")} (${cur})</th></tr></thead><tbody>${
+    body || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`
+  }${rows.length ? `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}${
+    narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(allTotal ?? 0))}</td></tr>` : ""
+  }</tbody></table>`;
+  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+}
+
+export function quotationHtml(q: Quotation, settings: AppSettings | null, paper: Paper = getPaper()): string {
+  // Latin digits on the printed quotation, like the invoice.
+  const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const stamp = (d: Date) => cairoStamp(d);
+  const day = new Date(q.created_at);
+  // الورق بتاريخ زي الشاشة (18/12/2026)، مش ISO: الرقم اللي على الورق لازم يتقري زي اللي في البرنامج.
+  const iso = formatDate(q.created_at);
+  const rows = (q.items ?? [])
+    .map(
+      (it, i) =>
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+    )
+    .join("");
+  const qtyTotal = (q.items ?? []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
+  const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
+  const extras = q.extra_charges ?? [];
+  const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td><td class="f"></td></tr>`;
+  const accRows = [
+    Number(q.discount) > 0 || extras.length > 0 ? [t("إجمالي البنود"), money(subtotal), false] as const : null,
+    Number(q.discount) > 0 ? [t("الخصم"), money(q.discount), false] as const : null,
+    ...extras.map((e) => [escapeHtml(e.name), money(e.amount), false] as const),
+    [t("إجمالي العرض"), money(q.total), true] as const,
+  ].filter((r): r is readonly [string, string, boolean] => r !== null);
+  const foot = `${q.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(q.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}</div><div><span style="direction:ltr;unicode-bidi:isolate">${stamp(day)}</span></div>`;
+  if (paper === "a4") {
+    return `${A4_INVOICE_CSS}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
+    <div class="hd">
+      <div>${t("العميل")}: ${escapeHtml(q.party_name || t("نقدي"))}</div>
+      <div class="c">${t("عرض سعر")}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div>${t("الرقم:")} ${escapeHtml(q.number || "")}</div>
+      <div class="c"><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
+      <div class="l">${escapeHtml(settings?.phone || "")}</div>
+    </div>
+    <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+    <tr class="tot"><td></td><td></td><td>${money(qtyTotal)}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
+    <table class="acc"><tbody>${accRows.map((r) => row(r[0], r[1], r[2])).join("")}</tbody></table>
+    <div class="ft">${foot}</div>
+  </div>`;
+  }
+  const id = identityOf(settings);
+  const meta: Array<[string, string]> = [
+    ...(q.number ? [[t("الرقم"), escapeHtml(q.number)] as [string, string]] : []),
+    [t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${iso}</span>`],
+    [t("العميل"), `${escapeHtml(q.party_name || t("نقدي"))}${q.party_phone ? `<span class="note">${escapeHtml(q.party_phone)}</span>` : ""}`],
+  ];
+  const table = docTable(
+    [{ label: "#", width: 22 }, { label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 38 }, { label: t("السعر"), width: 40 }, { label: t("الإجمالي"), kind: "money", width: 48 }],
+    (q.items ?? []).map((it, i) => [
+      String(i + 1),
+      `${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}`,
+      money(it.qty),
+      money(it.price),
+      money(it.total),
+    ]),
+    ["", t("الإجمالي"), money(qtyTotal), "", money(subtotal)],
+    t("لا توجد بنود"),
+  );
+  const account = accRows.map(([k, v, hl]) => kvRow(k, hl ? `<b>${v}</b>` : v)).join("");
+  const notes = q.notes ? kvRow(t("ملاحظات"), escapeHtml(q.notes)) : "";
+  return docShell(`${docHead(id, t("عرض سعر"), meta)}${table}${account}${notes}${docFoot(id, settings?.invoice_footer || t("هذا العرض ساري لمدة 7 أيام من تاريخه"))}`);
+}
+
+export function quotationText(q: Quotation, settings: AppSettings | null): string {
+  const lines = (q.items ?? []).map((it, i) => `${i + 1}. ${it.product_name} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
+  const subtotal = (q.items ?? []).reduce((s, it) => s + Number(it.total), 0);
+  const extras = q.extra_charges ?? [];
+  // The paper shows the lines, the extras and then the net; the text said only «الخصم» and «الصافي»,
+  // so a quotation with delivery or loading read as if the net came from the lines alone.
+  const money: string[] = [];
+  if (Number(q.discount) > 0 || extras.length > 0) money.push(`${t("إجمالي البنود:")} ${formatMoney(subtotal)}`);
+  if (Number(q.discount) > 0) money.push(`${t("الخصم:")} ${formatMoney(q.discount)}`);
+  for (const e of extras) money.push(`${e.name}: ${formatMoney(e.amount)}`);
+  money.push(`${t("الصافي:")} ${formatMoney(q.total)} ${settings?.currency || ""}`);
+  return (
+    `${settings?.store_name || t("مبيعاتي")}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
+    lines.join("\n") +
+    `\n------------------------\n${money.join("\n")}` +
+    (q.notes ? `\n${t("ملاحظات:")} ${q.notes}` : "")
+  );
+}
+
+/** A printable version of the reports page. */
+/**
+ * Report printout: the same boxed table as the receipt, so a shop that prints both sees one program.
+ * Header line with the logo, a title box, then the rows as bordered label/value cells with the money
+ * column right-aligned in its cell.
+ */
+/**
+ * The period report, on the same boxed sheet as the invoice it belongs to: identity line, a bordered
+ * title, bordered label/value boxes, then the numbers as bordered rows with the money right-aligned
+ * in its own cell. Same markup and type scale as the receipt, so the two printouts read as one set.
+ */
+export function reportHtml(
+  storeName: string,
+  period: string,
+  rows: Array<[string, string]>,
+  currency: string,
+  logoUrl?: string | null,
+  contact?: string | null,
+  footer?: string | null,
+): string {
+  const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
+  const day = new Date();
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const stamp = cairoStamp(day);
+  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
+  const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+    <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
+    <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
+    <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
+    <table><thead><tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
+  </div>`;
+}
+
+function fullDoc(inner: string, paper: Paper = getPaper()): string {
+  // No @page here: the page size needs the height of the receipt, which is only known once it is laid out.
+  const width = printableWidthMm(paper);
+  return `<!doctype html><html lang="${getLang()}" dir="${getDir()}"><head><meta charset="utf-8"><title>${t("طباعة")}</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
+  <style>${PRINT_CSS}${
+    paper === "a4"
+      ? // The boxed sheet on a full page: same design, type scaled for a sheet instead of a roll.
+        ` .doc.rc{max-width:180mm;font-size:14px} .rc table th,.rc table td,.rc .kv .k,.rc .kv .v{font-size:14px} .rc .store{font-size:19px} .rc .title{font-size:16px}`
+      : `.doc{width:${width}mm;max-width:${width}mm}`
+  }</style></head><body>${inner}</body></html>`;
+}
+
+/**
+ * A receipt is as tall as its content, and `@page{size:72mm auto}` is not valid CSS (browsers drop
+ * it, which is why a receipt used to land tiny at the top of an A4 sheet). So the height is measured
+ * here and written into the page rule: one page, exactly one receipt.
+ */
+function pageStyleFor(doc: Document, paper: Paper): string {
+  if (paper === "a4") return pageCss("a4");
+  const el = doc.querySelector(".doc") as HTMLElement | null;
+  const height = el ? pxToMm(el.getBoundingClientRect().height) : 297;
+  return pageCss(paper, Math.ceil(height + 2));
+}
+
+/** Opens the phone/computer print dialog (paired Bluetooth or Wi-Fi printers appear there). */
+export function printHtml(inner: string) {
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  Object.assign(iframe.style, { position: "fixed", width: "0", height: "0", border: "0", left: "0", bottom: "0" });
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument!;
+  doc.open();
+  doc.write(fullDoc(inner));
+  doc.close();
+  const go = () => {
+    // measure at the width it will print at, after fonts and images, then set the page size
+    const style = doc.createElement("style");
+    style.textContent = pageStyleFor(doc, getPaper());
+    doc.head.appendChild(style);
+    if (isNativeApp()) {
+      // An Android WebView ignores window.print(); the app's own print window takes the document.
+      const paper = getPaper();
+      const el = doc.querySelector(".doc") as HTMLElement | null;
+      const heightMm = el ? Math.ceil(pxToMm(el.getBoundingClientRect().height) + 2) : 297;
+      const widthMm = paper === "a4" ? 210 : paper === "thermal58" ? 58 : 80;
+      void nativeCall("printHtml", { html: `<!doctype html>${doc.documentElement.outerHTML}`, name: t("طباعة"), widthMm, heightMm }).catch(() => {
+        toast.error(t("تعذر فتح الطباعة. جرّب «مشاركة PDF» وافتحه من التطبيق اللي عندك."));
+      });
+      setTimeout(() => iframe.remove(), 1000);
+      return;
+    }
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => iframe.remove(), 60_000);
+  };
+  // give fonts a moment to load, then wait for the logo and any other images before printing
+  setTimeout(() => void waitForImages(doc).then(go), 600);
+}
+
+/**
+ * Replaces every image with a copy of its own bytes before a canvas capture.
+ *
+ * A logo lives on the storage host, and a canvas cannot draw a cross-origin image it was not
+ * allowed to read: the capture either drops it or leaves a black box where the shop's logo should
+ * be. Reading the bytes once and inlining them removes the question. An image that still cannot be
+ * read is removed, because a receipt with no logo reads better than one with a dark rectangle on it.
+ */
+async function inlineImages(root: HTMLElement): Promise<void> {
+  const images = Array.from(root.querySelectorAll("img"));
+  await Promise.all(
+    images.map(async (img) => {
+      const src = img.getAttribute("src") ?? "";
+      if (!src || src.startsWith("data:")) return;
+      try {
+        const response = await fetch(src, { mode: "cors", credentials: "omit" });
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const blob = await response.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        img.src = dataUrl;
+        await img.decode?.().catch(() => undefined);
+      } catch {
+        // The network did not give us the picture; the bytes kept on the phone still print it.
+        const kept = logoBytes.get(src);
+        if (kept) {
+          img.src = kept;
+          await img.decode?.().catch(() => undefined);
+        } else {
+          img.remove();
+        }
+      }
+    }),
+  );
+}
+
+/** Resolves when every image under root has loaded or failed (capped), so the logo is not missing from prints and PDF renders. */
+function waitForImages(root: ParentNode, capMs = 5000): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll("img"));
+  if (imgs.length === 0) return Promise.resolve();
+  const each = imgs.map(
+    (img) =>
+      new Promise<void>((res) => {
+        if (img.complete) return res();
+        img.addEventListener("load", () => res(), { once: true });
+        img.addEventListener("error", () => res(), { once: true });
+      }),
+  );
+  return Promise.race([Promise.all(each).then(() => undefined), new Promise<void>((r) => setTimeout(r, capMs))]);
+}
+
+/**
+ * Renders the document to a PNG data URL. The off-screen position lives on an outer
+ * wrapper only; the captured node sits at 0,0 so the snapshot is not blank.
+ */
+/**
+ * Widens the off-screen sheet until everything drawn on it fits inside it, and returns the width to
+ * capture. A document is never cut off at the edge of the frame, whatever size the phone draws it at.
+ */
+function fitToContent(page: HTMLElement, base: number): number {
+  let width = base;
+  for (let pass = 0; pass < 2; pass++) {
+    const box = page.getBoundingClientRect();
+    let left = box.left;
+    let right = box.right;
+    page.querySelectorAll<HTMLElement>("*").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) return; // <style> and other boxes that draw nothing
+      if (r.left < left) left = r.left;
+      if (r.right > right) right = r.right;
+    });
+    const extra = Math.ceil(box.left - left) + Math.ceil(right - box.right);
+    if (extra <= 0) break;
+    width += extra;
+    page.style.width = `${width}px`;
+  }
+  return width;
+}
+
+/** Where one printed sheet may end, measured on the laid-out document before it is a picture. */
+type DocGeometry = {
+  /** Bottom edge of every row and of the footer, in picture pixels. */
+  cuts: number[];
+  /** Height of the document header, drawn again at the top of every sheet after the first. */
+  header: number;
+  /** Height of the header plus the items column headings: a sheet that continues the items gets both. */
+  head: number;
+  /** Bottom of the items table, so a sheet knows whether it still carries item rows. */
+  items: number;
+  /** Blocks that must not be cut, such as the account summary. */
+  atoms: Array<[number, number]>;
+};
+
+export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number } & DocGeometry> {
+  const { toJpeg } = await import("html-to-image");
+  const wrapper = document.createElement("div");
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${paperWidthPx(getPaper())}px`, pointerEvents: "none" });
+  const page = document.createElement("div");
+  Object.assign(page.style, { width: `${paperWidthPx(getPaper())}px`, padding: "16px", background: "#ffffff", color: "#1f2d2d", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  page.setAttribute("dir", getDir());
+  page.innerHTML = `<style>${PRINT_CSS}${pageCss(getPaper()).replace(/@page\{[^}]*\}/, "")}</style>${inner}`;
+  page.className = "__pdf";
+  wrapper.appendChild(page);
+  document.body.appendChild(wrapper);
+  try {
+    // The same inlining the thermal capture does: a picture the canvas cannot read is dropped from
+    // the shot, so the PDF lost the logo while the receipt kept it. Here the bytes are put into the
+    // document first — from the network, or from the copy this phone already keeps.
+    await inlineImages(page);
+    await document.fonts?.ready;
+    await waitForImages(page);
+    // The sheet is the paper: if the drawing still needs more room than the paper gives it, the paper
+    // grows for the shot. In RTL an overflow runs off the LEFT edge, outside the captured frame, so
+    // the sheet itself has to widen — a wider crop would not bring it back.
+    const width = fitToContent(page, paperWidthPx(getPaper()));
+    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width, height: page.scrollHeight };
+    // first pass warms up fonts/images (Safari often returns an empty first frame)
+    await toJpeg(page, opts).catch(() => undefined);
+    const dataUrl = await toJpeg(page, opts);
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    // Measured here, while the document is still laid out: the picture cannot tell a row edge from
+    // the middle of a row, and cutting there is what split a line of money between two sheets.
+    const scale = img.height / Math.max(1, page.scrollHeight);
+    const top = page.getBoundingClientRect().top;
+    const bottomOf = (el: Element) => Math.round((el.getBoundingClientRect().bottom - top) * scale);
+    const blockOf = (el: Element): [number, number] => [Math.round((el.getBoundingClientRect().top - top) * scale), bottomOf(el)];
+    const head = page.querySelector(".hd");
+    const columns = page.querySelector("table.items thead");
+    const itemsTable = page.querySelector("table.items");
+    const tail = page.querySelector(".tail");
+    return {
+      dataUrl,
+      width: img.width,
+      height: img.height,
+      cuts: Array.from(page.querySelectorAll("table.items tbody tr, table.acc tbody tr, .ft")).map(bottomOf),
+      header: head ? bottomOf(head) : 0,
+      head: columns ? bottomOf(columns) : head ? bottomOf(head) : 0,
+      items: itemsTable ? bottomOf(itemsTable) : 0,
+      atoms: tail ? [blockOf(tail)] : [],
+    };
+  } finally {
+    wrapper.remove();
+  }
+}
+
+/**
+ * Renders the document to a canvas exactly `widthPx` wide: the bitmap a thermal printer takes.
+ *
+ * The layout is drawn at `cssWidthPx` — the same 96dpi width the print dialog uses for this paper —
+ * and then captured at a pixel ratio that lands on the printer's own dot count (576 dots for the
+ * 72mm head of an 80mm roll, 384 for the 48mm head of a 58mm roll). So the receipt that goes to the
+ * printer is the same drawing he already approved on paper, at printer resolution, edge to edge of
+ * the print head.
+ */
+export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx: number): Promise<HTMLCanvasElement> {
+  const { toCanvas } = await import("html-to-image");
+  const ratio = widthPx / Math.max(1, cssWidthPx);
+  const wrapper = document.createElement("div");
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${cssWidthPx}px`, pointerEvents: "none" });
+  const page = document.createElement("div");
+  Object.assign(page.style, { width: `${cssWidthPx}px`, background: "#ffffff", color: "#000000", fontFamily: '"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif' });
+  page.setAttribute("dir", getDir());
+  page.className = "__pdf";
+  // No side padding anywhere: the receipt runs to the edge of the print head, and the only white
+  // left on the paper is the printer's own margin, which is narrower than the roll.
+  page.innerHTML = `<style>${PRINT_CSS.replace(/body\{/, ".__pdf{")}.__pdf{padding:0;margin:0}.doc{width:100%;max-width:100%}</style>${inner}`;
+  wrapper.appendChild(page);
+  document.body.appendChild(wrapper);
+  try {
+    await inlineImages(page);
+    await document.fonts?.ready;
+    await waitForImages(page);
+    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
+    // One capture, not two: a receipt is a tall page and every capture is a full repaint, which is
+    // what made printing feel slow. Safari used to need a warm-up pass; it is only repeated when the
+    // first frame really did come back empty.
+    let raw = await toCanvas(page, opts);
+    if (!raw || raw.width < 2 || raw.height < 2) raw = await toCanvas(page, opts);
+    const out = document.createElement("canvas");
+    out.width = widthPx;
+    out.height = Math.max(1, Math.round((raw.height / Math.max(1, raw.width)) * widthPx));
+    const ctx = out.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(raw, 0, 0, out.width, out.height);
+    return out;
+  } finally {
+    wrapper.remove();
+  }
+}
+
+export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
+
+/** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
+export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
+  const [{ dataUrl, width, height, cuts, header, head, items, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const paper = getPaper();
+  if (paper !== "a4") {
+    // Receipt paper: one page as wide as the roll and as tall as the receipt.
+    const w = paper === "thermal80" ? 204 : 136; // 72mm / 48mm printable, in points
+    const h = Math.max((height * w) / width, 100);
+    // jsPDF sorts `format` so the page is portrait unless it is told otherwise, so a short receipt -
+    // one that is wider than it is tall, which is every voucher - came out with its width and height
+    // swapped: the image was drawn 204 pt wide on a 177 pt page and the right edge fell off the paper.
+    const roll = new jsPDF({ unit: "pt", format: [w, h], orientation: w > h ? "landscape" : "portrait", compress: true });
+    roll.addImage(dataUrl, "JPEG", 0, 0, w, (height * w) / width);
+    return new File([roll.output("blob")], fileName, { type: "application/pdf" });
+  }
+  const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const imgH = (height * pageW) / width;
+  if (imgH <= pageH + 1) {
+    pdf.addImage(dataUrl, "JPEG", 0, 0, pageW, imgH);
+    return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+  }
+  // More than one sheet: the picture is cut on row edges, the summary block stays on one sheet, and
+  // the document header is drawn again at the top of every sheet after the first.
+  const pagePx = Math.max(1, Math.round((pageH * width) / pageW));
+  // Room is kept for the taller band — the header plus the items column headings — so a sheet that
+  // continues the items can carry both; a sheet that does not gets the shorter header.
+  const sheets = paginate({ total: height, page: pagePx, header: Math.max(header, head), cuts, atoms });
+  const source = await imageFrom(dataUrl);
+  const sheetsDrawn = sheets.every((sheet, i) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = pagePx;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let top = 0;
+    // The column headings only belong on a sheet that still has item rows under them.
+    const band = sheet.from < items ? Math.max(header, head) : header;
+    if (sheet.header && band > 0) {
+      ctx.drawImage(source, 0, 0, width, band, 0, 0, width, band);
+      top = band;
+    }
+    const slice = Math.min(sheet.to - sheet.from, pagePx - top);
+    ctx.drawImage(source, 0, sheet.from, width, slice, 0, top, width, slice);
+    if (i > 0) pdf.addPage();
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, pageW, pageH);
+    return true;
+  });
+  if (!sheetsDrawn) {
+    // No canvas on this device: the old way still gives a file, even if a row can land on the fold.
+    let y = 0;
+    pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
+    while (imgH + y > pageH + 1) {
+      y -= pageH;
+      pdf.addPage();
+      pdf.addImage(dataUrl, "JPEG", 0, y, pageW, imgH);
+    }
+  }
+  return new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+}
+
+function imageFrom(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image"));
+    img.src = src;
+  });
+}
+
+export function downloadFile(file: File) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * Opens the phone share sheet for the file, or downloads it where sharing files is unsupported.
+ * "needs-tap": the browser wants a fresh tap (building the file took too long) — call again from a click.
+ */
+export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
+  if (isNativeApp()) {
+    // The WebView has no file share and ignores downloads, so the app's own share sheet carries it.
+    try {
+      await nativeCall("sharePdf", { base64: await blobToBase64(file), name: file.name, mime: file.type || "application/pdf", title: file.name });
+      return "shared";
+    } catch {
+      toast.error(t("تعذر فتح المشاركة. حاول تاني."));
+      return "cancelled";
+    }
+  }
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      return "shared";
+    } catch (e) {
+      const name = (e as DOMException)?.name;
+      if (name === "AbortError") return "cancelled";
+      if (name === "NotAllowedError") return "needs-tap";
+      /* other failures: fall through to download */
+    }
+  }
+  downloadFile(file);
+  return "downloaded";
+}
+
+/** Renders the document to a PDF and shares it (phone share sheet) or downloads it. */
+export async function sharePdf(inner: string, fileName: string, paper?: Paper): Promise<{ result: ShareResult; file: File }> {
+  paperOverride = paper ?? null;
+  let file: File;
+  try {
+    file = await buildPdfFile(inner, fileName);
+  } finally {
+    paperOverride = null;
+  }
+  return { result: await shareOrDownloadFile(file), file };
+}
+
+/**
+ * ورقة الطلبية: نفس فكرة ورقة الفاتورة، بس بعنوان «طلبية» وبتاريخ التسليم وبلا خانات فلوس مدفوعة،
+ * لأن الطلبية مش فاتورة. بتتطبع وبتتصدّر PDF من شاشة الطلبية بنفس مسار الطباعة بتاع البرنامج.
+ */
+export function orderHtml(
+  info: { customerName: string; customerPhone?: string | null; deliveryDate?: string | null; notes?: string | null },
+  items: InvoiceItem[],
+  settings: AppSettings | null,
+): string {
+  const cur = settings?.currency || "";
+  const money = (n: number | string) => `${latinDigits((Number(n) || 0).toFixed(2))}${cur ? ` ${cur}` : ""}`;
+  const qty = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : latinDigits(String(n)));
+  const rows = items
+    .map(
+      (it, i) =>
+        `<tr><td class="n">${i + 1}</td><td class="nm">${escapeHtml(it.product_name)}</td><td class="n">${qty(it.qty)}</td><td class="n">${money(it.price)}</td><td class="m">${money(it.total)}</td></tr>`,
+    )
+    .join("");
+  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${t("طلبية")}</title><style>
+  *{box-sizing:border-box}body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
+  h2{margin:0 0 4px;color:#1d7471;font-size:20px}
+  .muted{color:#5d6b6b;margin:2px 0;font-size:13px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  th{background:#1d7471;color:#fff;padding:6px;border:1px solid #d9dede}
+  td{padding:6px;border:1px solid #d9dede;text-align:center}
+  td.nm{text-align:start}
+  td.m{font-weight:700;white-space:nowrap}
+  td.n{white-space:nowrap}
+  tr.tot td{background:#f1f1f1;font-weight:700}
+  .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
+  </style></head><body>
+  <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
+  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${formatDate(info.deliveryDate)}` : ""}</p>
+  <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
+  <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
+  <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
+  <tr class="tot"><td></td><td class="nm">${t("الإجمالي")}</td><td class="n">${qty(items.reduce((s, it) => s + (Number(it.qty) || 0), 0))}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
+  ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
+  <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
+  </body></html>`;
+}

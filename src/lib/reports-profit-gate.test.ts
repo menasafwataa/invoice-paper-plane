@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * الأرباح لكل صنف ولكل عميل ميزة مدفوعة. شاشة الأرباح مقفولة، وكانت التقارير بتعرض نفس الأرقام
+ * مجانًا على كروت «المنتج الأكثر ربحاً» و«الفاتورة الأكثر ربحاً» — يعني اللي بيدفع ٥٠ جنيه بيدفع
+ * على حاجة موجودة ببلاش في الشاشة اللي جنبها.
+ *
+ * القاعدة اللي مينا قالها: تتقفل ومتختفيش. الكروت تفضل في مكانها بحالتها المقفولة.
+ */
+const SRC = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/reports.tsx"), "utf8");
+
+describe("كروت الأرباح في التقارير مقفولة على النسخة المدفوعة", () => {
+  it("الشاشة بتسأل على الميزة المدفوعة", () => {
+    expect(SRC).toContain('featureUnlocked("advancedReports")');
+  });
+
+  it("والأرقام الحقيقية في الفرع المفتوح بس", () => {
+    const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
+    expect(gate, "مفيش شرط على كروت الأرباح").toBeGreaterThan(-1);
+    const openBlock = SRC.slice(gate);
+    // الرقم بيترسم بمكوّن الفلوس من `top` — وده اللي ممنوع يبان قبل التفعيل.
+    expect(openBlock).toContain("ProfitMoney");
+    expect(openBlock).toContain("top.item");
+  });
+
+  it("وفي حالة القفل الكارتين موجودين ومقفولين، والدوس بيودّي على التفعيل", () => {
+    const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
+    const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
+    expect(lockedAt, "مفيش حالة مقفولة").toBeGreaterThan(-1);
+    const lockedBlock = SRC.slice(lockedAt, gate);
+    // قاعدة مينا (١٧ ديسمبر): مفيش ميزة مدفوعة مخفية. الكارتين بيظهروا بأسمائهم، وعليهم قفل،
+    // والدوس بيودّي على شاشة التفعيل — مش رسالة وخلاص.
+    expect(lockedBlock).toContain('t("المنتج الأكثر ربحاً")');
+    expect(lockedBlock).toContain('t("الفاتورة الأكثر ربحاً")');
+    expect(lockedBlock).toContain("اتفتح بالتفعيل");
+    expect(lockedBlock).toContain('to="/settings"');
+  });
+
+  it("ومفيش أي رقم ربح في الحالة المقفولة", () => {
+    const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
+    const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
+    const lockedBlock = SRC.slice(lockedAt, gate);
+    // الاسم مسموح، الرقم ممنوع: مفيش مكوّن فلوس ولا قيمة من `top` جوه الحالة المقفولة.
+    expect(lockedBlock).not.toContain("ProfitMoney");
+    expect(lockedBlock).not.toContain("top.item");
+    expect(lockedBlock).not.toContain("top.invoice");
+  });
+});

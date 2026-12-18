@@ -1,0 +1,89 @@
+import { Blob as NodeBlob } from "node:buffer";
+globalThis.Blob = NodeBlob as unknown as typeof Blob;
+class NodeFile extends NodeBlob {
+  name: string;
+  lastModified = Date.now();
+  constructor(parts: BlobPart[], name: string, opts?: BlobPropertyBag) {
+    super(parts as ConstructorParameters<typeof NodeBlob>[0], opts);
+    this.name = name;
+  }
+}
+globalThis.File = NodeFile as unknown as typeof File;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/** Any touch of the server from the device path is a failure, not a slow copy. */
+const serverCalls: string[] = [];
+vi.mock("@/integrations/supabase/client", () => {
+  const handler: ProxyHandler<object> = {
+    get(_t, prop) {
+      serverCalls.push(String(prop));
+      throw new Error(`the device backup must not call the server (${String(prop)})`);
+    },
+  };
+  return { supabase: new Proxy({}, handler) };
+});
+
+const mirror: Record<string, unknown> = {};
+vi.mock("@/lib/offline-cache", () => ({
+  readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
+  readLinesMirror: vi.fn(async () => undefined),
+}));
+
+import { deviceBackupFile, inspectBackup, readBackupFile } from "./backup";
+
+beforeEach(() => {
+  serverCalls.length = 0;
+  for (const k of Object.keys(mirror)) delete mirror[k];
+  mirror["products"] = [{ id: "p1", name: "صنف" }];
+  mirror["customers"] = [{ id: "c1", name: "عميل" }];
+  mirror["suppliers"] = [{ id: "s1", name: "مورد" }];
+  mirror["invoices"] = [
+    { id: "i1", number: "CS-1", total: 100 },
+    { id: "i2", number: "CS-2", total: 200 },
+  ];
+  mirror["invoice_items"] = [
+    { id: "l1", invoice_id: "i1", product_name: "صنف", qty: 1 },
+    { id: "l2", invoice_id: "i2", product_name: "صنف", qty: 2 },
+  ];
+  mirror["payments"] = [{ id: "pay1", amount: 50 }];
+  mirror["settings"] = [{ store_name: "المندوب" }];
+});
+
+describe("the backup taken from the phone alone", () => {
+  it("never touches the server", async () => {
+    const { file } = await deviceBackupFile();
+    expect(file.name).toMatch(/\.gz$/);
+    expect(serverCalls).toEqual([]);
+  });
+
+  it("carries every invoice with its lines", async () => {
+    const { file } = await deviceBackupFile();
+    const parsed = (await readBackupFile(file)) as Record<string, unknown[]>;
+    expect((parsed["invoices"] as unknown[]).length).toBe(2);
+    expect((parsed["invoice_items"] as unknown[]).length).toBe(2);
+  });
+
+  it("names what the phone does not hold, and stops naming it once the phone has it", async () => {
+    const first = await deviceBackupFile();
+    expect(first.complete).toBe(false);
+    expect(first.missing.length).toBeGreaterThan(0);
+    // Everything the phone can hold is filled: the second copy names less.
+    for (const t of first.missing) mirror[t === "app_settings" ? "settings" : t] = [{ id: `${t}-1` }];
+    const second = await deviceBackupFile();
+    expect(second.missing.length).toBeLessThan(first.missing.length);
+  });
+
+  it("says a table is missing instead of handing over a short file that looks whole", async () => {
+    delete mirror["payments"];
+    const { complete, missing } = await deviceBackupFile();
+    expect(complete).toBe(false);
+    expect(missing).toContain("payments");
+  });
+
+  it("reports progress for every table it walks", async () => {
+    const seen: string[] = [];
+    await deviceBackupFile((p) => seen.push(`${p.table}:${p.tablesDone}/${p.tablesTotal}`));
+    expect(seen.length).toBeGreaterThan(4);
+    expect(seen.at(-1)).toMatch(/\/\d+$/);
+  });
+});

@@ -1,0 +1,131 @@
+import { supabase } from "@/integrations/supabase/client";
+import { isNetworkFailure, isOnline, withDeadline } from "./offline-errors";
+
+/**
+ * The session that is already on the device, read straight from storage.
+ *
+ * Asking the auth API who is signed in is what sent a rep back to the login screen the moment the
+ * connection went: an expired access token makes that call try to renew over the network, and with
+ * no network it answers "nobody". The session saved on the phone is the answer, and it is here.
+ */
+export type StoredSession = {
+  access_token?: string;
+  refresh_token?: string;
+  expires_at?: number;
+  user?: { id?: string; email?: string };
+};
+
+function storage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Every key the client may have written the session under (its own key first). */
+function sessionKeys(store: Storage): string[] {
+  const keys: string[] = [];
+  try {
+    const own = (supabase.auth as unknown as { storageKey?: string }).storageKey;
+    if (own) keys.push(own);
+  } catch {
+    /* the client cannot even be built: the scan below still finds the session */
+  }
+  try {
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key && /^sb-.*-auth-token$/.test(key) && !keys.includes(key)) keys.push(key);
+    }
+  } catch {
+    /* storage refused the scan */
+  }
+  return keys;
+}
+
+/** Who was signed in on this device, answered with no network and without waiting on anything. */
+export function storedSession(): StoredSession | null {
+  const store = storage();
+  if (!store) return null;
+  for (const key of sessionKeys(store)) {
+    try {
+      const raw = store.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as StoredSession | null;
+      if (parsed && (parsed.refresh_token || parsed.user?.id)) return parsed;
+    } catch {
+      /* an unreadable entry is not a session */
+    }
+  }
+  return null;
+}
+
+export function storedUserId(): string | null {
+  return storedSession()?.user?.id ?? null;
+}
+
+export function forgetStoredSession(): void {
+  const store = storage();
+  if (!store) return;
+  for (const key of sessionKeys(store)) {
+    try {
+      store.removeItem(key);
+    } catch {
+      /* nothing more to do */
+    }
+  }
+}
+
+/** The server refused this session: a real answer, unlike a connection that was not there. */
+export function isSessionRejection(e: unknown): boolean {
+  const err = e as { status?: number; code?: string; message?: string } | null;
+  if (err?.status === 401 || err?.status === 403) return true;
+  const msg = String(err?.message ?? e ?? "");
+  return /invalid refresh token|refresh token not found|refresh_token_not_found|invalid claim|user not found|session.*not found/i.test(
+    msg,
+  );
+}
+
+let verifying: Promise<boolean> | null = null;
+
+/**
+ * Renew the session quietly, in the background. A lost connection changes nothing: the session on
+ * the device keeps opening the app. Only a refusal by the server ends it, because signing in again
+ * is the only way forward from that.
+ *
+ * Answers true when the session was refused and has been cleared.
+ */
+export function verifySession(force = false): Promise<boolean> {
+  if (!isOnline()) return Promise.resolve(false);
+  if (verifying) return verifying;
+  verifying = (async () => {
+    const stored = storedSession();
+    if (!stored?.refresh_token) return false;
+    // A token that is still good needs no renewal; this runs on every cold start.
+    const expiresAt = stored.expires_at ?? 0;
+    if (!force && expiresAt * 1000 > Date.now() + 60_000) return false;
+    try {
+      const result = await withDeadline(supabase.auth.refreshSession(), 8000);
+      const error = result?.error ?? null;
+      if (error && isSessionRejection(error) && isOnline()) {
+        forgetStoredSession();
+        try {
+          await supabase.auth.signOut({ scope: "local" });
+        } catch {
+          /* the session is already gone from the device */
+        }
+        return true;
+      }
+    } catch (e) {
+      if (isSessionRejection(e) && !isNetworkFailure(e) && isOnline()) {
+        forgetStoredSession();
+        return true;
+      }
+      /* a connection that failed is not a session that ended */
+    }
+    return false;
+  })().finally(() => {
+    verifying = null;
+  });
+  return verifying;
+}

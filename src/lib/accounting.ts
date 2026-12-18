@@ -1,0 +1,1417 @@
+import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
+import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, PaymentDirection, Product, Expense } from "./types";
+import { INVOICE_TYPE_LABELS } from "./types";
+
+import { t } from "./i18n";
+import { formatDate, invoiceNo, round2 } from "./format";
+import { addDays, cairoDay, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
+
+/** Which way a voucher moves money for this party when nobody chose: the party's normal one. */
+export function normalDirection(partyType: PartyType): PaymentDirection {
+  return partyType === "customer" ? "in" : "out";
+}
+
+/** The direction a stored voucher carries, with the party type answering for the older rows. */
+export function directionOf(p: Pick<Payment, "party_type" | "direction">): PaymentDirection {
+  return p.direction ?? normalDirection(p.party_type);
+}
+
+/**
+ * A voucher's signed effect on the party balance: the same number the database's generated
+ * balance_effect column holds. Negative in the party's normal direction, positive in the
+ * opposite one, so a refund adds to the balance instead of taking from it.
+ *
+ * A row with no direction was written before vouchers had one. It means the normal direction,
+ * and its effect is then exactly the `- amount` this file used for every voucher, so nothing
+ * that was on the phone before this change moves by a piastre.
+ */
+/**
+ * The direction word for a party total, in place of a minus sign.
+ *
+ * «إجمالي حسابات العملاء: -1,000» makes the shop owner ask why it is negative; the truth is a
+ * direction, not a negative amount. The word says which way - customers with a negative total are
+ * owed by the shop («لهم»), a supplier total above zero is owed to the supplier («علينا») - and a
+ * zero total says nothing at all, just «0 ج.م».
+ */
+export type TotalKind = "customer" | "supplier";
+
+export function totalSideWord(amount: number, kind: TotalKind): string {
+  const v = Number(amount) || 0;
+  if (Math.abs(v) < 0.004) return "";
+  if (kind === "customer") return v < 0 ? "لهم" : "لنا";
+  return v > 0 ? "علينا" : "لنا";
+}
+
+/**
+ * The colour a party balance carries. Zero is not money in hand: it gets the quiet grey, not the
+ * green that says there is something to collect.
+ */
+export type ToneKind = "customer" | "supplier" | "rep";
+
+/**
+ * One colour rule for a money balance: zero is grey in every screen, because zero is not money in
+ * hand and it is not a warning. Only a real direction gets a colour.
+ */
+export function balanceTone(balance: number, kind: ToneKind = "customer"): string {
+  const v = Number(balance) || 0;
+  if (Math.abs(v) < 0.004) return "text-muted-foreground";
+  if (kind === "supplier") return v > 0 ? "text-warning" : "text-success";
+  if (kind === "rep") return v > 0 ? "text-primary" : "text-destructive";
+  return v > 0 ? "text-destructive" : "text-success";
+}
+
+export function partyBalanceTone(balance: number, kind: TotalKind): string {
+  return balanceTone(balance, kind);
+}
+
+/**
+ * A custody balance as words: «معاه 500» while the rep holds the shop's cash, «مستحق له 200» when
+ * he has spent more than he holds. Zero says nothing - there is no direction to name.
+ */
+export function custodySideWord(balance: number): string {
+  const v = Number(balance) || 0;
+  if (Math.abs(v) < 0.004) return "";
+  return v > 0 ? "معاه" : "مستحق له";
+}
+
+/** Red only when the rep owes the shop money - that is the warning the owner needs to see. */
+export function custodyTone(balance: number): string {
+  return balanceTone(balance, "rep");
+}
+
+export function voucherEffect(
+  partyType: PartyType,
+  direction: PaymentDirection | null | undefined,
+  amount: number,
+): number {
+  const value = Number(amount) || 0;
+  return (direction ?? normalDirection(partyType)) === normalDirection(partyType) ? -value : value;
+}
+
+/**
+ * The one place the credit rule lives, mirroring public.balance_after_vouchers() in the database.
+ * Mena decided on 10 December 2026 that money paid past the debt stays on the account as the party's
+ * credit, so a balance may go below zero and reads as credit in the party's favour.
+ *
+ * It stays one body on purpose: if he ever reverses the rule, this becomes
+ * `return Math.max(balance, 0);` and every balance in the app follows, because every balance is
+ * built on this call.
+ */
+export function balanceAfterVouchers(balance: number): number {
+  return balance;
+}
+
+/** Stock direction: purchases and sale returns add stock; sales and purchase returns remove it. */
+export function stockSign(type: InvoiceType): 1 | -1 {
+  return type === "purchase" || type === "sale_return" ? 1 : -1;
+}
+
+/**
+ * Party balance. Customer: what they owe us. Supplier: what we owe them.
+ * Opening balance + unpaid part of their invoices − returns − payments.
+ */
+export function partyBalance(
+  partyId: string,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+): number {
+  let bal = Number(opening) || 0;
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  for (const inv of invoices) {
+    if (inv.party_id !== partyId) continue;
+    if (inv.invoice_type === returnType) bal -= Number(inv.total);
+    else if (mainTypes.includes(inv.invoice_type)) bal += Number(inv.total) - Number(inv.paid_amount);
+  }
+  for (const p of payments) {
+    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    bal += voucherEffect(p.party_type, p.direction, p.amount);
+  }
+  return balanceAfterVouchers(bal);
+}
+
+/**
+ * Every party's balance in ONE pass over the invoices and payments, keyed by
+ * `party_type:party_id`. Add the party's opening balance to the stored value.
+ * Same math as partyBalance; use it when a screen needs many balances at once
+ * (a full scan per party gets slow with thousands of invoices).
+ */
+export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<string, number> {
+  const map = new Map<string, number>();
+  const add = (type: PartyType, id: string | null | undefined, delta: number) => {
+    if (!id || !delta) return;
+    const key = `${type}:${id}`;
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  for (const inv of invoices) {
+    if (!inv.party_id) continue;
+    if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
+    else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
+    else if (inv.invoice_type === "sale_return") add("customer", inv.party_id, -Number(inv.total));
+    else if (inv.invoice_type === "purchase_return") add("supplier", inv.party_id, -Number(inv.total));
+  }
+  for (const p of payments) {
+    if (!p.party_id) continue;
+    add(p.party_type, p.party_id, voucherEffect(p.party_type, p.direction, p.amount));
+  }
+  return map;
+}
+
+/** Balance of one party from a precomputed map (see partyBalanceMap). */
+export function balanceFromMap(map: Map<string, number>, partyType: PartyType, partyId: string, opening: number): number {
+  return balanceAfterVouchers((Number(opening) || 0) + (map.get(`${partyType}:${partyId}`) ?? 0));
+}
+
+/**
+ * What the balance query stores: plain rows, so the saved copy on the device is readable JSON.
+ * A Map does not survive `JSON.stringify`, and the balance would come back empty on the next start.
+ */
+export interface PartyBalancesRows {
+  rows: Array<{ party_type: string; party_id: string; balance: number }>;
+  withOpening: boolean;
+}
+
+/** The server's balances, and whether they already include each party's opening balance. */
+/**
+ * إجمالي السطر: **الصيغة الواحدة** لكل الأسطح.
+ *
+ * كانت منسوخة في `data.ts` (الفاتورة اللي بتتبعت) و`pending.ts` (الفاتورة اللي لسه في الطابور)، فأي
+ * تعديل في واحدة بيخلّي الجهاز والسيرفر يختلفوا في نفس السطر. السعر بيتقرّب خانتين قبل الضرب زي
+ * `round(price,2)` في السيرفر بالحرف.
+ */
+export function lineTotalOf(it: { qty?: unknown; price?: unknown; discount?: unknown; total?: unknown }): number {
+  const stored = Number(it.total);
+  if (stored) return stored;
+  const qty = Math.round((Number(it.qty) || 0) * 1000) / 1000;
+  const price = Math.round((Number(it.price) || 0) * 100) / 100;
+  const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+  return Math.round(qty * price * (1 - disc / 100) * 100) / 100;
+}
+
+export interface PartyBalances {
+  map: Map<string, number>;
+  /**
+   * `party_balances_full()` adds the party's opening balance on the server. Until that SQL is run
+   * the figure is the movement only, and the opening balance still comes from the party row.
+   */
+  withOpening: boolean;
+}
+
+/**
+ * A party's balance as it may be shown. One place, so no screen can get it wrong.
+ *
+ * When the server figure already includes the opening balance it is used as it is. Otherwise the
+ * opening balance is added from the party row - but only while that row is the server's. A party
+ * row saved on the device can be older than the server (an opening balance the server has since
+ * zeroed), and adding it printed a stale number as a current one: a customer whose real balance is
+ * zero showed -39,765, the opening balance the old program had before the import zeroed it.
+ */
+/**
+ * الباقي على الفاتورة: الإجمالي − المدفوع، مقرّب لخانتين، ومش أقل من صفر.
+ *
+ * الرقم ده كان بيتحسب في كل شاشة لوحدها: `invoices.tsx` بيقرّبه و`invoice.$id.tsx` ما بيقرّبوش،
+ * ففاتورة إجماليها 100.1 ومدفوع 33.35 بتطلع 66.74999999999999 على شاشة و66.75 على التانية. الرقم
+ * اللي بيختلف بين شاشتين هو أسوأ نوع عيب في البرنامج ده، فالحساب بقى واحد في مكان واحد.
+ */
+export function remainingOf(invoice: { total?: number | null; paid_amount?: number | null }): number {
+  const total = Number(invoice.total) || 0;
+  const paid = Number(invoice.paid_amount) || 0;
+  return round2(Math.max(total - paid, 0));
+}
+
+export function displayedBalance(
+  balances: PartyBalances,
+  partyType: PartyType,
+  partyId: string,
+  opening: number,
+): number {
+  const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
+  if (balances.withOpening) return stored;
+  // The opening balance may only be added from a list the server answered for. When the party list
+  // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
+  // that brought back a pre-import opening balance as a current figure. Callers must ask
+  // balancesTrusted() first and print «—»; this branch exists only for the trusted case.
+  if (servedSavedAt(partyListKey(partyType)) !== undefined) return stored;
+  return stored + (Number(opening) || 0);
+}
+
+/** The offline key a party list is mirrored under. */
+const partyListKey = (partyType: PartyType): PartyKind =>
+  partyType === "supplier" ? "suppliers" : "customers";
+
+/**
+ * Whether the figure on screen came from the copy saved on the device rather than the server.
+ *
+ * Read from the mirror record, not from `withOpening`: that flag is stored inside the cached
+ * answer, so one successful read ever makes every later session believe the figure is complete
+ * while the server has not answered for it at all. The banner is the thing that has to stay honest,
+ * so it asks what the screen is actually showing.
+ */
+export function balancesFromCopy(): boolean {
+  return servedSavedAt("party_balances") !== undefined;
+}
+
+/**
+ * Whether a balance on this screen can be shown at all.
+ *
+ * False while the figure is the movement only (no `party_balances_full` yet) and the party list on
+ * the device is a saved copy: the opening balance is then unknown, and the screen shows "—" rather
+ * than a number made of one fresh part and one stale part.
+ */
+export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boolean {
+  const balancesCopy = servedSavedAt("party_balances") !== undefined;
+  const listCopy = servedSavedAt(kind) !== undefined;
+  // The sum is built by walking the party list and reading a figure per party, so the two halves
+  // have to be equally fresh or the total is about two different companies at once: a party that
+  // exists now and not in the saved list is silently missing from it, and one that was deleted
+  // still is. Either both came from the server or both came from the copy - never one of each.
+  if (balancesCopy !== listCopy) return false;
+  // Both from the server: always show.
+  if (!balancesCopy) return true;
+  // Both from the copy, and the figure carries its own opening balance: one whole saved figure. It
+  // may be printed only when the copy was proven this start to be about the company's current data.
+  // A copy written before the import carries the pre-import opening balances and looks exactly like
+  // a current one otherwise - that is the -2,099,287 on his screen.
+  return balances.withOpening && savedCopyProvablyCurrent();
+}
+
+export interface StatementRow {
+  date: string;
+  label: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  invoiceId?: string;
+  /** Set on receipt/payment voucher rows so they can be printed. */
+  paymentId?: string;
+  /** A split voucher's parts, so the printed voucher shows each method and its amount. */
+  parts?: Array<{ method: string | null; amount: number; reference: string | null }>;
+  /**
+   * A note that is not money: a cheque still under collection. It sits in the statement so the
+   * customer sees it, and it never changes the balance.
+   */
+  info?: boolean;
+}
+
+export function statementRows(
+  partyId: string,
+  opening: number,
+  invoices: Invoice[] = [],
+  payments: Payment[] = [],
+  partyType: PartyType = "customer",
+  cheques: Cheque[] = [],
+): StatementRow[] {
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  const rows: Omit<StatementRow, "balance">[] = [];
+  // A row with nothing in it is not a movement. One bad row (a queue entry half written, a copy
+  // from an older version) used to take the whole statement down with a TypeError, on the screen a
+  // man opens to check whether a customer paid: it is skipped here instead.
+  for (const inv of invoices ?? []) {
+    if (!inv || inv.party_id !== partyId) continue;
+    if (inv.invoice_type === returnType) {
+      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
+    } else if (mainTypes.includes(inv.invoice_type)) {
+      // الفاتورة سطر بقيمتها الكاملة، والمدفوع معاها سطر لوحده — مش سطر واحد بالصافي.
+      // مينا بيرجع للكشف يشوف اتحاسب على إيه واتحصّل منه إيه؛ السطر الصافي بيخفي الاتنين.
+      // الرصيد الجاري في آخر كل سطر، والختام زي ما هو: افتتاحي + (مدين − دائن).
+      const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
+      const total = round2(Number(inv.total) || 0);
+      if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
+      const paid = round2(Number(inv.paid_amount) || 0);
+      if (paid !== 0) {
+        const parts = inv.paid_parts?.length
+          ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
+          : {};
+        rows.push({
+          date: inv.created_at,
+          label: `${t("مدفوع مع الفاتورة")} ${invoiceNo(inv.number)}`.trim(),
+          debit: paid < 0 ? -paid : 0,
+          credit: paid > 0 ? paid : 0,
+          invoiceId: inv.id,
+          ...parts,
+        });
+      }
+    }
+  }
+  // One voucher, one statement line. A collection split across methods is several payment rows
+  // sharing a group_id: summing them into a single row is what stops the statement showing the same
+  // money as three receipts, and the total is the sum of the voucher's own parts, never anything else.
+  const voucherRow = (parts: Payment[]): Omit<StatementRow, "balance"> => {
+    const first = parts[0]!;
+    const methods = [...new Set(parts.map((p) => p.method).filter((m): m is string => !!m))];
+    // A collected cheque reads as what it is, with its number, not as a plain receipt voucher.
+    const isCheque = parts.length === 1 && (first.method ?? "") === "شيك";
+    // The voucher's own effect decides which side of the statement it lands on: a normal voucher
+    // lowers the balance, a refund raises it. Reading the party type here put every refund on the
+    // wrong side and made the closing balance disagree with the party balance.
+    const effect = parts.reduce((sum, p) => sum + voucherEffect(partyType, p.direction, p.amount), 0);
+    const isRefund = effect > 0;
+    // التسمية من اتجاه الفلوس مش من نوع الطرف: فلوس داخلة = «سند قبض»، خارجة = «سند صرف».
+    // (كانت على `isRefund` و`partyType`، فكل سندات المورد طلعت «سند دفع» وفرع «سند صرف» كان كود ميت.)
+    // الفلوس اللي خرجت من الخزنة بتبان من إشارة المبلغ كمان: مرتجع كاش على عميل بيتسجل في
+    // `payments` بمبلغ سالب واتجاه `in` (السيرفر، `20261212120000_return_refund_kind.sql:186`)،
+    // فالسطر كان بيطلع «سند قبض» — والفلوس اللي دفعها المحل للعميل اسمها سند صرف.
+    const moneyIn = parts.every((p) => directionOf(p) === "in") && parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) >= 0;
+    const base = isCheque
+      ? `${t("تحصيل شيك")}${first.reference ? ` ${t("رقم {n}", { n: first.reference })}` : ""}`
+      : moneyIn
+        ? t("سند قبض")
+        : t("سند صرف");
+    return {
+      date: parts.reduce((d, p) => (new Date(p.created_at) < new Date(d) ? p.created_at : d), first.created_at),
+      label: methods.length > 1 ? `${base} — ${methods.join(" + ")}` : base,
+      debit: effect > 0 ? effect : 0,
+      credit: effect < 0 ? -effect : 0,
+      paymentId: first.id,
+      ...(parts.length > 1
+        ? { parts: parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) }
+        : {}),
+    };
+  };
+  const groups = new Map<string, Payment[]>();
+  for (const p of payments ?? []) {
+    if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (p.group_id) {
+      const list = groups.get(p.group_id);
+      if (list) list.push(p);
+      else groups.set(p.group_id, [p]);
+    } else {
+      rows.push(voucherRow([p]));
+    }
+  }
+  for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
+  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const all: Omit<StatementRow, "balance">[] = [];
+  if (Number(opening) !== 0) all.push({ date: "", label: t("رصيد افتتاحي"), debit: Number(opening) > 0 ? Number(opening) : 0, credit: Number(opening) < 0 ? -Number(opening) : 0 });
+  all.push(...rows);
+  let running = 0;
+  const out: StatementRow[] = all.map((r) => {
+    running += r.debit - r.credit;
+    return { ...r, balance: running };
+  });
+  // Cheques still under collection: shown so the customer sees them, and the balance is untouched.
+  if (partyType === "customer") {
+    for (const c of [...(cheques ?? [])].filter((c) => c && c.customer_id === partyId && c.status === "pending").sort((a, b) => (a.due_date < b.due_date ? -1 : 1))) {
+      out.push({
+        date: "",
+        label: `${t("شيك تحت التحصيل")}${c.cheque_number ? ` ${t("رقم {n}", { n: c.cheque_number })}` : ""} — ${t("يستحق {d}", { d: formatDate(c.due_date) })}`,
+        debit: 0,
+        credit: 0,
+        balance: running,
+        info: true,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The balance a voucher prints as its account figure: the party's running balance at that voucher
+ * row, computed from that party's own invoices and receipts - the same rows the statement screen
+ * reads, so a voucher and a statement can never print two different balances for one customer.
+ *
+ * Null when that voucher is not among the rows. A voucher that cannot find its own row prints no
+ * account block at all: a zero there reads as "the account was settled", a figure nobody computed.
+ */
+export function voucherBalanceAfter(
+  party: { id: string; opening_balance?: number | null },
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+  paymentId: string,
+): number | null {
+  const row = statementRows(party.id, Number(party.opening_balance) || 0, invoices, payments, partyType).find((r) => r.paymentId === paymentId);
+  return row ? row.balance : null;
+}
+
+export type ReportRange = "today" | "month" | "all" | "custom";
+
+/** A chosen period: two local calendar days, both included (YYYY-MM-DD). */
+export type RangeWindow = { from: string; to: string };
+
+/** Local midnight of a YYYY-MM-DD, as a Date. */
+export const dayStart = (day: string) => new Date(`${day}T00:00:00`);
+
+/** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
+export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** The window a report is asked for: a day, a week, a month, or any two dates. */
+export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts: { day?: string; from?: string; to?: string; month?: string } = {}): RangeWindow | null {
+  // A window is a pair of Cairo calendar days, and every step is done on the day names themselves so
+  // the phone's own timezone can never shift a report by a day.
+  const today = cairoDay(new Date());
+  if (kind === "all") return null;
+  if (kind === "day") {
+    const day = opts.day ?? today;
+    return { from: day, to: day };
+  }
+  if (kind === "week") {
+    const anchor = opts.day ?? today;
+    // The week runs Saturday to Friday, the way a working week reads here.
+    const back = (weekdayOf(anchor) + 1) % 7;
+    const start = addDays(anchor, -back);
+    return { from: start, to: addDays(start, 6) };
+  }
+  if (kind === "month") {
+    const key = opts.month ?? cairoMonth(new Date());
+    return { from: firstOfMonth(key), to: lastOfMonth(key) };
+  }
+  const from = opts.from ?? today;
+  const to = opts.to ?? from;
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
+/**
+ * The earliest invoice a report range needs. "today" sits inside the month, so one month-long
+ * fetch serves both and switching between them costs nothing; "all" means no bound.
+ */
+export function reportFromIso(range: ReportRange, now = new Date(), win?: RangeWindow | null): string | null {
+  if (range === "all") return null;
+  const first = range === "custom" && win ? win.from : firstOfMonth(cairoMonth(now));
+  // One day earlier than the window asks for: this is only the fetch's lower bound, `inRange` does
+  // the exact filtering, and a bound that is one clock a few hours off must never drop a sale.
+  return dayStart(addDays(first, -1)).toISOString();
+}
+
+/** One stock movement, as much as the balance maths needs. */
+export interface MovementLike {
+  date: string;
+  inQty: number;
+  outQty: number;
+  /** كم وحدة أساسية في الوحدة اللي اتباعت بيها (١ لو الوحدة الأساسية). */
+  unitFactor?: number;
+}
+
+/**
+ * الكمية بوحدة الأساس: الكمية × معامل الوحدة.
+ *
+ * الحركة بتتسجل بالوحدة اللي اتباعت بيها (٦ كراتين)، والرصيد بيتسجل بالوحدة الأساسية (٧٢ قطعة).
+ * كل جمع أو طرح في شاشة الحركة لازم يعدي من هنا، وإلا «الرصيد بعد» بيجمع ٦ على ١٠٠ ويطلع رقم
+ * مالوش معنى (مينا، ١٦ ديسمبر ٢٠٢٦: «صنف كان فيه ١٠، بعت منه ٦، هلاقي ٧»).
+ */
+export function baseQtyOf(move: { unitFactor?: number | null } | object | null | undefined, qty: number): number {
+  const factor = Number((move as { unitFactor?: number | null } | null | undefined)?.unitFactor) || 1;
+  return (Number(qty) || 0) * factor;
+}
+
+/**
+ * An item's stock over a chosen window.
+ *
+ * Today's quantity is a fact. The quantity at the end of a past window is that fact with everything
+ * that happened after the window taken back off; the opening is the closing minus what moved inside
+ * the window. So opening + in - out = closing always, and a window that ends today ends on the real
+ * quantity.
+ */
+export function movementWindow<T extends MovementLike>(moves: T[], currentQty: number, win: RangeWindow | null) {
+  const endOfDay = (day: string) => dayStart(day).getTime() + 86_400_000 - 1;
+  const inside = (m: T) => {
+    if (!win) return true;
+    const t = new Date(m.date).getTime();
+    return t >= dayStart(win.from).getTime() && t <= endOfDay(win.to);
+  };
+  const shown = moves.filter(inside);
+  const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
+  const net = (list: T[]) => list.reduce((s, m) => s + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
+  const closing = currentQty - net(after);
+  const opening = closing - net(shown);
+  return {
+    moves: shown,
+    opening,
+    closing,
+    totalIn: shown.reduce((s, m) => s + baseQtyOf(m, m.inQty), 0),
+    totalOut: shown.reduce((s, m) => s + baseQtyOf(m, m.outQty), 0),
+  };
+}
+
+export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
+  // The Cairo calendar day, like the database functions: the phone's own calendar is not the
+  // company's calendar, and one sale at 23:30 was landing in a different day on two screens.
+  const day = cairoDay(iso);
+  if (!day) return false;
+  if (range === "custom" && win) return day >= win.from && day <= win.to;
+  if (range === "today") return day === cairoDay(now);
+  if (range === "month") return day.slice(0, 7) === cairoMonth(now);
+  return true;
+}
+
+export interface Report {
+  sales: number;
+  /** Sales at full item prices, before any discount (quantity x price). */
+  grossSales: number;
+  /** Per-line discounts (includes quantity-promotion discounts). */
+  lineDiscounts: number;
+  /** Of which given by quantity promotions (percent / amount-off). */
+  promoDiscounts: number;
+  /** Retail value of free bonus units given by quantity promotions (not part of sales; their cost lowers profit). */
+  bonusValue: number;
+  /** Invoice-level discounts given on sales. */
+  discounts: number;
+  /** Extra charges (delivery, loading...) collected on sales. */
+  extras: number;
+  returns: number;
+  purchases: number;
+  /**
+   * مرتجع الشراء في نفس الفترة (بالإشارة الموجبة) — نفس فلتر `inRange` بتاع باقي الأرقام.
+   * كان بيتحسب في الشاشة من كل الفواتير بلا فلتر فترة، فالكارت والورق يقولوا رقم سنة كاملة
+   * جنب «مشتريات الشهر» (مراجعة ١٨ ديسمبر).
+   */
+  purchaseReturns: number;
+  cashIn: number;
+  /** Cash sales on their own: the cash_sale invoices of the period, nothing added to them. */
+  cashSales: number;
+  /** Credit sales on their own, at their full totals — what was sold on credit, not what was paid. */
+  creditSales: number;
+  /** Money collected from customers by receipt vouchers (not tied to an invoice). */
+  collections: number;
+  /** Money paid to suppliers by payment vouchers. */
+  supplierPaid: number;
+  creditOut: number;
+  expenses: number;
+  grossProfit: number;
+  netProfit: number;
+  count: number;
+  /** Sale lines with no cost recorded at all: left out of grossProfit and counted here instead. */
+  uncostedLines: number;
+  /** What those lines sold for, so the report can say what it left out. */
+  uncostedSales: number;
+}
+
+export type ProfitLine = { item: InvoiceItem; qty: number; profit: number };
+export type DocumentProfit = {
+  /** Signed profit of the whole document: a sale adds, a return takes back. */
+  total: number;
+  /** The same total split over the lines that have a cost; what the items screen adds up. */
+  lines: ProfitLine[];
+  uncostedLines: number;
+  uncostedSales: number;
+};
+
+/**
+ * The profit of one sale or return, the only place it is worked out. The reports, «حسب الأصناف» and
+ * «حسب العميل» all read this, so a discount and a return move the same total on every screen.
+ *
+ * A sale: each costed line earns its total minus its cost, less its share of the invoice discount
+ * and plus its share of the extra charges, shared by line value. A line with no cost is out of the
+ * profit and takes its share with it, so a missing cost never drags the known lines down.
+ * A return: the lines' profit is taken back and so is the share of the original invoice's discount
+ * that the returned value represents. A return whose original is not at hand gets no share back.
+ */
+export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
+  const out: DocumentProfit = { total: 0, lines: [], uncostedLines: 0, uncostedSales: 0 };
+  const isReturn = inv.invoice_type === "sale_return";
+  const sign = isReturn ? -1 : 1;
+  const its = inv.invoice_items ?? [];
+  const value = its.reduce((sum, it) => sum + Number(it.total), 0);
+  // What the invoice adds on top of the lines (extras, less discount) for a sale; for a return,
+  // the discount share it earns back.
+  let adjust = 0;
+  if (isReturn) {
+    const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
+    if (orig && Number(orig.discount) > 0 && origValue > 0) adjust = Number(orig.discount) * Math.min(1, value / origValue);
+  } else {
+    adjust = (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0);
+  }
+  if (its.length === 0) {
+    // An invoice with no lines — one imported from the old program — has no line revenue and no cost
+    // to weigh against it. Counting only its discount and extras as profit reported a loss that
+    // never happened: its discount lowered the profit while its sales were never in it. It is
+    // counted as uncosted instead, so the report names it and leaves it out of the profit, and the
+    // invoice keeps its place in every total.
+    out.uncostedLines += 1;
+    out.uncostedSales += Number(inv.total);
+    return out;
+  }
+  for (const it of its) {
+    if (!lineHasCost(it)) {
+      out.uncostedLines++;
+      out.uncostedSales += Number(it.total);
+      continue;
+    }
+    const share = value > 0 ? (adjust * Number(it.total)) / value : 0;
+    const profit = sign * (Number(it.total) - Number(it.qty) * lineCost(it)) + share;
+    out.lines.push({ item: it, qty: sign * Number(it.qty) * (Number(it.unit_factor) || 1), profit });
+    out.total += profit;
+  }
+  return out;
+}
+
+export function buildReport(
+  invoices: Invoice[],
+  expenses: Expense[],
+  products: Product[],
+  range: ReportRange,
+  now = new Date(),
+  payments: Payment[] = [],
+  win?: RangeWindow | null,
+  /**
+   * Invoices fetched only because a return in the window points at them. A return dated inside the
+   * period often belongs to a sale dated before it, and without that sale the discount share the
+   * return earns back is lost, so the period reads short.
+   */
+  refInvoices: Invoice[] = [],
+): Report {
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+  const costMap = new Map<string, number>();
+  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const total = Number(inv.total);
+    if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
+      r.sales += total;
+      const its = inv.invoice_items ?? [];
+      if (its.length === 0) r.grossSales += Number(inv.subtotal) || 0;
+      for (const it of its) {
+        const g = Number(it.qty) * Number(it.price);
+        r.grossSales += g;
+        r.lineDiscounts += Math.max(g - Number(it.total), 0);
+        if (it.promo_kind === "bonus") r.bonusValue += Number(it.promo_discount) || 0;
+        else if (it.promo_name) r.promoDiscounts += Number(it.promo_discount) || 0;
+      }
+      r.discounts += Number(inv.discount) || 0;
+      r.extras += Number(inv.extra_total) || 0;
+      r.count++;
+      if (inv.invoice_type === "cash_sale") {
+        r.cashIn += Number(inv.paid_amount) || total;
+        r.cashSales += Number(inv.paid_amount) || total;
+      } else {
+        r.cashIn += Number(inv.paid_amount) || 0;
+        // What was sold on credit, whole — not the part that was paid. «آجل مستحق» is the rest.
+        r.creditSales += total;
+        r.creditOut += total - (Number(inv.paid_amount) || 0);
+      }
+      // One profit rule for every screen: see documentProfit.
+      const pr = documentProfit(inv);
+      r.grossProfit += pr.total;
+      r.uncostedLines += pr.uncostedLines;
+      r.uncostedSales += pr.uncostedSales;
+    } else if (inv.invoice_type === "sale_return") {
+      r.returns += total;
+      const orig = inv.ref_invoice_id
+        ? (invoices.find((x) => x.id === inv.ref_invoice_id) ?? refInvoices.find((x) => x.id === inv.ref_invoice_id))
+        : undefined;
+      const pr = documentProfit(inv, orig);
+      r.grossProfit += pr.total;
+      r.uncostedLines += pr.uncostedLines;
+    } else if (inv.invoice_type === "purchase") {
+      r.purchases += total;
+    } else if (inv.invoice_type === "purchase_return") {
+      r.purchases -= total;
+      r.purchaseReturns += total;
+    }
+  }
+  for (const p of payments) {
+    if (!inRange(p.created_at, range, now, win)) continue;
+    // Net of refunds: a voucher in the opposite direction takes the money back out.
+    const cash = -voucherEffect(p.party_type, p.direction, p.amount);
+    if (p.party_type === "customer") r.collections += cash;
+    else r.supplierPaid += cash;
+  }
+  r.cashIn += r.collections;
+  r.expenses = expenses.filter((e) => inRange(e.created_at, range, now, win)).reduce((s, e) => s + Number(e.amount), 0);
+  r.netProfit = r.grossProfit - r.expenses;
+  return r;
+}
+
+/** Cost basis of one line: the stored unit cost when it is above zero, else the product's current cost scaled to the line's unit. */
+export function lineCost(it: InvoiceItem): number {
+  // The cost frozen on the line when it was saved, and nothing else. The product's card cost is a
+  // figure that changes today; reading it here would rewrite the profit of a past period every time
+  // a purchase price moves. A line that stored no cost stays uncosted and is counted as such, so
+  // the screen names it and he fixes the item himself.
+  const stored = it.unit_cost != null ? Number(it.unit_cost) : 0;
+  return stored > 0 ? stored : 0;
+}
+
+/**
+ * The cost to compare against RIGHT NOW, while a sale is being written: the stored snapshot if the
+ * line has one, otherwise the item's current card cost scaled to the line's unit. Only the live
+ * checks use this (the below-cost alert while he is still editing). Past figures never do: they
+ * read lineCost(), so a price change today cannot move an old period.
+ */
+export function liveLineCost(it: InvoiceItem, costMap: Map<string, number>): number {
+  const stored = it.unit_cost != null ? Number(it.unit_cost) : 0;
+  if (stored > 0) return stored;
+  return (costMap.get(it.product_id ?? "") ?? 0) * (Number(it.unit_factor) || 1);
+}
+
+/** How a sale price sits against what the item cost: below it, or exactly at it. */
+export interface PriceVsCost {
+  kind: "below" | "at";
+  /** The price actually taken per unit, after the line's own discount. */
+  net: number;
+  /** What that unit cost. */
+  cost: number;
+  /** How much under cost, per unit. Zero when it is exactly at cost. */
+  diff: number;
+}
+
+/**
+ * The check behind the warning on a sale line: selling at or below cost loses money on every unit,
+ * and the man should see it on the line he is typing, not find it in the profit report later.
+ * A line discount counts, because that is money he does not take. No cost on the item means no
+ * warning: a zero cost is an item nobody priced for purchase, not a free one.
+ */
+export function priceVsCost(price: number, unitCost: number, lineDiscountPct = 0): PriceVsCost | null {
+  const cost = Number(unitCost) || 0;
+  if (cost <= 0) return null;
+  const pct = Math.min(Math.max(Number(lineDiscountPct) || 0, 0), 100);
+  const net = round2((Number(price) || 0) * (1 - pct / 100));
+  if (net > cost) return null;
+  return { kind: net < cost ? "below" : "at", net, cost: round2(cost), diff: round2(cost - net) };
+}
+
+/** One sale line that went out at or below what the item cost. */
+export interface BelowCostLine {
+  name: string;
+  /** What was taken per unit, after the line discount. */
+  price: number;
+  /** What that unit cost. */
+  cost: number;
+  /** How much under cost, per unit. Zero when it went at exactly cost. */
+  diff: number;
+}
+
+/** The sale lines of an invoice sold at or below cost, for the alert the manager and owner get. */
+export function belowCostLines(items: InvoiceItem[], costById: Map<string, number>): BelowCostLine[] {
+  const out: BelowCostLine[] = [];
+  for (const it of items) {
+    const warn = priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0);
+    if (warn) out.push({ name: it.product_name, price: warn.net, cost: warn.cost, diff: warn.diff });
+  }
+  return out;
+}
+
+/**
+ * True when a line has a cost worth using: a stored snapshot, or a product cost that is not zero.
+ * A zero cost is what an item that was never priced for purchase looks like, so it counts as none.
+ */
+export function lineHasCost(it: InvoiceItem): boolean {
+  return lineCost(it) > 0;
+}
+
+/** Profit of one line: net revenue (after its line/promo discount) minus cost. Free bonus units count at cost. */
+export function lineProfit(it: InvoiceItem): number {
+  return Number(it.total) - Number(it.qty) * lineCost(it);
+}
+
+export interface UncostedItem {
+  /** The item these lines belong to, so the screen can open it and take its purchase cost. */
+  productId: string | null;
+  name: string;
+  /** Sale lines left out of the profit because no cost was recorded for them. */
+  lines: number;
+  /** Base units sold on those lines, returns subtracted. */
+  qty: number;
+  /** What those lines sold for, so the profit report can say what it left out. */
+  sales: number;
+}
+
+/**
+ * The items whose sale lines carry no cost, so the profit report leaves them out.
+ * Same rule as buildReport: no stored line cost and no product cost means uncosted.
+ */
+export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date(), win?: RangeWindow | null): UncostedItem[] {
+  const costMap = new Map<string, number>();
+  const nameById = new Map<string, string>();
+  for (const p of products) {
+    costMap.set(p.id, Number(p.cost_price) || 0);
+    nameById.set(p.id, p.name);
+  }
+  const out = new Map<string, UncostedItem>();
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (lineHasCost(it)) continue;
+      const key = it.product_id ?? `name:${it.product_name}`;
+      const cur = out.get(key) ?? {
+        productId: it.product_id ?? null,
+        name: nameById.get(it.product_id ?? "") ?? it.product_name,
+        lines: 0,
+        qty: 0,
+        sales: 0,
+      };
+      cur.lines += 1;
+      cur.qty += sign * Number(it.qty) * (Number(it.unit_factor) || 1);
+      cur.sales += sign * Number(it.total);
+      out.set(key, cur);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "ar"));
+}
+
+/** Profit of one invoice: lines minus cost, less the invoice discount, plus extra charges. */
+export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
+  let p = 0;
+  for (const it of inv.invoice_items ?? []) p += lineProfit(it);
+  return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+}
+
+export interface Movement {
+  /** "transfer" rows move stock between warehouses: they change no total, so inQty/outQty are 0. */
+  kind?: "invoice" | "transfer";
+  transferNote?: string;
+  transferQty?: number;
+  invoiceId: string;
+  number: string | null;
+  date: string;
+  type: InvoiceType;
+  party: string | null;
+  price: number;
+  total: number;
+  inQty: number;
+  outQty: number;
+  /** معامل الوحدة اللي اتباعت بيها، واسمها — عشان السطر يقول ٦ كرتونة × ١٢ = ٧٢. */
+  unitFactor: number;
+  unit?: string | null;
+}
+
+export function productMovements(productId: string, invoices: Invoice[]): Movement[] {
+  const rows: Movement[] = [];
+  for (const inv of invoices) {
+    // An invoice that never touched the stock (pending or unapplied) is not a stock movement.
+    if (inv.stock_applied === false) continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (it.product_id !== productId) continue;
+      const qty = Number(it.qty);
+      const incoming = stockSign(inv.invoice_type) === 1;
+      rows.push({
+        invoiceId: inv.id,
+        number: inv.number,
+        date: inv.created_at,
+        type: inv.invoice_type,
+        party: inv.party_name,
+        price: Number(it.price),
+        total: Number(it.total),
+        inQty: incoming ? qty : 0,
+        outQty: incoming ? 0 : qty,
+        unitFactor: Number(it.unit_factor) || 1,
+        unit: it.unit ?? null,
+      });
+    }
+  }
+  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  return rows;
+}
+
+/**
+ * One list for the item's whole history: a count, a hand-typed quantity, an invoice and a transfer
+ * in the same order on the page, and every line starting where the one above it ended.
+ *
+ * Time alone is not enough. A count typed while the phone was offline is written at the time it was
+ * typed and lands on the server later, so sorting by time put a 06:34 count above an 08:00 invoice
+ * that was applied before it: the chain read 115 → 95 → 85 → 95, and the last line disagreed with
+ * the quantity on the item. The log rows carry their own before and after, so the chain is rebuilt
+ * from those numbers: at each step the line whose `before` equals the running balance goes next, and
+ * an invoice that fits nowhere in the log goes in at its own time.
+ */
+export type ChainRow<L, M> =
+  | { kind: "log"; date: string; log: L; after: number }
+  | { kind: "move"; date: string; move: M; after: number };
+
+export function movementChain<
+  L extends { created_at: string; applied_at?: string | null; qty_before: number; qty_after: number },
+  M extends { date: string; inQty: number; outQty: number },
+>(currentQty: number, log: L[], moves: M[]): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
+  // كل الأثر بوحدة الأساس: الرصيد اللي السلسلة بتمشي عليه بالوحدة الأساسية.
+  const effect = (m: M) => baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty);
+  const total =
+    log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
+    moves.reduce((sum, m) => sum + effect(m), 0);
+  const opening = round((Number(currentQty) || 0) - total);
+
+  const appliedOf = (l: { created_at: string; applied_at?: string | null }) => l.applied_at || l.created_at;
+  const leftLog = [...log].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
+  const leftMoves = [...moves].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const rows: Array<ChainRow<L, M>> = [];
+  let running = opening;
+  let broken = false;
+  while (leftLog.length || leftMoves.length) {
+    const at = leftLog.findIndex((l) => same(Number(l.qty_before), running));
+    if (at >= 0) {
+      const l = leftLog.splice(at, 1)[0]!;
+      running = round(Number(l.qty_after));
+      rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
+      continue;
+    }
+    if (leftMoves.length) {
+      const m = leftMoves.shift()!;
+      running = round(running + effect(m));
+      rows.push({ kind: "move", date: m.date, move: m, after: running });
+      continue;
+    }
+    // No invoice left and no log row starts where the balance stands: the log does not explain this
+    // item. Keep the rest in time order rather than dropping it, so nothing disappears from the page,
+    // and say so — a chain that reads straight while the numbers do not is worse than a warning.
+    broken = true;
+    for (const l of leftLog.splice(0)) {
+      running = round(Number(l.qty_after));
+      rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
+    }
+  }
+  return { rows, opening, closing: running, broken };
+}
+
+/**
+ * What the item's quantity holds that no dated line explains: opening stock, hand edits of the
+ * quantity, a restored backup, reversals. Shown as its own line instead of hiding inside the
+ * period's opening balance. Zero when the lines add up to the quantity.
+ */
+export function unexplainedStock(currentQty: number, moves: MovementLike[]): number {
+  const net = moves.reduce((sum, m) => sum + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
+  const diff = Math.round((currentQty - net) * 1000) / 1000;
+  return Math.abs(diff) < 0.0005 ? 0 : diff;
+}
+
+/** Warehouse transfers of one item as zero-quantity rows for the movement list. */
+export function transferMovements(productId: string, transfers: Array<{ id: string; product_id: string; from_warehouse: string; to_warehouse: string; qty: number; created_at: string }>, warehouseName: (id: string) => string): Movement[] {
+  return transfers
+    .filter((tr) => tr.product_id === productId)
+    .map((tr) => ({
+      kind: "transfer" as const,
+      transferNote: `${warehouseName(tr.from_warehouse)} ← ${warehouseName(tr.to_warehouse)}`,
+      transferQty: Number(tr.qty),
+      invoiceId: tr.id,
+      number: null,
+      date: tr.created_at,
+      type: "cash_sale" as InvoiceType,
+      party: null,
+      // التحويل بين المخازن ما بيغيّرش رصيد الصنف الكلي، فمعامله ١ وأثره صفر.
+      unitFactor: 1,
+      unit: null,
+      price: 0,
+      total: 0,
+      inQty: 0,
+      outQty: 0,
+    }));
+}
+
+/**
+ * حركات الصنف اللي لسه على الجهاز: فاتورة في الطابور أو تحويل ما اترفعش.
+ *
+ * شاشة «حركة الصنف» كانت بتجيب سطورها من السيرفر بس (`productMovementsQuery` و
+ * `productTransfersQuery`)، فالكمية بقت صح (من الطابور) والسطر اللي شرحها مش موجود — يعني رصيد
+ * اتغيّر من غير حركة تشرحه (مراجعة حركة المخزون، 16 ديسمبر 2026). السطور دي بتتضاف بنفس الشكل
+ * اللي السطور الجاية من السيرفر بيه، فالسلسلة والطباعة ما بيفرقوش.
+ */
+export function pendingMovementRows(
+  productId: string,
+  pending: Array<{
+    id: string;
+    invoice_type: InvoiceType;
+    created_at: string;
+    party_name?: string | null;
+    invoice_items?: Array<{ product_id?: string | null; qty: number; price?: number | null; total?: number | null; unit_factor?: number | null; unit?: string | null }> | null;
+  }>,
+  transfers: Array<{ qid: string; from: string; to: string; qty: number; createdAt: number }>,
+  warehouseName: (id: string) => string,
+): Movement[] {
+  const rows: Movement[] = [];
+  for (const inv of pending) {
+    for (const it of inv.invoice_items ?? []) {
+      if (it.product_id !== productId) continue;
+      const qty = Number(it.qty) || 0;
+      const incoming = stockSign(inv.invoice_type) === 1;
+      rows.push({
+        invoiceId: inv.id,
+        number: null,
+        date: inv.created_at,
+        type: inv.invoice_type,
+        party: inv.party_name ?? null,
+        price: Number(it.price) || 0,
+        total: Number(it.total) || 0,
+        inQty: incoming ? qty : 0,
+        outQty: incoming ? 0 : qty,
+        unitFactor: Number(it.unit_factor) || 1,
+        unit: it.unit ?? null,
+      });
+    }
+  }
+  for (const tr of transfers) {
+    rows.push({
+      kind: "transfer",
+      transferNote: `${warehouseName(tr.from)} ← ${warehouseName(tr.to)}`,
+      transferQty: Math.abs(Number(tr.qty) || 0),
+      invoiceId: tr.qid,
+      number: null,
+      date: new Date(tr.createdAt).toISOString(),
+      type: "cash_sale",
+      party: null,
+      unitFactor: 1,
+      unit: null,
+      price: 0,
+      total: 0,
+      inQty: 0,
+      outQty: 0,
+    });
+  }
+  rows.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  return rows;
+}
+
+/** Last price each product was sold at to a given party (newest sale wins). */
+export function lastPartyPrices(
+  partyId: string,
+  invoices: Invoice[],
+  types: InvoiceType[] = ["cash_sale", "credit_sale"],
+): Map<string, number> {
+  const map = new Map<string, number>();
+  const sorted = [...invoices]
+    .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
+  return map;
+}
+
+/**
+ * Last NET unit price each product was actually charged at in dealings with a given party
+ * (line price after its discount percentage — quantity-promotion discounts are stored in that
+ * same percentage, so the net already includes them). Free bonus units (price 0) never count
+ * as a price reference. Newest invoice wins. Used to price standalone returns at the original deal.
+ */
+export function lastPartyNetPrices(partyId: string, invoices: Invoice[], types: InvoiceType[]): Map<string, number> {
+  const map = new Map<string, number>();
+  const sorted = [...invoices]
+    .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  for (const inv of sorted)
+    for (const it of inv.invoice_items ?? []) {
+      if (!it.product_id) continue;
+      const price = Number(it.price);
+      if (!(price > 0)) continue; // free bonus units are not a price reference
+      const d = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      map.set(it.product_id, Math.round(price * (1 - d / 100) * 100) / 100);
+    }
+  return map;
+}
+
+export interface InvoiceBalance {
+  previous: number;
+  /** Change this invoice makes to the party's balance (returns are negative). */
+  effect: number;
+  /** Unpaid part of this invoice alone (0 for returns). Never negative. */
+  remaining: number;
+  /**
+   * Money paid past this invoice. It is not a debt and it is not a negative «remaining»: it settles
+   * the party's old balance, which is already inside `current`. مثال مينا: عليه ١٠٠٠٠، فاتورة ٥٠٠٠،
+   * دفع ٧٠٠٠ → الباقي من الفاتورة ٠، والزيادة ٢٠٠٠ بتتخصم من القديم، والحساب الحالي ٨٠٠٠.
+   */
+  overpaid?: number;
+  current: number;
+  /** Set when the figures come from the copy on the device: when that copy was saved («HH:MM»). */
+  asOf?: string;
+}
+
+/**
+ * Party account as of an invoice: balance before it, its effect, and the balance right after it.
+ *
+ * The movements are the statement's own movements, in the statement's own order (invoices first,
+ * then vouchers, each as the caller listed them, sorted by time). Reading only the rows strictly
+ * older than this invoice dropped everything written in the same second: every invoice of one day
+ * carries the same noon stamp, and a collected cheque is stamped at noon of its due date too. A
+ * customer with two sales that day then saw a «الحساب السابق» that left the first one out, and the
+ * paper disagreed with the statement for the same account.
+ */
+/**
+ * أثر المرتجع على حساب الطرف: البضاعة رجعت (بينقص اللي عليه بقيمة المرتجع)، والفلوس اللي رجعت معاها
+ * كاش بتلغي الجزء ده من الأثر — لأن اللي أخد فلوسه مابقاش عليه حاجة منها. نفس القاعدة اللي الشاشة
+ * بتحسبها، في مكان واحد، عشان الورقة والشاشة مايقدروش يختلفوا.
+ */
+export function returnAccountEffect(inv: { total?: number | null; refund_cash?: number | null }): number {
+  const total = Number(inv.total) || 0;
+  const cash = Math.max(Number(inv.refund_cash) || 0, 0);
+  return round2(-total + cash);
+}
+
+export function invoiceBalance(
+  invoice: Invoice,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+): InvoiceBalance {
+  const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const total = Number(invoice.total) || 0;
+  const paid = Number(invoice.paid_amount) || 0;
+  // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
+  // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
+  const net = isReturn ? 0 : total - paid;
+  // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
+  const remaining = isReturn ? 0 : remainingOf(invoice);
+  const overpaid = Math.max(-net, 0);
+  // A return that handed cash back carries the money it returned in a voucher of its own. That
+  // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
+  // the return's own effect has to net it out here, or «الرصيد الحالي» reads lower than the
+  // party's real balance by exactly the cash that went back.
+  const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : net;
+  const extra = overpaid > 0 ? { overpaid } : {};
+  if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number }> = [];
+  for (const inv of invoices) {
+    if (inv.party_id !== invoice.party_id) continue;
+    let delta = 0;
+    if (inv.invoice_type === returnType) delta = -(Number(inv.total) || 0);
+    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
+    else continue;
+    moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta });
+  }
+  for (const p of payments) {
+    if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
+    moves.push({ at: new Date(p.created_at).getTime(), id: p.id, isInvoice: false, delta: voucherEffect(p.party_type, p.direction, p.amount) });
+  }
+  // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
+  // statementRows lists them.
+  moves.sort((a, b) => a.at - b.at);
+  let previous = Number(opening) || 0;
+  const index = moves.findIndex((m) => m.isInvoice && m.id === invoice.id);
+  if (index >= 0) {
+    for (let i = 0; i < index; i++) previous += moves[i]!.delta;
+  } else {
+    // The invoice is not in the list handed in: fall back to everything older than it.
+    const at = new Date(invoice.created_at).getTime();
+    for (const m of moves) if (m.at < at) previous += m.delta;
+  }
+  previous = round2(previous);
+  return { previous, effect, remaining, ...extra, current: round2(previous + effect) };
+}
+
+/** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
+export function statementInRange(rows: StatementRow[], from: string, to: string): StatementRow[] {
+  const localDay = (iso: string) => (iso ? cairoDay(iso) : "");
+  const out: StatementRow[] = [];
+  const notes: StatementRow[] = [];
+  let carried: number | null = null;
+  for (const r of rows) {
+    // A cheque under collection is a note, not a movement: it stays whatever period is shown.
+    if (r.info) {
+      notes.push(r);
+      continue;
+    }
+    const d = localDay(r.date);
+    if (from && (!d || d < from)) {
+      carried = r.balance;
+      continue;
+    }
+    if (to && d && d > to) break;
+    out.push(r);
+  }
+  if (carried !== null) {
+    out.unshift({ date: "", label: t("رصيد سابق"), debit: carried > 0 ? carried : 0, credit: carried < 0 ? -carried : 0, balance: carried });
+  }
+  return out.concat(notes);
+}
+
+export interface Aging {
+  /** Not yet 31 days old */
+  d0_30: number;
+  d31_60: number;
+  d61_90: number;
+  over90: number;
+  /** Total still owed (sum of the four buckets). */
+  owed: number;
+  /** Credit in the party's favour when they paid or returned more than they owed. */
+  credit: number;
+  /** Age in days of the oldest unpaid amount (0 when nothing is owed). */
+  oldestDays: number;
+}
+
+/**
+ * How old each unpaid amount is. Payments and returns are applied to the oldest debts first (FIFO).
+ * Opening balance counts as the oldest debt.
+ */
+export function agingBuckets(
+  partyId: string,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+  now = new Date(),
+): Aging {
+  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
+  const debts: Array<{ at: number; amount: number }> = [];
+  let credits = 0;
+  const open = Number(opening) || 0;
+  if (open > 0) debts.push({ at: 0, amount: open });
+  else credits += -open;
+  for (const inv of invoices) {
+    if (inv.party_id !== partyId) continue;
+    if (inv.invoice_type === returnType) credits += Number(inv.total) || 0;
+    else if (mainTypes.includes(inv.invoice_type)) {
+      const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
+      // An invoice paid past its total is money in the account, exactly as partyBalance reads it.
+      // Dropping that difference made «مستحق» disagree with «الرصيد» for the same party; carried as
+      // credit, the age buckets add up to the balance itself.
+      if (net > 0) debts.push({ at: new Date(inv.created_at).getTime(), amount: net });
+      else credits += -net;
+    }
+  }
+  for (const p of payments) {
+    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    // A voucher in the opposite direction (a refund, or the old app's negative amount) is a new
+    // debt dated the day it happened; a normal one is credit that settles the oldest debt first.
+    // The database's party_aging splits on the same sign.
+    const effect = voucherEffect(p.party_type, p.direction, p.amount);
+    if (effect > 0) debts.push({ at: new Date(p.created_at).getTime(), amount: round2(effect) });
+    else credits += -effect;
+  }
+  debts.sort((a, b) => a.at - b.at);
+  for (const d of debts) {
+    const use = Math.min(d.amount, credits);
+    d.amount = round2(d.amount - use);
+    credits = round2(credits - use);
+  }
+  const out: Aging = { d0_30: 0, d31_60: 0, d61_90: 0, over90: 0, owed: 0, credit: round2(Math.max(credits, 0)), oldestDays: 0 };
+  const day = 86_400_000;
+  for (const d of debts) {
+    if (d.amount <= 0) continue;
+    const days = d.at === 0 ? 9999 : Math.max(Math.floor((now.getTime() - d.at) / day), 0);
+    if (days <= 30) out.d0_30 += d.amount;
+    else if (days <= 60) out.d31_60 += d.amount;
+    else if (days <= 90) out.d61_90 += d.amount;
+    else out.over90 += d.amount;
+    out.owed += d.amount;
+    out.oldestDays = Math.max(out.oldestDays, days === 9999 ? 91 : days);
+  }
+  out.owed = round2(out.owed);
+  return out;
+}
+
+/**
+ * اللي لسه على طرف، مجموع من نفس صفوف أعمار الديون اللي شاشة التحصيلات بتعرضها.
+ *
+ * كارت «آجل مستحق» في التقارير كان بياخد `creditOut` من buildReport: الجزء اللي ماتدفعش من فواتير
+ * الآجل اللي اتباعت في الفترة المختارة، من غير رصيد افتتاحي ومن غير مرتجعات. والكارت مكتوب تحته
+ * «اللي لسه على العميل» وبيفتح شاشة التحصيلات اللي بتقول رقم تاني — رقمين لنفس السؤال في نفس اليوم.
+ * جمع واحد، في مكان واحد، الشاشتين بتستخدموه.
+ */
+export function owedFromAgingRows(
+  rows: ReadonlyArray<{ party_type: string; owed: number | string | null }>,
+  partyType: PartyType,
+): number {
+  let total = 0;
+  for (const row of rows) {
+    if (row.party_type !== partyType) continue;
+    total += Math.max(Number(row.owed) || 0, 0);
+  }
+  return round2(total);
+}
+
+/**
+ * نفس الرقم على الجهاز، لحساب داتابيزه لسه ماشغّلتش party_aging: دورة أعمار لكل طرف ونجمعهم،
+ * والرصيد الافتتاحي بيتحسب أقدم دين — نفس القاعدة اللي شاشة التحصيلات بترجع لها.
+ */
+export function owedOnDevice(
+  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: PartyType,
+): number {
+  let total = 0;
+  for (const p of parties) {
+    total += Math.max(agingBuckets(p.id, p.opening_balance ?? 0, invoices, payments, partyType).owed, 0);
+  }
+  return round2(total);
+}
+
+/**
+ * الرقم اللي بيتعرض كـ«آجل مستحق»، من نفس المصدر اللي شاشة التحصيلات بتستخدمه — بكل فروعه:
+ *  - الدالة موجودة وبترجّع صف لكل طرف: مجموع صفوفها.
+ *  - الدالة مش موجودة، أو فيه طرف مالوش صف فيها (اتضاف بعد آخر حساب): الحساب على الجهاز لكل
+ *    الأطراف، زي ما شاشة التحصيلات بتعمل بالحرف. من غير الفرع ده كان كارت التقارير يقول صفر
+ *    والشاشة اللي بيفتحها تقول الرقم الحقيقي.
+ */
+export function owedTotal(input: {
+  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>;
+  rows: ReadonlyArray<{ party_type: string; party_id: string; owed: number | string | null }>;
+  invoices: Invoice[];
+  payments: Payment[];
+  partyType: PartyType;
+  serverAvailable: boolean;
+}): number {
+  const { parties, rows, invoices, payments, partyType, serverAvailable } = input;
+  const covered = new Set(rows.filter((r) => r.party_type === partyType).map((r) => r.party_id));
+  const complete = serverAvailable && parties.every((p) => covered.has(p.id));
+  if (complete) return owedFromAgingRows(rows, partyType);
+  return owedOnDevice(parties, invoices, payments, partyType);
+}
+
+/**
+ * مبيعات يوم واحد من مستندات الجهاز، **صافي بعد المرتجعات** (قرار مينا ١٣ ديسمبر).
+ * ملاحظة: `home_summary` على السيرفر لسه بتحسب الإجمالي — الشاشة بقت من الجهاز فمش بتقرأها للأرقام دي:
+ * مجموع `total` لفواتير البيع (نقدي + آجل)، واليوم بتوقيت القاهرة (نفس `cairoDay` اللي كل الشاشات
+ * والتقارير بتستخدمه)، مش توقيت الموبايل ولا UTC.
+ *
+ * السبب: الرقم ده كان بييجي من السيرفر بس، فبيعة اتعملت أوفلاين مكانت تتحسبش غير لما تتزامن.
+ * المستندات موجودة على الجهاز كاملة، فالرقم بيتحسب هنا والشاشة بتعرضه أوفلاين زي أونلاين.
+ */
+/**
+ * What one invoice does to «sales»: a sale adds, a sale return takes away, anything else is not a sale.
+ *
+ * Mena's definition (13 Dec): sales are **net of returns**. One rule, used by the home screen, the
+ * reports cards and the team card, so the same day never reads two different numbers on two screens.
+ */
+export function salesEffect(inv: Invoice): number {
+  if (!inv) return 0;
+  if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") return Number(inv.total) || 0;
+  if (inv.invoice_type === "sale_return") return -(Number(inv.total) || 0);
+  return 0;
+}
+
+export function salesOnDay(invoices: Invoice[], day: string, by?: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (by && i.created_by !== by) continue;
+    if (cairoDay(i.created_at) !== day) continue;
+    sum += salesEffect(i);
+  }
+  return round2(sum);
+}
+
+/** مبيعات الشهر (YYYY-MM) بنفس القاعدة: نفس أنواع الفواتير، والشهر بتوقيت القاهرة. */
+export function salesInMonth(invoices: Invoice[], month: string, by?: string): number {
+  let sum = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (by && i.created_by !== by) continue;
+    if (cairoMonth(i.created_at) !== month) continue;
+    sum += salesEffect(i);
+  }
+  return round2(sum);
+}
+
+/**
+ * هل رقم رصيد الطرف رقم مؤكد، ولا ممكن يكون محسوباً من مستندات ناقصة؟
+ *
+ * الرقم بيتحسب من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + اللي في الطابور)، فأي مستند ناقص
+ * بيغيّر الرقم: عميل فواتيره متقفلة بسندات بيبان مديون لو السندات مش على الجهاز. التحذير وحده مش
+ * كفاية — رقم المديونية ده هو اللي بيتطالب بيه العميل.
+ *
+ * ما ينفعش نعتبر «العددين متساويين» أو «خطوة خلصت» دليل كفاية:
+ *  - عدّاد المستندات نفسه ممكن يكون مجهول (ما وصلش)، وساعتها مفيش أي مقارنة.
+ *  - خطوة واحدة خلصت ما تقولش إن التانية خلصت.
+ *  - المستندات لازم تكون من نفس نسخة البيانات: نسخة قديمة على الجهاز بأعداد مطابقة تفضل قديمة.
+ */
+export function balanceFigureTrusted(input: {
+  /** عدّاد المستندات من السيرفر. null = مجهول. */
+  counts: { invoices: number; payments: number } | null;
+  /** عدد المستندات اللي على الجهاز فعلاً. */
+  invoicesOnDevice: number;
+  paymentsOnDevice: number;
+  /** نسخة الجهاز من نفس نسخة بيانات الشركة الحالية (مش نسخة قبل استيراد أو epoch قديم). */
+  sameDataVersion: boolean;
+}): boolean {
+  if (!input.sameDataVersion) return false;
+  // العدّاد مجهول = مفيش دليل. والمساواة مع عدّاد السيرفر هي الدليل: أي مستند ناقص بيكسرها.
+  if (!input.counts) return false;
+  return input.counts.invoices === input.invoicesOnDevice && input.counts.payments === input.paymentsOnDevice;
+}

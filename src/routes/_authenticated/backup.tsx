@@ -1,0 +1,1054 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
+import {
+  backupFile,
+  deviceBackupFile,
+  backupTableLabel,
+  inspectBackup,
+  listCloudBackups,
+  listLocalBackups,
+  partialBackupWarning,
+  previewCountsOrNull,
+  readBackupFile,
+  readCloudBackup,
+  readLocalBackup,
+  restoreBackup,
+  restoreFailureReason,
+  restoreIsClean,
+  restoreLosses,
+  saveLocalBackup,
+  skippedTablesWarning,
+  type BackupCopy,
+  type BackupInspection,
+  type RestoreLoss,
+} from "@/lib/backup";
+import { backupNumbers } from "@/lib/backup-numbers";
+import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
+import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
+import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
+import { shareOrDownloadFile } from "@/lib/share";
+import { isPaid } from "@/lib/license";
+import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
+import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
+import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+
+import { t } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/format";
+
+/**
+ * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
+ * package name and the pinned keystore's SHA-1; until that exists every tap on «اربط درايف» ends in a
+ * red error the customer cannot do anything about. So the card and the button stay hidden, and the
+ * manual copy - which never needed Drive - carries the screen on its own.
+ */
+// درايف مفعّل: النسخة اللي على نفس الموبايل مش حماية من ضياع الموبايل. الإضافة الأصلية
+// (`driveStatus`/`driveConnect`/`driveUpload` في NativePrintPlugin) موجودة، وبتستخدم حساب جوجل
+// بتاع صاحب الجهاز نفسه.
+const DRIVE_READY = true;
+
+export const Route = createFileRoute("/_authenticated/backup")({
+  head: () => ({
+    meta: [
+      { title: "النسخ الاحتياطي — المندوب" },
+      { name: "description", content: "نسخة احتياطية من بياناتك على جهازك أو درايف، واسترجاعها في أي وقت." },
+      { property: "og:title", content: "النسخ الاحتياطي — المندوب" },
+      { property: "og:description", content: "نسخ احتياطي على جهازك أو درايف واسترجاع في أي وقت." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: BackupPage,
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+
+function formatSize(bytes: number): string {
+  if (!bytes) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} ${t("ميجا")}` : `${Math.max(1, Math.round(bytes / 1024))} ${t("كيلو")}`;
+}
+
+function BackupPage() {
+  const { user } = Route.useRouteContext();
+  const qc = useQueryClient();
+  const driveKey = `last-drive-backup:${user.id}`;
+  const paid = isPaid();
+  const [auto, setAuto] = useState(false);
+  const [drive, setDrive] = useState<DriveStatus | null>(null);
+  const [lastDrive, setLastDrive] = useState<string | null>(null);
+  const [local, setLocal] = useState<BackupCopy[]>([]);
+  const [cloud, setCloud] = useState<BackupCopy[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "server" | "lines" | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
+  const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
+  const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
+  // What the last restore could not bring back. It stays on the screen until he dismisses it: a
+  // restore that lost rows must not look like one that worked.
+  const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
+  // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
+  const [lastFileTick, setLastFileTick] = useState(0);
+  const lastFileLine = useMemo(
+    () => lastBackupFileLine(user.id, (ms) => formatDateTime(new Date(ms).toISOString())),
+    // lastFileTick مش مستخدم جوه الحساب: هو اللي بيخلي السطر يتقرا تاني بعد كل تنزيل.
+    [user.id, lastFileTick],
+  );
+  // التذكير بيتحسب من آخر **تنزيل** (مش مشاركة): أسبوع من غير ملف على الجهاز = تنبيه.
+  const backupDue = useMemo(() => needsBackupReminder(user.id), [user.id, lastFileTick]);
+  const [reportMissing, setReportMissing] = useState(false);
+  // The file read on the phone itself: what it holds, and whether the restore can run at all.
+  const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
+  const [counts, setCounts] = useState<{
+    incoming: Record<string, number>;
+    current: Record<string, number>;
+    conflicts?: Record<string, number>;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  /**
+   * أرقام آخر نسخة على الموبايل (صفوف + مجاميع فلوس لكل جدول). «شكلها تمام» مش تحقق: الرقم اللي
+   * بيتقارن هو عدد الصفوف ومجموع كل عمود فلوس (م١ من خطة «محلي بالكامل»).
+   */
+  const [newestNumbers, setNewestNumbers] = useState<Record<string, number> | null>(null);
+  const [newestRows, setNewestRows] = useState<number | null>(null);
+  // How far the copy has got. Without this the button was a spinner with no end and no message, on
+  // ten thousand invoices that is minutes of not knowing whether anything is happening.
+  const [progress, setProgress] = useState<{ table: string; rows: number; done: number; total: number } | null>(null);
+  // The phone has never downloaded a whole table: the copy is short, and the server one is offered
+  // as a separate, explicit button. It is never taken behind his back.
+  const [serverCopy, setServerCopy] = useState(false);
+  // How much of the paper the phone actually holds: invoices with lines out of all invoices. The
+  // file says the same thing, but he must see it before he takes the copy, not after.
+  const [lines, setLines] = useState<{ covered: number; total: number } | null>(null);
+  // Live progress of the line download: rows in hand, invoices covered, and the server's count.
+  const [lineProgress, setLineProgress] = useState<LinesProgress | null>(null);
+  const syncing = useRef(false);
+  const stopLines = useRef(false);
+  const autoRan = useRef(false);
+  const [cloudMissing, setCloudMissing] = useState(false);
+  const pickRef = useRef<HTMLInputElement>(null);
+
+  const refresh = useCallback(async (quiet = false) => {
+    setBusy("list");
+    try {
+      const mine = await listLocalBackups();
+      setLocal(mine);
+      // Old copies on the account are read-only now; when they cannot be reached, the list is just the phone's.
+      let theirs: BackupCopy[] = [];
+      try {
+        theirs = await listCloudBackups();
+        setCloudMissing(false);
+      } catch {
+        // القايمة تفضل نسخ الجهاز، بس الشاشة لازم تقول إن نسخ الحساب مش ظاهرة — مش تعرضها ناقصة
+        // وتسيبه يفتكر إن دي كل نسخه (P71).
+        theirs = [];
+        setCloudMissing(true);
+      }
+      setCloud(theirs);
+      setLoaded(true);
+    } catch {
+      if (!quiet) toast.error(t("تعذر قراءة النسخ المحفوظة على الجهاز — افتح الشاشة تاني"));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  /**
+   * The server copy, on demand only. The device is the first answer; this button exists for the phone
+   * that has never downloaded a whole table, and it says what it is before it runs.
+   */
+  const makeFromServer = useCallback(async () => {
+    setBusy("server");
+    try {
+      const { file, skipped, device, missing, complete } = await backupFile((p) =>
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
+      );
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
+      if (complete) {
+        await saveLocalBackup(file);
+        await refresh(true);
+        setServerCopy(false);
+        toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      } else {
+        const parts: string[] = [];
+        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        toast.warning(t("نسخة ناقصة — {parts}", { parts: parts.join(" · ") }), { duration: 20_000 });
+      }
+      setSaving(true);
+      const res = await shareOrDownloadFile(file);
+      setSaving(false);
+      if (res === "shared" || res === "downloaded") {
+        // التنزيل دليل إن الملف بقى في مكان يقدر يرجّعه منه؛ المشاركة لأ — بتسجل «طلّعتها» بس،
+        // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
+        markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+        setLastFileTick((n2) => n2 + 1);
+        toast.success(t("تم تجهيز النسخة"));
+      }
+    } catch {
+      setSaving(false);
+      toast.error(t("تعذر تجهيز النسخة من السيرفر. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
+    } finally {
+      setProgress(null);
+      setBusy(null);
+    }
+  }, [refresh]);
+
+  /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
+  const makeAndShare = useCallback(async () => {
+    setBusy("share");
+    try {
+      const { file, skipped, device, missing, pendingUnread, complete } = await deviceBackupFile((p) =>
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
+      );
+      setServerCopy(!complete);
+      // A table this account does not have is left out of the file. That is said here, loudly,
+      // instead of being left in _meta where nobody reads it.
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
+      if (complete) {
+        // The copy on the device is the one that survives a share sheet the customer closes, so it is
+        // saved first and named out loud. The share sheet is the second step, not the only way to keep
+        // the file. That is the difference between «اتحفظت نسخة» and «مفيش حفظ».
+        await saveLocalBackup(file);
+        await refresh(true);
+        toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
+      } else {
+        // Nothing is saved over a complete copy: this file is short, and the phone's list must not
+        // lose the last good backup to it. He is told exactly what is short, in the street, instead
+        // of finding out months later that his only backup was missing a table.
+        const parts: string[] = [];
+        // الطابور مش مقروء: المستندات اللي لسه ما اتبعتتش مش جوه الملف، والملف بيتعلّم ناقص.
+        if (pendingUnread) parts.push(t("المستندات اللي لسه ما اتبعتتش مش جوه الملف (الطابور مش مقروء)"));
+        if (missing.length) parts.push(t("مفيش نسخة كاملة على الجهاز: {tables}", { tables: missing.join("، ") }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        toast.warning(
+          t("نسخة ناقصة — مفيش نت. {parts}. مش هتتحفظ في التطبيق عشان ما تمسحش نسخة كاملة، وهتتبعت كملف.", {
+            parts: parts.join(" · "),
+          }),
+          { duration: 20_000 },
+        );
+      }
+      setSaving(true);
+      const res = await shareOrDownloadFile(file);
+      setSaving(false);
+      if (res === "shared" || res === "downloaded") {
+        // التنزيل دليل إن الملف بقى في مكان يقدر يرجّعه منه؛ المشاركة لأ — بتسجل «طلّعتها» بس،
+        // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
+        markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+        setLastFileTick((n2) => n2 + 1);
+        toast.success(t("تم تجهيز النسخة"));
+      }
+    } catch {
+      setSaving(false);
+      toast.error(t("تعذر تجهيز النسخة الاحتياطية. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
+    } finally {
+      setProgress(null);
+      setBusy(null);
+    }
+  }, [refresh]);
+
+  /**
+   * The paid automatic copy: once a day, on the device, and in Drive when the account is linked.
+   * Runs when the screen opens, because the app has no background job.
+   */
+  const runDaily = useCallback(async () => {
+    if (!isPaid()) return;
+    setBusy("auto");
+    try {
+      // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
+      // الوقت المسجّل، فمافيش نسختين في يوم واحد ولا نسخة ناقصة بتدخل ليستة الاسترجاع.
+      // نسخة الجهاز ونسخة درايف بقوا في مسار واحد (`runAutoBackup`): نفس القرار، ونفس منع التكرار.
+      const local = await runAutoBackup(user.id);
+      if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
+      if (!local.ran && !local.drive?.uploaded) return;
+      await refresh(true);
+    } catch {
+      // Quiet: a failed automatic copy must not nag; the buttons are still there.
+    } finally {
+      setBusy(null);
+    }
+  }, [refresh, user.id]);
+
+  const measureLines = useCallback(async () => {
+    // Never leave the block unknown: a read that throws must not hide the button that fixes it.
+    let total = 0;
+    let covered = 0;
+    try {
+      const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
+      total = invoices.length;
+      covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+    } catch {
+      /* the numbers stay zero, and the screen still offers the download */
+    }
+    setLines({ covered, total });
+  }, []);
+
+  useEffect(() => {
+    void measureLines();
+  }, [measureLines]);
+
+  /**
+   * Downloads the lines in small pages, saving as it goes, and can be stopped and carried on.
+   * The old button asked for the whole list in one request: one failed page started it again from
+   * the beginning, and the screen spun for hours with no number on it.
+   */
+  const refreshLines = useCallback(async () => {
+    if (syncing.current) {
+      stopLines.current = true;
+      return;
+    }
+    syncing.current = true;
+    stopLines.current = false;
+    setBusy("lines");
+    setLineProgress({ rows: 0, invoices: 0, total: 0, done: false });
+    try {
+      const result = await syncInvoiceLines({
+        onProgress: (p: LinesProgress) => setLineProgress(p),
+        shouldStop: () => stopLines.current,
+      });
+      await measureLines();
+      if (result.stopped) toast.warning(t("التنزيل وقف. اللي نزل محفوظ، والزرار بيكمّل من عنده."));
+      else toast.success(t("بنود الفواتير نزلت: {n} صف", { n: String(result.rows) }));
+    } catch {
+      await measureLines();
+      toast.error(t("التنزيل وقف عند صفحة مارجعتش. اللي نزل محفوظ — دوس تاني وكمّل من عنده."));
+    } finally {
+      syncing.current = false;
+      setBusy(null);
+      setLineProgress(null);
+    }
+  }, [measureLines]);
+
+  useEffect(() => {
+    const isAuto = isPaid() && autoBackupEnabled(user.id);
+    setAuto(isAuto);
+    setLastDrive(localStorage.getItem(driveKey));
+    void refresh(true);
+    void driveStatus().then(setDrive);
+    if (isPaid() && !autoRan.current) {
+      autoRan.current = true;
+      void runDaily();
+    }
+  }, [driveKey, refresh, runDaily, user.id]);
+
+  const toggleAuto = (v: boolean) => {
+    setAuto(v);
+    setAutoBackupEnabled(user.id, v);
+    if (v) {
+      toast.success(t("هتتحفظ نسخة على الجهاز كل يوم لما تفتح الشاشة"));
+      void runDaily();
+    }
+  };
+
+  const connectDrive = async () => {
+    setBusy("drive");
+    try {
+      const st = await driveConnect();
+      setDrive(st);
+      if (st.connected) toast.success(t("تم ربط درايف"));
+    } catch {
+      toast.error(t("تعذر ربط درايف. جرّب تاني."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disconnectDrive = async () => {
+    await driveDisconnect();
+    setDrive({ connected: false, email: "" });
+  };
+
+  const sendToDriveNow = async () => {
+    setBusy("drive");
+    try {
+      const { file, skipped, complete } = await backupFile();
+      if (!complete) {
+        // A short copy never leaves for the cloud as if it were the book.
+        toast.warning(t("النسخة ناقصة — مش هترفع على درايف. جرّب تاني والنت شغال."), { duration: 12_000 });
+        return;
+      }
+      await saveLocalBackup(file);
+      await uploadToDrive(file);
+      const now = new Date().toISOString();
+      localStorage.setItem(driveKey, now);
+      setLastDrive(now);
+      // The same words the share button uses: a copy on Drive that is missing a table says so.
+      const warning = skippedTablesWarning(skipped);
+      if (warning) toast.warning(warning, { duration: 12_000 });
+      await refresh(true);
+      toast.success(t("تم رفع النسخة على درايف"));
+    } catch {
+      toast.error(t("تعذر الرفع على درايف. اتأكد من النت ومن ربط الحساب."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Step one: read the copy and show what it holds against what is there now. Nothing is changed. */
+  const startRestore = async (id: string, read: () => Promise<object>, label: string) => {
+    setRestoring(id);
+    try {
+      const parsed = await read();
+      // What the file holds is read here, on the phone, before anything asks the server.
+      const offline = isOfflineNow();
+      setFileInfo({ label, info: inspectBackup(parsed), offline, parsed });
+      if (offline) {
+        toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
+        return;
+      }
+      // A server that cannot answer the comparison must not take the restore away with it.
+      const comparison = await previewCountsOrNull(parsed);
+      setCounts(comparison);
+      if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
+      setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
+    } catch (e) {
+      toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  /**
+   * الاسترجاع على الموبايل: بيكتب في مرايا الجهاز بس، من غير ولا صف على السيرفر.
+   *
+   * ده اللي بيخلي «البيانات ترجع على الموبايل» حقيقة: الملف هو المصدر، والشاشات بتقرا من المرايا
+   * اللي اتكتبت هنا. الاسترجاع على السيرفر فضل زرار منفصل، مش الطريق الافتراضي.
+   */
+  const restoreOnPhone = async () => {
+    if (!fileInfo?.parsed) return;
+    setRestoring("phone");
+    try {
+      const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
+      setLocalRestore(r);
+      await qc.invalidateQueries();
+      await refresh(true);
+      if (r.complete) {
+        toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
+      } else {
+        toast.warning(
+          t("رجعت {n} سجل، والملف مش شايل: {list}", {
+            n: String(r.totalRows),
+            list: r.missing.map((m) => backupTableLabel(m)).join("، "),
+          }),
+          { duration: 14_000 },
+        );
+      }
+    } catch (e) {
+      toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(e)}`, { duration: 14_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setRestoring("file");
+    try {
+      const parsed = await readBackupFile(file);
+      // The file he picked is on the phone: its tables and counts are read with no network at all.
+      const offline = isOfflineNow();
+      setFileInfo({ label: file.name, info: inspectBackup(parsed), offline, parsed });
+      if (offline) {
+        toast.warning(t("الملف اتقرأ على الموبايل. الاسترجاع نفسه محتاج نت — الملف بيفضل على الموبايل زي ما هو، ومفيش حاجة اتغيرت."), { duration: 12_000 });
+        return;
+      }
+      const comparison = await previewCountsOrNull(parsed);
+      setCounts(comparison);
+      if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
+      // A file taken without a connection restores what it has and nothing else; that is said before
+      // he taps «استرجاع», not discovered later.
+      setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed) });
+    } catch (e) {
+      toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  const doRestore = async () => {
+    if (!confirm) return;
+    try {
+      setRestoreProgress({ done: 0, total: 1, label: "" });
+      const r = await restoreBackup(confirm.parsed, setRestoreProgress);
+      await qc.invalidateQueries();
+      await refresh(true);
+      const losses = restoreLosses(r);
+      setRestoreLoss(losses);
+      // No report is not the same as nothing lost: the database answered with a bare count, so the
+      // screen says the count is all we have instead of letting it read like a clean restore.
+      setReportMissing(Boolean(r.reportUnavailable) && losses.length === 0);
+      const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
+      // Clean means the database said nothing failed and nothing is missing. Anything else is
+      // «خلص، بس…» — never a plain success over a restore that lost a table.
+      if (!restoreIsClean(r)) {
+        toast.warning(
+          // The count is only honest when every missing line has one. A table the database could not
+          // write at all has no count, so the sentence says «فيه حاجات» instead of a smaller number.
+          lostRows > 0 && losses.every((l) => l.rows > 0)
+            ? t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+                lost: String(lostRows),
+              })
+            : t("اتسترجع {restored} سجل، بس فيه حاجات مارجعتش — التفاصيل تحت الزرار", {
+                restored: String(r.restored),
+              }),
+          { duration: 12_000 },
+        );
+      } else {
+        toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      }
+      // A restore that could not leave its own guard behind says so here: the next run of the same
+      // file would duplicate the account's documents.
+      if (r.warning) toast.warning(t(r.warning), { duration: 20_000 });
+      const mergedTotal = Object.values(r.merged ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      if (mergedTotal > 0) {
+        toast.warning(t("{n} اسم مكرر اتدمج مع اللي موجود، وحركاته اتربطت بيه", { n: String(mergedTotal) }), { duration: 12_000 });
+      }
+      const skippedTotal = Object.values(r.skipped ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      if (skippedTotal > 0) {
+        const invoices = Number(r.skipped?.["invoices"] ?? 0);
+        toast.warning(
+          t("اتخطى {n} سجل كان موجود عندك بالفعل{inv}", {
+            n: String(skippedTotal),
+            inv: invoices > 0 ? ` — ${t("منهم {n} فاتورة", { n: String(invoices) })}` : "",
+          }),
+          { duration: 12_000 },
+        );
+      }
+      setConfirm(null);
+      setCounts(null);
+    } catch (e) {
+      // The dialog stays open: he reads the reason and tries again without picking the file again.
+      const at = e as { doneSteps?: number; totalSteps?: number; step?: string };
+      const where = at?.step ? ` — ${t("وقف عند")} ${t(at.step.replace(/ \(\d+\/\d+\)$/, ""))}${at.doneSteps ? `. ${t("اللي اتسجل قبله فضل في حسابك، وإعادة الاسترجاع بتكمّل الباقي")}` : ""}` : "";
+      toast.error(`${t("تعذر استرجاع النسخة")}: ${restoreFailureReason(e)}${where}`, { duration: 14_000 });
+    } finally {
+      setRestoreProgress(null);
+    }
+  };
+
+  const rows: Array<[string, string]> = [
+    ["products", "الأصناف"],
+    ["customers", "العملاء"],
+    ["suppliers", "الموردين"],
+    ["invoices", "الفواتير"],
+    ["payments", "السندات"],
+    ["expenses", "المصروفات"],
+  ];
+
+  const newest = local[0];
+  // أرقام الملف اللي في إيده: بتتعرض جنب عدد صفوف كل جدول قبل أي استرجاع.
+  const fileNumbers = useMemo(() => (fileInfo?.parsed ? backupNumbers(fileInfo.parsed) : null), [fileInfo?.parsed]);
+
+  // أرقام آخر نسخة على الموبايل، من غير ما يفتحها: بتقرا الملف مرة واحدة وتتحسب.
+  useEffect(() => {
+    let alive = true;
+    if (!newest) {
+      setNewestNumbers(null);
+      setNewestRows(null);
+      return undefined;
+    }
+    void (async () => {
+      try {
+        const parsed = await readBackupFile(await readLocalBackup(newest.id));
+        const n = backupNumbers(parsed);
+        if (alive) {
+          setNewestNumbers(n.money);
+          setNewestRows(n.totalRows);
+        }
+      } catch {
+        if (alive) {
+          setNewestNumbers(null);
+          setNewestRows(null);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [newest?.id]);
+  const driveOn = !!drive?.connected;
+
+  return (
+    <div>
+      <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
+
+      {/* The phone's own mirror is the source of the lines when there is no connection, so the
+          backup is complete offline. What is left here is the fact, and a repair button for a copy
+          that is still short - never «نزّل البنود الأول» as a condition for taking a backup. */}
+      {lines && lines.total > 0 && (
+        <div className="mb-2 rounded-xl border border-border bg-card p-3" role="status">
+          <p className="text-xs font-semibold text-muted-foreground">
+            {lines.covered >= lines.total
+              ? t("بنود الفواتير في النسخة: من الموبايل — {n} فاتورة كاملة", { n: String(lines.covered) })
+              : t("بنود الفواتير في النسخة: من الموبايل لـ{covered} فاتورة من {total}، والباقي من السيرفر لما النت يكون موجود", {
+                  covered: String(lines.covered),
+                  total: String(lines.total),
+                })}
+          </p>
+          {lineProgress && (
+            <div className="mt-2">
+              <p className="text-[11px] font-semibold">
+                {t("نزل {rows} صف من {total} — بنود {invoices} فاتورة", {
+                  rows: String(lineProgress.rows),
+                  total: lineProgress.total ? String(lineProgress.total) : "؟",
+                  invoices: String(lineProgress.invoices),
+                })}
+              </p>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{
+                    width: `${lineProgress.total ? Math.min(100, Math.round((lineProgress.rows / lineProgress.total) * 100)) : 8}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          {lines.covered < lines.total && (
+            <Button variant="outline" className="mt-2 w-full" onClick={() => void refreshLines()} disabled={busy !== null && busy !== "lines"}>
+              {busy === "lines" ? <Loader2 className="animate-spin" /> : <RefreshCw />}{" "}
+              {busy === "lines" ? t("إيقاف (اللي نزل محفوظ)") : t("نزّل بنود الفواتير الناقصة")}
+            </Button>
+          )}
+        </div>
+      )}
+
+      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
+        {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
+      </Button>
+      {/* سطر ثابت: «آخر نسخة نزّلتها» أو إنه لسه ما نزّلش. النسخ اللي تحت جوه التطبيق مش بديل عنه. */}
+      <p className="mt-2 text-center text-[11px] font-semibold leading-relaxed text-muted-foreground" role="status">
+        {lastFileLine}
+      </p>
+      {backupDue && (
+        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-foreground">
+          {t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
+        </p>
+      )}
+      {progress ? (
+        <div className="mt-2 rounded-lg bg-muted px-3 py-2" role="status" aria-live="polite">
+          <p className="text-xs font-semibold">
+            {t("بنجهّز النسخة: {table} — {rows} صف", {
+              table: t(backupTableLabel(progress.table) ?? progress.table),
+              rows: String(progress.rows),
+            })}
+          </p>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+            <div
+              className="h-full rounded-full bg-primary transition-all"
+              style={{ width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("جدول {done} من {total} — سيب الشاشة مفتوحة لحد ما تخلص", {
+              done: String(progress.done),
+              total: String(progress.total),
+            })}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
+        </p>
+      )}
+
+      {serverCopy && (
+        <Button
+          variant="outline"
+          className="mt-2 w-full"
+          onClick={() => void makeFromServer()}
+          disabled={busy !== null || saving}
+        >
+          {busy === "server" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة من السيرفر")}
+        </Button>
+      )}
+
+      {reportMissing && (
+        <div className="mt-3 rounded-xl border border-amber-500/60 bg-amber-500/10 p-4" role="status">
+          <p className="font-bold text-amber-700">{t("الاسترجاع خلص، بس قاعدة البيانات مابعتهاش تقرير")}</p>
+          <p className="mt-1 text-xs leading-relaxed">
+            {t("النسخة اللي على القاعدة لسه ماحدّثتش، فمقدرناش نتأكد إن كل حاجة رجعت — الأرقام اللي فوق هي كل اللي عندنا. اتأكد من المخازن وأرصدتها.")}
+          </p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setReportMissing(false)}>
+            {t("تمام")}
+          </Button>
+        </div>
+      )}
+
+      {restoreLoss.length > 0 && (
+        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/5 p-4" role="alert">
+          <p className="font-bold text-destructive">{t("الاسترجاع خلص، بس فيه حاجات مارجعتش")}</p>
+          <ul className="mt-2 space-y-1 text-xs leading-relaxed">
+            {restoreLoss.map((l) => (
+              <li key={l.table}>
+                <span className="font-semibold">{l.label}:</span>{" "}
+                {l.rows > 0 ? t("{n} سجل", { n: String(l.rows) }) : t("مارجعش")}
+                {l.reason ? ` — ${l.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("الباقي اتسجل. الحاجات دي لسه في ملف النسخة اللي معاك.")}
+          </p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setRestoreLoss([])}>
+            {t("تمام")}
+          </Button>
+        </div>
+      )}
+
+      {paid ? (
+        <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
+              <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
+            </div>
+            <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
+          </div>
+          {newest && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
+            </p>
+          )}
+          {newest && newestRows !== null && (
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {t("أرقام النسخة:")} {t("{n} سجل", { n: String(newestRows) })}
+              {newestNumbers && Object.keys(newestNumbers).length > 0 && (
+                <span dir="ltr" className="tabular-nums">
+                  {" · "}
+                  {Object.entries(newestNumbers)
+                    .map(([key, value]) => `${key}: ${value}`)
+                    .join(" · ")}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+      ) : (
+        <Link to="/settings" search={{ sec: "general" }} className="mt-3 block">
+          <div className="rounded-xl border border-dashed border-border bg-card p-4 shadow-card">
+            <p className="flex items-center gap-2 font-bold">
+              <Lock className="size-4 shrink-0 text-muted-foreground" />
+              {t("نسخة تلقائية على الجهاز")}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
+            <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-primary">
+              {t("بتفتح بالتفعيل — اضغط هنا")}
+              <ChevronLeft className="size-3.5" />
+            </p>
+          </div>
+        </Link>
+      )}
+
+      {DRIVE_READY ? (
+        <div className="mt-2 rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{t("درايف")}</p>
+              <p className="truncate text-xs text-muted-foreground" dir={driveOn ? "ltr" : "rtl"}>
+                {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، وارفع نسخة بإيدك وقت ما تحب")}
+              </p>
+            </div>
+            {driveOn ? (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void disconnectDrive()}>
+                {t("فصل")}
+              </Button>
+            ) : (
+              <Button size="sm" className="shrink-0" onClick={() => void connectDrive()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : null}  {t("اربط درايف")}
+              </Button>
+            )}
+          </div>
+          {driveOn && (
+            <>
+              {lastDrive && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {t("آخر نسخة على درايف:")} {formatDateTime(lastDrive)}
+                </p>
+              )}
+              <Button variant="outline" className="mt-2 w-full" onClick={() => void sendToDriveNow()} disabled={busy !== null}>
+                {busy === "drive" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة على درايف الآن")}
+              </Button>
+            </>
+          )}
+          {paid ? (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {t("النسخة التلقائية على درايف شغالة: مرة كل يوم لوحدها.")}
+            </p>
+          ) : (
+            <Link
+              to="/settings"
+              search={{ sec: "general" }}
+              className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-primary"
+            >
+              <Lock className="size-3.5 shrink-0" />
+              {t("التلقائي بيتفتح بالتفعيل — النسخة اليدوية شغالة")}
+              <ChevronLeft className="size-3.5" />
+            </Link>
+          )}
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("درايف جاي قريب — دلوقتي استخدم نسخة الموبايل أو واتساب. النسخة اليدوية شغالة من غير درايف.")}
+        </p>
+      )}
+
+      <Button variant="outline" className="mt-2 w-full" onClick={() => pickRef.current?.click()} disabled={busy !== null || restoring !== null}>
+        {restoring === "file" ? <Loader2 className="animate-spin" /> : <FileUp />}  {t("استرجاع من ملف")}
+      </Button>
+      <input
+        ref={pickRef}
+        type="file"
+        accept=".gz,.json,application/gzip,application/json"
+        className="hidden"
+        onChange={(e) => void onPick(e)}
+      />
+      <p className="mt-2 text-xs text-muted-foreground">{t("اختار نسخة من ملفات الموبايل أو من درايف.")}</p>
+
+      <p className="mt-3 rounded-xl bg-warning-soft p-3 text-xs text-accent-foreground">
+        {t("نصيحة: ارفع نسخة جديدة قبل استرجاع نسخة قديمة حتى لا تفقد بياناتك الأخيرة.")}
+      </p>
+
+      <div className="mt-4 mb-2 flex items-center justify-between">
+        <h2 className="font-bold">{t("النسخ المتاحة للاسترجاع")}</h2>
+        <Button variant="ghost" size="sm" onClick={() => void refresh(false)} disabled={busy !== null}>
+          <RefreshCw className={busy === "list" ? "animate-spin" : ""} />
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        {local.map((c) => (
+          <div key={c.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <Smartphone className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{formatDateTime(c.createdTime)}</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("على الموبايل")} {c.size ? `· ${formatSize(c.size)}` : ""}
+                {" · "}
+                {t("بتتمسح مع بيانات الموقع — نزّلها على ملف عشان تفضل")}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() =>
+                void readLocalBackup(c.id)
+                  .then((f) => shareOrDownloadFile(f))
+                  .then((res) => {
+                    if (res === "shared" || res === "downloaded") {
+                      markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+                      setLastFileTick((n2) => n2 + 1);
+                    }
+                  })
+              }
+              aria-label={t("مشاركة")}
+            >
+              <Share2 />
+            </Button>
+            <Button
+              variant="info"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void startRestore(c.id, () => readLocalBackup(c.id).then(readBackupFile), c.name)}
+              disabled={restoring !== null}
+            >
+              {restoring === c.id ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}  {t("استرجاع")}
+            </Button>
+          </div>
+        ))}
+
+        {cloudMissing && (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs font-semibold text-warning-foreground">
+            {t("نسخ الحساب مش ظاهرة دلوقتي — اللي فوق دي نسخ الجهاز بس. افتح الشاشة وانت متصل عشان تشوفهم.")}
+          </p>
+        )}
+
+        {cloud.map((c) => (
+          <div key={c.id} className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-card p-3.5">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <CloudDownload className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{formatDateTime(c.createdTime)}</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("على الحساب — نسخة قديمة، مش بتتحدث")} {c.size ? `· ${formatSize(c.size)}` : ""}
+              </p>
+            </div>
+            <Button
+              variant="info"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void startRestore(c.id, () => readCloudBackup(c.id), c.name)}
+              disabled={restoring !== null}
+            >
+              {restoring === c.id ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("استرجاع")}
+            </Button>
+          </div>
+        ))}
+
+        {loaded && local.length === 0 && cloud.length === 0 && (
+          <EmptyState>{t("لا توجد نسخ بعد — اضغط «نسخة احتياطية»")}</EmptyState>
+        )}
+        {!loaded && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
+      </div>
+
+      {fileInfo && (
+        <div className="mt-3 rounded-xl border border-border bg-card p-3 text-xs shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold">{t("الملف اللي في إيدك")}</span>
+            <Button size="sm" variant="ghost" onClick={() => setFileInfo(null)}>
+              {t("قفل")}
+            </Button>
+          </div>
+          <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{fileInfo.label}</p>
+          <p className="mt-1 leading-relaxed">
+            {t("تاريخ النسخة:")}{" "}
+            <b>{fileInfo.info.exportedAt ? formatDateTime(fileInfo.info.exportedAt) : t("غير مكتوب في الملف")}</b>
+            {" — "}
+            {t("الجداول:")} <b>{fileInfo.info.tables.length}</b>
+            {" — "}
+            {t("السجلات:")} <b>{fileInfo.info.totalRows}</b>
+          </p>
+          <table className="mt-2 w-full">
+            <tbody>
+              {fileInfo.info.tables.map((row) => (
+                <tr key={row.table}>
+                  <td className="py-0.5 text-start">{backupTableLabel(row.table)}</td>
+                  <td className="py-0.5 text-center font-bold">{row.rows}</td>
+                  <td className="py-0.5 text-end tabular-nums" dir="ltr">
+                    {Object.entries(fileNumbers?.money ?? {})
+                      .filter(([key]) => key.startsWith(`${row.table}.`))
+                      .map(([key, value]) => `${key.slice(row.table.length + 1)}: ${value}`)
+                      .join(" · ")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {fileInfo.info.warning && (
+            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">{fileInfo.info.warning}</p>
+          )}
+          <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
+            {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
+            {t("رجّع النسخة على الموبايل")}
+          </Button>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {t("من غير سيرفر: الملف بيتكتب على الجهاز، والشاشات بتقرا منه.")}
+          </p>
+          {localRestore && (
+            <div className="mt-2 rounded-lg bg-muted p-2 text-[11px] leading-relaxed">
+              <p className="font-bold">
+                {t("رجعت {n} سجل على الموبايل", { n: String(localRestore.totalRows) })}
+              </p>
+              {localRestore.missing.length > 0 && (
+                <p className="font-semibold text-warning">
+                  {t("ناقص في الملف: {list}", { list: localRestore.missing.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+              {localRestore.skipped.length > 0 && (
+                <p className="text-muted-foreground">
+                  {t("اتخطى (مالوش مكان على الجهاز): {list}", { list: localRestore.skipped.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+              {/*
+                الحكم بالأرقام: اللي على الجهاز بعد الاسترجاع مقابل اللي في الملف — أعداد صفوف ومجاميع
+                فلوس، مش «شكلها تمام». أي فرق بيتقال بالاسم والقيمتين.
+              */}
+              {localRestore.verified ? (
+                <p className="font-semibold text-success">
+                  {t("مطابق: {n} سجل و{cols} عمود فلوس — نفس أرقام الملف بالحرف", {
+                    n: String(localRestore.fileNumbers.totalRows),
+                    cols: String(Object.keys(localRestore.fileNumbers.money).length),
+                  })}
+                </p>
+              ) : (
+                <div className="font-semibold text-destructive">
+                  <p>{t("مش مطابق — دي الفروق بين الملف واللي على الجهاز:")}</p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {localRestore.diffs.slice(0, 12).map((line) => (
+                      <li key={line} dir="ltr" className="tabular-nums">{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={!!confirm}
+        onOpenChange={(o) => {
+          if (!o) {
+            setConfirm(null);
+            setCounts(null);
+          }
+        }}
+        title={t("استرجاع نسخة")}
+        description={
+          <div className="space-y-2 text-start">
+            <p>{t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء. محتاج نت عشان يرجع البيانات على حسابك.")}</p>
+            <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{confirm?.label}</p>
+            {counts && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-muted-foreground">
+                    <th className="text-start font-normal"></th>
+                    <th className="font-normal">{t("الآن")}</th>
+                    <th className="font-normal">{t("في النسخة")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([k, label]) => (
+                    <tr key={k}>
+                      <td className="text-start">{t(label)}</td>
+                      <td className="text-center">{counts.current[k] ?? 0}</td>
+                      <td className="text-center font-bold">{counts.incoming[k] ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {Number(counts?.conflicts?.["invoices_by_number"] ?? 0) > 0 && (
+              <p className="text-[11px] font-semibold leading-relaxed text-warning">
+                {t("{n} فاتورة في النسخة رقمها موجود عندك بالفعل — هتتخطى هي وبنودها.", { n: String(counts?.conflicts?.["invoices_by_number"] ?? 0) })}
+              </p>
+            )}
+            {confirm?.partial && (
+              <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
+            )}
+            {restoreProgress && (
+              <div className="space-y-1" aria-live="polite">
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${Math.round((restoreProgress.done / Math.max(restoreProgress.total, 1)) * 100)}%` }} />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {restoreProgress.done}/{restoreProgress.total} {restoreProgress.label ? `· ${t(restoreProgress.label.replace(/ \(\d+\/\d+\)$/, ""))}` : ""}
+                </p>
+              </div>
+            )}
+            <p className="font-bold">{t("هذا الإجراء لا يمكن التراجع عنه. هل أنت متأكد؟")}</p>
+          </div>
+        }
+        confirmLabel={t("استرجاع")}
+        onConfirm={() => void doRestore()}
+      />
+    </div>
+  );
+}

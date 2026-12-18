@@ -1,0 +1,486 @@
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { Money } from "@/components/app/Money";
+import { balanceTone, custodySideWord, custodyTone } from "@/lib/accounting";
+import { useNotLoaded } from "@/lib/offline-status";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
+import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
+import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { usePendingExpenses, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
+import { printDoc } from "@/lib/print-doc";
+import { ExportXlsx } from "@/components/app/ExportXlsx";
+import { SearchBox } from "@/components/app/SearchBox";
+import { DateField } from "@/components/app/DateField";
+import { NumberField } from "@/components/app/NumberField";
+import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+import { t } from "@/lib/i18n";
+import { defaultCustodyMember } from "@/lib/custody-default";
+import { capabilities, roleOf } from "@/lib/permissions";
+import { NO_REP_ID, settleReps, settlementFigure, settlementOf, settlementRows } from "@/lib/rep-settlement";
+import { writeOrQueue } from "@/lib/write-queue";
+import { usePendingWrites } from "@/lib/pending";
+import { advanceBalances, advancesWithQueued } from "@/lib/queued-advances";
+import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { cairoDay } from "@/lib/cairo-time";
+import { settleWithin } from "@/lib/prefetch";
+
+export const Route = createFileRoute("/_authenticated/custody")({
+  head: () => ({
+    meta: [
+      { title: "العهدة والسلف — المندوب" },
+      { name: "description", content: "صندوق نقدية كل مندوب: تسليم العهدة وتسوياتها." },
+      { property: "og:title", content: "العهدة والسلف — المندوب" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context: { queryClient: qc } }) =>
+    // كل رقم في الشاشة بيتحسب من المستندات اللي على الجهاز — قاعدة مينا: البرنامج مش سيرفر.
+    // الشاشة بتضمن إن قوايم الفواتير والسندات والمصاريف محفوظة بدل ما تسأل دالة على السيرفر.
+    settleWithin([
+      qc.ensureQueryData(advancesQuery()),
+      qc.ensureQueryData(invoicesQuery()),
+      qc.ensureQueryData(paymentsQuery()),
+      qc.ensureQueryData(expensesQuery()),
+      qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
+    ]),
+  component: Custody,
+});
+
+/** The Cairo calendar day, not the UTC one and not the device's: a sale at 1 AM belongs to that morning. */
+const localDay = (iso: string): string => cairoDay(iso);
+
+function Custody() {
+  const { data: advances } = useSuspenseQuery(advancesQuery());
+  const branchView = useBranchView();
+  // A list the device has nothing for must not read as "nothing recorded".
+  const advancesMissing = useNotLoaded("advances");
+  const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
+  // المستندات اللي بيتحسب منها كاش كل مندوب، من نسخة الجهاز: فواتير وسندات ومصاريف.
+  const { data: invoices } = useSuspenseQuery(invoicesQuery());
+  const { data: payments } = useSuspenseQuery(paymentsQuery());
+  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const invoicesMissing = useNotLoaded("invoices");
+  const paymentsMissing = useNotLoaded("payments");
+  const expensesMissing = useNotLoaded("expenses");
+  // نسخة ناقصة معناها رقم غلط مش رقم تقريبي: الشاشة تقول «—» بدل ما تجمع نص المستندات.
+  const figuresReady = !invoicesMissing && !paymentsMissing && !expensesMissing;
+  // Money made on this phone and not sent yet is still this rep's money.
+  const queuedInvoices = usePendingInvoices();
+  const queuedPayments = usePendingPayments();
+  const queuedExpenses = usePendingExpenses();
+  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: team } = useSuspenseQuery(teamQuery());
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [member, setMember] = useState("");
+  const [kind, setKind] = useState<"give" | "settle">("give");
+  const [amount, setAmount] = useState(0);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const me = team?.me ?? null;
+  const members = team?.members ?? [];
+  // تقرير وتسوية المناديب التانيين: مالك أو مدير (الجدول في src/lib/permissions.ts).
+  const isAdmin = capabilities(roleOf(me?.role)).seeRepReports;
+  // A member row with no name yet must not read «undefined» on the screen: the shop needs a person
+  // it can recognise, so an unnamed member shows the first letters of the id, never a blank word.
+  const nameOf = (id: string | null | undefined) => {
+    const m = id ? members.find((x) => x.user_id === id) : undefined;
+    const name = String(m?.display_name ?? "").trim() || String(m?.rep_code ?? "").trim();
+    return name || (id ? String(id).slice(0, 6) : t("مندوب"));
+  };
+
+  const pendingWrites = usePendingWrites();
+  const allAdvances = useMemo(() => advancesWithQueued(advances, pendingWrites), [advances, pendingWrites]);
+  const balances = advanceBalances(allAdvances);
+
+  // كاش المندوب = العهدة المفتوحة + اللي حصّله − اللي صرفه. نفس معادلة member_cash() على السيرفر
+  // بالحرف، بس محسوبة على الجهاز من المستندات المحفوظة (src/lib/rep-settlement.ts).
+  // اللي اتعمل على الموبايل ولسه ما اتبعتش هو فلوس المندوب برضه، فبيتدخل الحساب.
+  const queuedDocs = useMemo(
+    () => ({
+      // اللي في الطابور اتعمل على الجهاز ده، فصاحبه هو اللي مسجّل دلوقتي — مفيش صاحب تاني ممكن يكون.
+      invoices: queuedInvoices.map((i) => ({ ...i, created_by: me?.user_id ?? null })),
+      payments: queuedPayments.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
+      expenses: queuedExpenses.map((x) => ({ ...x, created_by: me?.user_id ?? null })),
+    }),
+    [queuedInvoices, queuedPayments, queuedExpenses, me?.user_id],
+  );
+  const whoList = members.filter((m) => isAdmin || m.user_id === me?.user_id);
+  // المفاتيح نصّية عشان الـmemo ما يتحسبش من جديد كل رسمة بسبب مصفوفة جديدة بنفس القيم.
+  const memberKey = whoList.map((m) => m.user_id).join(",");
+  const settlementInput = useMemo(
+    () => ({
+      memberIds: memberKey ? memberKey.split(",") : [],
+      invoices: [...invoices, ...queuedDocs.invoices],
+      payments: [...payments, ...queuedDocs.payments],
+      expenses: [...expenses, ...queuedDocs.expenses],
+      advances,
+    }),
+    [memberKey, invoices, payments, expenses, advances, queuedDocs],
+  );
+  const rowsAll = useMemo(() => settleReps(settlementInput), [settlementInput]);
+  const rowsDay = useMemo(() => settleReps({ ...settlementInput, day: closeDate }), [settlementInput, closeDate]);
+  /** صف التسوية، أو null لو نسخة الجهاز ناقصة: الشاشة تقول «—» مش رقم مخترع. */
+  const cashOf = (id: string, day?: string) => {
+    if (!figuresReady) return null;
+    const row = settlementOf(day ? rowsDay : rowsAll, id);
+    if (!row) return null;
+    return {
+      custodyIn: row.custodyIn,
+      custodyBack: row.custodyBack,
+      cashSales: row.cashSales,
+      collected: row.collected,
+      spent: row.spent,
+      handed: row.custodyOpen,
+      inHand: row.difference,
+    };
+  };
+  const list = [...allAdvances].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const q = search.trim().toLowerCase();
+  const shown = list.filter((a) => !q || `${nameOf(a.member_id)} ${a.note ?? ""}`.toLowerCase().includes(q));
+  const doc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("العهدة والسلف"),
+      [...balances.entries()]
+        .map(([id, bal]) => [nameOf(id), moneyWithCurrency(bal, settings)] as [string, string])
+        .concat(shown.map((a) => [`${nameOf(a.member_id)} — ${a.kind === "give" ? t("تسليم عهدة") : t("تسوية")} — ${formatDateTime(a.created_at)}${a.note ? ` — ${a.note}` : ""}`, `${a.kind === "give" ? "+" : "−"}${moneyWithCurrency(a.amount, settings)}`] as [string, string])),
+      currencyOf(settings),
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  const pdf = async () => {
+    try {
+      const { result } = await sharePdf(doc(), `${t("العهدة والسلف")}-${localDay(new Date().toISOString())}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
+
+  /** بنود كشف التسوية، من نفس الصف اللي الشاشة بتعرضه — مفيش رقم بيتحسب مرتين. */
+  const settlementSheet = (id: string) => {
+    const row = settlementOf(rowsAll, id);
+    if (!row) return [];
+    return settlementRows(
+      row,
+      {
+        custody: t("العهدة اللي معاه"),
+        collected: t("اللي حصّله"),
+        spent: t("اللي صرفه"),
+        returned: t("اللي رجّعه"),
+        difference: t("الفرق"),
+        on: t("عليه"),
+        for: t("ليه"),
+        even: t("مطابق"),
+      },
+      (n) => moneyWithCurrency(n, settings),
+    );
+  };
+  const settlementDoc = (id: string) =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("كشف تسوية — {name}", { name: nameOf(id) }),
+      settlementSheet(id),
+      currencyOf(settings),
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  /** ورقة «بدون مندوب»: نفس أرقام الصف اللي على الشاشة — الورق ما ينقصش رقم. */
+  const noRepSheet = () => {
+    const row = settlementOf(rowsAll, NO_REP_ID);
+    if (!row) return [];
+    return settlementRows(
+      row,
+      {
+        custody: t("العهدة اللي معاه"),
+        collected: t("اللي حصّله"),
+        spent: t("اللي صرفه"),
+        returned: t("اللي رجّعه"),
+        difference: t("الفرق"),
+        on: t("عليه"),
+        for: t("ليه"),
+        even: t("مطابق"),
+      },
+      (n) => moneyWithCurrency(n, settings),
+    );
+  };
+  const noRepDoc = () =>
+    reportHtml(
+      settings.store_name || t("مبيعاتي"),
+      t("كشف تسوية — {name}", { name: t("بدون مندوب") }),
+      noRepSheet(),
+      currencyOf(settings),
+      logoSrc(settings.logo_path),
+      [settings.phone, settings.address].filter(Boolean).join(" — "),
+    );
+  const noRepPdf = async () => {
+    try {
+      const { result } = await sharePdf(noRepDoc(), `${t("تسوية")}-${t("بدون مندوب")}-${localDay(new Date().toISOString())}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
+  const settlementPdf = async (id: string) => {
+    try {
+      const { result } = await sharePdf(settlementDoc(id), `${t("تسوية")}-${nameOf(id)}-${localDay(new Date().toISOString())}.pdf`);
+      if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
+
+  const save = async () => {
+    const v = amount;
+    if (!member || v <= 0) {
+      toast.error(t("اختر المندوب واكتب مبلغاً صحيحاً"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const outcome = await writeOrQueue({ op: "advance", args: { member_id: member, kind, amount: v, note: note.trim() || null } });
+      await qc.invalidateQueries({ queryKey: ["advances"] });
+      if (outcome === "queued") {
+        setOpen(false);
+        setAmount(0);
+        setNote("");
+        toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+        return;
+      }
+      setOpen(false);
+      setAmount(0);
+      setNote("");
+      toast.success(t("تم الحفظ"));
+    } catch (e) {
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        back
+        title={t("العهدة والسلف")}
+        actions={isAdmin ? <Button onClick={() => { setMember(defaultCustodyMember(me, members)); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
+      />
+      <BranchLine
+        view={branchView}
+        scope="company"
+        companyNote="العهد والفلوس اللي في إيد المناديب لكل الشركة. كل مندوب ليه رقمه، ومش رقم فرع واحد."
+      />
+      <div className="mt-3 flex gap-2">
+        <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("طباعة")} onClick={() => void printDoc(doc())} disabled={list.length === 0}><Printer className="size-5" /></Button>
+        <ExportXlsx
+          filename={`${t("العهدة والسلف")}-${localDay(new Date().toISOString())}`}
+          sheetName={t("العهدة")}
+          // الملف كان بيطلّع حركات العهدة بس، وأرقام الكاش اللي فوق (مبيعات نقدية، تحصيل، مصروف،
+          // تسليمات، المتبقي في الإيد) مكانتش بتتصدّر خالص. دلوقتي الجدولين في نفس الورقة، والرقم
+          // اللي لسه مش متاح بيتساب فاضي زي الشاشة، مش صفر مخترع.
+          rows={() => {
+            const money2 = (n: number | null | undefined) =>
+              n === null || n === undefined || !Number.isFinite(Number(n)) ? "" : Math.round(Number(n) * 100) / 100;
+            return [
+              [t("الشخص"), t("مبيعات نقدية"), t("تحصيل"), t("مصروف"), t("تسليمات"), t("المتبقي في الإيد")],
+              ...whoList.map((m) => {
+                const c = cashOf(m.user_id);
+                return [nameOf(m.user_id), money2(c?.cashSales), money2(c?.collected), money2(c?.spent), money2(c?.handed), money2(c?.inHand)];
+              }),
+              [],
+              [t("الشخص"), t("النوع"), t("التاريخ"), t("المبلغ"), t("ملاحظة")],
+              ...shown.map((a) => [nameOf(a.member_id), a.kind === "give" ? t("تسليم عهدة") : t("تسوية"), formatDateTime(a.created_at), Number(a.amount), a.note ?? ""]),
+            ];
+          }}
+        />
+        <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
+      </div>
+      <div className="mt-3 space-y-2">
+        {whoList.map((m) => {
+          const c = cashOf(m.user_id);
+          return (
+            <div key={m.user_id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="flex items-center justify-between">
+                <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
+                <p className={`text-lg font-bold ${c ? balanceTone(c.inHand, "rep") : "text-muted-foreground"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {c
+                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
+                  : t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
+              </p>
+            </div>
+          );
+        })}
+        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">{t("قفل اليوم")}</h2>
+          <DateField value={closeDate} onChange={setCloseDate} className="h-8 px-2 text-xs" overlayClassName="text-xs" />
+        </div>
+        <div className="mt-2 space-y-1.5">
+          {whoList.map((m) => {
+            const c = cashOf(m.user_id, closeDate);
+            return (
+              <div key={m.user_id} className="flex items-center justify-between rounded-lg bg-secondary px-2.5 py-2">
+                <div>
+                  <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {c
+                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
+                      : t("مش محسوب")}
+                  </p>
+                </div>
+                <p className={`text-sm font-bold ${c ? balanceTone(c.inHand, "rep") : "text-muted-foreground"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {t("إجمالي كاش اليوم: {v}", { v: figuresReady ? moneyWithCurrency(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0), settings) : "—" })}
+        </p>
+      </div>
+
+      <h2 className="mt-5 mb-2 text-sm font-bold">{t("كشف تسوية المندوب")}</h2>
+      {/* الحركة اللي مالهاش مندوب (فواتير وسندات مستوردة أو قديمة) كانت بتختفي من التسوية وتفضل في
+          نقدي الشركة من غير تفسير. بقت صف ظاهر باسم واضح بدل ما تفضل في الأرض. */}
+      {(() => {
+        const orphan = rowsAll.find((r) => r.memberId === NO_REP_ID);
+        if (!orphan || !figuresReady) return null;
+        return (
+          <div className="mb-2 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-warning">{t("بدون مندوب — حركة مش محسوبة على حد")}</p>
+              <span className="flex gap-1">
+                <Button size="icon" variant="ghost" aria-label={t("طباعة كشف التسوية")} disabled={!figuresReady} onClick={() => void printDoc(noRepDoc())}><Printer className="size-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label={t("مشاركة كشف التسوية PDF")} disabled={!figuresReady} onClick={() => void noRepPdf()}><FileDown className="size-4" /></Button>
+              </span>
+            </div>
+            <dl className="mt-1 space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <dt>{t("مبيعات نقدية")}</dt>
+                <dd>{moneyWithCurrency(orphan.cashSales + orphan.collected, settings)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt>{t("مصروفات")}</dt>
+                <dd>{moneyWithCurrency(orphan.spent, settings)}</dd>
+              </div>
+              <div className="flex items-center justify-between font-semibold">
+                <dt>{t("الفرق")}</dt>
+                <dd>{moneyWithCurrency(orphan.difference, settings)}</dd>
+              </div>
+            </dl>
+          </div>
+        );
+      })()}
+      <div className="space-y-2">
+        {whoList.map((m) => {
+          const row = settlementOf(rowsAll, m.user_id);
+          const fig = row ? settlementFigure(row.difference) : null;
+          return (
+            <div key={`settle-${m.user_id}`} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold">{nameOf(m.user_id)}</p>
+                <span className="flex gap-1">
+                  <Button size="icon" variant="ghost" aria-label={t("طباعة كشف التسوية")} disabled={!figuresReady} onClick={() => void printDoc(settlementDoc(m.user_id))}><Printer className="size-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={t("مشاركة كشف التسوية PDF")} disabled={!figuresReady} onClick={() => void settlementPdf(m.user_id)}><FileDown className="size-4" /></Button>
+                </span>
+              </div>
+              {!figuresReady || !row || !fig ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">{t("كشف التسوية محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}</p>
+              ) : (
+                <dl className="mt-2 space-y-1 text-xs">
+                  {settlementSheet(m.user_id).slice(0, 4).map(([label, value]) => (
+                    <div key={label} className="flex items-center justify-between">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="font-semibold">{value}</dd>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between border-t border-border pt-1">
+                    <dt className="font-bold">{t("الفرق")}</dt>
+                    <dd className={`font-bold ${balanceTone(row.difference, "rep")}`}>
+                      {fig.side === "even" ? t("مطابق") : `${fig.side === "on" ? t("عليه") : t("ليه")} ${moneyWithCurrency(fig.amount, settings)}`}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <h2 className="mt-5 mb-2 text-sm font-bold">{t("أرصدة العهدة")}</h2>
+      <div className="space-y-2">
+        {[...balances.entries()].map(([id, bal]) => (
+          <div key={id} className="flex items-center justify-between rounded-xl border border-border bg-card p-3.5 shadow-card">
+            <p className="font-bold">{nameOf(id)}</p>
+            <p className={`text-lg font-bold ${custodyTone(bal)}`}>
+              {custodySideWord(bal) ? `${custodySideWord(bal)} ` : ""}
+              <Money value={Math.abs(bal)} settings={settings} />
+            </p>
+          </div>
+        ))}
+        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+      </div>
+      <h2 className="mt-5 mb-2 text-sm font-bold">{t("الحركات")}</h2>
+      <div className="space-y-2">
+        {shown.map((a) => (
+          <div key={a.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold">
+                {nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}
+                {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
+              </p>
+              <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
+            </div>
+            <p className="text-xs text-muted-foreground">{formatDateTime(a.created_at)}{a.note ? ` — ${a.note}` : ""}</p>
+          </div>
+        ))}
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start"><DialogTitle>{t("حركة عهدة")}</DialogTitle></DialogHeader>
+          <div className="space-y-2.5">
+            <div className="flex gap-1.5">
+              <Button size="chip" variant={kind === "give" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("give")}>{t("تسليم عهدة")}</Button>
+              <Button size="chip" variant={kind === "settle" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("settle")}>{t("تسوية")}</Button>
+            </div>
+            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={member} onChange={(e) => setMember(e.target.value)}>
+              {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
+            </select>
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              {t("المبلغ")}
+              <NumberField placeholder={t("مثلاً قيمة العهدة")} value={amount} onValue={setAmount} />
+            </label>
+            <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <DialogFooter className="gap-2 sm:justify-start">
+            {!(Number(amount) > 0) && <p className="w-full text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
+            <Button onClick={save} disabled={saving || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {list.length === 0 && balances.size > 0 && null}
+      <HandCoins className="hidden" />
+    </div>
+  );
+}

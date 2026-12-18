@@ -1,0 +1,168 @@
+import { describe, expect, it, vi } from "vitest";
+import { formatDate, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { buildReport } from "./accounting";
+
+describe("parseNumber", () => {
+  it("reads plain and decimal numbers", () => {
+    expect(parseNumber("12.5")).toBe(12.5);
+    expect(parseNumber("12,5")).toBe(12.5);
+    expect(parseNumber("١٢٫٥")).toBe(12.5);
+    expect(parseNumber("")).toBe(0);
+    expect(parseNumber("abc")).toBe(0);
+  });
+  it("treats comma groups of 3 as thousands, not decimals", () => {
+    expect(parseNumber("1,500")).toBe(1500);
+    expect(parseNumber("1,234,567")).toBe(1234567);
+    expect(parseNumber("١٬٥٠٠")).toBe(1500);
+    expect(parseNumber("1,500.75")).toBe(1500.75);
+  });
+});
+
+describe("round2", () => {
+  it("removes float noise", () => {
+    expect(round2(0.1 * 3)).toBe(0.3);
+    expect(round2(1.005)).toBe(1.01);
+    expect(round2(19.999)).toBe(20);
+  });
+});
+
+describe("report collections", () => {
+  it("adds customer receipt vouchers to cash in", () => {
+    const r = buildReport([], [], [], "all", new Date(), [
+      { id: "p1", party_type: "customer", party_id: "c", party_name: "x", amount: 300, notes: null, created_at: "2026-11-10T10:00:00Z" } as never,
+      { id: "p2", party_type: "supplier", party_id: "s", party_name: "y", amount: 100, notes: null, created_at: "2026-11-10T10:00:00Z" } as never,
+    ]);
+    expect(r.collections).toBe(300);
+    expect(r.supplierPaid).toBe(100);
+    expect(r.cashIn).toBe(300);
+  });
+});
+
+import { agingBuckets } from "./accounting";
+import { toCsv } from "./csv";
+
+const mk = (o: Record<string, unknown>) => ({ id: Math.random().toString(36), number: null, invoice_type: "credit_sale", party_id: "c1", party_name: "x", party_phone: null, subtotal: 0, discount: 0, total: 0, paid_amount: 0, notes: null, stock_applied: true, created_at: "2026-01-01T00:00:00Z", ...o }) as never;
+const pay = (amount: number, at: string) => ({ id: Math.random().toString(36), party_type: "customer", party_id: "c1", party_name: "x", amount, notes: null, created_at: at }) as never;
+
+describe("agingBuckets", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+  it("buckets unpaid invoices by age", () => {
+    const a = agingBuckets("c1", 0, [
+      mk({ total: 100, created_at: "2026-11-25T00:00:00Z" }),
+      mk({ total: 200, created_at: "2026-10-10T00:00:00Z" }),
+      mk({ total: 300, created_at: "2026-09-10T00:00:00Z" }),
+      mk({ total: 400, created_at: "2026-05-01T00:00:00Z" }),
+    ], [], "customer", now);
+    expect([a.d0_30, a.d31_60, a.d61_90, a.over90, a.owed]).toEqual([100, 200, 300, 400, 1000]);
+  });
+  it("applies payments to the oldest debt first", () => {
+    const a = agingBuckets("c1", 0, [
+      mk({ total: 400, created_at: "2026-05-01T00:00:00Z" }),
+      mk({ total: 100, created_at: "2026-11-25T00:00:00Z" }),
+    ], [pay(450, "2026-11-28T00:00:00Z")], "customer", now);
+    expect(a.over90).toBe(0);
+    expect(a.d0_30).toBe(50);
+    expect(a.owed).toBe(50);
+  });
+  it("opening balance is the oldest debt, overpayment becomes credit, returns reduce debt", () => {
+    const a = agingBuckets("c1", 500, [mk({ invoice_type: "sale_return", total: 100 })], [pay(600, "2026-11-28T00:00:00Z")], "customer", now);
+    expect(a.owed).toBe(0);
+    expect(a.credit).toBe(200);
+  });
+});
+
+describe("toCsv", () => {
+  it("quotes cells, keeps Arabic, escapes quotes and formulas", () => {
+    const c = toCsv([["اسم", "قيمة"], ['a"b', 5], ["=SUM(A1)", "-3"]]);
+    expect(c.startsWith("\uFEFF\"اسم\",\"قيمة\"")).toBe(true);
+    expect(c).toContain('"a""b"');
+    expect(c).toContain("\"'=SUM(A1)\"");
+    expect(c).toContain('"-3"');
+  });
+});
+
+describe("formatters", () => {
+  it("prints the same text the old per-call path printed", () => {
+    const d = new Date("2026-11-30T20:00:00Z");
+    expect(formatMoney(12345.678)).toBe((12345.678).toLocaleString("ar-EG-u-nu-latn", { maximumFractionDigits: 2 }));
+    // 20:00Z on the 30th is 22:00 in Cairo, still the 30th: day/month/year, one shape everywhere.
+    expect(formatDate("2026-11-30T20:00:00Z")).toBe("30/11/2026");
+    expect(formatDateTime("2026-11-30T20:00:00Z")).toBe(
+      `30/11/2026 ${d.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}`,
+    );
+  });
+
+  it("builds one formatter per locale instead of one per call", async () => {
+    const RealNumber = Intl["NumberFormat"];
+    const RealDate = Intl["DateTimeFormat"];
+    let money = 0;
+    let dates = 0;
+    class CountingNumber extends RealNumber {
+      constructor(locale?: string | string[], opts?: Intl.NumberFormatOptions) {
+        super(locale as string, opts);
+        money++;
+      }
+    }
+    class CountingDate extends RealDate {
+      constructor(locale?: string | string[], opts?: Intl.DateTimeFormatOptions) {
+        super(locale as string, opts);
+        dates++;
+      }
+    }
+    const intl = Intl as unknown as Record<string, unknown>;
+    intl["NumberFormat"] = CountingNumber;
+    intl["DateTimeFormat"] = CountingDate;
+    try {
+      vi.resetModules();
+      const mod = await import("./format");
+      for (let i = 0; i < 100; i++) {
+        mod.formatMoney(i * 12.5);
+        mod.formatDate("2026-11-30T20:00:00Z");
+        mod.formatDateTime("2026-11-30T20:00:00Z");
+      }
+      expect(money).toBeLessThanOrEqual(1);
+      expect(dates).toBeLessThanOrEqual(2);
+    } finally {
+      intl["NumberFormat"] = RealNumber;
+      intl["DateTimeFormat"] = RealDate;
+    }
+  });
+});
+
+/**
+ * Arabic-Indic digits typed on an Arabic keyboard are the same number: the shop types ١٥٠٠ and
+ * means 1500. This is the one thing the digit cleanup could break, so it is pinned here.
+ */
+describe("Arabic-Indic digits in an amount", () => {
+  it("reads ١٥٠٠ as 1500", () => {
+    expect(parseNumber("١٥٠٠")).toBe(1500);
+  });
+
+  it("reads a plain ١٢ as 12", () => {
+    expect(parseNumber("١٢")).toBe(12);
+  });
+
+  it("reads ١٢٫٥ with an Arabic decimal separator as 12.5", () => {
+    expect(parseNumber("١٢٫٥")).toBe(12.5);
+  });
+});
+
+/**
+ * A shop whose settings have no currency yet printed «0 undefined» on the custody screen: the word
+ * "undefined" where the unit of money belongs. The number is the money; the unit is a currency or
+ * nothing.
+ */
+describe("money with a currency", () => {
+  it("ends with the currency when the shop has one", () => {
+    expect(moneyWithCurrency(1500, { currency: "ج.م" })).toBe("1,500 ج.م");
+  });
+
+  it("falls back to the Egyptian pound when the shop has not picked a currency", () => {
+    // «undefined» was the bug; a bare «1,500» was the next complaint. The program is Egyptian, so a
+    // shop with no currency shows ج.م, and a shop that picked one keeps its own.
+    expect(moneyWithCurrency(0, { currency: null })).toBe("0 ج.م");
+    expect(moneyWithCurrency(0, null)).toBe("0 ج.م");
+    expect(moneyWithCurrency(0, { currency: "   " })).toBe("0 ج.م");
+    expect(moneyWithCurrency(1500, { currency: "ر.س" })).toBe("1,500 ر.س");
+  });
+});

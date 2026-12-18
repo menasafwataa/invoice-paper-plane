@@ -1,0 +1,1486 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
+import type { DocCounts, ProductCategory } from "./data";
+import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
+import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
+import { currentUserId } from "./session";
+import { cairoDay } from "./cairo-time";
+import { readOfflineEntry } from "./offline-cache";
+import { readPaymentSync } from "./local-payments";
+import {
+  invoiceStockMovements,
+  productDeltas,
+  queuedDeleteMovements,
+  queuedTransferMovements,
+  transferStockMovements,
+  warehouseDeltas,
+  warehouseStockKey,
+  type StockMovement,
+} from "./local-ledger";
+import { lineTotalOf, pendingMovementRows, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import {
+  balanceDisagreements,
+  devicePartyBalances,
+  missingDocumentCount,
+  normalizePartyBalancesRows,
+  type BalanceDisagreement,
+} from "./party-balances";
+import type { Cheque, Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
+
+/** An invoice saved on the device that has not reached the server yet (no real number). */
+export type PendingInvoice = Invoice & {
+  pending: true;
+  localId: string;
+  lastError?: string | undefined;
+  /** What the server said, in its own words, for the line under the reason. */
+  lastErrorRaw?: string | undefined;
+  /** It stopped retrying and is waiting for him. */
+  stuck?: boolean | undefined;
+};
+
+/**
+ * The rows every money screen works on: what the server saved plus what the queue still holds.
+ *
+ * Reports and profits both go through this one function, so the two screens can never be about two
+ * different sets of invoices. Mena, 9 December: the queue counts in both, and they must show the same
+ * rows - he works in the street with no connection, and a report that leaves out his own day reads
+ * as a broken program.
+ */
+export function rowsWithQueue<T>(saved: T[], queued: T[]): T[] {
+  return queued.length ? [...queued, ...saved] : saved;
+}
+
+export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
+  // An edit is not a new invoice: it changes one that is already on the server.
+  return queue.filter((q) => q.kind !== "update" && !q.invoiceSent).map((q) => ({
+    id: q.localId,
+    localId: q.localId,
+    pending: true as const,
+    branch_id: q.branchId ?? null,
+    lastError: q.lastError,
+    lastErrorRaw: q.lastErrorRaw,
+    stuck: q.stuck,
+    number: q.invoice.number ?? null,
+    invoice_type: q.invoice.invoice_type,
+    party_id: q.invoice.party_id,
+    party_name: q.invoice.party_name,
+    party_phone: null,
+    subtotal: q.invoice.subtotal,
+    discount: q.invoice.discount,
+    extra_charges: q.invoice.extra_charges ?? [],
+    extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    total: q.invoice.total,
+    // The extra payment counts as paid too: the balance formula then lowers the old balance by it.
+    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
+    notes: q.invoice.notes,
+    stock_applied: false,
+    ref_invoice_id: q.invoice.ref_invoice_id ?? null,
+    // المرتجع الكاش: المبلغ اللي رجع للطرف، بيتضاف للرصيد من الطابور لحد ما السند يوصله.
+    refund_kind: q.invoice.refund_kind ?? null,
+    refund_cash: q.invoice.refund_cash ?? null,
+    warehouse_id: q.invoice.warehouse_id ?? null,
+    // The invoice's own day, which is the day it was written unless he dated it back. The queue's
+    // timestamp is only when it was made, and using it put an offline invoice on today's list and
+    // then moved it to another day the moment it synced.
+    created_at: q.invoice.created_at ?? new Date(q.createdAt).toISOString(),
+    invoice_items: q.items.map((it) => ({ ...it, total: lineTotalOf(it) })),
+  }));
+}
+
+/**
+ * What one invoice does to its party's balance. The same rule the balance function and the statement
+ * use, in one place, so the queued overlay cannot invent a fourth version of it.
+ */
+export function invoiceEffect(inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">): { side: "customer" | "supplier"; amount: number } | null {
+  const total = Number(inv.total) || 0;
+  const paid = Number(inv.paid_amount) || 0;
+  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paid };
+  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paid };
+  if (inv.invoice_type === "sale_return") return { side: "customer", amount: -total };
+  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: -total };
+  return null;
+}
+
+/**
+ * The invoice as the server had it, before a queued edit.
+ *
+ * The invoice list answers when the device holds the row. When it does not — offline, or an old
+ * invoice the list never downloaded — the numbers the queue kept at the moment of the edit answer
+ * instead, so the balance still moves by the right amount.
+ */
+export function beforeEditOf(q: QueuedInvoice, invoiceById: Map<string, Invoice>): Invoice | undefined {
+  if (!q.invoiceId) return undefined;
+  const known = invoiceById.get(q.invoiceId);
+  if (known) return known;
+  if (!q.before) return undefined;
+  return { ...(q.before as unknown as Invoice), id: q.invoiceId };
+}
+
+/** The row a server invoice becomes once a queued edit is applied to it. */
+export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice {
+  const edited = q.invoice;
+  const total = Number(edited.total) || 0;
+  const extras = edited.extra_charges ?? [];
+  return {
+    ...inv,
+    invoice_type: edited.invoice_type,
+    party_id: edited.party_id ?? null,
+    party_name: edited.party_name ?? null,
+    party_phone: inv.party_phone ?? null,
+    subtotal: Number(edited.subtotal) || 0,
+    discount: Number(edited.discount) || 0,
+    extra_charges: extras,
+    extra_total: extras.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    total,
+    // A cash sale is paid in full by definition; anything else keeps what the edit says. The excess
+    // paid over the invoice is a payment on the account, counted here too, so the balance on the
+    // device is already right while that voucher is still waiting to be sent.
+    paid_amount:
+      (edited.invoice_type === "cash_sale" ? total : Number(edited.paid_amount) || 0) +
+      (q.extraPayment?.amount ?? 0),
+    notes: edited.notes ?? null,
+    ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
+    warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,
+    created_at: edited.created_at ?? inv.created_at,
+    invoice_items: q.items,
+    pending: true as const,
+    localId: q.localId,
+    lastError: q.lastError,
+  };
+}
+
+/**
+ * Every invoice the phone knows about: the ones still waiting to be sent, then the server's with the
+ * queued edits applied and the queued deletes taken out. A queued edit shows its new figures at once
+ * instead of waiting for the sync: the app has to move with no signal.
+ */
+export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice[], writes: QueuedWrite[]): Invoice[] {
+  const deleted = new Set(
+    writes.filter((w) => w.op === "invoice_delete").map((w) => (w as Extract<QueuedWrite, { op: "invoice_delete" }>).args.id),
+  );
+  const updates = new Map<string, QueuedInvoice>();
+  for (const q of queue) if (q.kind === "update" && q.invoiceId) updates.set(q.invoiceId, q);
+  const rows = server
+    .filter((i) => !deleted.has(i.id))
+    .map((i) => {
+      const q = updates.get(i.id);
+      return q ? asEditedInvoice(i, q) : i;
+    });
+  return [...pendingAsInvoices(queue), ...rows];
+}
+
+/** Vouchers with the queued edits applied and the queued deletes taken out. */
+export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[]): Payment[] {
+  const patches = new Map<string, Partial<Payment>>();
+  const deleted = new Set<string>();
+  for (const w of writes) {
+    // A half-written entry is not a voucher: it is skipped here instead of becoming a row the
+    // statement then has to draw with no party, no amount and no id.
+    if (!w || !w.args) continue;
+    if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
+    else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
+  }
+  const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
+  const created = pendingAsPayments(writes).filter((p) => !deleted.has(p.id)).map(withPatch);
+  // A voucher that has just landed is on the device and on the server at the same time for a
+  // moment: the entry stays until the row is written down, so the same voucher must not be
+  // counted twice while both are there.
+  const onDevice = new Set(created.map((p) => p.id));
+  const rows = (server ?? []).filter((p) => p && !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
+/**
+ * Two lists of vouchers as one, by id: the rows already on screen first, then any that are not
+ * among them.
+ *
+ * A receipt is on the device before it is on the server, and it is on the server a moment before
+ * the party's own list has been read back. The screen holds the party's list in its cache, so the
+ * row the server confirmed is merged into that cache: without it the voucher leaves the queue the
+ * instant it lands and the statement reads as if the money was never collected.
+ */
+export function mergePayments(rows: Payment[] | undefined, incoming: Payment[] | undefined): Payment[] {
+  const have = new Set((rows ?? []).map((p) => p?.id).filter((id): id is string => !!id));
+  const extra = (incoming ?? []).filter((p) => p?.id && !have.has(p.id));
+  return extra.length ? [...(rows ?? []), ...extra] : (rows ?? []);
+}
+
+/** An account saved on the device that has not reached the server yet. */
+export type PendingParty = Party & { pending: true };
+
+/**
+ * Accounts with the queued edits applied, the queued deletes taken out, and the new ones added.
+ *
+ * A customer or a supplier made with no connection lives on the device until the signal comes back.
+ * A list built from the server's copy alone does not show him, and the man who just wrote him down
+ * cannot invoice him - the program reads as if it lost him. Same rule as the invoices and the
+ * vouchers: what the queue holds is on the screen, marked as still on its way.
+ */
+export function applyQueuedPartyWrites(server: Party[], writes: QueuedWrite[], kind: PartyKind): Party[] {
+  const type: PartyKind = kind;
+  const patches = new Map<string, Partial<Party>>();
+  const deleted = new Set<string>();
+  const created: Party[] = [];
+  for (const w of writes) {
+    if (w.op === "party_delete" && w.args.kind === type) deleted.add(w.args.id);
+    if (w.op !== "party" || w.args.kind !== type) continue;
+    if (w.args.id) patches.set(w.args.id, w.args.payload as Partial<Party>);
+    else
+      created.push({
+        ...(w.args.payload as Omit<Party, "id" | "created_at">),
+        id: w.clientId,
+        created_at: new Date(w.createdAt).toISOString(),
+        pending: true,
+      } as PendingParty);
+  }
+  const withPatch = (p: Party): Party =>
+    patches.has(p.id) ? ({ ...p, ...patches.get(p.id), pending: true } as PendingParty) : p;
+  const onDevice = new Set(created.map((c) => c.id));
+  const rows = server.filter((p) => !deleted.has(p.id) && !onDevice.has(p.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
+/**
+ * العملاء اللي لسه في الطابور: فاتورة مستنية باسم عميل مش في القايمة، فالاسم ده عميل على الجهاز.
+ *
+ * العميل الجديد بيتعمل في القاعدة **وقت ما الفاتورة توصل** (جوه `save_invoice`)، فأوفلاين هو مش
+ * موجود كصف لحد المزامنة — وكان بيغيب عن «العملاء» تمامًا، فاللي بيكتب عميل بيفتكر إن البرنامج
+ * ضيّعه (مني، 15 ديسمبر 2026). الصف هنا مبني من الفاتورة نفسها ومعلّم `pending` عشان الشاشة تقول
+ * «لسه ما اترفعش».
+ */
+export function pendingInvoiceParties(
+  queue: QueuedInvoice[],
+  parties: Party[],
+  kind: PartyKind,
+): PendingParty[] {
+  const supplierSide = kind === "suppliers";
+  const known = new Set(parties.map((p) => String(p.name ?? "").trim().toLowerCase()));
+  const out: PendingParty[] = [];
+  const seen = new Set<string>();
+  for (const q of queue) {
+    if (q.kind === "update" || q.invoiceSent) continue;
+    const type = q.invoice.invoice_type;
+    const isSupplier = type === "purchase" || type === "purchase_return";
+    if (isSupplier !== supplierSide) continue;
+    const name = String(q.invoice.party_name ?? "").trim();
+    if (!name || q.invoice.party_id) continue;
+    const key = name.toLowerCase();
+    if (known.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: `pending-party:${q.localId}`,
+      name,
+      phone: null,
+      address: null,
+      code: null,
+      opening_balance: 0,
+      credit_limit: 0,
+      price_list_id: null,
+      created_at: new Date(q.createdAt).toISOString(),
+      pending: true,
+    } as PendingParty);
+  }
+  return out;
+}
+
+/** Every account, including the ones still on the device. What the accounts screen reads. */
+export function usePartiesWithPending(kind: PartyKind): Party[] {
+  const { data } = useSuspenseQuery(partiesQuery(kind));
+  const writes = usePendingWrites();
+  const queue = usePendingQueue();
+  return useMemo(
+    () => [...pendingInvoiceParties(queue, data, kind), ...applyQueuedPartyWrites(data, writes, kind)],
+    [data, writes, queue, kind],
+  );
+}
+
+/** Expenses with the queued edits applied and the queued deletes taken out. */
+export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[]): Expense[] {
+  const patches = new Map<string, Partial<Expense>>();
+  const deleted = new Set<string>();
+  for (const w of writes) {
+    if (w.op === "expense_update") patches.set(w.args.id, w.args.patch as Partial<Expense>);
+    else if (w.op === "expense_delete") deleted.add(w.args.id);
+  }
+  const withPatch = (e: Expense) => (patches.has(e.id) ? { ...e, ...patches.get(e.id) } : e);
+  const created = pendingAsExpenses(writes).filter((e) => !deleted.has(e.id)).map(withPatch);
+  const rows = server.filter((e) => !deleted.has(e.id)).map(withPatch);
+  return [...created, ...rows];
+}
+
+/**
+ * The rows deleted on the device and not sent yet: the row leaves the screen in the same tap it was
+ * deleted in, whether the connection is there or not.
+ */
+export function pendingDeletedIds(
+  writes: QueuedWrite[],
+  op:
+    | "category_delete"
+    | "price_list_delete"
+    | "quotation_delete"
+    | "order_delete"
+    | "promotion_delete"
+    | "warehouse_delete",
+): Set<string> {
+  const ids = new Set<string>();
+  for (const w of writes) if (w.op === op) ids.add(w.args.id);
+  return ids;
+}
+
+export function applyDeletes<T extends { id: string }>(rows: T[], ids: Set<string>): T[] {
+  return ids.size === 0 ? rows : rows.filter((r) => !ids.has(r.id));
+}
+
+/**
+ * سعر الشراء اللي فواتير الشراء المعلّقة (اللي في الطابور) بتكتبه على كارت الصنف.
+ *
+ * نفس قاعدة السيرفر بالحرف (`_write_invoice_items`): نوع `purchase` وسعر بند فوق الصفر →
+ * `cost_price = price / unit_factor`، والمرتجع ما بيغيّرش التكلفة، وبند بسعر صفر ما بيمسحش السعر القديم.
+ * من غيرها الصنف بيفضل بسعره القديم بعد فاتورة الشراء لحد ما ليستة الأصناف تترجع من السيرفر — وده
+ * «سعر قديم مكتوب» اللي مينا شافه على «بطاطس فارم ٢.٥» (١٦ ديسمبر ٢٠٢٦).
+ */
+export function pendingPurchaseCosts(
+  pending: Array<{
+    invoice_type: InvoiceType;
+    created_at?: string | null;
+    invoice_items?: Array<{ product_id?: string | null; price?: number | null; unit_factor?: number | null }> | null;
+  }>,
+): Map<string, number> {
+  const newest = new Map<string, { at: string; cost: number }>();
+  for (const inv of pending) {
+    if (inv.invoice_type !== "purchase") continue;
+    const at = String(inv.created_at ?? "");
+    for (const it of inv.invoice_items ?? []) {
+      const id = it.product_id;
+      if (!id) continue;
+      const price = Number(it.price) || 0;
+      if (!(price > 0)) continue;
+      const factor = Number(it.unit_factor) || 1;
+      const cost = factor > 0 ? price / factor : price;
+      const prev = newest.get(id);
+      if (!prev || at >= prev.at) newest.set(id, { at, cost });
+    }
+  }
+  return new Map([...newest].map(([id, v]) => [id, v.cost]));
+}
+
+/** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
+export function applyPendingStock(products: Product[], pending: PendingInvoice[], writes: QueuedWrite[] = []): Product[] {
+  const movements = [
+    ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ...queuedDeleteMovements(writes),
+  ];
+  // فاتورة الشراء المعلّقة بتغيّر الكمية **وسعر الشراء** على الكارت: الاتنين في نفس اللحظة اللي
+  // الفاتورة بتتحفظ فيها، أوفلاين كمان. قبل كده كان الكمية بس، فالصنف يفضل بسعره القديم بعد فاتورة
+  // شراء لحد ما ليستة الأصناف تترجع من السيرفر (مينا، ١٦ ديسمبر ٢٠٢٦).
+  const costs = pendingPurchaseCosts(pending);
+  if (movements.length === 0 && costs.size === 0) return products;
+  const delta = productDeltas(movements);
+  return products.map((p) => {
+    const change = delta.get(p.id);
+    const cost = costs.get(p.id);
+    if (change === undefined && cost === undefined) return p;
+    return {
+      ...p,
+      ...(change === undefined ? {} : { qty: Number(p.qty) + change }),
+      ...(cost === undefined ? {} : { cost_price: cost }),
+    };
+  });
+}
+
+/**
+ * The orders whose invoice is still on the device. Converting one of them again would make a second
+ * invoice for the same sale, so the orders screen holds them until the queue sends them.
+ */
+export function usePendingOrderIds(): Set<string> {
+  const [uid, setUid] = useState<string | null>(null);
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () =>
+      setIds(readQueue(uid).filter((q) => !!q.orderId && !q.invoiceSent).map((q) => q.orderId as string));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return useMemo(() => new Set(ids), [ids]);
+}
+
+/** The quotations whose invoice is still on the device: converting one again would invoice it twice. */
+export function usePendingQuotationIds(): Set<string> {
+  const [uid, setUid] = useState<string | null>(null);
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () =>
+      setIds(readQueue(uid).filter((q) => !!q.quotationId && !q.invoiceSent).map((q) => q.quotationId as string));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return useMemo(() => new Set(ids), [ids]);
+}
+
+/** The queued invoices of the signed-in user; updates when the queue changes. */
+export function usePendingQueue(): QueuedInvoice[] {
+  const [uid, setUid] = useState<string | null>(null);
+  const [queue, setQueue] = useState<QueuedInvoice[]>([]);
+  useEffect(() => {
+    let alive = true;
+    // The device knows who is signed in; the auth API does not answer with no connection.
+    void currentUserId().then((id) => {
+      if (alive) setUid(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () => setQueue(readQueue(uid));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return queue;
+}
+
+/** The queued invoices as rows the screens can show. */
+export function usePendingInvoices(): PendingInvoice[] {
+  const queue = usePendingQueue();
+  return useMemo(() => pendingAsInvoices(queue), [queue]);
+}
+
+/** Server invoices with every queued write laid over them: new, edited and deleted. */
+export function useInvoicesWithPending(): Invoice[] {
+  const { data } = useSuspenseQuery(invoicesQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedInvoiceWrites(data, queue, writes), [data, queue, writes]);
+}
+
+/** The writes waiting on the device, kept live so a queued row shows up the moment it is made. */
+export function usePendingWrites(): QueuedWrite[] {
+  const [uid, setUid] = useState<string | null>(null);
+  const [writes, setWrites] = useState<QueuedWrite[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void currentUserId().then((id) => { if (alive) setUid(id); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!uid) return undefined;
+    const read = () => setWrites(readWrites(uid));
+    read();
+    window.addEventListener("oqueue-change", read);
+    return () => window.removeEventListener("oqueue-change", read);
+  }, [uid]);
+  return writes;
+}
+
+/**
+ * A receipt or a payment saved with no connection: the device gave it its id before the first
+ * attempt, so it can be listed, opened and printed exactly like one that reached the server.
+ */
+export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
+  return writes
+    .filter((w) => !!w && !!w.args)
+    .filter((w) => w.op === "payment" || w.op === "cheque_collect")
+    .map((w) => {
+      // A cheque collected with no connection is money on the customer's account now, not after the
+      // sync: the balance has to move the moment the shop sees «محصل».
+      if (w.op === "cheque_collect") {
+        const c = w.args.cheque;
+        return {
+          id: w.args.paymentId,
+          party_type: "customer",
+          party_id: c.customer_id,
+          party_name: c.customer_name,
+          amount: Number(c.amount) || 0,
+          direction: "in",
+          method: "شيك",
+          reference: c.cheque_number,
+          notes: c.notes ?? null,
+          branch_id: w.branchId ?? null,
+          // يوم التحصيل هو يوم ما اتسجل على الجهاز، مش يوم الاستحقاق المكتوب على الشيك. السيرفر
+          // بيحط `collectedOn()` (النهاردة، `data.ts:1824`)، فكان الشيك المعلّق أوفلاين بيدخل في
+          // كاش يوم تاني، ولما يتزامن الرقم ينتقل ليوم مختلف.
+          created_at: chequeDay(cairoDay(new Date(w.createdAt))),
+        };
+      }
+      return {
+        ...(w as Extract<QueuedWrite, { op: "payment" }>).args,
+        branch_id: w.branchId ?? null,
+        id: w.clientId,
+        created_at: new Date(w.createdAt).toISOString(),
+      };
+    }) as Payment[];
+}
+
+export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
+  return writes
+    .filter((w) => w.op === "expense")
+    .map((w) => ({
+      ...(w as Extract<QueuedWrite, { op: "expense" }>).args,
+      branch_id: w.branchId ?? null,
+      id: w.clientId,
+      created_at: new Date(w.createdAt).toISOString(),
+      // سبب آخر محاولة، و«مش بتتبعت» لما تبقى محتاجة تدخّل — عشان الشاشة تقوله بدل ما تسكت.
+      lastError: w.lastError ?? null,
+      stuck: !!w.stuck,
+    })) as unknown as Expense[];
+}
+
+/** حالة مزامنة كل سند على الجهاز: «مترفع» / «مستني» / «مش مترفع» + السبب. */
+export function usePaymentSyncMap(): Record<string, { sync: string; error?: string | null }> {
+  const [map, setMap] = useState<Record<string, { sync: string; error?: string | null }>>({});
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void (async () => {
+        const uid = await currentUserId();
+        if (!uid) return;
+        if (alive) setMap(readPaymentSync(uid));
+      })();
+    };
+    read();
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener("payments-local-change", read);
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("payments-local-change", read);
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, []);
+  return map;
+}
+
+export function usePendingPayments(): Payment[] {
+  const writes = usePendingWrites();
+  const local = useLocalPendingPayments();
+  return useMemo(() => {
+    // الصف المحلي أولًا (هو اللي فيه حالة المزامنة)، وبعده اللي في الطابور — بالـid مرة واحدة.
+    const seen = new Set<string>();
+    const out: Payment[] = [];
+    for (const p of [...local, ...pendingAsPayments(writes)]) {
+      if (p?.id) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+      }
+      out.push(p);
+    }
+    return out;
+  }, [writes, local]);
+}
+
+/**
+ * الشيكات اللي لسه على الجهاز، مدموجة على اللي على السيرفر.
+ *
+ * الشيك بيتسجل على الجهاز الأول (زي أي مستند)، بس القايمة كانت بتقرا من السيرفر بس — فشيك
+ * اتسجل بلا نت كان بيختفي من الشاشة بعد ما يقول «اتسجل». دلوقتي بيظهر، والتعديل بيتطبق على
+ * صفه، والمسح بيشيله، لحد ما الطابور يخلص.
+ */
+export function applyQueuedChequeWrites(server: Cheque[], writes: QueuedWrite[]): Cheque[] {
+  const deleted = new Set<string>();
+  const patches = new Map<string, Record<string, unknown>>();
+  const fresh: Cheque[] = [];
+  for (const w of writes) {
+    if (!w || !w.args) continue;
+    if (w.op === "cheque") {
+      const d = w.args as unknown as Record<string, unknown>;
+      fresh.push({
+        id: w.qid,
+        customer_id: (d["customer_id"] as string | null) ?? null,
+        customer_name: (d["customer_name"] as string | null) ?? null,
+        amount: Number(d["amount"]) || 0,
+        cheque_number: (d["cheque_number"] as string | null) ?? null,
+        bank: (d["bank"] as string | null) ?? null,
+        due_date: String(d["due_date"] ?? ""),
+        status: "pending" as Cheque["status"],
+        notes: (d["notes"] as string | null) ?? null,
+        created_at: new Date(w.createdAt).toISOString(),
+        branch_id: null,
+      });
+    } else if (w.op === "cheque_update") {
+      const a = w.args as unknown as { id?: string; patch?: Record<string, unknown> };
+      if (a?.id && a.patch) patches.set(a.id, a.patch);
+    } else if (w.op === "cheque_delete") {
+      const a = w.args as unknown as { cheque?: { id?: string } };
+      if (a?.cheque?.id) deleted.add(a.cheque.id);
+    }
+  }
+  const rows = server
+    .filter((c) => !deleted.has(c.id))
+    .map((c) => (patches.has(c.id) ? ({ ...c, ...patches.get(c.id) } as Cheque) : c));
+  return [...fresh, ...rows];
+}
+
+/**
+ * العروض اللي لسه على الجهاز: عرض اتضاف بلا نت بيظهر في القايمة، والمسح بيشيله.
+ * نفس حكاية الشيكات: الحفظ بيقول «تم» والقايمة كانت بتقرا من السيرفر بس.
+ */
+export function applyQueuedPromotionWrites(server: Promotion[], writes: QueuedWrite[]): Promotion[] {
+  const deleted = new Set(pendingDeletedIds(writes, "promotion_delete"));
+  const fresh: Promotion[] = [];
+  for (const w of writes) {
+    if (!w || !w.args || w.op !== "promotion") continue;
+    const d = w.args as unknown as Record<string, unknown>;
+    fresh.push({
+      id: w.qid,
+      product_id: String(d["product_id"] ?? ""),
+      name: String(d["name"] ?? ""),
+      min_qty: Number(d["min_qty"]) || 0,
+      kind: (d["kind"] as Promotion["kind"]) ?? "percent",
+      value: Number(d["value"]) || 0,
+      starts_on: (d["starts_on"] as string | null) ?? null,
+      ends_on: (d["ends_on"] as string | null) ?? null,
+      active: d["active"] !== false,
+      created_at: new Date(w.createdAt).toISOString(),
+    });
+  }
+  return [...fresh, ...server.filter((p) => !deleted.has(p.id))];
+}
+
+export function useVisitsWithPending(): Visit[] {
+  const { data } = useSuspenseQuery(visitsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedVisitWrites(data, writes), [data, writes]);
+}
+
+export function useStockMovementsWithPending(productId: string): StockLog[] {
+  const { data } = useQuery({ ...stockMovementsQuery(productId), enabled: !!productId });
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedStockMovements(data ?? [], writes), [data, writes]);
+}
+
+export function usePendingExpenses(): Expense[] {
+  const writes = usePendingWrites();
+  return useMemo(() => pendingAsExpenses(writes), [writes]);
+}
+
+/** Warehouses made on the device: they belong in the list and in every picker at once. */
+/**
+ * A visit recorded with no connection.
+ *
+ * The screen used to put the row in its own cache and nothing else, so the visit was on the list
+ * until the page was reloaded - and a rep reloads in the street, where the queue is still waiting.
+ * It is read from the queue now, the same way an expense or a voucher is, so it survives a reload
+ * and leaves the list exactly once, when the server has it.
+ */
+export function pendingAsVisits(writes: QueuedWrite[]): Visit[] {
+  return writes
+    .filter((w) => w.op === "visit")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "visit" }>).args;
+      return {
+        id: w.clientId,
+        customer_id: args.customer_id,
+        customer_name: args.customer_name,
+        note: args.note ?? null,
+        visited_at: new Date(w.createdAt).toISOString(),
+      } as Visit;
+    });
+}
+
+/** What the visits screen draws: the rows the server has, plus the ones still on the device. */
+export function applyQueuedVisitWrites(server: Visit[], writes: QueuedWrite[]): Visit[] {
+  return [...pendingAsVisits(writes), ...server];
+}
+
+/**
+ * Stock log lines still on the device.
+ *
+ * A count approved with no signal writes its line to the queue with the count itself, so the item's
+ * movement screen shows the change the moment it is made - and keeps showing it after a reload,
+ * because it is read from the queue and not from the screen's own cache.
+ */
+export function pendingAsStockMovements(writes: QueuedWrite[]): StockLog[] {
+  return writes
+    .filter((w) => w.op === "stock_movement")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "stock_movement" }>).args;
+      return {
+        id: w.clientId,
+        client_id: w.clientId,
+        product_id: args.product_id,
+        warehouse_id: args.warehouse_id ?? null,
+        qty_before: Number(args.qty_before) || 0,
+        qty_after: Number(args.qty_after) || 0,
+        delta: Number(args.delta) || 0,
+        kind: args.kind,
+        note: args.note ?? null,
+        reference: args.reference ?? null,
+        created_at: new Date(w.createdAt).toISOString(),
+      } as unknown as StockLog;
+    });
+}
+
+/** One item's log: the lines the server has, plus the ones still on the device, newest first. */
+export function applyQueuedStockMovements(server: StockLog[], writes: QueuedWrite[]): StockLog[] {
+  return [...pendingAsStockMovements(writes), ...server].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+}
+
+export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
+  return writes
+    .filter((w) => w.op === "warehouse")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "warehouse" }>).args;
+      return { id: w.clientId, name: args.name, kind: "vehicle" as const, member_id: args.memberId, created_at: new Date(w.createdAt).toISOString() };
+    });
+}
+
+/** Orders made on the device: they belong in the list before they reach the server. */
+export function pendingAsOrders(writes: QueuedWrite[]): Order[] {
+  return writes
+    .filter((w) => w.op === "order")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "order" }>).args;
+      return {
+        id: args.id ?? w.clientId,
+        number: null,
+        customer_id: args.payload.customer_id,
+        customer_name: args.payload.customer_name,
+        customer_phone: args.payload.customer_phone,
+        items: args.payload.items,
+        delivery_date: args.payload.delivery_date,
+        status: (args.payload.status ?? "open") as Order["status"],
+        notes: args.payload.notes,
+        invoice_id: null,
+        created_at: new Date(w.createdAt).toISOString(),
+      };
+    });
+}
+
+/** Drops an order that never reached the server: there is nothing on the server to delete. */
+export function dropPendingOrder(userId: string, id: string): boolean {
+  const w = readWrites(userId).find((x) => {
+    if (x.op !== "order") return false;
+    const args = (x as Extract<QueuedWrite, { op: "order" }>).args;
+    return x.clientId === id || args.id === id;
+  });
+  return w ? dropWrite(userId, w.qid) : false;
+}
+
+export function usePendingOrders(): Order[] {
+  const writes = usePendingWrites();
+  return useMemo(() => pendingAsOrders(writes), [writes]);
+}
+
+/** Every order, including the ones still on the device. */
+/**
+ * Every order on screen: the ones taken on the device first, then the server's, minus the ones
+ * deleted here, with the cancels that are still on their way already applied.
+ */
+export function mergeOrders(server: Order[], pending: Order[], writes: QueuedWrite[]): Order[] {
+  const deleted = pendingDeletedIds(writes, "order_delete");
+  const canceled = new Set(
+    writes.filter((w): w is Extract<QueuedWrite, { op: "order_cancel" }> => w.op === "order_cancel").map((w) => w.args.id),
+  );
+  const mark = (o: Order): Order => (canceled.has(o.id) && o.status !== "canceled" ? { ...o, status: "canceled" } : o);
+  const fresh = applyDeletes(pending, deleted).map(mark);
+  const rows = applyDeletes(server, deleted).map(mark);
+  return fresh.length ? [...fresh, ...rows] : rows;
+}
+
+export function useOrdersWithPending(): Order[] {
+  const { data } = useSuspenseQuery(ordersQuery());
+  const pending = usePendingOrders();
+  const writes = usePendingWrites();
+  return useMemo(() => mergeOrders(data, pending, writes), [data, pending, writes]);
+}
+
+/**
+ * The team on screen: a member removed here is gone at once, a role changed here reads changed, and
+ * a company renamed here shows its new name — all before the server has heard any of it.
+ */
+export function applyTeamPending<
+  T extends { members: Array<{ user_id: string; role: string }>; company: { id: string; name: string } | null },
+>(team: T, writes: QueuedWrite[]): T {
+  if (writes.length === 0) return team;
+  const removed = new Set<string>();
+  const roles = new Map<string, string>();
+  let name: string | null = null;
+  let companyId: string | null = null;
+  for (const w of writes) {
+    if (w.op === "member_remove") removed.add(w.args.userId);
+    else if (w.op === "member_role") roles.set(w.args.userId, w.args.role);
+    else if (w.op === "company_name") {
+      name = w.args.name;
+      companyId = w.args.companyId;
+    }
+  }
+  if (!removed.size && !roles.size && name === null) return team;
+  const members = team.members
+    .filter((m) => !removed.has(m.user_id))
+    .map((m) => (roles.has(m.user_id) ? { ...m, role: roles.get(m.user_id) as typeof m.role } : m));
+  const company =
+    team.company && name !== null && team.company.id === companyId ? { ...team.company, name } : team.company;
+  return { ...team, members, company };
+}
+
+/** Quotations on the screen, minus the ones deleted on the device in this same tap. */
+export function useQuotationsWithPending(): Quotation[] {
+  const { data } = useSuspenseQuery(quotationsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyDeletes(data, pendingDeletedIds(writes, "quotation_delete")), [data, writes]);
+}
+
+export function usePendingWarehouses(): Warehouse[] {
+  const writes = usePendingWrites();
+  return useMemo(() => pendingAsWarehouses(writes), [writes]);
+}
+
+/** Every warehouse, including the ones still on the device. */
+export function useWarehousesWithPending(): Warehouse[] {
+  const { data } = useSuspenseQuery(warehousesQuery());
+  const pending = usePendingWarehouses();
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    // A warehouse deleted here leaves the list in the same tap, pickers included.
+    const deleted = pendingDeletedIds(writes, "warehouse_delete");
+    const fresh = applyDeletes(pending, deleted);
+    const rows = applyDeletes(data, deleted);
+    return fresh.length ? [...fresh, ...rows] : rows;
+  }, [data, pending, writes]);
+}
+
+/** Counted quantities from approved stocktakes that have not reached the server yet. */
+export function usePendingStockCounts(): Map<string, number> {
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
+    return map;
+  }, [writes]);
+}
+
+/** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */
+export function usePaymentsWithPending(): Payment[] {
+  const { data } = useSuspenseQuery(paymentsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedPaymentWrites(data, writes), [data, writes]);
+}
+
+/** Every expense, including the ones still on the device. */
+export function useExpensesWithPending(): Expense[] {
+  const { data } = useSuspenseQuery(expensesQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedExpenseWrites(data, writes), [data, writes]);
+}
+
+/**
+ * Every party's balance, computed on the device from the documents it holds, plus the effect of what
+ * is still queued here.
+ *
+ * The server's stored rows are read for one purpose only: to say where they disagree with the
+ * documents. A stale server row used to be the number the list showed while the statement computed
+ * its own, so the same party read 2,326 in one screen and 1 in the other. The documents are the
+ * truth on both screens now.
+ */
+export type PartyBalanceView = PartyBalances & {
+  disagreements: BalanceDisagreement[];
+  /** How many documents the device holds fewer than the server (0 when it is up to date). */
+  missingDocs: number;
+};
+
+export interface PartyBalanceSources {
+  server: PartyBalancesRows;
+  serverInvoices: Invoice[];
+  serverPayments: Payment[];
+  customers: Party[];
+  suppliers: Party[];
+  counts: DocCounts | null;
+  queue: QueuedInvoice[];
+  writes: QueuedWrite[];
+  /** سندات اتكتبت على الجهاز ولسه ما اترفعتش — بتتحسب زي اللي في الطابور، وبتتدبل معاه بالـid. */
+  localPayments?: Payment[];
+}
+
+/**
+ * آخر مرة اتحسبت فيها أرصدة المستندات، وعلى أي مصفوفات.
+ *
+ * `devicePartyBalances` بيمشي على كل فاتورة وكل سند. على بيانات مينا (٩٣٠٠ فاتورة + ٣٣٠٠ سند) ده
+ * شغل ثقيل على الـmain thread، وكان بيتعاد **مع أي تغيير في الطابور** لأن الـmemo في الشاشة متعلق
+ * بالطابور كمان — يعني حفظ فاتورة أو رفض واحدة كان بيعيد حساب أرصدة كل العملاء في كل شاشة مفتوحة.
+ * ده هو التجميد اللي مينا شكا منه (١٧ ديسمبر).
+ *
+ * react-query بيعمل structural sharing: نفس البيانات ⇒ نفس المصفوفة بالمرجع. فالمرجع بيكفي كمفتاح،
+ * وأي تغيير حقيقي في المستندات بيجيب مرجع جديد فيتعاد الحساب.
+ */
+let deviceBaseCache: {
+  customers: unknown;
+  suppliers: unknown;
+  invoices: unknown;
+  payments: unknown;
+  map: Map<string, number>;
+} | null = null;
+
+/** عدد مرات بناء أرصدة المستندات — للاختبارات، عشان نتأكد إن الشغل الثقيل ما بيتعادش. */
+export function deviceBaseBuilds(): number {
+  return deviceBaseBuildsCount;
+}
+let deviceBaseBuildsCount = 0;
+
+function deviceBase(
+  customers: Party[],
+  suppliers: Party[],
+  serverInvoices: Invoice[],
+  serverPayments: Payment[],
+): Map<string, number> {
+  const hit =
+    deviceBaseCache &&
+    deviceBaseCache.customers === customers &&
+    deviceBaseCache.suppliers === suppliers &&
+    deviceBaseCache.invoices === serverInvoices &&
+    deviceBaseCache.payments === serverPayments;
+  // نسخة: الطبقة اللي فوق بتعدّل الماب، والأساس لازم يفضل نضيف للنداء اللي بعده.
+  if (hit) return new Map(deviceBaseCache!.map);
+  const map = devicePartyBalances({ customers, suppliers, invoices: serverInvoices, payments: serverPayments });
+  deviceBaseBuildsCount += 1;
+  deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
+  return map;
+}
+
+/** The balance map built from the rows the device holds, with the queue's own moves on top. */
+export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
+  const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
+
+  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments);
+  /**
+   * The number on screen is the device's own sum over the documents it holds — no server call in
+   * the path that draws it. The server's rows are read for one thing only: to say where the two
+   * disagree, which is the sign that the device is missing a document.
+   */
+  const map = device;
+  // الشكل الغريب من السيرفر أو من النسخة المحفوظة بيتصفّى هنا، مش بيرمي: صف مش مفهوم بيتشال
+  // والشاشة تفتح. قبل كده `server.rows` وهي مش موجودة كانت بتوقّع الشاشة كلها.
+  const serverRows = normalizePartyBalancesRows(server);
+  const disagreements = balanceDisagreements(map, serverRows.rows);
+  const missingDocs = missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0);
+  const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
+    if (!partyId || !delta) return;
+    const key = `${type}:${partyId}`;
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  const bump = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">, partyId: string | null | undefined, sign: 1 | -1) => {
+    const e = invoiceEffect(inv);
+    if (e) add(e.side, partyId, sign * e.amount);
+  };
+  // Invoices written on the device move the balance at once, not when the signal returns.
+  for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
+  // مرتجع كاش على الجهاز: السيرفر بيكتب سند الصرف جوه نفس الحفظ، فالرصيد بيرجع زي ما كان.
+  // السند ده مش موجود على الجهاز قبل المزامنة، فبيتضاف هنا — والطابور بس، عشان لما الفاتورة
+  // توصل تخرج من الطابور والسند ياخد دوره من السيرفر: مفيش عدّ مزدوج ومفيش سند تاني على القاعدة.
+  for (const inv of pendingAsInvoices(queue)) {
+    if (inv.refund_kind !== "cash") continue;
+    const cash = Number(inv.refund_cash) || 0;
+    if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
+  }
+  // An edit to an invoice already on the server moves it by the difference between the two states.
+  const invoiceById = new Map((serverInvoices ?? []).map((i) => [i.id, i]));
+  for (const q of queue) {
+    if (q.kind !== "update" || !q.invoiceId) continue;
+    // The invoice as the server had it: from the list when the device holds it, otherwise the few
+    // numbers the queue kept when the edit was made. Offline the list may not hold an old invoice
+    // at all, and skipping the edit then left the balance untouched after a save that did happen.
+    const before = beforeEditOf(q, invoiceById);
+    if (!before) continue;
+    const after = asEditedInvoice(before, q);
+    bump(before, before.party_id, -1);
+    bump(after, after.party_id, 1);
+  }
+  const paymentById = new Map((serverPayments ?? []).map((p) => [p.id, p]));
+  for (const w of writes) {
+    if (w.op === "invoice_delete") {
+      const gone = invoiceById.get(w.args.id);
+      if (gone) bump(gone, gone.party_id, -1);
+    } else if (w.op === "payment_update") {
+      const old = paymentById.get(w.args.id);
+      if (!old) continue;
+      const patch = w.args.patch as { amount?: number; direction?: PaymentDirection };
+      const next = Number(patch.amount ?? old.amount) || 0;
+      const side = old.party_type === "supplier" ? "supplier" : "customer";
+      // The balance carries the voucher's signed effect, so a corrected direction moves it too:
+      // the old effect comes out and the new one goes in.
+      add(
+        side,
+        old.party_id,
+        voucherEffect(old.party_type, patch.direction ?? old.direction, next) -
+          voucherEffect(old.party_type, old.direction, old.amount),
+      );
+    } else if (w.op === "payment_delete") {
+      const old = paymentById.get(w.args.id);
+      if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
+    }
+  }
+  // A voucher written on the device lowers the balance the same way it will once it is sent.
+  // مصدرين لنفس السند (الطابور + الصف المحلي): بيتحسبوا مرة واحدة بالـid.
+  const pendingVouchers = [...(input.localPayments ?? []), ...pendingAsPayments(writes)];
+  const seenVoucher = new Set<string>();
+  for (const pay of pendingVouchers) {
+    if (pay?.id) {
+      if (seenVoucher.has(pay.id)) continue;
+      seenVoucher.add(pay.id);
+    }
+    if (!pay.party_id) continue;
+    add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
+  }
+  // The map carries the opening balance itself, so nothing may add it a second time.
+  return { map, withOpening: true, disagreements, missingDocs };
+}
+
+/**
+ * السندات اللي على الجهاز ولسه ما اترفعتش (أو السيرفر رفضها): بتتقري من نسخة الجهاز مباشرة،
+ * فوجودها في القايمة والرصيد مش معتمد على أي رد سيرفر.
+ */
+export function useLocalPendingPayments(): Payment[] {
+  const [rows, setRows] = useState<Payment[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = () => {
+      void (async () => {
+        const uid = await currentUserId();
+        if (!uid) return;
+        const copy = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
+        const sync = readPaymentSync(uid);
+        const rowsOut = (Array.isArray(copy) ? copy : []).filter((p) => !!p?.id && sync[p.id] && sync[p.id]!.sync !== "sent");
+        if (alive) setRows(rowsOut);
+      })();
+    };
+    read();
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener("payments-local-change", read);
+    window.addEventListener("oqueue-change", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("payments-local-change", read);
+      window.removeEventListener("oqueue-change", read);
+    };
+  }, []);
+  return rows;
+}
+
+export function usePartyBalanceMap(): PartyBalanceView {
+  const { data: server } = useSuspenseQuery(partyBalancesQuery());
+  const { data: serverInvoices } = useSuspenseQuery(invoicesQuery());
+  const { data: serverPayments } = useSuspenseQuery(paymentsQuery());
+  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: counts } = useSuspenseQuery(docCountsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const localPayments = useLocalPendingPayments();
+  return useMemo(
+    () => partyBalanceMapOf({ server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes, localPayments }),
+    [server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes, localPayments],
+  );
+}
+
+/**
+ * The same map without suspense: `null` until every list it is built from is already on the device.
+ *
+ * Nothing is fetched here (`enabled: false`): a name list draws first and shows a balance beside a
+ * name only when the device already holds the rows. Mena's rule, 14 December 2026: a balance beside
+ * a name must never be something the list waits for, and the list must never pull every customer's
+ * balance to draw itself.
+ */
+/**
+ * الأرصدة من غير suspense: الشاشة بترسم الأسماء فورًا، والرقم بيوصل ورا.
+ *
+ * `usePartyBalanceMap` بيستنى الأرصدة والفواتير والسندات والطرفين وعدد المستندات **كلهم** قبل ما
+ * الشاشة ترسم أي حاجة — على ٥٠٠٠ فاتورة ده كان بيضيف ~٩٠٠ مللي لفتح شاشة العملاء (مراجعة ٤٠).
+ * الفرق عن `IfReady`: الاستعلامات هنا **شغالة** (enabled)، مش مقفولة — يعني الأرقام بتوصل فعلًا،
+ * بس مش بتمنع الشاشة. اللي لسه ما وصلش بيتكتب «—»، مش صفر.
+ */
+export function usePartyBalanceMapLoose(): PartyBalanceView | null {
+  const server = useQuery(partyBalancesQuery());
+  const serverInvoices = useQuery(invoicesQuery());
+  const serverPayments = useQuery(paymentsQuery());
+  const customers = useQuery(partiesQuery("customers"));
+  const suppliers = useQuery(partiesQuery("suppliers"));
+  const counts = useQuery(docCountsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const localPayments = useLocalPendingPayments();
+  const ready =
+    server.data !== undefined &&
+    serverInvoices.data !== undefined &&
+    serverPayments.data !== undefined &&
+    customers.data !== undefined &&
+    suppliers.data !== undefined &&
+    counts.data !== undefined;
+  return useMemo(
+    () =>
+      ready
+        ? partyBalanceMapOf({
+            server: server.data,
+            serverInvoices: serverInvoices.data,
+            serverPayments: serverPayments.data,
+            customers: customers.data,
+            suppliers: suppliers.data,
+            counts: counts.data,
+            queue,
+            writes,
+            localPayments,
+          })
+        : null,
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes, localPayments],
+  );
+}
+
+export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
+  const server = useQuery({ ...partyBalancesQuery(), enabled: false });
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: false });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: false });
+  const customers = useQuery({ ...partiesQuery("customers"), enabled: false });
+  const suppliers = useQuery({ ...partiesQuery("suppliers"), enabled: false });
+  const counts = useQuery({ ...docCountsQuery(), enabled: false });
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const ready =
+    server.data !== undefined &&
+    serverInvoices.data !== undefined &&
+    serverPayments.data !== undefined &&
+    customers.data !== undefined &&
+    suppliers.data !== undefined &&
+    counts.data !== undefined;
+  return useMemo(
+    () =>
+      ready
+        ? partyBalanceMapOf({
+            server: server.data as PartyBalancesRows,
+            serverInvoices: serverInvoices.data as Invoice[],
+            serverPayments: serverPayments.data as Payment[],
+            customers: customers.data as Party[],
+            suppliers: suppliers.data as Party[],
+            counts: (counts.data ?? null) as DocCounts | null,
+            queue,
+            writes,
+          })
+        : null,
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes],
+  );
+}
+
+/**
+ * سطور حركة الصنف اللي لسه على الجهاز — من المكان الواحد اللي بيجمّع الطابور.
+ *
+ * الشاشة ما بتقراش هوكس الطابور بنفسها: القاعدة إن أي تجميع لكتابات الطابور بيحصل في الملف ده
+ * (money-sources.test.ts بيحرسها). الشاشة بتاخد السطور جاهزة.
+ */
+export function usePendingMovementRows(productId: string, warehouseName: (id: string) => string): Movement[] {
+  const pending = usePendingInvoices();
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    if (!productId) return [];
+    const transfers = writes
+      .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer" && w.args.productId === productId)
+      .map((w) => ({ qid: w.qid, from: w.args.from, to: w.args.to, qty: Number(w.args.qty) || 0, createdAt: w.createdAt }));
+    const mine = pending.filter((i) => (i.invoice_items ?? []).some((it) => it.product_id === productId));
+    return pendingMovementRows(productId, mine as never, transfers, warehouseName);
+  }, [productId, pending, writes, warehouseName]);
+}
+
+/** Products with queued invoices' stock effect applied. */
+/** An item typed or corrected on the device that has not reached the server yet. */
+export type PendingProduct = Product & { pending: true; lastError?: string | undefined };
+
+/** True for a row the list is showing from the device, not from the server. */
+export function isPendingProduct(p: Product): p is PendingProduct {
+  return (p as PendingProduct).pending === true;
+}
+
+/** The queued item writes, as rows the list can show: a new item appears, an edit replaces its row. */
+export function pendingAsProducts(writes: QueuedWrite[]): PendingProduct[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "product" }> => w.op === "product")
+    .map((w) => ({
+      ...(w.args.payload as Omit<Product, "id" | "created_at">),
+      // A new item already has its id: the one the queue will send, so a retry lands on the same row.
+      id: w.args.id ?? w.clientId,
+      created_at: new Date(w.createdAt).toISOString(),
+      pending: true as const,
+      lastError: w.lastError,
+    }));
+}
+
+/** Server items, the queued item writes laid over them, and the stock of queued invoices. */
+export function mergePendingProducts(products: Product[], pending: PendingProduct[]): Product[] {
+  if (pending.length === 0) return products;
+  const queued = new Map(pending.map((p) => [p.id, p]));
+  const out = products.map((p) => {
+    const edit = queued.get(p.id);
+    return edit ? { ...p, ...edit } : p;
+  });
+  const known = new Set(products.map((p) => p.id));
+  return [...pending.filter((p) => !known.has(p.id)), ...out];
+}
+
+/**
+ * إيقاف صنف أو رجوعه، لسه على الجهاز: لكل صنف آخر كتابة اتسجّلت، عشان آخر قرار هو اللي يظهر.
+ */
+export function pendingStops(writes: QueuedWrite[]): Map<string, string | null> {
+  const m = new Map<string, string | null>();
+  for (const w of writes) if (w.op === "product_stop") m.set(w.args.id, w.args.stoppedAt);
+  return m;
+}
+
+/** The list shows a stop (or a restore) that is still waiting on the device the same way it will once it lands. */
+export function applyPendingStops(products: Product[], stops: Map<string, string | null>): Product[] {
+  if (stops.size === 0) return products;
+  return products.map((p) => (stops.has(p.id) ? { ...p, stopped_at: stops.get(p.id) ?? null } : p));
+}
+
+export interface PendingTransfer {
+  from: string;
+  to: string;
+  productId: string;
+  qty: number;
+}
+
+/** Transfers still on the device, oldest first, as the stock movements they already are. */
+export function pendingTransfers(writes: QueuedWrite[]): PendingTransfer[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((w) => ({ from: w.args.from, to: w.args.to, productId: w.args.productId, qty: w.args.qty }));
+}
+
+/**
+ * Per-warehouse quantities with the transfers that have not been sent yet applied: the shelf he is
+ * looking at is the shelf the server will have once the queue lands, not the one before the move.
+ */
+export function applyPendingTransfers(stock: ProductStock[], transfers: PendingTransfer[]): ProductStock[] {
+  return applyWarehouseMovements(
+    stock,
+    transfers.flatMap((t) => transferStockMovements(t.from, t.to, t.productId, t.qty)),
+  );
+}
+
+/** The per-warehouse stock with any set of movements applied: transfers and deleted invoices alike. */
+export function applyWarehouseMovements(stock: ProductStock[], movements: StockMovement[]): ProductStock[] {
+  if (movements.length === 0) return stock;
+  const delta = warehouseDeltas(movements);
+  const rows = new Map<string, ProductStock>();
+  for (const row of stock) rows.set(warehouseStockKey(row.warehouse_id, row.product_id), { ...row });
+  for (const [k, change] of delta) {
+    const row = rows.get(k);
+    if (row) {
+      rows.set(k, { ...row, qty: Number(row.qty) + change });
+      continue;
+    }
+    // A warehouse that had no line for this item yet: the transfer brings the first quantity in.
+    const [warehouseId, productId] = k.split(":");
+    rows.set(k, { product_id: productId as string, warehouse_id: warehouseId as string, qty: change });
+  }
+  return [...rows.values()];
+}
+
+/** A transfer still on the device, as a row for the log the screen shows. */
+export type PendingTransferRow = StockTransfer & { pending?: true };
+
+export function pendingAsTransfers(writes: QueuedWrite[], nameOf: (id: string) => string | null = () => null): PendingTransferRow[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
+    .map((w) => ({
+      id: w.clientId,
+      from_warehouse: w.args.from,
+      to_warehouse: w.args.to,
+      product_id: w.args.productId,
+      product_name: nameOf(w.args.productId),
+      qty: w.args.qty,
+      created_at: new Date(w.createdAt).toISOString(),
+      pending: true as const,
+    }));
+}
+
+/**
+ * The transfer log, with the ones still on the device at the top: their quantities have already
+ * moved on this screen, so a log that left them out would disagree with the shelves it sits under.
+ */
+export function useTransfersWithPending(): PendingTransferRow[] {
+  const { data } = useSuspenseQuery(transfersQuery());
+  const { data: products } = useSuspenseQuery(productsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const pending = pendingAsTransfers(writes, (id) => products.find((p) => p.id === id)?.name ?? null);
+    return pending.length ? [...pending, ...data] : data;
+  }, [data, products, writes]);
+}
+
+/** The per-warehouse stock on screen includes the transfers still waiting on the device. */
+export function useStockWithPending(): ProductStock[] {
+  const { data } = useSuspenseQuery(stockQuery());
+  const writes = usePendingWrites();
+  return useMemo(
+    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes)]),
+    [data, writes],
+  );
+}
+
+/** The price list chosen on the device, while the change is still on its way to the server. */
+export function pendingDefaultList(writes: QueuedWrite[]): string | undefined {
+  let id: string | undefined;
+  for (const w of writes) if (w.op === "price_list_default") id = w.args.id;
+  return id;
+}
+
+export function usePriceListsWithPending(): PriceList[] {
+  const { data } = useSuspenseQuery(priceListsQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const rows = applyDeletes(data, pendingDeletedIds(writes, "price_list_delete"));
+    const id = pendingDefaultList(writes);
+    return id ? rows.map((l) => ({ ...l, is_default: l.id === id })) : rows;
+  }, [data, writes]);
+}
+
+/** Item prices typed on the device, keyed `list:item`, zero meaning «not in this list». */
+export function pendingListPrices(writes: QueuedWrite[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const w of writes) if (w.op === "list_price") m.set(`${w.args.listId}:${w.args.productId}`, w.args.price);
+  return m;
+}
+
+export function applyPendingListPrices(prices: PriceListPrice[], pending: Map<string, number>): PriceListPrice[] {
+  if (pending.size === 0) return prices;
+  const out = prices.map((p) => {
+    const typed = pending.get(`${p.list_id}:${p.product_id}`);
+    return typed === undefined ? p : { ...p, price: typed };
+  });
+  const known = new Set(prices.map((p) => `${p.list_id}:${p.product_id}`));
+  for (const [key, price] of pending) {
+    // Zero is «this item is not in this list», which is the absence of a row, not a row of zero.
+    if (known.has(key) || price === 0) continue;
+    const [listId, productId] = key.split(":");
+    out.push({ list_id: listId, product_id: productId, price } as PriceListPrice);
+  }
+  return out;
+}
+
+/** The list prices on screen are the ones that will be sent, not the ones the server still has. */
+export function usePriceListPricesWithPending(): PriceListPrice[] {
+  const { data } = useSuspenseQuery(priceListPricesQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => applyPendingListPrices(data, pendingListPrices(writes)), [data, writes]);
+}
+
+/** Categories made on the device: they belong in the list and in every picker at once. */
+export function pendingAsCategories(writes: QueuedWrite[]): ProductCategory[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "category" }> => w.op === "category")
+    .map((w) => ({
+      id: w.args.id ?? w.clientId,
+      company_id: "",
+      name: w.args.name,
+      created_at: new Date(w.createdAt).toISOString(),
+    }));
+}
+
+export function useCategoriesWithPending(): ProductCategory[] {
+  const { data } = useSuspenseQuery(categoriesQuery());
+  const writes = usePendingWrites();
+  return useMemo(() => {
+    const deleted = pendingDeletedIds(writes, "category_delete");
+    // A category made and then deleted on the device never has to be sent at all.
+    const pending = applyDeletes(pendingAsCategories(writes), deleted);
+    const rows = applyDeletes(data, deleted);
+    return pending.length ? [...rows, ...pending] : rows;
+  }, [data, writes]);
+}
+
+/** Items moved to a category and still on the device, so the list regroups at once. */
+export function pendingCategoryMoves(writes: QueuedWrite[]): Map<string, string | null> {
+  const m = new Map<string, string | null>();
+  for (const w of writes) {
+    if (w.op !== "product_categories") continue;
+    for (const id of w.args.ids) m.set(id, w.args.categoryId);
+  }
+  return m;
+}
+
+export function applyPendingCategoryMoves(products: Product[], moves: Map<string, string | null>): Product[] {
+  if (moves.size === 0) return products;
+  return products.map((p) => (moves.has(p.id) ? { ...p, category_id: moves.get(p.id) ?? null } : p));
+}
+
+/** Sale prices typed in bulk and still on the device: the list shows the new price at once. */
+export function pendingSalePrices(writes: QueuedWrite[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const w of writes) {
+    if (w.op !== "sale_prices") continue;
+    for (const [id, price] of Object.entries(w.args.prices)) m.set(id, Number(price));
+  }
+  return m;
+}
+
+/** The price on screen is the price that will be sent, not the one the server still has. */
+export function applyPendingSalePrices(products: Product[], prices: Map<string, number>): Product[] {
+  if (prices.size === 0) return products;
+  return products.map((p) => (prices.has(p.id) ? { ...p, sale_price: prices.get(p.id) as number } : p));
+}
+
+/** The queued item writes of the signed-in user; updates when the queue changes. */
+export function usePendingProducts(): PendingProduct[] {
+  const writes = usePendingWrites();
+  return useMemo(() => pendingAsProducts(writes), [writes]);
+}
+
+export function useProductsWithPending(): Product[] {
+  const { data } = useSuspenseQuery(productsQuery());
+  const pending = usePendingInvoices();
+  const writes = usePendingWrites();
+  return useMemo(
+    () =>
+      applyPendingSalePrices(
+        applyPendingCategoryMoves(
+          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending, writes), pendingAsProducts(writes)), pendingStops(writes)),
+          pendingCategoryMoves(writes),
+        ),
+        pendingSalePrices(writes),
+      ),
+    [data, pending, writes],
+  );
+}
+
+/** Remove a queued invoice the user no longer wants to send. */
+export async function discardPending(localId: string) {
+  const uid = await currentUserId();
+  if (uid) removeQueued(uid, localId);
+}
+
+/**
+ * عدد المستندات اللي لسه على الجهاز وما اترفعتش.
+ *
+ * السطر في شاشة العملاء والموردين كان بيعدّ سندات الفواتير بس، فسند قبض اتعمل أوفلاين ما كانش
+ * بيتحسب خالص — الشاشة تقول مفيش حاجة معلقة والمستند موجود. العدّ دلوقتي بيجمع طابور الفواتير
+ * مع اللي في طابور الكتابة من المستندات الجديدة (سند، مصروف، عرض سعر، عهدة).
+ */
+const DOCUMENT_WRITE_OPS = new Set(["payment", "expense", "quotation", "advance"]);
+
+export function countPendingDocuments(
+  queue: Array<unknown>,
+  writes: Array<{ op: string }>,
+): number {
+  return queue.length + writes.filter((w) => DOCUMENT_WRITE_OPS.has(w.op)).length;
+}

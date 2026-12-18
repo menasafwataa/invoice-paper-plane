@@ -1,0 +1,181 @@
+import type { QueryClient } from "@tanstack/react-query";
+import type { Invoice, InvoiceItem } from "./types";
+import { markOfflineStale, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+
+/** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
+
+/** Cached lists of invoice headers, by exact key. */
+const EXACT_LISTS: Array<readonly unknown[]> = [["invoices"], ["invoices_full"]];
+/** Cached lists keyed with a parameter (page size, party, period). */
+const PREFIX_LISTS = ["invoices_recent", "invoices_page", "party_invoices", "invoices_lines_since"];
+
+/**
+ * Drops a deleted invoice from the lists already on the device, so the screens show the right
+ * thing without downloading the history again. The totals the server owns (balances, stock,
+ * activity) are refreshed separately by refreshAfterInvoiceChange.
+ */
+export function forgetInvoice(qc: QueryClient, id: string): void {
+  const keep = (rows: Invoice[] | undefined) => (rows ? rows.filter((row) => row.id !== id) : rows);
+  for (const key of EXACT_LISTS) qc.setQueryData<Invoice[]>(key, keep);
+  for (const prefix of PREFIX_LISTS) qc.setQueriesData<Invoice[]>({ queryKey: [prefix] }, keep);
+  qc.removeQueries({ queryKey: ["invoice", id] });
+  qc.removeQueries({ queryKey: ["invoice_returns", id] });
+}
+
+/**
+ * Puts a saved invoice at the top of the lists already on the device.
+ *
+ * Without this the screens wait for the history to download again before they show what he just
+ * saved: the cached list still holds the old rows, and the invoice looks like it never went in.
+ * The row goes into every cached list (and replaces the older copy of itself after an edit), newest
+ * first, the same order the server returns.
+ */
+export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
+  const put = (rows: Invoice[]): Invoice[] => {
+    const rest = rows.filter((row) => row.id !== invoice.id);
+    return [invoice, ...rest].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  };
+  for (const key of EXACT_LISTS) {
+    if (qc.getQueryData(key) !== undefined) qc.setQueryData<Invoice[]>(key, (rows) => (rows ? put(rows) : rows));
+  }
+  for (const prefix of PREFIX_LISTS) {
+    for (const query of qc.getQueryCache().findAll({ queryKey: [prefix] })) {
+      qc.setQueryData<Invoice[]>(query.queryKey, (rows) => (rows ? put(rows) : rows));
+    }
+  }
+}
+
+/**
+ * Puts the row the server returned for an edit where every screen and the copy on the device read
+ * from, at once.
+ *
+ * The edit leaves the queue the moment it reaches the server, and from that moment the invoice
+ * screen answers from the copy the device saved - which still holds the value from before the
+ * edit. The list refetch that follows does not repair it either: the invoice query answers from
+ * the device first, so the old row comes back and is written down again, and the wrong number is
+ * what every later screen shows. The row the server returned is the one that has to be written.
+ */
+export async function adoptSavedInvoice(
+  qc: QueryClient,
+  userId: string,
+  saved: Invoice,
+  items?: InvoiceItem[],
+): Promise<void> {
+  const id = saved.id;
+  if (!id) return;
+  // The row that comes back from an edit carries the invoice, not its lines: the lines it was sent
+  // with are the ones it now has, and without them the screen would open an invoice with no items.
+  const stored = await readOfflineEntry<Invoice>(`invoice:${id}`, userId);
+  const lines = saved.invoice_items ?? (items && items.length > 0 ? items : stored?.invoice_items) ?? [];
+  const row = { ...saved, invoice_items: lines } as Invoice;
+  qc.setQueryData(["invoice", id], row);
+  rememberInvoice(qc, row);
+  await writeOfflineEntry(userId, `invoice:${id}`, { data: row, savedAt: Date.now() });
+}
+
+/**
+ * الفاتورة اتكتبت على الجهاز: لازم تبان في كشف الطرف كمان، مش في قايمة الفواتير بس.
+ *
+ * `rememberInvoice` بتحدّث الكاش اللي على الشاشة. الكشف بيقرا من نسخة محفوظة اسمها
+ * `party_invoices:<id>`، ومحدش كان بيكتب فيها غير الرد الشبكي — ففاتورة اتحفظت أوفلاين كانت
+ * موجودة في `invoices` وغايبة عن كشف العميل تمامًا («لا توجد حركات»). نفس قاعدة السندات: ما
+ * نصنعش كشف من صف واحد، بنحدّث نسخة موجودة بس.
+ */
+export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
+  if (!userId || !row?.id || !row.party_id) return;
+  const name = `party_invoices:${row.party_id}`;
+  const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
+  if (!Array.isArray(saved)) return;
+  const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
+  await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+  // والقايمة نفسها: نسخة «صفحة الفواتير» المحفوظة كانت بتفضل من غير الصف الجديد، فبعد إعادة تحميل
+  // الصفحة الفاتورة تختفي لحد ما التنزيل يجيبها تاني — والمستخدم يفتكرها ضاعت ويعيد إدخالها.
+  for (const listName of ["invoices_page", "invoices_recent"]) {
+    const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
+    if (!Array.isArray(listCopy)) continue;
+    const listRows = [row, ...listCopy.filter((x) => x?.id !== row.id)].sort((a, b) =>
+      a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+    );
+    await writeOfflineEntry(userId, listName, { data: listRows, savedAt: Date.now(), queryKey: [listName] } as never);
+  }
+  void markOfflineStale(["party_balances", "party_aging", "home_summary", "invoices_recent", "invoices_page"], userId).catch(() => undefined);
+}
+
+/**
+ * The server-side figures a delete changes: party balances, the home totals, stock, the activity
+ * log. Fired in the background and never awaited — waiting for them is what made a delete feel
+ * like a download.
+ */
+export function refreshAfterInvoiceChange(qc: QueryClient): void {
+  const keys = [
+    "party_balances",
+    "party_invoices",
+    "party_payments",
+    "party_aging",
+    "home_summary",
+    "products",
+    "product_stock",
+    "stock_transfers",
+    "activity_log",
+    "invoice_items",
+    "invoices_lines_since",
+    "invoices_recent",
+    "invoices_page",
+    "notifications",
+  ];
+  for (const key of keys) void qc.invalidateQueries({ queryKey: [key] });
+}
+
+/**
+ * The figures a saved invoice moves, read again now instead of whenever a screen happens to open.
+ *
+ * `invalidateQueries()` on its own only refetches the queries a screen is showing at that moment.
+ * The customers list is not on screen while the invoice is being saved, so its answer stayed at the
+ * number from before the sale, and the list and the invoice disagreed about the same customer: the
+ * invoice said 1,500 and the list said 0. Refetching every copy of these keys - shown or not - is
+ * what keeps the screens, and the copy written on the device, on one number.
+ */
+export function refreshBalancesNow(qc: QueryClient): void {
+  for (const key of ["party_balances", "party_aging", "home_summary"]) {
+    // refetchQueries, not invalidateQueries: invalidation only re-runs a query a screen is showing,
+    // and a list that is not on screen kept the figure from before the sale or the voucher.
+    void qc.refetchQueries({ queryKey: [key], type: "all" }).catch(() => undefined);
+  }
+}
+
+/**
+ * A voucher that is still on the device and has not reached the server.
+ *
+ * Reading the balances now asks the server for a figure that does not have the receipt in it yet -
+ * and with no connection it answers from the copy from before it. Either way the due comes back
+ * for a moment, which is what a customer's cleared balance did the second after his receipt.
+ * Nothing is read here: the copy is marked old, and the read happens when the queue says the write
+ * landed, or on the next screen that opens.
+ */
+export function markMoneyCopyStale(): void {
+  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary"]).catch(() => undefined);
+}
+
+/**
+ * A receipt or payment voucher, or a changed opening balance, moves what each party owes and the
+ * home totals. Those come from the server, so they must be fetched again or the customers list
+ * and the home screen keep showing the old number. Never awaited.
+ */
+export function refreshAfterMoneyChange(qc: QueryClient): void {
+  // The receipt itself moves too: it belongs in the voucher list and in the party's own history.
+  // Invalidating alone only re-runs a query a screen is showing, so a receipt taken from the
+  // statement left the payments screen saying «مفيش سندات» and left the party's own list short of
+  // the receipt it was just given. These are marked stale - which is what makes the next screen to
+  // open read them again - and then read again here for the screens that are showing them.
+  for (const key of ["payments", "party_payments", "activity_log", "notifications"]) {
+    void qc.invalidateQueries({ queryKey: [key] });
+    void qc.refetchQueries({ queryKey: [key], type: "all" }).catch(() => undefined);
+  }
+  // And the copy on the device: a restart reads these lists from it, and a copy written a second
+  // before the receipt counted as fresh, so the customers list came back on the old balance.
+  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary"]).catch(() => undefined);
+  // A voucher moves what the party owes, and the customers list is not on screen while it is being
+  // written: invalidating alone left it on the figure from before the receipt. The balances are read
+  // again here, and the copy on the device with them.
+  refreshBalancesNow(qc);
+}
