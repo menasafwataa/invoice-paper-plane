@@ -491,7 +491,10 @@ function Custody() {
               <Button size="chip" variant={kind === "give" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("give")}>{t("تسليم عهدة")}</Button>
               <Button size="chip" variant={kind === "settle" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("settle")}>{t("تسوية")}</Button>
             </div>
+            {/* السطر الفاضي مقصود: من غير مندوب، الـselect كان بيعرض أول اسم كأنه مختار
+                والـstate فاضية — فالحفظ يقول «اختر المندوب» على اسم ظاهر على الشاشة. */}
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={member} onChange={(e) => setMember(e.target.value)}>
+              <option value="">{t("اختار المندوب")}</option>
               {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
             </select>
             <label className="block space-y-1 text-xs text-muted-foreground">
@@ -501,8 +504,12 @@ function Custody() {
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            {!(Number(amount) > 0) && <p className="w-full text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
-            <Button onClick={save} disabled={saving || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
+            {(!member || !(Number(amount) > 0)) && (
+              <p className="w-full text-center text-xs font-semibold text-muted-foreground">
+                {!member ? t("اختار المندوب الأول") : t("اكتب المبلغ الأول")}
+              </p>
+            )}
+            <Button onClick={save} disabled={saving || !member || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
