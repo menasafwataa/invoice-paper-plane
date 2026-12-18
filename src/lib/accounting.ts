@@ -1128,7 +1128,16 @@ export function lastPartyPrices(
   const sorted = [...invoices]
     .filter((i) => i.party_id === partyId && types.includes(i.invoice_type))
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  for (const inv of sorted) for (const it of inv.invoice_items ?? []) if (it.product_id) map.set(it.product_id, Number(it.price));
+  // **السعر لكل وحدة أساس**: العميل اشترى كرتونة بـ٢٤٠ (معامل ١٢، القطعة ٢٥)، والفاتورة الجديدة
+  // لقطعة واحدة كانت تاخد ٢٤٠ — ×١٢ (مراجعة ٦/١٠٠، ١٨ ديسمبر ٢٠٢٦). نفس اللي `purchase-price.ts`
+  // بيعمله للشراء بالحرف.
+  for (const inv of sorted)
+    for (const it of inv.invoice_items ?? []) {
+      if (!it.product_id) continue;
+      const price = Number(it.price);
+      const factor = Number(it.unit_factor) || 1;
+      map.set(it.product_id, Math.round((price / factor) * 10000) / 10000);
+    }
   return map;
 }
 
@@ -1149,7 +1158,9 @@ export function lastPartyNetPrices(partyId: string, invoices: Invoice[], types: 
       const price = Number(it.price);
       if (!(price > 0)) continue; // free bonus units are not a price reference
       const d = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
-      map.set(it.product_id, Math.round(price * (1 - d / 100) * 100) / 100);
+      // نفس القاعدة: الصافي لكل وحدة أساس، مش لسطر الكرتونة.
+      const factor = Number(it.unit_factor) || 1;
+      map.set(it.product_id, Math.round(((price * (1 - d / 100)) / factor) * 10000) / 10000);
     }
   return map;
 }
