@@ -17,6 +17,7 @@ import {
 import { formatMoney, parseNumber } from "@/lib/format";
 import { isStopped, type PriceList } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -233,9 +234,14 @@ function PriceListsPageBody() {
         </p>
       )}
 
-      {lists.length === 0 && (
-        <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
-      )}
+      {lists.length === 0 &&
+        (listsMissing ? (
+          // «مفيش قوايم» كانت كذبة لما القوايم مش نازلة: اللافتة فوق بتقول ناقصة والسطر تحت بيدعوه
+          // يعمل قايمة جديدة — والنتيجة قايمة مكررة (١٩ ديسمبر ٢٠٢٦).
+          <NotLoadedState what={t("قوايم الأسعار")} queryKey={["price_lists"]} />
+        ) : (
+          <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
+        ))}
 
       <div className="space-y-2">
         {lists.map((list) => (
