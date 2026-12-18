@@ -84,6 +84,7 @@ import {
   type InvoiceBalance,
   lastPartyNetPrices,
   lastPartyPrices,
+  linkedPaidToInvoice,
   liveLineCost,
   priceVsCost,
   remainingOf,
@@ -159,6 +160,7 @@ import {
   applyQueuedPartyWrites,
   useInvoicesWithPending,
   usePartyBalanceMapIfReady,
+  usePaymentsWithPending,
   usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
@@ -361,6 +363,8 @@ function NewInvoice() {
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());
+  // السندات المربوطة بالفاتورة: «الباقي» عليها بيقلّ بما اتحصّل، و«دفع» بيتقرر من نفس الرقم.
+  const payments = usePaymentsWithPending();
   const settings = storedSettings ?? EMPTY_SETTINGS;
   const { data: quotations = [] } = useQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.
@@ -2556,7 +2560,8 @@ function NewInvoice() {
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
-  const collectible = collectibleOnEdit(editing ?? null);
+  // فاتورة ١٠٠٠ عليها سند مربوط ٤٠٠: الباقي ٦٠٠، مش ١٠٠٠ (عيب ١٢، ١٨ ديسمبر ٢٠٢٦).
+  const collectible = collectibleOnEdit(editing ?? null, editing?.id ? linkedPaidToInvoice(editing.id, payments) : 0);
   // What is still owed, from the figure this save will write — not from the form's cash-mode total.
   // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
   // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about

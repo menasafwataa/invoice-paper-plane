@@ -72,6 +72,15 @@ describe("collectibleOnEdit", () => {
     expect(collectibleOnEdit({ ...credit, invoice_type: "purchase_return" })).toBe(false);
   });
 
+  it("counts the vouchers tied to the invoice before offering «دفع»", () => {
+    // فاتورة ١٠٠٠ مدفوع منها ٠ وعليها سند مربوط ٤٠٠: لسه فيه ٦٠٠ → «دفع» بيظهر.
+    const unpaid = { ...credit, paid_amount: 0 };
+    expect(collectibleOnEdit(unpaid, 400)).toBe(true);
+    // وسند ١٠٠٠ مربوط بيها خلّصها → مفيش «دفع» تاني.
+    expect(collectibleOnEdit(unpaid, 1000)).toBe(false);
+    expect(collectibleOnEdit(unpaid, 1000.004)).toBe(false);
+  });
+
   it("offers nothing without a named party", () => {
     expect(collectibleOnEdit({ ...credit, party_id: null })).toBe(false);
     expect(collectibleOnEdit(null)).toBe(false);
