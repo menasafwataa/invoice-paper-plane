@@ -28,6 +28,7 @@ import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedImportLegacyRouteImport } from './routes/_authenticated/import-legacy'
 import { Route as AuthenticatedImportSheetRouteImport } from './routes/_authenticated/import-sheet'
 import { Route as AuthenticatedInstallStatsRouteImport } from './routes/_authenticated/install-stats'
+import { Route as AuthenticatedPermissionsRouteImport } from './routes/_authenticated/permissions'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
@@ -154,6 +155,12 @@ const AuthenticatedInstallStatsRoute =
   AuthenticatedInstallStatsRouteImport.update({
     id: '/install-stats',
     path: '/install-stats',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPermissionsRoute =
+  AuthenticatedPermissionsRouteImport.update({
+    id: '/permissions',
+    path: '/permissions',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
@@ -315,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/import-sheet': typeof AuthenticatedImportSheetRoute
   '/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
@@ -361,6 +369,7 @@ export interface FileRoutesByTo {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/import-sheet': typeof AuthenticatedImportSheetRoute
   '/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
@@ -410,6 +419,7 @@ export interface FileRoutesById {
   '/_authenticated/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/_authenticated/import-sheet': typeof AuthenticatedImportSheetRoute
   '/_authenticated/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/_authenticated/permissions': typeof AuthenticatedPermissionsRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
@@ -460,6 +470,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/import-sheet'
     | '/install-stats'
+    | '/permissions'
     | '/inventory'
     | '/invoices'
     | '/item-search'
@@ -506,6 +517,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/import-sheet'
     | '/install-stats'
+    | '/permissions'
     | '/inventory'
     | '/invoices'
     | '/item-search'
@@ -554,6 +566,7 @@ export interface FileRouteTypes {
     | '/_authenticated/import-legacy'
     | '/_authenticated/import-sheet'
     | '/_authenticated/install-stats'
+    | '/_authenticated/permissions'
     | '/_authenticated/inventory'
     | '/_authenticated/invoices'
     | '/_authenticated/item-search'
@@ -725,6 +738,13 @@ declare module '@tanstack/react-router' {
       path: '/install-stats'
       fullPath: '/install-stats'
       preLoaderRoute: typeof AuthenticatedInstallStatsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/permissions': {
+      id: '/_authenticated/permissions'
+      path: '/permissions'
+      fullPath: '/permissions'
+      preLoaderRoute: typeof AuthenticatedPermissionsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/inventory': {
@@ -934,6 +954,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedImportLegacyRoute: typeof AuthenticatedImportLegacyRoute
   AuthenticatedImportSheetRoute: typeof AuthenticatedImportSheetRoute
   AuthenticatedInstallStatsRoute: typeof AuthenticatedInstallStatsRoute
+  AuthenticatedPermissionsRoute: typeof AuthenticatedPermissionsRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
@@ -978,6 +999,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedImportLegacyRoute: AuthenticatedImportLegacyRoute,
   AuthenticatedImportSheetRoute: AuthenticatedImportSheetRoute,
   AuthenticatedInstallStatsRoute: AuthenticatedInstallStatsRoute,
+  AuthenticatedPermissionsRoute: AuthenticatedPermissionsRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,

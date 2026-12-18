@@ -76,5 +76,6 @@ export function NotAllowed({ title, back = true }: { title?: string; back?: bool
  */
 export function useDenied(key: PermissionKey, title?: string): ReactNode | null {
   const allowed = useAllowed(key);
-  return allowed === false ? <NotAllowed title={title} /> : null;
+  if (allowed !== false) return null;
+  return title ? <NotAllowed title={title} /> : <NotAllowed />;
 }

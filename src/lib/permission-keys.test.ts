@@ -27,6 +27,8 @@ import {
 
 const KEYS_SQL = readFileSync("supabase/migrations/20261219220000_user_permissions.sql", "utf8");
 const ACTIVE_SQL = readFileSync("supabase/migrations/20261219230000_member_active.sql", "utf8");
+// الافتراضي معرّف في ميجريشن ٢١:٠٠ (role_permissions) مش في ٢٢:٠٠.
+const DEFAULT_SQL = readFileSync("supabase/migrations/20261219210000_role_permissions.sql", "utf8");
 
 /** المفاتيح من `permission_keys()` في الميجريشن: (key, label, sort). */
 function keysFromSql(): Array<{ key: string; label: string; sort: number }> {
@@ -61,7 +63,7 @@ describe("قايمة الصلاحيات", () => {
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("owner", k))).toBe(true);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("manager", k))).toBe(true);
     // القاعدة نفسها بتقول نفس الكلام.
-    expect(KEYS_SQL).toMatch(/'suppliers',\s*'purchase_cost'[\s\S]{0,80}false/);
+    expect(DEFAULT_SQL).toMatch(/'suppliers',\s*'purchase_cost'[\s\S]{0,80}false/);
     // والمالك مش بيتقفل في can().
     expect(ACTIVE_SQL).toMatch(/v_role = 'owner' THEN RETURN true/);
   });
