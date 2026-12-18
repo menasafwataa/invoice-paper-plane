@@ -145,3 +145,5 @@ supabase/migrations/20261219170000_promo_discount_cap.sql
 supabase/migrations/20261219180000_home_sales_counts_partyless.sql
 supabase/migrations/20261219190000_party_balances_company_wide.sql
 supabase/migrations/20261219200000_suppliers_owner_only.sql
+supabase/migrations/20261219210000_role_permissions.sql
+supabase/migrations/20261219220000_user_permissions.sql
