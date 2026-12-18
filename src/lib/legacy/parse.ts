@@ -202,14 +202,40 @@ export async function parseLegacyRoom(bytes: Uint8Array): Promise<NormalizedImpo
     }
 
     const lines: NormalizedImport["lines"] = [];
-    for (const row of db.exec("SELECT item_guid, bill_guid, item_name, item_quantity, item_price, item_total FROM BillItem")[0]?.values ?? []) {
+    /**
+     * **كل بند له معرّف لوحده.**
+     *
+     * `item_guid` بيشاور على **الصنف**، مش على البند. البنود كانت بتاخد `ref` = `item_guid`، والـid
+     * بيتولد من الـref، فبندين لنفس الصنف في نفس الفاتورة بياخدوا نفس الـid ويتدمجوا: ٦ بنود
+     * بتستورد ٥، والفرق بينهم يضيع من الفاتورة والمخزون (مراجعة ١٩ ديسمبر ٢٠٢٦).
+     *
+     * بناخد `guid` بتاع البند نفسه لو الجدول فيه، وإلا بنبني معرّف من الفاتورة والصنف ورقم تكراره
+     * جوه الفاتورة — ثابت لو نفس الملف اتستورد تاني، ومختلف لكل بند.
+     */
+    const lineCols = new Set((db.exec("PRAGMA table_info(BillItem)")[0]?.values ?? []).map((r) => String(r[1])));
+    const hasLineGuid = lineCols.has("guid");
+    const lineRows =
+      db.exec(`SELECT ${hasLineGuid ? "guid, " : ""}item_guid, bill_guid, item_name, item_quantity, item_price, item_total FROM BillItem`)[0]?.values ?? [];
+    const off = hasLineGuid ? 1 : 0;
+    const seenPerBill = new Map<string, number>();
+    const usedRefs = new Set<string>();
+    for (const row of lineRows) {
+      const own = hasLineGuid ? String(row[0] ?? "").trim() : "";
+      const itemGuid = String(row[off] ?? "").trim();
+      const billGuid = String(row[off + 1] ?? "").trim();
+      const key = `${billGuid}|${itemGuid}`;
+      const nth = (seenPerBill.get(key) ?? 0) + 1;
+      seenPerBill.set(key, nth);
+      let ref = own || `${key}|${nth}`;
+      if (usedRefs.has(ref)) ref = `${ref}|${nth}`;
+      usedRefs.add(ref);
       lines.push({
-        ref: String(row[0]),
-        invoiceRef: String(row[1]),
-        itemName: String(row[2] ?? "").trim(),
-        qty: Number(row[3]) || 0,
-        price: Number(row[4]) || 0,
-        total: Number(row[5]) || 0,
+        ref,
+        invoiceRef: billGuid,
+        itemName: String(row[off + 2] ?? "").trim(),
+        qty: Number(row[off + 3]) || 0,
+        price: Number(row[off + 4]) || 0,
+        total: Number(row[off + 5]) || 0,
       });
     }
 

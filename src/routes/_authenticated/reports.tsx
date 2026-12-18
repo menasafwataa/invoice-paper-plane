@@ -4,22 +4,22 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, targetsQuery, teamQuery } from "@/lib/data";
+import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
-import { buildReport, inRange, owedTotal, purchasesInRange, reportFromIso, type ReportRange,
+import { agingBuckets, buildReport, inRange, purchasesInRange, reportFromIso, type ReportRange,
   salesInMonth,
   salesOnDay, balanceTone } from "@/lib/accounting";
 import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
 import { rateText, repPerformance, type RepPerformance } from "@/lib/rep-performance";
 import { capabilities, roleOf } from "@/lib/permissions";
-import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty } from "@/lib/format";
-import type { Invoice } from "@/lib/types";
+import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2 } from "@/lib/format";
+import type { Invoice, Payment } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
@@ -32,7 +32,7 @@ import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { useBranchView } from "@/lib/branch-view";
-import { branchScopeText, filterByBranch } from "@/lib/branch-scope";
+import { branchScopeText, filterByBranch, stockByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
@@ -133,22 +133,44 @@ function ReportsBody() {
   // ضد مستندات على الجهاز. دلوقتي المستندات هي المصدر، والسيرفر فضل نسخة احتياطية لباقي العملاء.
   const owedInvoices = useQuery(invoicesQuery());
   const owedPayments = useQuery(paymentsQuery());
-  const owedNow = useMemo(
-    () =>
-      owedTotal({
-        parties: customers,
-        rows: [],
-        // فرع مختار: الكارت كان بيحسب كل مستندات الشركة، فبيعرض رقم الشركة تحت اسم الفرع —
-        // بينما المصروفات والسندات فوق مفلترين. (شركة بفرعين: 1500 كانت بتظهر لفرع أ وفرع ب،
-        // والصح 1000 و500.)
-        invoices: filterByBranch(applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes), branchView),
-        // السند اللي على الجهاز مرة واحدة بالـid (كان بيتحسب مرتين: نسخة الجهاز + الطابور).
-        payments: filterByBranch(applyQueuedPaymentWrites(owedPayments.data ?? [], writes), branchView),
-        partyType: "customer",
-        serverAvailable: false,
-      }),
-    [customers, queue, writes, owedInvoices.data, owedPayments.data, branchView],
-  );
+  /**
+   * «آجل مستحق» **لكل الشركة، مش للفرع المختار**.
+   *
+   * الشاشة اللي الكارت بيفتحها (التحصيلات) شركة كلها بقرار: رصيد العميل واحد في كل فرع. الكارت
+   * كان بيفلتر بالفرع، فشركة بفرعين كانت تقرا ٨٩١ على الكارت و٩٩١ على الشاشة اللي بيفتحها —
+   * رقمين لنفس الحاجة. دلوقتي الكارت والشاشة من نفس المستندات ونفس النطاق (١٩ ديسمبر ٢٠٢٦).
+   */
+  const owedNow = useMemo(() => {
+    const inv = applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes);
+    // السند اللي على الجهاز مرة واحدة بالـid (كان بيتحسب مرتين: نسخة الجهاز + الطابور).
+    const pay = applyQueuedPaymentWrites(owedPayments.data ?? [], writes);
+    /**
+     * **فهرسة مرة واحدة، زي شاشة التحصيلات بالحرف.**
+     *
+     * `owedTotal` كانت بتنادي `agingBuckets` لكل عميل على **كل** مستندات الشركة: ١٠٠٠ عميل ×
+     * ٢٤٠٠ مستند = لفّة كاملة لكل عميل، والكارت كان بياخد ٧٨ مللي مقابل ٤ للباقي (مراجعة ١٩
+     * ديسمبر ٢٠٢٦). نفس الدالة، نفس الرقم، بس كل عميل بيشوف مستنداته هو.
+     */
+    const invByParty = new Map<string, Invoice[]>();
+    for (const i of inv) {
+      if (!i.party_id) continue;
+      const list = invByParty.get(i.party_id);
+      if (list) list.push(i);
+      else invByParty.set(i.party_id, [i]);
+    }
+    const payByParty = new Map<string, Payment[]>();
+    for (const p of pay) {
+      if (!p.party_id) continue;
+      const list = payByParty.get(p.party_id);
+      if (list) list.push(p);
+      else payByParty.set(p.party_id, [p]);
+    }
+    let total = 0;
+    for (const p of customers) {
+      total += Math.max(agingBuckets(p.id, p.opening_balance ?? 0, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer").owed, 0);
+    }
+    return round2(total);
+  }, [customers, queue, writes, owedInvoices.data, owedPayments.data]);
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -187,11 +209,27 @@ function ReportsBody() {
   const incompleteNote = figuresIncomplete
     ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") })
     : "";
+  /**
+   * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
+   */
+  const now = useMemo(() => new Date(), []);
   // The month the target is measured on is the Cairo month, the same one the database counts in.
-  const monthKey = cairoMonth(new Date());
+  const monthKey = cairoMonth(now);
   const monthFrom = firstOfMonth(monthKey);
+  /**
+   * هدف الشهر والعمولة وأفضل مندوب وأفضل صنف **بتاعة الشهر**، مش بتاعة الفترة اللي على الشاشة.
+   *
+   * كانوا بيتحسبوا من `invoices`، وهي مفلترة على الفترة المختارة: اختيار «يوم» كان بيخلّي مبيعات
+   * الشهر ٣٠ ج بدل ٤٨٤ ج، والعمولة وأفضل مندوب وأفضل صنف بيتحسبوا من نفس اليوم. الشهر بيتقرا من
+   * قايمة الشهر نفسها (نفس استعلام الشاشة، بنفس فلتر الفرع والطابور)، والفترة تفضل للتقارير بس.
+   */
+  const { data: monthSavedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso("month", now)));
+  const monthInvoices = useMemo(
+    () => filterByBranch(applyQueuedInvoiceWrites(monthSavedInvoices, queue, writes), branchView),
+    [monthSavedInvoices, queue, writes, branchView],
+  );
   // The same rule as the home screen and the sales card: net of returns, Cairo month, one helper.
-  const salesOf = (uid: string) => salesInMonth(invoices, monthKey, uid);
+  const salesOf = (uid: string) => salesInMonth(monthInvoices, monthKey, uid);
   const [note, setNote] = useState("");
   // Expenses are the shop's costs, not part of what he bought from suppliers: the purchases report
   // counts only the invoices themselves.
@@ -211,10 +249,8 @@ function ReportsBody() {
    * التقرير بيتحسب مرة لكل تغيير في مدخلاته، مش في كل رندر.
    *
    * `buildReport` بتمشي على كل الفواتير وبنودها (١٠ آلاف فاتورة و٦٠ ألف بند عند مينا): من غير
-   * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله. «دلوقتي» بتتقري مرة عند فتح الشاشة،
-   * وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
+   * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله.
    */
-  const now = useMemo(() => new Date(), []);
   const r = useMemo(
     () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices),
     [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices],
@@ -323,6 +359,11 @@ function ReportsBody() {
   });
   const sales = inv("cash_sale,credit_sale");
   const purchases = inv("purchase,purchase_return");
+  /**
+   * كارت السندات بيفتح الشاشة **بنفس الفترة اللي عدّها**: كان بيفتحها على الشهر الحالي مهما كانت
+   * الفترة المختارة، فالرقم اللي على الكارت ما كانش رقم القايمة اللي فتحها (١٩ ديسمبر ٢٠٢٦).
+   */
+  const vouchers = (side: "in" | "out"): MetricLink => ({ to: "/payments", search: { side, ...(win ? { from: win.from, to: win.to } : {}) } });
   const metrics: Array<{ label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
     { label: t("بيع"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
@@ -337,7 +378,7 @@ function ReportsBody() {
     // البلاطة دي بتعرض صافي المشتريات (شراء − مرتجع شراء)، فالاسم بيقول كده. «المشتريات» لوحدها
     // كانت بتقرا كأنها إجمالي الشراء، والرقم اللي جنبها ناقص منه المرتجع.
     { label: t("صافي المشتريات (بعد مرتجع الشراء)"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
-    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses" } },
+    { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses", search: win ? { from: win.from, to: win.to } : {} } },
     // Customer money, in the order it happens: what was sold for cash, what was sold on credit,
     // what is still owed, and what actually came in. Each card says which of those it is.
     { label: t("البيع النقدي"), value: r.cashSales, icon: Banknote, cls: "text-success", link: inv("cash_sale"), hint: t("فواتير البيع النقدي") },
@@ -352,11 +393,11 @@ function ReportsBody() {
       link: { to: "/collections" },
       hint: owedListsMissing
         ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
-        : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
+        : t("كل اللي على العملاء في كل الفروع — زي شاشة التحصيلات"),
     },
-    { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
-    { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
-    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: { to: "/payments", search: { side: "out" } } },
+    { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
+    { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
+    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: vouchers("out") },
   ];
 
   /**
@@ -389,6 +430,34 @@ function ReportsBody() {
       .concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : [])
       .concat(note.trim() ? [[t("ملاحظة"), note.trim()] as [string, string]] : []);
 
+  /**
+   * صفوف ملف الإكسل: **أرقام مش نصوص**.
+   *
+   * `figuresOf` بتحوّل كل رقم لنص بالعملة («1,234.50 ج.م») عشان الورق والواتساب، وملف الإكسل كان
+   * بياخد نفس النصوص — فعمود القيمة بيوصل للمحاسب نصًا مش بيتجمع (مراجعة ١٩ ديسمبر ٢٠٢٦). نفس
+   * الأرقام اللي على الشاشة، بلا عملة، واللي مش معروف بيفضل «مش معروف» زي الشاشة.
+   */
+  const sheetRows = (): Array<[string, string | number]> =>
+    isPurchaseReport
+      ? [
+          [t("البند"), t("القيمة")],
+          [t("الفترة"), periodLabel],
+          [t("المشتريات (بعد مرتجع الشراء)"), r.purchases],
+          [t("مرتجع الشراء"), purchaseReturns],
+          [t("عدد مستندات الشراء"), purchaseCount],
+          [t("مدفوعات للموردين"), r.supplierPaid],
+        ]
+      : [
+          [t("البند"), t("القيمة")],
+          [t("الفترة"), periodLabel],
+          ...metrics.map((m) => [m.label, m.value === null ? t("غير متاح") : m.value] as [string, string | number]),
+          [t("صافي البيع"), netSales],
+          [t("الربح الإجمالي"), profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : r.grossProfit],
+          [t("صافي الربح (بعد المصروفات)"), r.netProfit],
+          [t("عدد فواتير البيع"), r.count],
+          ...(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), r.uncostedLines] as [string, string | number]] : []),
+        ];
+
   return (
     <div>
       <PageHeader title={t("التقارير")} />
@@ -406,7 +475,7 @@ function ReportsBody() {
           {t("تقرير مشتريات")}
         </Button>
       </div>
-      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={invoices} currency={currencyOf(settings)} monthFrom={monthFrom} />}
+      {!isPurchaseReport && <TargetsBlock team={team} targets={targets ?? []} monthKey={monthKey} salesOf={salesOf} invoices={monthInvoices} currency={currencyOf(settings)} monthFrom={monthFrom} />}
       {!isPurchaseReport && team?.me && capabilities(roleOf(team.me.role)).seeRepReports && team.members.length > 1 && (
         <RepPerformanceBlock
           members={team.members}
@@ -502,7 +571,7 @@ function ReportsBody() {
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
           <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} />
-          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={inv("purchase")} currency={currencyOf(settings)} />
+          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={vouchers("out")} currency={currencyOf(settings)} />
         </div>
       ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -551,11 +620,7 @@ function ReportsBody() {
           sheetName={t("التقرير")}
           // نفس الأرقام اللي على الشاشة والـPDF بالحرف، ومعاها الفترة: رقم من غير الفترة اللي
           // بيخصها مش رقم.
-          rows={() => [
-            [t("البند"), t("القيمة")],
-            [t("الفترة"), periodLabel],
-            ...figuresOf(),
-          ]}
+          rows={() => sheetRows()}
         />
         <Button variant="whatsapp" className="flex-1" onClick={() => openWhatsapp(text())}>
           <MessageCircle />  {t("إرسال واتساب")}
@@ -598,6 +663,20 @@ function ReportsBody() {
 /** Items with stock on hand that have not sold for the chosen period. */
 function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/lib/types").Invoice[]; products: import("@/lib/types").Product[]; currency: string }) {
   const [days, setDays] = useState(30);
+  /**
+   * **الفرع المختار بيدخل في الحساب.** الكارت كان بيعرض أصناف رصيدها في فرع تاني: الكمية اللي
+   * على الصنف في `products` هي كمية الشركة كلها، وآخر بيع كان من مرآة كل الفروع (مراجعة ١٩
+   * ديسمبر ٢٠٢٦). دلوقتي الكمية من `product_stock` بتاعة الفرع، وآخر بيع من فواتير الفرع.
+   */
+  const branchView = useBranchView();
+  const branchId = branchView.filtering ? branchView.branchId : null;
+  const { data: stock } = useQuery(stockQuery());
+  const { data: warehouses } = useQuery(warehousesQuery());
+  const stockOfBranch = useMemo(
+    () => (branchId && stock ? stockByBranch(stock, warehouses ?? [], branchId) : null),
+    [branchId, stock, warehouses],
+  );
+  const qtyOf = (p: import("@/lib/types").Product) => (stockOfBranch ? (stockOfBranch.get(p.id)?.qty ?? 0) : Number(p.qty));
   const cutoff = Date.now() - days * 86_400_000;
   // آخر بيع بيتقرا من نسخة البنود المحفوظة على الجهاز، مش من فواتير الفترة المعروضة بس: الشاشة
   // بتفتح على الشهر، فصنف اتباع الشهر اللي فات كان بيطلع «لم تُبع أبداً» — وده كلام مش صحيح.
@@ -605,7 +684,8 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
   // «مفيش بيع مسجّل على الجهاز» بدل «لم تُبع أبداً».
   const { data: mirror } = useQuery({ queryKey: ["lines-mirror"], queryFn: () => readLinesMirror(), staleTime: 60_000 });
   const savedRows = mirror?.rows ?? [];
-  const history = savedRows.length ? savedRows : invoices;
+  const baseHistory = savedRows.length ? savedRows : invoices;
+  const history = branchView.filtering ? filterByBranch(baseHistory, branchView) : baseHistory;
   const fullHistory = savedRows.length ? mirror?.fromIso === null : false;
   const lastSale = new Map<string, number>();
   for (const inv of history) {
@@ -617,7 +697,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
     }
   }
   const dead = products
-    .filter((p) => Number(p.qty) > 0 && (lastSale.get(p.id) ?? 0) < cutoff)
+    .filter((p) => qtyOf(p) > 0 && (lastSale.get(p.id) ?? 0) < cutoff)
     .sort((a, b) => (lastSale.get(a.id) ?? 0) - (lastSale.get(b.id) ?? 0))
     .slice(0, 20);
   return (
@@ -637,7 +717,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex items-center justify-between py-1.5">
               <span className="truncate">{p.name}</span>
               <span className="text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — {formatQty(p.qty)} {p.unit} (<Money value={Number(p.qty) * Number(p.cost_price)} settings={{ currency }} />)
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — {formatQty(qtyOf(p))} {p.unit} (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
               </span>
             </li>
           ))}
@@ -729,8 +809,8 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
 
 type MetricLink =
   | { to: "/invoices"; search: { types?: string | undefined; from?: string | undefined; to?: string | undefined } }
-  | { to: "/payments"; search: { side?: "in" | "out" | undefined } }
-  | { to: "/expenses" }
+  | { to: "/payments"; search: { side?: "in" | "out" | undefined; from?: string | undefined; to?: string | undefined } }
+  | { to: "/expenses"; search: { from?: string | undefined; to?: string | undefined } }
   | { to: "/collections" }
   | { to: "/profits" };
 
@@ -755,7 +835,7 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { l
     case "/payments":
       return <Link to="/payments" search={link.search} className={card}>{body}</Link>;
     case "/expenses":
-      return <Link to="/expenses" className={card}>{body}</Link>;
+      return <Link to="/expenses" search={link.search} className={card}>{body}</Link>;
     case "/collections":
       return <Link to="/collections" className={card}>{body}</Link>;
     default:
