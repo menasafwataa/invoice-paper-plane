@@ -46,6 +46,7 @@ import { activeBranchId, activeCompanyId } from "./scope";
 import { scopeKey } from "./rep-scope";
 import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { lineTotal } from "./line-total";
+import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
 import type {
   ActivityEntry,
@@ -228,12 +229,31 @@ export const PRODUCT_DOWNLOAD_COLS =
 export const productsQuery = () =>
   queryOptions({
     queryKey: ["products"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      /**
+       * **التكلفة ما تنزلش على جهاز من غير ما يكون مسموح له بيها.**
+       *
+       * `purchase_cost` معرّفة في القاعدة (`20261219210000`)، و`productsQuery` كانت بتنزّل
+       * `cost_price` لكل دور — فالصندوق كان مفتوح على الورق ومقفول في الجدول. دلوقتي العمود ما
+       * بيتطلبش أصلًا من السيرفر لغير المسموح له: مش نسخة مخبّية، ولا نسخة تتقري بعدين.
+       *
+       * والأرباح بتقرا من نفس البيانات: من غير تكلفة، `lineHasCost` بترجّع false وكل بند بيتحسب
+       * «من غير تكلفة»، فالشاشة تقول **«مش معروف»** — مش صفر (وصفر = ربح كامل، وهو رقم غلط).
+       */
+      const uid = await currentUserId().catch(() => null);
+      const owner = roleOnDevice(uid) === "owner";
+      const allowed = owner || allowsOnDevice(uid, "purchase_cost");
+      const cols = (allowed
+        ? PRODUCT_DOWNLOAD_COLS
+        : PRODUCT_DOWNLOAD_COLS.split(",")
+            .filter((c) => c !== "cost_price")
+            .join(",")) as typeof PRODUCT_DOWNLOAD_COLS;
+      return withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>("products", PRODUCT_DOWNLOAD_COLS, "name", true, signal),
+        (signal) => fetchAllRows<Product>("products", cols, "name", true, signal),
         [] as Product[],
-      ),
+      );
+    },
   });
 
 export type ProductCategory = { id: string; company_id: string; name: string; created_at: string };
