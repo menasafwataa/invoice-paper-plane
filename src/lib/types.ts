@@ -512,7 +512,13 @@ export type StockAlert = "out" | "low" | null;
  * An item nobody ever bought is neither: it was never stocked, and counting those made the alert
  * fire for 393 of 401 items and mean nothing.
  */
-export function stockAlert(p: Pick<Product, "qty" | "min_qty" | "cost_price">): StockAlert {
+export function stockAlert(
+  p: Pick<Product, "qty" | "min_qty" | "cost_price"> & { stopped_at?: string | null },
+): StockAlert {
+  // **الصنف المتوقف مش «خلص»**: كان بيتعدّ في تنبيه الرئيسية وفي بلاطة «أصناف منخفضة» وفي `?low=1`،
+  // فشركة عندها صنفين متوقفين رصيدهم صفر كانت تقرا «٢ صنف خلص من المخزون» ومفيش تصرف على شاشة
+  // المخزون ينزّل العدّاد (١٨ ديسمبر ٢٠٢٦). المتوقف بيطلع من التنبيه، وشارته «متوقف» في الأصناف.
+  if (p.stopped_at) return null;
   const qty = Number(p.qty) || 0;
   const min = Number(p.min_qty) || 0;
   const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;

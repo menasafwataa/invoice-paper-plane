@@ -9,6 +9,17 @@
 
 -- **«احذف بياناتي» بيوعد بتسعة جداول وبيمسح سبعة**: عروض الأسعار والزيارات كانت بتفضل بعد
 -- «الحذف النهائي» وظاهرة في البرنامج. الدالتين على نفس القايمة دلوقتي.
+-- **`create or replace` مش بتغيّر نوع الإرجاع** (42P13). الدالة الحالية بترجّع `jsonb`
+-- (`20261209120000_sync_live_functions.sql`)، والنسخة دي `void` — فالسلسلة كانت بتقف عند الملف
+-- ده في أي قاعدة نضيفة، وكل اللي بعده ما كانش بيتطبّق. `drop` الأول، بعد ما نتأكد إن النوع
+-- مختلف فعلاً (لو حد عدّل الدالة لـ`void` قبل كده، الـ`drop` مش محتاج).
+DO $$
+BEGIN
+  IF to_regprocedure('public.delete_my_data()') IS NOT NULL
+     AND pg_get_function_result('public.delete_my_data()'::regprocedure) <> 'void' THEN
+    DROP FUNCTION public.delete_my_data();
+  END IF;
+END $$;
 CREATE OR REPLACE FUNCTION public.delete_my_data()
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
 DECLARE uid uuid := auth.uid();

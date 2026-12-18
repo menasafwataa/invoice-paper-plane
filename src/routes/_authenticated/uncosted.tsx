@@ -79,7 +79,10 @@ function UncostedPage() {
   const savedInvoices = filterByBranch(allSavedInvoices, branchView);
   // Unsent sales count here too, so this list adds up to the number on the profits banner.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  // **فواتير الطابور بتتفلتر على الفرع كمان**: كانت بتضاف زي ما هي، فشاشة على «فرع ب» تعرض
+  // بنود فاتورة اتعملت في «فرع أ» — والبانر اللي فتحها يقول صفر. نفس `filterByBranch` اللي
+  // التقارير والأرباح بيستخدموها بعد الطابور (١٨ ديسمبر ٢٠٢٦).
+  const invoices = pending.length ? filterByBranch([...pending, ...allSavedInvoices], branchView) : savedInvoices;
   const { data: products } = useSuspenseQuery(productsQuery());
   // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرقام تحت ناقصة ومش أصفار حقيقية.
   const productsMissing = useNotLoaded("products");

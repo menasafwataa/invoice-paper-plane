@@ -796,6 +796,9 @@ export function buildReport(
       const pr = documentProfit(inv, orig);
       r.grossProfit += pr.total;
       r.uncostedLines += pr.uncostedLines;
+      // **قيمة البند كمان**: كان بيتضاف العدد بلا القيمة، فالبانر يقول «١ بند (بقيمة ٠٫٠٠)»
+      // والقايمة اللي بيفتحها تعرض −١٠ ج.م (مراجعة ١٨ ديسمبر ٢٠٢٦).
+      r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
     } else if (inv.invoice_type === "purchase_return") {
