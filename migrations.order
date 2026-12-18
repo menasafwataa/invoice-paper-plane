@@ -127,3 +127,4 @@ supabase/migrations/20261219102000_invoice_items_and_reverse_guards.sql
 supabase/migrations/20261219103000_seq_and_delete_and_notifications.sql
 supabase/migrations/20261219104000_invoice_money_guard.sql
 supabase/migrations/20261219105000_cheques_own_rows.sql
+supabase/migrations/20261219106000_invoice_discount_kind_save.sql

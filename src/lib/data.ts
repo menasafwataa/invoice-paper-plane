@@ -2429,6 +2429,13 @@ export interface NewInvoice {
   party_name: string;
   subtotal: number;
   discount: number;
+  /**
+   * How the discount was typed: an amount, or a percent of the subtotal. `discount` stays the money
+   * either way (it is what prints and what the total is built from); these two say how he entered
+   * it, so the invoice comes back showing «١٠٪» and not «١٠٠ ج.م».
+   */
+  discount_kind?: "amount" | "percent" | null;
+  discount_pct?: number | null;
   extra_charges?: ExtraCharge[];
   total: number;
   paid_amount: number;

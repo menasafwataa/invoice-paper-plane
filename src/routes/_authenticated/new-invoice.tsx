@@ -2129,6 +2129,9 @@ function NewInvoice() {
         party_name: noParty ? "" : name,
         subtotal,
         discount: discountValue,
+        // كيف كتب الخصم: نسبة ولا مبلغ. `discount` بيفضل المبلغ في الحالتين.
+        discount_kind: discountPct ? ("percent" as const) : ("amount" as const),
+        discount_pct: discountPct ? Math.min(Math.max(Number(discount) || 0, 0), 100) : 0,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —

@@ -157,8 +157,13 @@ describe("٥) خصم النسبة لازم يتحفظ كنسبة (تعديل +50
   it("save_invoice و NewInvoice بيكتبوا discount_kind/discount_pct", () => {
     const data = read("src/lib/data.ts");
     expect(data).toContain("discount_kind");
-    const sql = read("supabase/migrations/20261211010000_paid_above_total.sql");
+    // الإصلاح اتعمل في ميجريشن جديدة (الجسمين منقولين حرفيًا من `20261211010000` + سطرين)،
+    // والميجريشن القديمة مطبَّقة ومينفعش تتعدّل.
+    const sql = read("supabase/migrations/20261219106000_invoice_discount_kind_save.sql");
     expect(sql).toContain("discount_kind");
+    expect(sql).toContain("discount_pct");
+    // والعمودين فعلاً بيتكتبوا في UPDATE الاتنين، مش في DECLARE بس.
+    expect(sql.match(/discount_kind = v_dkind, discount_pct = v_dpct/g)?.length).toBe(2);
   });
 });
 
