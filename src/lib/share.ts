@@ -4,7 +4,6 @@ import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoice
 import { directionOf, remainingOf } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { savedTaxNumber } from "./tax";
-import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
 
@@ -583,9 +582,13 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
 const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const p2 = (n: number) => String(n).padStart(2, "0");
-const pdate = (value: string | Date) => cairoDay(value);
+/**
+ * تاريخ الورق زي الفاتورة بالحرف: 18/12/2026 (قرار مينا ١٨ ديسمبر ٢٠٢٦ — ورق الشركة كلها بشكل واحد).
+ * الست أوراق اللي كانت بتطبع ISO (2026-12-18) بقت على نفس صيغة الفاتورة.
+ */
+const pdate = (value: string | Date) => formatDate(value instanceof Date ? value.toISOString() : value);
 const pstamp = (value: string | Date = new Date()) =>
-  `<span style="direction:ltr;unicode-bidi:isolate">${cairoStamp(value)}</span>`;
+  `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(value instanceof Date ? value.toISOString() : value)}</span>`;
 
 /** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
 const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
@@ -1086,9 +1089,9 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   // Latin digits on the printed quotation, like the invoice.
   const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = (d: Date) => cairoStamp(d);
+  const stamp = (d: Date) => formatDateTime(d.toISOString());
   const day = new Date(q.created_at);
-  const iso = cairoDay(q.created_at);
+  const iso = formatDate(q.created_at);
   const rows = (q.items ?? [])
     .map(
       (it, i) =>
@@ -1188,7 +1191,7 @@ export function reportHtml(
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const day = new Date();
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = cairoStamp(day);
+  const stamp = formatDateTime(day.toISOString());
   const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
   const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
   return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
