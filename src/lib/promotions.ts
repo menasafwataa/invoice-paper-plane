@@ -76,7 +76,12 @@ export function applyPromotions(items: InvoiceItem[], promos: Promotion[], units
 
 function lineTotalPct(qty: number, price: number, pct: number): number {
   const d = Math.min(Math.max(pct || 0, 0), 100);
-  return Math.round(qty * price * (1 - d / 100) * 100) / 100;
+  // **نفس تقريب Postgres**: `round(qty*price*(1-disc/100), 2)` على `numeric` — دقيق. الحساب
+  // بالـfloat بيدّي 476.42499999999995 لـ10 × 50.15 بخصم ٥٪، فيقرّب لتحت 476.42، والسيرفر يطلع
+  // 476.43 — الشاشة والفاتورة بعد الحفظ برقمين (١٨ ديسمبر ٢٠٢٦). التنظيف قبل التقريب بيمنع ضوضاء
+  // الـfloat بس، ومش بيغيّر أي رقم حقيقي.
+  const raw = Number((qty * price * (1 - d / 100)).toFixed(6));
+  return Math.round(raw * 100) / 100;
 }
 
 /** The nearest offer a line has not reached yet (for the "add N more" hint). */
