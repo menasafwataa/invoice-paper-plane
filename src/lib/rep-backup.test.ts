@@ -51,6 +51,16 @@ describe("نسخة المندوب", () => {
     expect(rep['app_settings']).toBeUndefined();
   });
 
+  it("الصفوف اللي مالهاش مالك بتتشال، والعدد بيظهر في الميتا (شفافية مش استثناء)", () => {
+    const withOrphans = {
+      invoices: [{ id: "i1", created_by: ME }, { id: "i9" }, { id: "i8", created_by: null }],
+      _meta: {},
+    };
+    const scoped = repBackupOf(withOrphans as unknown as Record<string, unknown>, ME);
+    expect((scoped["invoices"] as Array<{ id: string }>).map((r) => r.id)).toEqual(["i1"]);
+    expect((scoped["_meta"] as { omitted_no_owner?: number }).omitted_no_owner).toBe(2);
+  });
+
   it("بيقول في الميتا إنها نسخة مندوب — عشان ما تتقراش على إنها نسخة الشركة", () => {
     expect((rep['_meta'] as { scope?: string }).scope).toBe("rep");
     expect((rep['_meta'] as { rep?: string }).rep).toBe(ME);

@@ -295,6 +295,13 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
  * own copy and some could not be read at all. Anything that treats a backup as proof of safety - the
  * delete guard, a restore he expects to be complete - asks this first.
  */
+/** عدد الصفوف اللي اتشالت من نسخة المندوب لأنها مالهاش مالك — للشفافية في الشاشة. */
+export function omittedNoOwner(backup: object): number {
+  const meta = (backup as { _meta?: { omitted_no_owner?: number } })["_meta"];
+  const n = Number(meta?.omitted_no_owner ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function partialBackupWarning(backup: object): string | null {
   const meta = (backup as { _meta?: { complete?: boolean; device?: string[]; missing?: string[] } })["_meta"];
   if (!meta) return null;
@@ -1238,7 +1245,9 @@ const OWNED_BY_CREATOR = new Set(["invoices", "payments", "expenses", "cheques",
  * `deviceBackup` مصدره الجهاز، فالشغل ده أوفلاين بالكامل.
  */
 export function repBackupOf(backup: Record<string, unknown>, userId: string): Record<string, unknown> {
-  const out: Record<string, unknown> = { _meta: { ...(backup["_meta"] as Record<string, unknown> | undefined), scope: "rep", rep: userId } };
+  const out: Record<string, unknown> = { _meta: { ...(backup["_meta"] as Record<string, unknown> | undefined), scope: "rep", rep: userId, omitted_no_owner: 0 } };
+  // الشفافية: الصف اللي مالوش مالك بيتشال (أمان)، بس العدد بيظهر — عشان ما يبقاش نقص في صمت.
+  let omitted = 0;
   const mine = (row: unknown): boolean => {
     const r = row as { created_by?: string | null };
     return r?.created_by === userId;
@@ -1250,6 +1259,7 @@ export function repBackupOf(backup: Record<string, unknown>, userId: string): Re
     if (!Array.isArray(rows)) continue;
     if (!OWNED_BY_CREATOR.has(table)) continue;
     const kept = rows.filter(mine);
+    omitted += rows.length - kept.length;
     out[table] = kept;
     if (table === "invoices") {
       for (const inv of kept) {
@@ -1278,6 +1288,7 @@ export function repBackupOf(backup: Record<string, unknown>, userId: string): Re
     out["customers"] = customers.filter((c) => parties.has((c as { id?: string }).id ?? ""));
   }
   // **مش بنصدّر**: أرصدة الشركة، التكاليف، الموردين، الأصناف، إعدادات الشركة، الفريق، تقارير الشركة.
+  (out["_meta"] as Record<string, unknown>)["omitted_no_owner"] = omitted;
   return out;
 }
 
@@ -1285,6 +1296,16 @@ export function repBackupOf(backup: Record<string, unknown>, userId: string): Re
  * ملف نسخة المندوب: نفس بناء نسخة الجهاز، وبعدها `repBackupOf` بيشيل اللي مش بتاعه.
  * الاسم بيقول إنها نسخة مندوب، عشان ما تتلخبطش مع نسخة الشركة على الجهاز.
  */
+/** عدد الحركات اللي مالهاش مالك في نسخة مندوب — بتتنادى من الشاشة بعد ما الملف يتبني. */
+export async function repOmittedCount(file: File): Promise<number> {
+  try {
+    const parsed = JSON.parse(await gunzip(new Uint8Array(await file.arrayBuffer()))) as object;
+    return omittedNoOwner(parsed);
+  } catch {
+    return 0;
+  }
+}
+
 export async function repBackupFile(
   userId: string,
   onProgress?: (p: BackupProgress) => void,

@@ -8,6 +8,7 @@ import {
   backupFile,
   deviceBackupFile,
   repBackupFile,
+  repOmittedCount,
   type BackupProgress,
   backupTableLabel,
   inspectBackup,
@@ -131,6 +132,8 @@ function BackupPage() {
   // The phone has never downloaded a whole table: the copy is short, and the server one is offered
   // as a separate, explicit button. It is never taken behind his back.
   const [serverCopy, setServerCopy] = useState(false);
+  /** عدد الحركات القديمة اللي مالهاش مالك ومش داخلة في نسخة المندوب. */
+  const [omitted, setOmitted] = useState(0);
   // How much of the paper the phone actually holds: invoices with lines out of all invoices. The
   // file says the same thing, but he must see it before he takes the copy, not after.
   const [lines, setLines] = useState<{ covered: number; total: number } | null>(null);
@@ -224,6 +227,8 @@ function BackupPage() {
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
       );
       setServerCopy(!complete);
+      // شفافية نسخة المندوب: الصفوف اللي اتشالت لأنها مالهاش مالك بتتقال بالرقم، مش بتختفي في صمت.
+      if (repScope) setOmitted(await repOmittedCount(file));
       // A table this account does not have is left out of the file. That is said here, loudly,
       // instead of being left in _meta where nobody reads it.
       const warning = skippedTablesWarning(skipped);
@@ -686,6 +691,12 @@ function BackupPage() {
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
+        </p>
+      )}
+
+      {omitted > 0 && (
+        <p className="mt-2 rounded-lg bg-muted px-2 py-1.5 text-[11px] text-muted-foreground" role="status">
+          {t("{n} حركة قديمة مالهاش مالك مش داخلة في نسختك", { n: String(omitted) })}
         </p>
       )}
 
