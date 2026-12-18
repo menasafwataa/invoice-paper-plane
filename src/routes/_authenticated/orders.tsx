@@ -222,7 +222,9 @@ function OrdersBody() {
     }
     return [...byItem.values()]
       .filter((r) => !s || normalizeArabicName(`${r.name} ${r.people.map((x) => x.name).join(" ")}`).includes(ns))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      // ترتيب الأسماء بالعربي زي شاشة الأصناف والعملاء: `localeCompare` من غير لغة بتحط الهمزات
+      // (أ/إ/آ) كلها فوق بعض، فقايمة «محتاج شراء» بتترتب غير كل قايمة تانية في البرنامج.
+      .sort((a, b) => a.name.localeCompare(b.name, "ar"));
   }, [orders, productsById, productsByName, s, productsMissing]);
 
   /** The number the order is sent to: the one saved with the order, else the customer's own. */
