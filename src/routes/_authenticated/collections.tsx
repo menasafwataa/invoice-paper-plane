@@ -177,7 +177,8 @@ function CollectionsLoaded() {
     key,
     label,
     cls,
-    value: localListsMissing ? null : (totalsByBucket.find((b) => b.key === key)?.value ?? 0),
+    // الرقم بيتعرض من اللي على الموبايل حتى لو القوايم ناقصة — والنقص بيتقال في سطر فوق.
+    value: totalsByBucket.find((b) => b.key === key)?.value ?? 0,
   }));
   const totalOwed = headlineTotal(owing.map((r) => r.aging));
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
@@ -248,7 +249,8 @@ function CollectionsLoaded() {
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
-          {partiesListMissing || localListsMissing ? t("غير متاح") : <Money value={totalOwed} settings={settings} />}
+          {/* الرقم بيتعرض دايمًا من اللي على الموبايل؛ الناقص بيتقال في السطر تحته. */}
+          <Money value={totalOwed} settings={settings} />
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
         {!partiesListMissing && (invoicesCopyAt || lastSyncedAt) ? (
@@ -287,7 +289,7 @@ function CollectionsLoaded() {
           >
             <p className="truncate text-[10px] text-muted-foreground">{t(b.label)}</p>
             <p className={`mt-0.5 truncate text-[13px] font-bold tabular-nums ${moneyTone(b.value ?? 0, b.cls)}`}>
-              {b.value === null ? t("غير متاح") : <Money value={b.value} settings={settings} />}
+              <Money value={b.value ?? 0} settings={settings} />
             </p>
           </button>
         ))}

@@ -317,11 +317,15 @@ function Reports() {
     { label: t("إجمالي الآجل"), value: r.creditSales, icon: FileText, cls: "text-info", link: inv("credit_sale"), hint: t("اللي اتباع آجل — مش اللي اتحصّل") },
     {
       label: t("آجل مستحق"),
-      value: owedListsMissing ? null : owedNow,
+      // **مفيش بوابة بتمنع رقم**: الرقم بيتحسب من اللي على الموبايل وبيتعرض دايمًا، والناقص
+      // بيتقال في السطر تحته. «غير متاح» على شاشة كلها أرقام كانت بتخلي التقرير يبان معطّل.
+      value: owedNow,
       icon: Hourglass,
       cls: "text-warning",
       link: { to: "/collections" },
-      hint: owedListsMissing ? t("الفواتير أو السندات مش محمّلة على الجهاز — الرقم غير متاح") : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
+      hint: owedListsMissing
+        ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
+        : t("كل اللي على العملاء دلوقتي — زي شاشة التحصيلات"),
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: { to: "/payments", search: { side: "in" } }, hint: t("السندات لوحدها") },
