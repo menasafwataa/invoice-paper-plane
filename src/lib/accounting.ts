@@ -533,6 +533,12 @@ export interface Report {
   extras: number;
   returns: number;
   purchases: number;
+  /**
+   * مرتجع الشراء في نفس الفترة (بالإشارة الموجبة) — نفس فلتر `inRange` بتاع باقي الأرقام.
+   * كان بيتحسب في الشاشة من كل الفواتير بلا فلتر فترة، فالكارت والورق يقولوا رقم سنة كاملة
+   * جنب «مشتريات الشهر» (مراجعة ١٨ ديسمبر).
+   */
+  purchaseReturns: number;
   cashIn: number;
   /** Cash sales on their own: the cash_sale invoices of the period, nothing added to them. */
   cashSales: number;
@@ -627,7 +633,7 @@ export function buildReport(
    */
   refInvoices: Invoice[] = [],
 ): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   for (const inv of invoices) {
@@ -673,6 +679,7 @@ export function buildReport(
       r.purchases += total;
     } else if (inv.invoice_type === "purchase_return") {
       r.purchases -= total;
+      r.purchaseReturns += total;
     }
   }
   for (const p of payments) {

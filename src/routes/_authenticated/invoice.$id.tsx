@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { applyQueuedPaymentWrites, asEditedInvoice, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { paidPartLabel } from "@/lib/paid-parts";
 
 export const Route = createFileRoute("/_authenticated/invoice/$id")({
@@ -496,9 +497,11 @@ function InvoiceDetail() {
     if (invoice.party_id || invoice.party_name?.trim()) {
       // A paper that says «الرصيد غير متاح» where the customer's account belongs is one he may not
       // want to hand over: he decides, instead of finding out after it is printed.
-      const go = window.confirm(
-        t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
-      );
+      const go = await askConfirm({
+        message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+        confirmLabel: t("اطبع"),
+        cancelLabel: t("رجوع"),
+      });
       if (!go) return null;
     }
     return { bal: undefined, inv: invoice };

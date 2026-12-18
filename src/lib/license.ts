@@ -19,6 +19,7 @@
  */
 
 import { verifyAsync } from "@noble/ed25519";
+import { foreignBuild } from "./app-signature";
 import { formatDateLong } from "./format";
 
 /** الميزات اللي بتتفتح بالدفع — الخمسة اللي حددهم بنفسه، ومفيش غيرهم. */
@@ -172,6 +173,25 @@ function publicKeyBytes(b64: string): Uint8Array | null {
   }
 }
 
+/**
+ * من فين جت بصمة الجهاز: من أندرويد نفسه (`native`)، أو من رقم محفوظ في الـWebView (`stored`)،
+ * أو مجهولة. الفرق مهم وقت القفل: لو البلجن رفض يرد على موبايل، البصمة المحفوظة مش دليل إن
+ * الجهاز اتغيّر — فما ينفعش نقفل تفعيل مدفوع بسببها.
+ */
+export type FingerprintSource = "native" | "stored" | "unknown";
+let fingerprintSource: FingerprintSource = "unknown";
+
+/** مصدر البصمة اللي اتستخدم آخر مرة. */
+export function lastFingerprintSource(): FingerprintSource {
+  return fingerprintSource;
+}
+
+function isNative(): boolean {
+  if (typeof window === "undefined") return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return cap?.isNativePlatform?.() === true;
+}
+
 /** رقم الجهاز الخام: SSAID في تطبيق أندرويد، ورقم عشوائي محفوظ في المتصفح للتجربة. */
 async function rawDeviceId(): Promise<string> {
   const cap =
@@ -188,16 +208,23 @@ async function rawDeviceId(): Promise<string> {
   if (cap?.isNativePlatform?.() && cap.nativePromise) {
     try {
       const res = (await cap.nativePromise("DeviceId", "get", {})) as { id?: string };
-      if (res?.id) return `android:${res.id}`;
+      if (res?.id) {
+        fingerprintSource = "native";
+        return `android:${res.id}`;
+      }
     } catch {
       // A phone that refuses the id falls through to the stored one, so the screen still works.
     }
   }
   try {
     const stored = localStorage.getItem(FP_KEY);
-    if (stored) return stored;
+    if (stored) {
+      fingerprintSource = "stored";
+      return stored;
+    }
     const fresh = `web:${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
     localStorage.setItem(FP_KEY, fresh);
+    fingerprintSource = "stored";
     return fresh;
   } catch {
     return "web:unknown";
@@ -421,6 +448,8 @@ export async function hydrateLicense(): Promise<void> {
       hydrated = true;
       announce();
     }
+    // على الويب مفيش مخزن دائم، بس التحقق من الكود لازم يحصل برضه.
+    await verifyStoredLicense();
     return;
   }
   try {
@@ -448,6 +477,133 @@ export async function hydrateLicense(): Promise<void> {
       hydrated = true;
       announce();
     }
+    // التحقق النهائي بيمشي على أي جهاز (ويب أو أندرويد): الكود اللي في التخزين لازم يتحقق تاني.
+    await verifyStoredLicense();
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * حماية التفعيل: الكود بيتحقق منه تاني على الجهاز في كل فتح، مش بيتقرا من اللي مكتوب في التخزين.
+ *
+ * قبل كده كان اللي بيتخزن (كود + تاريخ + بصمة) هو اللي بيتقري زي ما هو، فحاجات بسيطة كانت بتفتح
+ * المدفوع من غير كود:
+ *  - تغيير `expires` في التخزين لسنة ٢٠٩٩ → البرنامج يفضل مدفوع للأبد.
+ *  - نسخة احتياطية (أو ملف التخزين) اتنقلت لجهاز تاني → التفعيل يمشي معاها.
+ *  - ساعة الموبايل رجعت لورا → الكود المنتهي يرجع شغّال.
+ *  - APK اتعدّل واتوقّع بمفتاح تاني (نسخة مقلّدة) → الكود يشتغل عليها.
+ * كل واحدة من دول بقى لها قفل، والقفل بيقفل المدفوع بس (البرنامج نفسه بيفضل شغّال مجاني)،
+ * وبيقول السبب في كارت الاشتراك بدل ما النسخة ترجع مجاني من غير تفسير.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type LicenseProblem = "device" | "tampered" | "expired" | "clock" | "foreign-build";
+
+let problem: LicenseProblem | null = null;
+
+/** سبب قفل التفعيل، أو null لو الترخيص سليم (أو مفيش ترخيص أصلًا). */
+export function licenseProblem(): LicenseProblem | null {
+  return problem;
+}
+
+/** للاختبارات: تصفير سبب القفل من غير لمس التخزين. */
+export function resetLicenseProblemForTests(): void {
+  problem = null;
+}
+
+const SEEN_KEY = "license-seen-at";
+const DAY_MS = 86_400_000;
+/** الساعة ممكن تكون متأخرة شوية (توقيت صيفي، مزامنة) — يوم كامل سماحية، وأكتر من كده تلاعب. */
+const CLOCK_TOLERANCE_MS = DAY_MS;
+
+async function readSeenAt(): Promise<number> {
+  let local = 0;
+  try {
+    local = Number(localStorage.getItem(SEEN_KEY) ?? 0) || 0;
+  } catch {
+    local = 0;
+  }
+  const cap = nativeBridge();
+  if (cap) {
+    try {
+      const stored = (await cap.nativePromise?.(NATIVE_PLUGIN, "get", { key: "seen-at" })) as { value?: string } | undefined;
+      const remote = Number(stored?.value ?? 0) || 0;
+      return Math.max(local, remote);
+    } catch {
+      // جهاز مش بيرد: اللي في الـlocalStorage كفاية
+    }
+  }
+  return local;
+}
+
+async function writeSeenAt(at: number): Promise<void> {
+  try {
+    localStorage.setItem(SEEN_KEY, String(at));
+  } catch {
+    // مساحة مش متاحة: القفل بيرجع للنسخة الأصلية بس
+  }
+  const cap = nativeBridge();
+  if (cap) void cap.nativePromise?.(NATIVE_PLUGIN, "set", { key: "seen-at", value: String(at) }).catch(() => undefined);
+}
+
+/**
+ * الكود اللي في التخزين بيتحقق منه من جديد: التوقيع، بصمة الجهاز، وتاريخ الانتهاء.
+ * بيرجع true لو الترخيص سليم أو مفيش ترخيص، وfalse لو اتقفل (والسبب في `licenseProblem`).
+ *
+ * اللي بيتحفظ من الكود بعد التحقق هو أرقام الكود نفسه، مش أرقام التخزين: تاريخ اتغيّر بإيد حد
+ * بيرجع لتاريخ الكود، والكود اللي مش بيتحقق بيتشال.
+ */
+export async function verifyStoredLicense(): Promise<boolean> {
+  const stored = storedSnapshot();
+  if (!stored) {
+    problem = null;
+    return true;
+  }
+  // ١) النسخة نفسها: لو الـAPK مش موقّع بمفتاحنا، الكود مش هيفتح مدفوع عليها.
+  if (await foreignBuild()) {
+    problem = "foreign-build";
+    clearLicense();
+    return false;
+  }
+  // ٢) الكود: التوقيع والبصمة والتاريخ — نفس تحقق شاشة التفعيل بالحرف.
+  const checked = await verifyCode(stored.code);
+  if (!checked.ok) {
+    // موبايل رفض يدّي رقمه، فالبصمة جت من الـWebView ومش دليل على جهاز تاني: بنسيب الترخيص
+    // زي ما هو بدل ما نقفل تفعيل مدفوع على شك. القفل بيحصل لما البصمة تكون من أندرويد نفسه.
+    if (isNative() && lastFingerprintSource() !== "native") return true;
+    problem = checked.reason.includes("جهاز") ? "device" : checked.reason.includes("انتهت") ? "expired" : "tampered";
+    clearLicense();
+    return false;
+  }
+  // ٣) التخزين لازم يطابق الكود. أي فرق معناه حد عدّل الملف: بنكتب أرقام الكود تاني.
+  if (checked.license.expires !== stored.expires || checked.license.phone !== stored.phone || checked.license.device !== stored.device) {
+    saveLicense(checked.license);
+  }
+  // ٤) ساعة الموبايل ما ترجعش لورا (ده اللي بيخلّي كود منتهي يفضل شغّال).
+  const now = Date.now();
+  const seen = await readSeenAt();
+  if (seen > 0 && now < seen - CLOCK_TOLERANCE_MS) {
+    problem = "clock";
+    clearLicense();
+    return false;
+  }
+  if (now > seen) await writeSeenAt(now);
+  problem = null;
+  return true;
+}
+
+/** رسالة القفل بالعربي، جاهزة للعرض في كارت الاشتراك. */
+export function licenseProblemText(kind: LicenseProblem): string {
+  switch (kind) {
+    case "device":
+      return "التفعيل ده مش على الجهاز ده — الكود مربوط ببصمة جهاز واحد. ابعت بصمة الجهاز ده وهنبعتلك كود جديد.";
+    case "expired":
+      return "الاشتراك انتهى. جدّد وهنبعتلك كود جديد، وكل بياناتك زي ما هي.";
+    case "clock":
+      return "تاريخ الموبايل متأخر عن آخر مرة البرنامج اتفتح فيها، فالتفعيل اتقفل. ظبط التاريخ من إعدادات الموبايل وافتح البرنامج تاني.";
+    case "foreign-build":
+      return "النسخة دي من البرنامج مش النسخة الأصلية. نزّل النسخة من صفحة التحميل الرسمية، وتفعيلك هيرجع زي ما هو.";
+    case "tampered":
+    default:
+      return "كود التفعيل اللي على الجهاز مش سليم. اكتب الكود تاني، ولو المشكلة فضلت ابعتلنا بصمة الجهاز.";
   }
 }
 

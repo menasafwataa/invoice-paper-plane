@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AdMobPlugin.class);
         registerPlugin(ReceiptPrinterPlugin.class);
         registerPlugin(DeviceIdPlugin.class);
+        registerPlugin(AppSignaturePlugin.class);
         registerPlugin(LicenseStorePlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);

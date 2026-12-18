@@ -13,6 +13,9 @@ import { dayStart } from "@/lib/accounting";
 import { formatDateTime } from "@/lib/format";
 import { isSameCairoDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -20,6 +23,7 @@ import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
 import { visitsCount } from "@/lib/visits-count";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/visits")({
   head: () => ({
@@ -32,7 +36,7 @@ export const Route = createFileRoute("/_authenticated/visits")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(visitsQuery()),
       // The invoices of the last days, so a sale counts as a visit even when its visit row never
@@ -47,7 +51,10 @@ function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // The rows the server has plus the ones still on the device: a visit recorded with no signal
   // stays on the list through a reload, not only until the page is drawn again.
-  const visits = useVisitsWithPending();
+  const allVisits = useVisitsWithPending();
+  // Visits, and the sales that count as visits, are the branch's: an owner in one branch sees his own.
+  const branchView = useBranchView();
+  const visits = filterByBranch(allVisits, branchView);
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
   const qc = useQueryClient();
@@ -66,7 +73,7 @@ function Visits() {
     ...invoicesWithLinesSinceQuery(win ? dayStart(win.from).toISOString() : null),
     enabled: !!win,
   });
-  const recentInvoices = win ? (windowInvoices ?? []) : dayInvoices;
+  const recentInvoices = filterByBranch(win ? (windowInvoices ?? []) : dayInvoices, branchView);
   // The period's invoices are not on the phone: the counts below would be low, so the screen says so
   // instead of letting a short number pass for the real one.
   const windowInvoicesMissing = !!win && !windowInvoices;
@@ -92,10 +99,30 @@ function Visits() {
     ...invoiceVisits.map((i) => i.party_id as string),
   ] as string[]);
   const pendingOnly = pendingIds.filter((id) => !visitedIds.has(id));
+  /**
+   * آخر زيارة لكل عميل: سطر زيارة أو فاتورة بيع بتقوم مقامها. بتتحسب مرة واحدة هنا بدل ما كل
+   * سطر يفلف على كل زيارات اليوم (P55)، وهي اللي بترتب «اللي اتزار».
+   */
+  const lastVisitById = new Map<string, string>();
+  const noteVisit = (id: string | null | undefined, when: string) => {
+    if (!id) return;
+    const cur = lastVisitById.get(id);
+    if (!cur || when > cur) lastVisitById.set(id, when);
+  };
+  for (const v of today) noteVisit(v.customer_id, v.visited_at);
+  for (const i of invoiceVisits) noteVisit(i.party_id, i.created_at);
   const s = search.trim().toLowerCase();
   const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
   const remaining = customers.filter((c) => !visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
-  const done = customers.filter((c) => visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
+  const done = customers
+    .filter((c) => visitedIds.has(c.id))
+    .filter((c) => matches(c.name, c.phone))
+    // الأحدث فوق (P55): آخر عميل اتزار هو أول واحد في القايمة، واللي زاره من زمان تحت.
+    .sort(
+      (a, b) =>
+        (lastVisitById.get(b.id) ?? "").localeCompare(lastVisitById.get(a.id) ?? "") ||
+        a.name.localeCompare(b.name, "ar"),
+    );
   // A visit whose customer record is gone still counts: the sheet keeps the name it was given.
   const doneNames = new Set(done.map((c) => c.name));
   const orphanVisits = today
@@ -103,10 +130,7 @@ function Visits() {
     .filter((v) => !doneNames.has(v.customer_name))
     .filter((v) => matches(v.customer_name));
   const visitedTotal = done.length + orphanVisits.length;
-  const visitedAtOf = (id: string) =>
-    [...today.filter((v) => v.customer_id === id).map((v) => v.visited_at), ...invoiceVisits.filter((i) => i.party_id === id).map((i) => i.created_at)]
-      .sort()
-      .pop();
+  const visitedAtOf = (id: string) => lastVisitById.get(id);
   // A visit is the visit row or the sale invoice that stands in for it: counting the rows alone
   // showed fewer visits than he made, because most of his visits arrive as invoices.
   const visitCountOf = (id: string) =>
@@ -141,6 +165,7 @@ function Visits() {
   return (
     <div>
       <PageHeader back title={isToday ? t("زيارات اليوم") : t("الزيارات")} />
+      <BranchLine view={branchView} />
       <PeriodPicker value={period} onChange={setPeriod} />
       {!isToday && <p className="mt-2 text-center text-xs text-muted-foreground">{periodLabel(period)}</p>}
       {windowInvoicesMissing && (

@@ -27,6 +27,7 @@ const act = async (fn: string) => {
 };
 
 vi.mock("./data", () => ({
+  pushNotification: async () => undefined,
   savePayment: async () => act("payment"),
   saveExpense: async (a: { id?: string }) => act("expense"),
   addAdvance: async () => act("advance"),

@@ -1,1 +1,0 @@
-var e=[`نقدي`,`تحويل بنكي`,`محفظة إلكترونية`,`إنستا باي`,`شيك`],t=[{key:`cash`,label:`نقدي`},{key:`credit`,label:`آجل`},{key:`instapay`,label:`إنستا باي`},{key:`wallet`,label:`محفظة إلكترونية`},{key:`bank`,label:`تحويل بنكي`}];export{e as n,t};

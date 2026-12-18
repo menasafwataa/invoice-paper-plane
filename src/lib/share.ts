@@ -781,6 +781,29 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
   return invoiceHtmlThermal(invoice, items, settings, bal, paper, note);
 }
 
+/**
+ * مجموع المدين ومجموع الدائن للحركات اللي على الورقة — جنب الرصيد النهائي.
+ *
+ * الرصيد لوحده بيقول إحنا فين، مش بيقول دخل وخرج قد إيه. الأرقام دي بتتجمع من نفس الصفوف
+ * اللي بتتطبع، فالورق بيجمع على الشاشة بالقرش.
+ */
+function statementTotals(rows: StatementRow[]): { debit: number; credit: number } {
+  let debit = 0;
+  let credit = 0;
+  for (const r of rows) {
+    debit += Number(r.debit) || 0;
+    credit += Number(r.credit) || 0;
+  }
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { debit: round(debit), credit: round(credit) };
+}
+
+/** سطرين الإجماليين، بنفس شكل سطر «الرصيد النهائي» — بيطلعوا على ٥٨ و٨٠مم زي A4. */
+function statementTotalsRows(rows: StatementRow[], cur: string): string {
+  const { debit, credit } = statementTotals(rows);
+  return kvRow(t("إجمالي مدين"), `${pmoney(debit)} ${cur}`) + kvRow(t("إجمالي دائن"), `${pmoney(credit)} ${cur}`);
+}
+
 export function statementHtml(
   title: string,
   partyName: string,
@@ -808,10 +831,10 @@ export function statementHtml(
     t("لا توجد حركات"),
   );
   const total = kvRow(
-    t("الرصيد النهائي"),
+    t("الصافي"),
     finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
   );
-  return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${total}${docFoot(id)}`);
+  return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${statementTotalsRows(rows, cur)}${total}${docFoot(id)}`);
 }
 
 /** Statement rows per printed sheet: a row is two lines (label and date), so fewer than the stock report. */
@@ -852,8 +875,8 @@ export function statementPagesHtml(
     );
     const last = i === pages - 1;
     const total = last
-      ? kvRow(
-          t("الرصيد النهائي"),
+      ? statementTotalsRows(rows, cur) + kvRow(
+          t("الصافي"),
           finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
         )
       : "";

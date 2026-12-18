@@ -23,6 +23,7 @@ import type { ImportOutcome } from "@/lib/sheet/run";
 import { writeOrQueue } from "@/lib/write-queue";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/import-sheet")({
   head: () => ({
@@ -39,7 +40,7 @@ export const Route = createFileRoute("/_authenticated/import-sheet")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),

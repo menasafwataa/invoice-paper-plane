@@ -10,12 +10,16 @@ import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { useCostBackfill } from "@/lib/cost-backfill";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -60,7 +64,7 @@ export const Route = createFileRoute("/_authenticated/uncosted")({
   }),
   loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))), qc.ensureQueryData(productsQuery())]),
+    settleWithin([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))), qc.ensureQueryData(productsQuery())]),
   component: UncostedPage,
 });
 
@@ -68,7 +72,10 @@ function UncostedPage() {
   const { range, from, to } = Route.useSearch();
   const rangeKey: ReportRange = range ?? "month";
   const win = rangeKey === "custom" && from && to ? { from, to } : null;
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  const { data: allSavedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  // The list is the branch's own sales with no cost on them, not the company's.
+  const branchView = useBranchView();
+  const savedInvoices = filterByBranch(allSavedInvoices, branchView);
   // Unsent sales count here too, so this list adds up to the number on the profits banner.
   const pending = usePendingInvoices();
   const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
@@ -89,6 +96,7 @@ function UncostedPage() {
   return (
     <div>
       <PageHeader back title={t("أصناف من غير تكلفة")} />
+      <BranchLine view={branchView} />
       {productsMissing && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}

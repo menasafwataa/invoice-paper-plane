@@ -38,6 +38,7 @@ import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -51,18 +52,21 @@ export const Route = createFileRoute("/_authenticated/products")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: async ({ context: { queryClient } }) => {
-    await queryClient.ensureQueryData(productsQuery());
-    await queryClient.ensureQueryData(categoriesQuery());
-  },
+  loader: ({ context: { queryClient } }) =>
+    settleWithin([
+      queryClient.ensureQueryData(productsQuery()),
+      queryClient.ensureQueryData(categoriesQuery()),
+    ]),
   component: ProductsPage,
 });
 
 const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "", category_id: "" };
 
 /** How the items list is ordered. The same three ideas the other lists use: name, quantity, amount. */
-type ProductSort = "name" | "qtyDesc" | "qtyAsc" | "valueDesc";
+type ProductSort = "newest" | "name" | "qtyDesc" | "qtyAsc" | "valueDesc";
+// الأحدث فوق (P55): الصنف اللي لسه اتضاف هو أول واحد في القايمة. الباقي اختيارات بيختارها بنفسه.
 const PRODUCT_SORTS: Array<[ProductSort, string]> = [
+  ["newest", "الأحدث"],
   ["name", "أبجدي"],
   ["qtyDesc", "الكمية الأكثر"],
   ["qtyAsc", "الكمية الأقل"],
@@ -75,6 +79,15 @@ const stockValue = (p: Product) => (Number(p.qty) || 0) * (Number(p.cost_price) 
 function sortProducts(rows: Product[], sort: ProductSort): Product[] {
   const out = [...rows];
   const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
+  // The day the item was added, and the id when two items were added in the same second: the newer
+  // one is on top, and the order never changes between two looks.
+  if (sort === "newest")
+    return out.sort((a, b) => {
+      const at = String(a.created_at ?? "");
+      const bt = String(b.created_at ?? "");
+      if (at !== bt) return at < bt ? 1 : -1;
+      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    });
   if (sort === "qtyDesc") return out.sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
   if (sort === "qtyAsc") return out.sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
   if (sort === "valueDesc") return out.sort((a, b) => stockValue(b) - stockValue(a) || byName(a, b));
@@ -124,7 +137,7 @@ function ProductsPage() {
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<ProductSort>("name");
+  const [sort, setSort] = useState<ProductSort>("newest");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);

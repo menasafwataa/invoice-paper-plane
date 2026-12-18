@@ -74,6 +74,24 @@ export async function adoptSavedInvoice(
 }
 
 /**
+ * الفاتورة اتكتبت على الجهاز: لازم تبان في كشف الطرف كمان، مش في قايمة الفواتير بس.
+ *
+ * `rememberInvoice` بتحدّث الكاش اللي على الشاشة. الكشف بيقرا من نسخة محفوظة اسمها
+ * `party_invoices:<id>`، ومحدش كان بيكتب فيها غير الرد الشبكي — ففاتورة اتحفظت أوفلاين كانت
+ * موجودة في `invoices` وغايبة عن كشف العميل تمامًا («لا توجد حركات»). نفس قاعدة السندات: ما
+ * نصنعش كشف من صف واحد، بنحدّث نسخة موجودة بس.
+ */
+export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
+  if (!userId || !row?.id || !row.party_id) return;
+  const name = `party_invoices:${row.party_id}`;
+  const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
+  if (!Array.isArray(saved)) return;
+  const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
+  await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+  void markOfflineStale(["party_balances", "party_aging", "home_summary", "invoices_recent", "invoices_page"], userId).catch(() => undefined);
+}
+
+/**
  * The server-side figures a delete changes: party balances, the home totals, stock, the activity
  * log. Fired in the background and never awaited — waiting for them is what made a delete feel
  * like a download.

@@ -27,6 +27,8 @@ import {
   FEATURE_LABELS,
   PAID_CARD,
   licenseHydrated,
+  licenseProblem,
+  licenseProblemText,
   saveLicense,
   subscribeLicense,
   verifyCode,
@@ -132,8 +134,17 @@ export function SubscriptionCard() {
     );
   }
 
+  // التفعيل اللي على الجهاز اتقفل (كود مش بتاع الجهاز، أو تاريخ اتعدّل، أو نسخة مقلّدة، أو ساعة
+  // رجعت لورا): السبب بيتقال هنا بالعربي بدل ما النسخة ترجع مجاني من غير تفسير.
+  const problem = licenseProblem();
+
   return (
     <>
+      {problem && (
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-xs font-semibold leading-relaxed text-warning">
+          {t(licenseProblemText(problem))}
+        </div>
+      )}
       <div
         className={`rounded-xl border p-3 ${license ? "border-success/40 bg-success/5" : "border-border bg-card"}`}
       >

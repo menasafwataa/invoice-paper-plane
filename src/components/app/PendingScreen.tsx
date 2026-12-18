@@ -21,6 +21,16 @@ export function PendingScreen() {
   // المسار جزء من الحالة: التنقل بين صفحتين بيعيد العدّ من الأول، فما تبقاش شاشة قديمة شغالة.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [waited, setWaited] = useState(false);
+  /**
+   * `deviceWorkedBefore()` بيقرا من الجهاز — وعلى السيرفر مفيش جهاز. كان بيتنادى وقت الرسم،
+   * فالسيرفر بيرسم السبينر والمتصفح بيرسم الهيكل العظمي: HTML مش متطابق، وReact بيعيد رسم
+   * الشجرة كلها من الأول (خطأ #418 في كل صفحة، وده «وميض» أول فتحة).
+   * الحل: أول رسم زي السيرفر بالحرف، وبعد التركيب بنقرا الجهاز ونبدّل.
+   */
+  const [workedBefore, setWorkedBefore] = useState(false);
+  useEffect(() => {
+    setWorkedBefore(deviceWorkedBefore());
+  }, []);
 
   useEffect(() => {
     setWaited(false);
@@ -36,13 +46,27 @@ export function PendingScreen() {
    * على الموبايل)؛ غير كده الشاشة بتفضل شغالة والتحميل بيكمّل في الخلفية، والسطر الصغير اللي
    * بيقول إن فيه حاجة لسه بتنزل مكانه شريط WarmProgress فوق الشاشة.
    */
-  if (deviceWorkedBefore()) {
+  if (workedBefore) {
     return (
       <div aria-busy="true" className="space-y-2 px-4 py-4">
         <div className="h-6 w-40 animate-pulse rounded-md bg-muted" />
         <div className="h-24 animate-pulse rounded-xl bg-muted" />
         <div className="h-10 animate-pulse rounded-lg bg-muted" />
         <div className="h-10 animate-pulse rounded-lg bg-muted" />
+        {/*
+          A skeleton is not an answer (P57): the list behind it may be downloading a whole history on
+          a link that carries nothing, and a silent skeleton gives him no way to tell «لسه بينزل»
+          from «واقف» and nothing to press. After the same seven seconds the quiet line and the retry
+          appear under it, without taking the screen away.
+        */}
+        {waited && (
+          <p className="pt-1 text-center text-xs text-muted-foreground">
+            {isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}{" "}
+            <button type="button" className="underline" onClick={() => void router.invalidate()}>
+              {t("إعادة المحاولة")}
+            </button>
+          </p>
+        )}
       </div>
     );
   }

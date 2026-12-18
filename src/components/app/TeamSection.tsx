@@ -11,6 +11,7 @@ import { shareText } from "@/lib/share";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { featureUnlocked } from "@/lib/license";
+import { canChangeRole, canRemoveMember, capabilities, roleChangeRefusal, roleOf } from "@/lib/permissions";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -101,8 +102,11 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       </section>
     );
   }
-  const isOwner = me.role === "owner";
-  const isAdmin = isOwner || me.role === "manager";
+  // الصلاحيات من جدول واحد (src/lib/permissions.ts): إدارة الفريق للمالك، وإدارة الشركة للمالك
+  // والمدير. نفس الجدول بيرفض الترقية لملكية وبيقول السبب بدل ما الزرار يشتغل ولا حاجة تحصل.
+  const caps = capabilities(roleOf(me.role));
+  const isOwner = caps.manageTeam;
+  const isAdmin = caps.manageCompany;
   const alone = members.length <= 1;
   const copy = async (label: string, value: string) => {
     const r = await shareText(`${t("كود الانضمام ({label}): {code}", { label, code: value })}`);
@@ -194,10 +198,22 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                       {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
                   )}
-                  {m.role === "rep" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "manager" } }, t("تمت الترقية"))}>{t("اجعله مديراً")}</Button>}
-                  {m.role === "manager" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void runQueued({ op: "member_role", args: { userId: m.user_id, role: "rep" } }, t("تم التعديل"))}>{t("اجعله مندوباً")}</Button>}
+                  {m.role === "rep" && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+                      const refusal = roleChangeRefusal(roleOf(me.role), roleOf(m.role), "manager");
+                      if (refusal) { toast.error(t(refusal)); return; }
+                      void runQueued({ op: "member_role", args: { userId: m.user_id, role: "manager" } }, t("تمت الترقية"));
+                    }}>{t("اجعله مديراً")}</Button>
+                  )}
+                  {m.role === "manager" && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+                      const refusal = roleChangeRefusal(roleOf(me.role), roleOf(m.role), "rep");
+                      if (refusal) { toast.error(t(refusal)); return; }
+                      void runQueued({ op: "member_role", args: { userId: m.user_id, role: "rep" } }, t("تم التعديل"));
+                    }}>{t("اجعله مندوباً")}</Button>
+                  )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setToTransfer(m.user_id)}>{t("نقل الملكية")}</Button>
-                  <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
+                  <Button size="sm" variant="outline" className="text-destructive" disabled={busy || !canRemoveMember(roleOf(me.role), m.user_id === me.user_id)} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
                   <span className="flex w-full items-center gap-1">
                     <NumberField className="h-8 w-20" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: v, pct: d[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0), salary: d[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0) } }))} />
                     <NumberField className="h-8 w-14" placeholder={t("عمولة٪")} value={targetDrafts[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: v, salary: d[m.user_id]?.salary ?? 0 } }))} />

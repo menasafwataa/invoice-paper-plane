@@ -12,16 +12,20 @@ import { storedUserId } from "@/lib/auth-session";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InvoiceItem } from "@/lib/types";
-import { formatQty } from "@/lib/format";
+import { formatDateTime, formatQty } from "@/lib/format";
 import { useProductsWithPending } from "@/lib/pending";
 import { AUDIT_LABELS, auditBooks, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
 import { readSavedList } from "@/lib/offline-cache";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
 
 /**
  * «فحص الأرصدة» — قراءة بس.
@@ -59,6 +63,7 @@ function BalanceAudit() {
   // قايمة كل الفواتير (حتى اللي من غير بنود) + بنودها من نسخة الجهاز. الاعتماد على استعلام
   // «الفواتير ببنودها» لوحده كان بيخبّي الفواتير اللي مفيهاش بنود، وهي بالظبط اللي بندوّر عليها.
   const { data: allInvoices, isError } = useQuery(invoicesQuery());
+  const branchView = useBranchView();
   const { data: withLines } = useQuery(invoicesWithLinesSinceQuery(null));
   const [copied, setCopied] = useState(false);
   // سجل حركات المخزون (جرد/تعديل يدوي) من نسخة الجهاز: بيدخل في «مجموع الحركات» جنب الفواتير،
@@ -92,8 +97,13 @@ function BalanceAudit() {
 
   const invoices = useMemo(() => {
     const linesById = new Map((withLines ?? []).map((i) => [i.id, i.invoice_items ?? []]));
-    return (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] }));
-  }, [allInvoices, withLines]);
+    // The audit is about the branch on screen: an owner in one branch must not be handed another
+    // branch's documents. Rows saved before branches existed stay visible, as everywhere.
+    return filterByBranch(
+      (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] })),
+      branchView,
+    );
+  }, [allInvoices, withLines, branchView]);
 
   const coverage = useMemo(
     () => ({
@@ -122,7 +132,7 @@ function BalanceAudit() {
       toast.error(t("الفاتورة دي عليها مرتجعات — امسح المرتجعات الأول"));
       return;
     }
-    if (!window.confirm(t("امسح الفاتورة دي؟ الكميات هترجع للمخزون، والحذف بيتسجل."))) return;
+    if (!(await askConfirm({ message: t("امسح الفاتورة دي؟ الكميات هترجع للمخزون، والحذف بيتسجل."), confirmLabel: t("امسح"), cancelLabel: t("رجوع"), danger: true }))) return;
     setDeleting(id);
     try {
       const uid = storedUserId();
@@ -155,6 +165,7 @@ function BalanceAudit() {
   return (
     <div>
       <PageHeader back title={t("فحص الأرصدة")} subtitle={t("قراءة بس — مفيش أي تعديل")} />
+      <BranchLine view={branchView} />
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
       ) : (
@@ -203,12 +214,12 @@ function BalanceAudit() {
                         {pair.suspect.number ? ` · ${pair.suspect.number}` : ""}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {new Date(pair.suspect.created_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {formatDateTime(pair.suspect.created_at)}
                         {" · "}
                         {duplicateDetail(pair)}
                       </p>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {t("الفاتورة التانية:")} {pair.keep.number ?? t("بدون رقم")} · {kindWord(pair.keep.invoice_type)} · {new Date(pair.keep.created_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {t("الفاتورة التانية:")} {pair.keep.number ?? t("بدون رقم")} · {kindWord(pair.keep.invoice_type)} · {formatDateTime(pair.keep.created_at)}
                       </p>
                       <div className="mt-1.5 flex flex-wrap justify-end gap-2">
                         <Link to="/invoice/$id" params={{ id: pair.keep.id }} className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold">

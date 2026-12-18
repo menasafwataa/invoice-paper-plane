@@ -332,6 +332,38 @@ describe("a paid figure typed on an edit", () => {
   });
 });
 
+describe("فاتورة جديدة: نفس دالة الرصيد اللي في التعديل", () => {
+  // الشاشة كانت بتكتب المعادلة تاني بنفسها للفاتورة الجديدة. أي فرق بين النسختين = «الرصيد بعد
+  // الفاتورة» اللي بيقراه قبل الحفظ يخالف الأثر اللي الحفظ بيسيبه (مراجعة ١٨ ديسمبر ٢٠٢٦).
+  const ZERO = { invoice_type: null, total: 0, paid_amount: 0 };
+  const oldNewInvoiceFormula = (balance: number, kind: string, total: number, paid: number) =>
+    Math.round(
+      (balance + (kind === "sale_return" || kind === "purchase_return" ? -total : total - paid)) * 100,
+    ) / 100;
+
+  it.each([
+    ["cash_sale", 1000, 300, 300],
+    ["cash_sale", 1000, 300, 0],
+    ["credit_sale", 250.5, 400, 100],
+    ["purchase", -80, 900, 900],
+    ["sale_return", 600, 150, 0],
+    ["purchase_return", -40, 250, 0],
+    ["cash_sale", 0, 0, 0],
+  ] as const)("%s: رصيد %d وفاتورة %d مدفوع %d", (kind, balance, total, paid) => {
+    const isReturn = kind === "sale_return" || kind === "purchase_return";
+    expect(
+      balanceAfterEdit({ balance, stored: ZERO, next: { isReturn, total, paid } }),
+    ).toBe(oldNewInvoiceFormula(balance, kind, total, paid));
+  });
+
+  it("الكسور العشرية ما تعملش فرق بين النسختين", () => {
+    const isReturn = false;
+    expect(
+      balanceAfterEdit({ balance: 0.1, stored: ZERO, next: { isReturn, total: 0.2, paid: 0 } }),
+    ).toBe(oldNewInvoiceFormula(0.1, "cash_sale", 0.2, 0));
+  });
+});
+
 describe("balanceStaysPut", () => {
   // The row says «الرصيد زي ما هو» only when that is true of this save.
   it("holds on a نقدي invoice that was already نقدي", () => {

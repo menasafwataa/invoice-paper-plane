@@ -1148,7 +1148,16 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, 600);
+    timer = setTimeout(() => {
+      // The copy is 5.6MB on his data: writing it in the middle of a tap or a screen change is what
+      // the app feels as heaviness. Idle time when the browser offers it, a plain turn of the loop
+      // when it does not. The write still happens, just not while he is doing something.
+      const ric = (globalThis as {
+        requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+      }).requestIdleCallback;
+      if (typeof ric === "function") ric(() => void writeSnapshotNow(qc, userId), { timeout: 2000 });
+      else setTimeout(() => void writeSnapshotNow(qc, userId), 0);
+    }, 600);
   };
   const unsub = qc.getQueryCache().subscribe(() => schedule());
   schedule();
@@ -1168,6 +1177,38 @@ export function persistOfflineCache(qc: QueryClient, userId: string): () => void
 export async function flushOfflineCache(qc: QueryClient, userId: string): Promise<void> {
   if (!userId) return;
   await writeSnapshotNow(qc, userId);
+}
+
+/**
+ * سندات على الجهاز ولسه ما اترفعتش: ممنوع نسخة السيرفر تمسحها.
+ *
+ * `writeSnapshotNow` بتكتب رد السيرفر فوق نسخة الجهاز كل ما كويري يستقر — ورد السيرفر مش فيه
+ * السند اللي لسه ما اترفعش، فكانت الكتابة دي بتمسحه بعد ٦٠٠ مللي من الحفظ. النتيجة: السند بيختفي
+ * بعد إعادة الفتح رغم إنه اتكتب محليًا (بلاغ مينا، ١٨ ديسمبر — «برضو نفس المشكلة» على 1.6.91).
+ *
+ * القاعدة: الصف اللي حالته «مستني» أو «مش مترفع» بيفضل. الصف اللي «مترفع» مصدره السيرفر خلاص.
+ */
+function unsyncedPaymentIds(userId: string): Set<string> {
+  const out = new Set<string>();
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(`payments-sync-v1:${userId}`) : null;
+    const map = raw ? (JSON.parse(raw) as Record<string, { sync?: string }>) : {};
+    for (const [id, row] of Object.entries(map)) if (row?.sync !== "sent") out.add(id);
+  } catch {
+    /* نسخة الحالة مساعدة: من غيرها بنسيب البيانات زي ما هي */
+  }
+  return out;
+}
+
+/** بيدمج الصفوف المحلية غير المرفوعة في القايمة الجاية، مرة واحدة بالـid. */
+function keepUnsynced(previous: unknown, incoming: unknown[], ids: Set<string>): unknown[] {
+  if (ids.size === 0) return incoming;
+  const have = new Set(incoming.map((r) => (r as { id?: string } | null)?.id));
+  const keep = (Array.isArray(previous) ? previous : []).filter((r) => {
+    const id = (r as { id?: string } | null)?.id;
+    return !!id && ids.has(id) && !have.has(id);
+  });
+  return keep.length ? [...keep, ...incoming] : incoming;
 }
 
 async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> {
@@ -1199,12 +1240,17 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
         // moment it was written said "just now" about a copy the server never answered for, so the
         // banner and the "last updated" line both claimed a freshness the device did not have.
         const served = servedSavedAt(base);
-        const data =
+        let data =
           base === "invoices" && Array.isArray(q.state.data)
             ? slimInvoices(q.state.data as Invoice[])
             : q.state.data;
         const savedAt = served ?? (q.state.dataUpdatedAt || Date.now());
         const previous = snap[name];
+        // سندات لسه ما اترفعتش ما بتتمسحش برد السيرفر (شوف keepUnsynced فوق).
+        if (Array.isArray(data) && (base === "payments" || base === "party_payments")) {
+          const unsynced = unsyncedPaymentIds(userId);
+          if (unsynced.size > 0) data = keepUnsynced(previous?.data, data as unknown[], unsynced);
+        }
         // A screen that only re-read what the device already had writes nothing. Rewriting the
         // whole copy after every visit is what made moving between screens heavy.
         if (previous && previous.data === data && previous.savedAt === savedAt) continue;
@@ -1539,6 +1585,22 @@ const LINK_RETRY_WAIT_MS = 900;
  * failed step. The phone then retried forever and the list never arrived (Mena, 14 December 2026).
  */
 export const DOWNLOAD_WAIT_MS = 120_000;
+
+/**
+ * How long a read **with no deadline** may go without an answer at all.
+ *
+ * The invoices and the vouchers are downloaded with no deadline on purpose: a short deadline on a
+ * slow link is what left the phone holding a list that stopped halfway, and a short list is a wrong
+ * balance (P47). But «no deadline» was also «no end»: a Wi-Fi that reports itself up and carries
+ * nothing left the read waiting for ever — the queue, the retry and every figure behind it, with
+ * nothing on the screen to say so (Mena's offline measurement, 18 December 2026).
+ *
+ * This is a **stall** window on one attempt, not a deadline on the list: one page may take this long
+ * on a 6 KB/s link (200 KB at 6 KB/s is about 33 seconds), and the attempt is abandoned only when
+ * nothing at all comes back for two minutes. The pages that did arrive stay saved, and the next
+ * attempt resumes from them — so a slow link still finishes, and a dead one stops waiting.
+ */
+export const NO_DEADLINE_STALL_MS = DOWNLOAD_WAIT_MS;
 let downloadMode = false;
 
 /** Set while the warm-up walk is running; a read that is part of it is allowed to take its time. */
@@ -1660,6 +1722,11 @@ export async function withOfflineFallback<T>(
   // بمهلة ٤ ثواني كانت بتقعد تستنى السيرفر على شبكة ميتة قبل ما ترسم من النسخة (الفواتير أوفلاين
   // كانت ٤.٩ ثانية وأونلاين ٠.٩).
   const copyFirstBudget = earlyCopy ? Math.min(waitMs === 0 ? COPY_FIRST_WAIT_MS : waitMs, COPY_FIRST_WAIT_MS) : waitMs;
+  // A list with nothing saved on the device is «not on the phone» from the moment the read starts,
+  // not only once it has failed (P57): the notice the screens show has to stay up while the download
+  // is still running, instead of appearing only after it gave up. It comes down on a real answer,
+  // below, and when a saved copy is served in its place.
+  if (empty !== undefined && !earlyCopy) markNotLoaded(key);
   const controller = new AbortController();
   // أثناء التنزيل ممنوع نلغي المحاولة الشغالة: شاشة بتفتح أو كويري بيتعمل له refetch كان بيبعت
   // قراءة تانية لنفس القايمة فيلغي التنزيل — وده اللي كان بيرجّع CancelledError في نص الخطوات.
@@ -1684,8 +1751,13 @@ export async function withOfflineFallback<T>(
               withDeadlineAbort(fn, deadline, controller, !earlyCopy && !downloadMode),
               down.promise,
             ])
-          : // No deadline: wait for the whole answer. Only a proven-dead link ends it early.
-            await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);
+          : // No deadline on the list, but a stall window on the attempt: a link that carries nothing
+            // must not hold the read for ever (P57). What arrived is kept, and the next attempt
+            // resumes from it.
+            await Promise.race([
+              withDeadlineAbort(fn, NO_DEADLINE_STALL_MS, controller, true),
+              down.promise,
+            ]);
     } finally {
       down.stop();
     }

@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   head: () => ({
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/_authenticated/accounts")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
+    settleWithin([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(partyBalancesQuery()), qc.ensureQueryData(settingsQuery())]),
   component: Accounts,
 });
 

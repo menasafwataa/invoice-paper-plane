@@ -34,6 +34,7 @@ import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { writeOrQueue } from "@/lib/write-queue";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
@@ -50,7 +51,7 @@ export const Route = createFileRoute("/_authenticated/expenses")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) => queryClient.ensureQueryData(expensesQuery()),
+  loader: ({ context: { queryClient } }) => settleWithin([queryClient.ensureQueryData(expensesQuery())]),
   component: ExpensesPage,
 });
 

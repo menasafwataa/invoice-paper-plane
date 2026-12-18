@@ -20,7 +20,9 @@ describe("أعمدة التنزيل", () => {
     for (const keep of ["notes", "paid_parts", "party_phone", "extra_charges", "stock_applied", "total"]) {
       expect(c).toContain(keep);
     }
-    for (const drop of ["created_by", "user_id"]) expect(c).not.toContain(drop);
+    // `created_by` بقى بيتقرا: فلتر المندوب على نسخة الجهاز بيقارن بيه (P57). `user_id` لسه مفيش حد بيقراه.
+    expect(c).toContain("created_by");
+    for (const drop of ["user_id"]) expect(c).not.toContain(drop);
   });
 
   it("البند والصنف من غير أعمدة الشركة والمستخدم", () => {

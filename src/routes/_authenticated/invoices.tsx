@@ -27,6 +27,7 @@ import { applyQueuedInvoiceWrites, discardPending, usePendingInvoices, usePendin
 import { retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { cairoDay } from "@/lib/cairo-time";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
@@ -118,7 +119,11 @@ function InvoicesPage() {
     const t = setTimeout(() => setFullReady(true), 0);
     return () => clearTimeout(t);
   }, []);
-  const { data: allInvoices } = useQuery({ ...invoicesQuery(), enabled: fullReady });
+  // The whole history, with its own handle: while it is still coming the screen has to say so and
+  // offer «جرّب تاني», instead of printing the rows it has as if they were the whole book (P57).
+  const fullHistory = useQuery({ ...invoicesQuery(), enabled: fullReady });
+  const allInvoices = fullHistory.data;
+  const onlineNow = useOnlineNow();
   const pendingInvoices = usePendingInvoices();
   // Nothing saved on the device and no answer from the server: an empty list here is not "none".
   const notLoaded = useNotLoaded("invoices_page");
@@ -322,8 +327,22 @@ function InvoicesPage() {
       {/* An empty list that was never downloaded says so once, below, instead of counting zero. */}
       {!notLoaded && firstPage !== undefined && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: moneyWithCurrency(sums.netSales, settings) })}
-          {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: moneyWithCurrency(sums.purchases, settings) })}</>}
+          {allInvoices === undefined && onlineNow ? (
+            // The newest page is on screen and the history is still coming (P57). Adding up what is
+            // here and calling it «صافي البيع» is a figure of the phone, not of the book — and the
+            // download may be hung, so it also has to offer a way to try again.
+            <>
+              {t("لسه بتنزّل باقي القايمة — {n} فاتورة على الموبايل لحد دلوقتي.", { n: String(sorted.length) })}{" "}
+              <button type="button" className="underline" onClick={() => void fullHistory.refetch()}>
+                {t("جرّب تاني")}
+              </button>
+            </>
+          ) : (
+            <>
+              {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: moneyWithCurrency(sums.netSales, settings) })}
+              {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: moneyWithCurrency(sums.purchases, settings) })}</>}
+            </>
+          )}
         </p>
       )}
       {showFilters && (
@@ -411,7 +430,7 @@ function InvoicesPage() {
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
-              <button type="button" className="text-xs text-destructive underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (window.confirm(t("حذف هذه الفاتورة قبل إرسالها؟"))) void discardPending(inv.id); }}>{t("حذف")}</button>
+              <button type="button" className="text-xs text-destructive underline" onClick={async (e) => { e.preventDefault(); e.stopPropagation(); if (await askConfirm({ message: t("حذف هذه الفاتورة قبل إرسالها؟"), confirmLabel: t("امسح"), cancelLabel: t("رجوع"), danger: true })) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
           </Link>
         ) : (

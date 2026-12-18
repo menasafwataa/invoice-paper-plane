@@ -1,1 +1,0 @@
-import{t as e}from"./RouteError-CDkp-_Np.js";var t=e;export{t as errorComponent};

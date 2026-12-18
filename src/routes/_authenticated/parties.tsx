@@ -72,6 +72,7 @@ import { t } from "@/lib/i18n";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
 import { partyHasFoldedData } from "@/lib/party-form";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/parties")({
   validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({
@@ -89,7 +90,7 @@ export const Route = createFileRoute("/_authenticated/parties")({
   }),
   loaderDeps: ({ search }) => ({ kind: search.kind }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(partiesQuery(deps.kind)),
       qc.ensureQueryData(partyBalancesQuery()),
       qc.ensureQueryData(settingsQuery()),
@@ -104,10 +105,12 @@ export const Route = createFileRoute("/_authenticated/parties")({
 
 const EMPTY = { name: "", code: "", phone: "", address: "", opening: 0, credit_limit: 0, price_list_id: "" };
 
-type PartySort = "name" | "recent" | "owedDesc" | "owedAsc";
+type PartySort = "recent" | "name" | "owedDesc" | "owedAsc";
+// الأحدث فوق (P55): العميل اللي اتعمل عليه حركة دلوقتي (أو اللي اتفتح حسابه دلوقتي) هو أول
+// واحد في القايمة. الأبجدي والأرصدة زي ما هم — اختيار بيختاره بنفسه.
 const SORTS: Array<[PartySort, string]> = [
+  ["recent", "الأحدث"],
   ["name", "أبجدي"],
-  ["recent", "آخر عملية"],
   ["owedDesc", "المبلغ الأكثر"],
   ["owedAsc", "المبلغ الأقل"],
 ];
@@ -251,7 +254,7 @@ function PartiesPage() {
   const [shownRows, setShownRows] = useState(50);
   const moreRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<PartySort>("name");
+  const [sort, setSort] = useState<PartySort>("recent");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
@@ -416,12 +419,25 @@ function PartiesPage() {
     for (const p of allPayments) note(p.party_id, p.created_at);
     return m;
   }, [allInvoices, allPayments]);
+  /**
+   * التاريخ اللي الحساب بيترتب بيه: آخر حاجة حصلت عليه (فاتورة أو سند)، واللي لسه محصلش عليه
+   * حاجة بيتاخد يوم ما اتفتح. عميل اتضاف دلوقتي هو أحدث حساب عندنا، فما يصحّش ينزل تحت القايمة
+   * لمجرد إن مفيش عليه فاتورة لسه (P55).
+   */
+  const whenById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of parties) {
+      const opened = new Date(p.created_at ?? "").getTime();
+      m.set(p.id, Math.max(lastAt.get(p.id) ?? 0, Number.isFinite(opened) ? opened : 0));
+    }
+    return m;
+  }, [parties, lastAt]);
   const sorted = (rows: Party[]) => {
     const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
     if (sort === "name") return [...rows].sort(byName);
     if (sort === "recent")
       return [...rows].sort(
-        (a, b) => (lastAt.get(b.id) ?? 0) - (lastAt.get(a.id) ?? 0) || byName(a, b),
+        (a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b),
       );
     if (sort === "owedDesc")
       return [...rows].sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
@@ -565,7 +581,7 @@ function PartiesPage() {
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
           {t("الترتيب")}:{" "}
-          <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
+          <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
         <div className="grid grid-cols-4 gap-1.5">
           {SORTS.map(([k, l]) => (

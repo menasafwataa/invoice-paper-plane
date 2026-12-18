@@ -19,6 +19,15 @@ export interface NumberChange {
 const printedKey = (userId: string) => `oprinted-v1:${userId}`;
 const changesKey = (userId: string) => `onumber-changes-v1:${userId}`;
 
+/**
+ * أرقام الورق اللي في الجلسة دي، لو التخزين رفض.
+ *
+ * التحذير «الرقم اتغيّر بعد الطباعة» بيعتمد على إن الرقم اتسجل وقت الطباعة. لو التخزين رفض،
+ * السجل كان بيضيع والتحذير ما يظهرش خالص — والمستخدم ماسك ورقة برقم مش بتاع الفاتورة. الذاكرة
+ * بتخلّي التحذير شغال لحد ما البرنامج يتقفل على الأقل.
+ */
+const printedInMemory = new Map<string, string[]>();
+
 function storage(): Storage | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;
@@ -31,27 +40,38 @@ const clean = (n: string | null | undefined): string => String(n ?? "").trim();
 
 /** Every number that has gone onto paper or into a message from this device. */
 export function readPrinted(userId: string): string[] {
+  let stored: string[] = [];
   try {
     const raw = storage()?.getItem(printedKey(userId));
     const v = raw ? JSON.parse(raw) : [];
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+    stored = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
   } catch {
-    return [];
+    stored = [];
   }
+  const memory = printedInMemory.get(userId) ?? [];
+  if (!memory.length) return stored;
+  const seen = new Set(stored);
+  return [...stored, ...memory.filter((n) => !seen.has(n))];
 }
 
 /** Records that this number went out on paper (or in a message), so a later change can be seen. */
 export function markPrinted(userId: string, number: string | null | undefined): void {
   const n = clean(number);
   if (!userId || !n) return;
+  const all = readPrinted(userId);
+  if (all.includes(n)) return;
+  all.push(n);
+  const recent = all.slice(-500);
   try {
-    const all = readPrinted(userId);
-    if (all.includes(n)) return;
-    all.push(n);
+    const store = storage();
+    if (!store) throw new Error("no storage");
     // A device keeps its recent paper, not every sheet it ever printed.
-    storage()?.setItem(printedKey(userId), JSON.stringify(all.slice(-500)));
+    store.setItem(printedKey(userId), JSON.stringify(recent));
+    // التخزين شغال: مفيش داعي لنسخة في الذاكرة، والقراءة تفضل من مكان واحد.
+    printedInMemory.delete(userId);
   } catch {
-    /* a device with no storage simply cannot warn; it must not break the print */
+    // التخزين رفض: النسخة في الذاكرة بتخلّي التحذير شغال في الجلسة دي بدل ما يختفي خالص.
+    printedInMemory.set(userId, recent);
   }
 }
 

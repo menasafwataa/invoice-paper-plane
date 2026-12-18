@@ -137,8 +137,8 @@ describe("statement pages", () => {
     const rows = Array.from({ length: 70 }, (_, i) => ({ date: "2026-11-01T10:00:00Z", label: `فاتورة ${i}`, debit: 10, credit: 0, balance: (i + 1) * 10 }));
     const pages = statementPagesHtml("كشف حساب", "عميل", rows as never, 700, "ج.م");
     expect(pages).toHaveLength(3);
-    expect(pages.filter((p) => p.includes("الرصيد النهائي"))).toHaveLength(1);
-    expect(pages[2]).toContain("الرصيد النهائي");
+    expect(pages.filter((p) => p.includes("الصافي"))).toHaveLength(1);
+    expect(pages[2]).toContain("الصافي");
     expect(statementPagesHtml("كشف حساب", "عميل", rows.slice(0, 5) as never, 50, "ج.م")).toHaveLength(1);
   });
 });

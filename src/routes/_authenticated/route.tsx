@@ -1,4 +1,6 @@
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
+import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { storedUserId } from "@/lib/auth-session";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { useInvoicesWithPending } from "@/lib/pending";
@@ -15,6 +17,7 @@ import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
+import { ConfirmHost } from "@/components/app/ask-confirm";
 import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
@@ -31,8 +34,11 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
-import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice } from "@/lib/invoice-cache";
+import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { createSyncScheduler } from "@/lib/sync-scheduler";
+import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
+import { enforceRoleScope } from "@/lib/role-scope";
 import { scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
@@ -69,11 +75,15 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user && isOnline()) {
       // A first sign-in on this device has to reach the server; with no connection it is not asked
       // at all, so the login screen can say what is missing instead of failing in the dark.
+      // 1.5s, not the 4s network default: this call is on the way into every screen, and a slow
+      // answer held the whole app on the pending screen. A session that arrives later still lands,
+      // and the next screen reads it.
       user = await withDeadline(
         supabase.auth
           .getUser()
           .then(({ data, error }) => (error ? null : data.user))
           .catch(() => null),
+        1500,
       ).catch(() => null);
     }
     if (!user) {
@@ -147,6 +157,8 @@ function AppLayout() {
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
   const documentsOnDevice = useInvoicesWithPending().length;
+  // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
+  const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
   const { pathname } = useLocation();
   const qc = useQueryClient();
   // An account created while the signup trigger was missing has no company row at all, and every
@@ -164,6 +176,49 @@ function AppLayout() {
       }
     })();
   }, [qc]);
+  /**
+   * الدور اتغيّر (أو اتعرّف أول مرة): القوايم المحسوبة بنطاق قديم لازم تتحسب تاني.
+   *
+   * الفلتر بيمشي بالمنع الافتراضي: قبل ما الدور يتعرف، الشاشة بتعرض مستندات المستخدم نفسه بس.
+   * لما الدور يوصل «مالك» أو «مدير» النطاق بيتوسّع — والقايمة اللي اتخزنت بالنطاق الضيق كانت
+   * هتفضل ناقصة (المالك يشوف شغله هو بس) لحد ما الـstaleTime يخلص. القياس اللي كشفها: مالك أوفلاين
+   * كان بيشوف ٤ فواتير بدل ٨ (P76).
+   */
+  useEffect(() => {
+    const team = qc.getQueryData<{ me?: { role?: string | null } | null }>(teamQuery().queryKey);
+    const role = team?.me?.role ?? null;
+    if (!role) return;
+    if (roleOnDevice(storedUserId()) === role) return;
+    saveRoleOnDevice(storedUserId(), role);
+    void qc.invalidateQueries();
+  }, [qc, roleOfTeam]);
+
+  /**
+   * صلاحية الدور على الجهاز: القوايم بتتفلتر بالدور، ولما الدور ينزل لمندوب (أو الشركة تتغيّر)
+   * نسخة الشركة اللي على الموبايل بتتمسح وتتنزّل تاني باللي من حقه بس. من غير ده، موبايل كان
+   * لمدير واتسلّم لمندوب بيفضل شايل شغل الشركة كله أوفلاين (انظر src/lib/role-scope.ts).
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const team = await qc.ensureQueryData(teamQuery());
+        if (cancelled || !user?.id || !team.me) return;
+        const outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
+        if (outcome === "cleared") {
+          // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
+          await qc.invalidateQueries();
+          toast(t("النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي"));
+        }
+      } catch {
+        // أوفلاين قبل أول قراءة للفريق: الفلتر بيشتغل بالعلامة اللي على الجهاز، والمسح بيتأجل.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [qc, user?.id]);
+
   /**
    * فاتورة مستنية وصلت السيرفر: الدالة في القاعدة بتكون عملت عميلها الجديد من الاسم.
    *
@@ -384,21 +439,20 @@ function AppLayout() {
       setRefusedDocs(refused());
     };
     let flushing = false;
-    let again = false;
     const flush = async () => {
       if (!navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
-      // One pass at a time, and the invoices go before the other writes. A second pass running
-      // beside the first is how a delete and an edit of the same invoice reach the server in the
-      // wrong order; whatever arrives while a pass runs is done by one more pass right after it.
+      // One pass at a time. A second pass running beside the first is how a delete and an edit of
+      // the same invoice reach the server in the wrong order; whatever arrives while a pass runs is
+      // asked for again by the scheduler, after this one finishes (P56).
       // Each entry carries its own deadline, so a hung request cannot hold the queue either.
-      if (flushing) {
-        again = true;
-        return;
-      }
+      if (flushing) return;
       flushing = true;
       const before = readQueue(user.id);
       // The invoice each queued entry turned into, so the order it came from can be marked invoiced.
       const savedByLocalId = new Map<string, string>();
+      // تفصيل طرق الدفع اللي ما اترفعش: الفاتورة بتروح للسيرفر، والتفصيل لوحده بيفشل. كان بيتبلع
+      // بصمت، فالسند يبان ناقص التفصيل ومحدش يعرف (P71).
+      const splitFailed = new Set<string>();
       // A voucher is written on the device first and reaches the server a moment later, so the
       // read that follows the tap is answered before the row is there.
       let moneyLanded = false;
@@ -414,6 +468,7 @@ function AppLayout() {
                 await savePaidParts(saved.id, inv.paid_parts ?? null);
               } catch {
                 /* the invoice is in; a missing breakdown must not hold the queue entry */
+                splitFailed.add(saved.id);
               }
               // The invoice the server made from this entry is kept on the device, so it opens with
               // no connection even though it is newer than the saved lines.
@@ -465,6 +520,7 @@ function AppLayout() {
                   await savePaidParts(id, paidParts);
                 } catch {
                   /* the edit is in; the split is tried again only by the next edit */
+                  splitFailed.add(id);
                 }
               }
               // The row the server returned goes to the screen and to the copy on the device at
@@ -488,6 +544,14 @@ function AppLayout() {
           },
         );
         if (moneyLanded) refreshAfterMoneyChange(qc);
+        if (splitFailed.size > 0) {
+          // مش بنقول «اتحفظت» وخلاص: التفصيل ناقص، واللي بيقراه بعد كده لازم يعرف.
+          toast.warning(
+            t("{n} فاتورة اتحفظت من غير تفصيل طرق الدفع — لو عدّلتها وحفظت تاني هيتحاول", {
+              n: String(splitFailed.size),
+            }),
+          );
+        }
         if (r.sent === 1 && savedByLocalId.size === 1) {
           // The invoice he just made reached the server: one tap opens it to print or share.
           const savedId = [...savedByLocalId.values()][0]!;
@@ -528,7 +592,11 @@ function AppLayout() {
         if (r.updated > 0) {
           toast.success(t("تم حفظ تعديل {n} فاتورة على السيرفر", { n: r.updated }));
         }
-        if (r.sent > 0 || r.updated > 0) await qc.invalidateQueries();
+        // P56: the figures the server owns, and only those. This used to be `invalidateQueries()`
+        // with no keys, which pulled every list back — the whole invoice history for one sale —
+        // while he was standing in the shop. The saved rows themselves are already on the screens
+        // and on the device copy (rememberInvoice/adoptSavedInvoice), so the history is not re-read.
+        if (r.sent > 0 || r.updated > 0) refreshAfterInvoiceChange(qc);
         // تعديل اترفض رفضًا مستحيل ينجح خلال الدورة دي: يتشال دلوقتي مش بعد إعادة تشغيل.
         sweep();
         // The queue is background work: waiting for the network, or a refusal it is still retrying,
@@ -556,7 +624,9 @@ function AppLayout() {
           if (landedOps.some((op) => op === "payment" || op === "payment_update" || op === "cheque_collect" || op === "cheque_return")) {
             refreshAfterMoneyChange(qc);
           }
-          await qc.invalidateQueries();
+          // ...and the lists those writes belong to: the voucher list, the items, the parties, the
+          // stock. Not the invoice history (P56) — one expense does not change it.
+          refreshLandedWrites(qc, landedOps);
         }
         // A sync that reached the server proves the link is real: the lists still missing from the
         // phone are downloaded now, not on the next start.
@@ -577,21 +647,26 @@ function AppLayout() {
       } finally {
         flushing = false;
         count();
-        if (again) {
-          again = false;
-          void flush();
-        }
       }
     };
+    /**
+     * P56: the one place a sync cycle is asked for.
+     *
+     * Every queued change used to call `update()` — a warm-up, a number reservation and a full pass
+     * over both queues, then a read of every list. One voucher put a download behind it. A burst of
+     * changes is one cycle now, started in an idle slot, and never while the app is in the background
+     * or the phone is offline.
+     */
+    const scheduler = createSyncScheduler({ run: () => flush() });
     const update = () => {
       setOnline(navigator.onLine);
-      // Opening the app, the network coming back and a sync just landing all arrive here.
+      // Opening the app and the network coming back: the lists still missing from the phone are
+      // fetched, and the numbers for the next invoices are reserved — once, not on every save.
       scheduleWarmUp(qc, user.id);
-      // Numbers for the next invoices are fetched in the background, never while saving one. An
-      // invoice already waiting on the device takes the number it will keep the moment one arrives.
       const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
       void ensureNumbers(user.id, reserveInvoiceNumbers, me?.rep_code);
-      void flush();
+      // The link just came back: the queue goes now, not after the quiet window.
+      scheduler.request({ urgent: true });
     };
     /**
      * التعديلات اللي السيرفر رفضها رفضًا مستحيل ينجح بتتشال لوحدها — مينا (١٧ ديسمبر): «أنا مش هعمل
@@ -618,8 +693,8 @@ function AppLayout() {
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
-    // A save just parked an invoice: send it now, not on the next beat.
-    window.addEventListener("oqueue-flush", update);
+    // A save just parked an invoice: a cycle is asked for, and a burst of saves becomes one cycle.
+    window.addEventListener("oqueue-flush", () => scheduler.request());
     // أي مكان في البرنامج يقدر يفتح قايمة اللي ما اترفعش (زرار «شامل N مستند» على الرئيسية).
     const openPending = () => setShowPendingWrites(true);
     window.addEventListener("open-pending-writes", openPending);
@@ -629,14 +704,19 @@ function AppLayout() {
     // its own backoff, so a pass over nothing costs a read of the device list and no request. A long
     // beat was how an edit that had been refused stayed on the phone while the shop kept selling.
     const retry = setInterval(() => {
-      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) void flush();
+      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) scheduler.request();
     }, 15_000);
     const onVisible = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) void flush();
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      // A cycle held while the app was in the background starts now, and a queue that is waiting
+      // gets its chance the moment he is back — as before, through the same single gate.
+      scheduler.onVisible();
+      scheduler.request({ urgent: true });
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(retry);
+      scheduler.stop();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
@@ -791,6 +871,7 @@ function AppLayout() {
       </main>
       {showTabs && <BottomNav />}
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
+      <ConfirmHost />
       <PendingWritesDialog
         userId={user.id}
         open={showPendingWrites}
