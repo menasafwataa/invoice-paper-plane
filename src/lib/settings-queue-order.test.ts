@@ -23,7 +23,7 @@ describe("طابور الإعدادات", () => {
     // الإرسال الأول بياخد نسخة القيمة اللي وقتها (قديم)، وبعدين الأحدث يتبعت.
     await flushSettings("u1");
     await flushSettings("u1");
-    expect(calls.map((c) => c.store_name)).toEqual(["جديد"]);
+    expect(calls.map((c) => c["store_name"])).toEqual(["جديد"]);
     expect(readPendingSettings("u1")).toBeNull();
   });
 });

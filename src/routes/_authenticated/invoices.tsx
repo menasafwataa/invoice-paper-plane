@@ -12,6 +12,7 @@ import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { searchTextFor } from "@/lib/invoice-search-text";
+import { normalizeArabicName } from "@/lib/party-search";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
@@ -217,7 +218,7 @@ function InvoicesPage() {
   // seconds on a phone, so the field looked like it was not accepting typing at all.
   const searchText = useMemo(() => {
     const map = new Map<string, string>();
-    for (const inv of invoices) map.set(inv.id, searchTextFor(inv));
+    for (const inv of invoices) map.set(inv.id, normalizeArabicName(searchTextFor(inv)));
     return map;
   }, [invoices]);
 
@@ -243,7 +244,7 @@ function InvoicesPage() {
         if (payKind === "cash" && !cashRow) return false;
         if (payKind === "credit" && cashRow) return false;
         if (!s) return true;
-        return (searchText.get(inv.id) ?? "").includes(s);
+        return (searchText.get(inv.id) ?? "").includes(normalizeArabicName(s));
       }),
     [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
   );

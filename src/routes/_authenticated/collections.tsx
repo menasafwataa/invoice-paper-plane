@@ -28,6 +28,7 @@ import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMap,
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/collections")({
@@ -169,7 +170,7 @@ function CollectionsLoaded() {
   const s = search.trim().toLowerCase();
   // A picked bucket shows only the parties who owe inside it; tapping it again shows everyone.
   const inBucket = (r: (typeof owing)[number]) => !bucket || r.aging[bucket] > 0.004;
-  const list = owing.filter(inBucket).filter((r) => !s || `${r.party.name} ${r.party.phone ?? ""}`.toLowerCase().includes(s));
+  const list = owing.filter(inBucket).filter((r) => !s || normalizeArabicName(`${r.party.name} ${r.party.phone ?? ""}`).includes(normalizeArabicName(s)));
   const bucketLabel = bucket ? t(BUCKETS.find(([k]) => k === bucket)?.[1] ?? "") : "";
 
   // The headline is the sum of the buckets by construction, so the four tiles always add up to it.

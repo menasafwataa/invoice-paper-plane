@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import type { Quotation } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/quotations")({
@@ -54,7 +55,7 @@ function Quotations() {
   const [toDelete, setToDelete] = useState<Quotation | null>(null);
 
   const s = search.trim().toLowerCase();
-  const list = quotations.filter((q) => !s || `${invoiceNo(q.number)} ${q.party_name ?? ""}`.toLowerCase().includes(s));
+  const list = quotations.filter((q) => !s || normalizeArabicName(`${invoiceNo(q.number)} ${q.party_name ?? ""}`).includes(normalizeArabicName(s)));
 
   const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
   const share = async (q: Quotation) => {
