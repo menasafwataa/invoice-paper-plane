@@ -1619,7 +1619,7 @@ export function orderHtml(
   .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
   </style></head><body>
   <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
-  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${latinDigits(info.deliveryDate)}` : ""}</p>
+  <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${escapeHtml(formatDate(info.deliveryDate))}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
   <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
   <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
