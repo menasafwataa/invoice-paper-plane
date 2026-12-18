@@ -139,9 +139,13 @@ export function parseNumber(text: string): number {
   let v = String(text ?? "")
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/٬/g, ",")
+    // الفاصلة العربية (٬) فاصلة آلاف — **بتتشال**، مش بتتحوّل لفاصلة عادية. التحويل كان بيخلّي
+    // «٬٥٠٠» و«٬1٬500» يتقرّوا كسور (٠٫٥ و٠٫١٥) بدل أرقام صحيحة.
+    .replace(/٬/g, "")
     .replace(/٫/g, ".")
     .replace(/\s/g, "");
+  // فاصلة في الطرف (من لزق مستند أو مسافة) مش فاصلة آلاف.
+  v = v.replace(/^,+|,+$/g, "");
   const neg = /^-/.test(v);
   if (v.includes(".")) {
     // a dot is the decimal point; commas are thousands separators

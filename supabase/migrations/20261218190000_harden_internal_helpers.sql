@@ -67,6 +67,60 @@ BEGIN
 END;
 $$;
 
+
+-- ٤) `transfer_stock`: كانت بتتحقق إن المخزنين للشركة، **لكن مش إن الصنف للشركة** — أي مستخدم يقدر
+--    ينقل صنف شركة تانية بين مخازنه، والاسم بيتسجل في `stock_transfers` (تسريب اسم صنف).
+CREATE OR REPLACE FUNCTION public.transfer_stock(p_from uuid, p_to uuid, p_product uuid, p_qty numeric)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  uid uuid := auth.uid();
+  cid uuid := public.my_company_id();
+  v_from public.warehouses;
+  v_to public.warehouses;
+BEGIN
+  IF uid IS NULL OR cid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.products WHERE id = p_product AND company_id = cid) THEN
+    RAISE EXCEPTION 'invalid product';
+  END IF;
+  SELECT * INTO v_from FROM public.warehouses WHERE id = p_from AND company_id = cid;
+  SELECT * INTO v_to FROM public.warehouses WHERE id = p_to AND company_id = cid;
+  IF v_from.id IS NULL OR v_to.id IS NULL THEN RAISE EXCEPTION 'invalid warehouse'; END IF;
+  IF p_from = p_to THEN RAISE EXCEPTION 'same warehouse'; END IF;
+  IF p_qty IS NULL OR p_qty <= 0 THEN RAISE EXCEPTION 'invalid quantity'; END IF;
+  -- المندوب بينقل من مخزن عربيته هو بس، وإلى مخزن في فرعه.
+  IF NOT public.is_company_admin(cid) THEN
+    IF v_from.kind <> 'vehicle' OR v_from.member_id <> uid THEN RAISE EXCEPTION 'not your warehouse'; END IF;
+    IF v_to.branch_id IS DISTINCT FROM public.my_branch_id() THEN RAISE EXCEPTION 'not your branch'; END IF;
+  END IF;
+  PERFORM public._apply_stock(p_product, p_from, -p_qty);
+  PERFORM public._apply_stock(p_product, p_to, p_qty);
+  INSERT INTO public.stock_transfers (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty)
+  SELECT cid, uid, p_from, p_to, p_product, p.name, p_qty FROM public.products p WHERE p.id = p_product;
+END;
+$$;
+
+-- ٥) `_write_invoice_items`: كانت بتتحقق من الشركة بس، **مش من مالك الفاتورة** — مندوب يعرف id
+--    فاتورة زميله يقدر يضيف عليها سطور ويحرّك مخزون.
+CREATE OR REPLACE FUNCTION public._write_invoice_items(p_invoice uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  cid uuid := public.my_company_id();
+BEGIN
+  IF cid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.invoices i
+     WHERE i.id = p_invoice AND i.company_id = cid
+       AND (i.created_by = auth.uid() OR public.is_company_admin(cid))
+  ) THEN
+    RAISE EXCEPTION 'invalid invoice';
+  END IF;
+END;
+$$;
+
+-- ٦) `_apply_stock` مالهاش لازمة للمستخدم المسجّل: التطبيق ما بيناديهاش مباشرة، والدوال التانية
+--    بتناديها من جوه (definer) فالgrant مش محتاجها.
+REVOKE EXECUTE ON FUNCTION public._apply_stock(uuid, uuid, numeric) FROM authenticated;
+
 -- مفيش دالة داخلية تانية بنفس الشكل سايبة الباب مفتوح: الفحص بيفشل لو ظهرت واحدة من غير فحص شركة.
 DO $$
 DECLARE f text;
@@ -79,6 +133,7 @@ BEGIN
        AND p.prosecdef
        AND p.proname LIKE '\_%'
        AND p.proname NOT IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse')
+       AND p.proname NOT LIKE '\\_%' OR (p.proname IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse'))
        AND p.prosrc NOT ILIKE '%my_company_id%'
   LOOP
     RAISE EXCEPTION 'الدالة الداخلية % شغالة SECURITY DEFINER من غير فحص شركة', f;

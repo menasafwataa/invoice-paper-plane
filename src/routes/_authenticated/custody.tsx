@@ -128,9 +128,11 @@ function Custody() {
       invoices: [...invoices, ...queuedDocs.invoices],
       payments: [...payments, ...queuedDocs.payments],
       expenses: [...expenses, ...queuedDocs.expenses],
-      advances,
+      // العهدة اللي لسه في الطابور داخلة زي المستندات التانية: قبل كده كانت `advances` (السيرفر بس)،
+      // فالسطر بيقول رقم والكشف المطبوع يقول رقم تاني — والمندوب يبان مدين بفلوس اتسلّمت له.
+      advances: allAdvances,
     }),
-    [memberKey, invoices, payments, expenses, advances, queuedDocs],
+    [memberKey, invoices, payments, expenses, allAdvances, queuedDocs],
   );
   const rowsAll = useMemo(() => settleReps(settlementInput), [settlementInput]);
   const rowsDay = useMemo(() => settleReps({ ...settlementInput, day: closeDate }), [settlementInput, closeDate]);
