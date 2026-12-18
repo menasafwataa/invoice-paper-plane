@@ -92,9 +92,16 @@ export function paperPaymentsFor(
   companyRows: Payment[] | null | undefined,
   companyOnDevice: boolean,
 ): Payment[] | null {
-  if (ownRows && ownRows.length > 0) return ownRows;
-  if (!companyOnDevice) return null;
-  return companyRows ?? null;
+  // **الدمج بالـid مش «واحد أو التاني»**: السند اللي في الطابور (أو اللي لسه ما نزلش في قايمة
+  // الطرف) كان بيتشال لما قايمة الطرف ترجّع أي صف — فورق «الحساب السابق» كان أقل من الكشف بمقدار
+  // السند الجديد بالظبط (٥٠٠ مقابل ٥٠٠ مع سند ٢٠٠: ورق ٧٠٠ وقايمة ٥٠٠) (١٨ ديسمبر ٢٠٢٦).
+  const own = ownRows ?? null;
+  const company = companyOnDevice ? (companyRows ?? null) : null;
+  if (!own || own.length === 0) return company;
+  if (!company || company.length === 0) return own;
+  const seen = new Set(own.map((p) => p?.id).filter((id): id is string => !!id));
+  const extra = company.filter((p) => p?.id && !seen.has(p.id));
+  return extra.length > 0 ? [...own, ...extra] : own;
 }
 
 /**

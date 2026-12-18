@@ -150,7 +150,13 @@ export function parseNumber(text: string): number {
     .replace(/\s/g, "");
   // فاصلة في الطرف (من لزق مستند أو مسافة) مش فاصلة آلاف.
   v = v.replace(/^,+|,+$/g, "");
-  const neg = /^-/.test(v);
+  // **الإشارة بتتشال قبل اختبار فاصلة الآلاف**: `-1,500` كان بيفشل الاختبار فالفاصلة بتتحوّل نقطة
+  // عشرية → **−1.5** بدل −1500، ونفس الدالة شغالة في كل خانة فلوس في البرنامج (`NumberField`).
+  // رصيد افتتاحي سالب −1500 كان بيتسجل −1.5 = فرق ١,٤٩٨٫٥٠ ج على حساب العميل (١٨ ديسمبر ٢٠٢٦).
+  // الأقواس كمان: `(1,500)` = −1500.
+  const paren = /^\(.*\)$/.test(v);
+  const neg = /^-/.test(v) || paren;
+  v = v.replace(/^-/, "").replace(/^\((.*)\)$/, "$1");
   if (v.includes(".")) {
     // a dot is the decimal point; commas are thousands separators
     v = v.replace(/,/g, "");
