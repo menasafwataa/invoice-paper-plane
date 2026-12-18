@@ -1,81 +1,56 @@
 /**
- * «مش متاح لك» — الشاشة اللي بتظهر لما الصلاحية مقفولة.
+ * بوابة «غير مسموح»: الشاشة اللي الصلاحية بتقفلها بتقول اسمها وسببه، مش بتفضل فاضية.
  *
- * مينا (١٩ ديسمبر ٢٠٢٦): «أي شاشة صلاحية مقفولة تقول «مش متاح لك» — مش صفر ومش «مفيش بيانات»».
- * الفرق مهم: «مفيش بيانات» معناها الحاجة موجودة وفاضية، و«مش متاح لك» معناها إن ده مش من حقك،
- * وصفر جنبها كان بيخلي المالك يفتكر إن الرقم غلط.
+ * من غير البوابة دي، الصلاحية كانت بتظهر كـ«مفيش حاجة»: المندوب اللي مقفول عليه الموردين يفتح
+ * الموردين يلاقي قايمة فاضية ويفتكر إن الشركة مالهاش موردين، ويفتكر إن البرنامج باظ. الفرق بين
+ * «مفيش» و«مش من حقك» هو الفرق بين بيانات غلط وشكوى مالهاش لازمة.
  *
- * القرار بييجي من `can()` في القاعدة (مش من شاشة بتخفي حاجة): الشاشات هنا بتسأل نفس الدالة اللي
- * الـRLS بيسألها، والنتيجة بتتحفظ على الجهاز عشان الأوفلاين. ولو لسه ما عرفناش (أول فتحة أوفلاين
- * من غير نسخة محفوظة) الشاشة **بتفتح**: السيرفر لسه بيمنع البيانات، و«مش متاح» من غير دليل أسوأ
- * من شاشة فاضية.
+ * والحالة التالتة مهمة: الجهاز اللي لسه ما نزّلش الصلاحيات (`unknown`) ما بنقعدش نقول للمستخدم
+ * «صاحب الحساب قفلهالك» — دي إساءة لصاحب الحساب، وممكن تبقى غلط أصلًا.
  */
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ShieldX } from "lucide-react";
-import { PageHeader } from "@/components/app/PageHeader";
+import { Link } from "@tanstack/react-router";
+import { Lock, RefreshCw } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { storedUserId } from "@/lib/auth-session";
-import { roleOnDevice } from "@/lib/rep-scope";
-import { loadMyPermissions, readPermissionCache } from "@/lib/permission-admin";
-import { isPermissionKey, type PermissionKey } from "@/lib/permissions";
+import { permissionLabel, type PermissionState } from "@/lib/permissions-device";
+import { myPermissionState } from "@/lib/permissions-api";
+import { Button } from "@/components/ui/button";
 
-/**
- * هل الصلاحية دي مفتوحة للمستخدم اللي على الجهاز؟
- * `true` مفتوح · `false` مقفول · `null` لسه مش معروف.
- */
-export function useAllowed(key: PermissionKey): boolean | null {
-  const uid = storedUserId();
-  const role = roleOnDevice(uid);
-  const query = useQuery({
-    queryKey: ["my-permissions", uid],
-    queryFn: loadMyPermissions,
-    // المالك مش محتاج يسأل: `can()` بترجّع له true لكل مفتاح في القاعدة.
-    enabled: !!uid && role !== "owner",
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  if (role === "owner") return true;
-  const map = query.data ?? readPermissionCache(uid)?.map ?? null;
-  if (!map) return null;
-  const value = map[key];
-  return typeof value === "boolean" ? value : null;
-}
-
-/** نفس الحاجة لمفتاح جاي من الشاشة (زي العملاء/الموردين من نفس الشاشة). */
-export function useAllowedKey(key: string): boolean | null {
-  return useAllowed(isPermissionKey(key) ? key : "customers");
-}
-
-/** الشاشة المقفولة نفسها. */
-export function NotAllowed({ title, back = true }: { title?: string; back?: boolean }): ReactNode {
+export function NotAllowed({ permission, state }: { permission: string; state: PermissionState }) {
+  const label = permissionLabel(permission);
   return (
-    <div>
-      <PageHeader back={back} title={title ? t(title) : t("مش متاح لك")} />
-      <div
-        className="mx-auto mt-6 max-w-sm rounded-xl border border-border bg-card p-6 text-center shadow-card"
-        role="status"
-        data-testid="not-allowed"
-      >
-        <span className="mx-auto mb-2 grid size-12 place-items-center rounded-2xl bg-destructive/10 text-destructive">
-          <ShieldX className="size-6" />
-        </span>
-        <p className="text-base font-bold">{t("مش متاح لك")}</p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          {t("الشاشة دي مش ضمن صلاحياتك في الشركة. كلّم صاحب الحساب لو محتاجها.")}
-        </p>
+    <div className="mx-auto max-w-lg p-6 text-center">
+      <span className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-muted text-muted-foreground">
+        <Lock className="size-7" />
+      </span>
+      <h1 className="text-lg font-bold">
+        {state === "unknown" ? t("الصلاحيات لسه ما نزلتش على الجهاز") : t("مش مسموح لك بـ«{what}»", { what: t(label) })}
+      </h1>
+      <p className="mx-auto mt-2 max-w-[20rem] text-sm leading-relaxed text-muted-foreground">
+        {state === "unknown"
+          ? t("الشاشة دي محتاجة صلاحيات دورك، والجهاز لسه ما نزّلهاش. اتصل بالنت وافتح البرنامج تاني — ما فيش حاجة اتغيرت.")
+          : t("صاحب الحساب قافل «{what}» على دورك. كلّمه لو محتاجها، وهو بيفتحها من شاشة الصلاحيات.", {
+              what: t(label),
+            })}
+      </p>
+      <div className="mt-4 flex flex-col items-center gap-2">
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          <RefreshCw className="size-4" /> {t("جرّب تاني")}
+        </Button>
+        <Link to="/" className="text-xs font-semibold text-primary">
+          {t("ارجع للرئيسية")}
+        </Link>
       </div>
     </div>
   );
 }
 
 /**
- * بوابة الشاشة: بترجع الشاشة المقفولة أو `null`.
- * بتتحط في مكوّن غلاف (سطر واحد) عشان الشاشة الأصلية تفضل زي ما هي وما يحصلش تغيير في ترتيب
- * الـhooks: `if (useDenied("reports")) return <NotAllowed/>;`
+ * غلاف الشاشة: بيقرا حكم الصلاحية من الجهاز (مفيش انتظار شبكة) وبيرسم الشاشة أو البوابة.
+ * الشاشة المحجوبة ما بتتنفذش أصلًا — مفيش hooks ولا قراءات بتحصل قبل الرفض.
  */
-export function useDenied(key: PermissionKey, title?: string): ReactNode | null {
-  const allowed = useAllowed(key);
-  if (allowed !== false) return null;
-  return title ? <NotAllowed title={title} /> : <NotAllowed />;
+export function PermissionGate({ permission, children }: { permission: string; children: ReactNode }) {
+  const state = myPermissionState(permission);
+  if (state !== "allowed") return <NotAllowed permission={permission} state={state} />;
+  return <>{children}</>;
 }

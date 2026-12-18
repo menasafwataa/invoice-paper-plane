@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
@@ -69,7 +70,13 @@ export const Route = createFileRoute("/_authenticated/backup")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: BackupPage,
+  // بوابة الصلاحية: «النسخ الاحتياطي والاستعادة» مفتاح في شاشة الصلاحيات. مقفول = الشاشة ما
+  // بتفتحش وبتقول السبب — مش أزرار مخفية وقايمة فاضية. (الفلتر اللي تحت بيفرّق نسخة المندوب من نسخة الشركة.)
+  component: () => (
+    <PermissionGate permission="backup">
+      <BackupPage />
+    </PermissionGate>
+  ),
 });
 
 const DAY = 24 * 60 * 60 * 1000;

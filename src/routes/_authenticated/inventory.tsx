@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { Money } from "@/components/app/Money";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
 import type { ReactNode } from "react";
@@ -63,7 +64,12 @@ export const Route = createFileRoute("/_authenticated/inventory")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
-  component: Inventory,
+  // بوابة الصلاحية: «المخزون» مفتاح في شاشة الصلاحيات.
+  component: () => (
+    <PermissionGate permission="stock">
+      <Inventory />
+    </PermissionGate>
+  ),
 });
 
 /**

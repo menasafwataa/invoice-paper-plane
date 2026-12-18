@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -20,7 +21,12 @@ export const Route = createFileRoute("/_authenticated/activation-requests")({
       { property: "og:type", content: "website" },
     ],
   }),
-  component: ActivationRequestsScreen,
+  // بوابة الصلاحية: «طلبات التفعيل» مفتاح في شاشة الصلاحيات.
+  component: () => (
+    <PermissionGate permission="activations">
+      <ActivationRequestsScreen />
+    </PermissionGate>
+  ),
 });
 
 const STATUS_LABEL: Record<RequestStatus, string> = {

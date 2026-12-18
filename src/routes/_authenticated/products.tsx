@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -60,7 +61,12 @@ export const Route = createFileRoute("/_authenticated/products")({
       queryClient.ensureQueryData(productsQuery()),
       queryClient.ensureQueryData(categoriesQuery()),
     ]),
-  component: ProductsPage,
+  // بوابة الصلاحية: «الأصناف» مفتاح في شاشة الصلاحيات (src/lib/permissions-device.ts).
+  component: () => (
+    <PermissionGate permission="products">
+      <ProductsPage />
+    </PermissionGate>
+  ),
 });
 
 const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "", category_id: "" };
