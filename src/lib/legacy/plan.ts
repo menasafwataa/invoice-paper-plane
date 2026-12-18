@@ -323,6 +323,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const payments: PlannedPaymentRow[] = [];
   let overpayPayments = 0;
   let cashCount = 0;
+  let salesInvoices = 0;
   // البيع حاجة والشراء حاجة: فاتورة المورد كانت بتتجمّع مع المبيعات، فشاشة المراجعة كانت بتقول
   // للمندوب إن مبيعاته أكبر باللي اشتراه.
   let salesTotal = 0;
@@ -384,10 +385,13 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       warehouse_id: null,
       created_at: createdAt,
     });
-    if (inv.kind === "cash") cashCount++;
+    // **المبيعات حاجة والمشتريات حاجة**: العدّاد كان بيعدّ فواتير المورد كمان، فالملخص يقول
+    // «٢ نقدي» لبيع نقدي + شراء نقدي (١٨ ديسمبر ٢٠٢٦).
+    if (inv.kind === "cash" && party?.kind !== "supplier") cashCount++;
     if (party?.kind === "supplier") {
       purchasesTotal = round2(purchasesTotal + net);
     } else {
+      salesInvoices++;
       salesTotal = round2(salesTotal + net);
       paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
     }
@@ -531,7 +535,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       balancesCleared,
       invoices: invoices.length,
       cashInvoices: cashCount,
-      creditInvoices: invoices.length - cashCount,
+      creditInvoices: salesInvoices - cashCount,
       lines: items.length,
       vouchers: payments.length - overpayPayments,
       overpayPayments,
