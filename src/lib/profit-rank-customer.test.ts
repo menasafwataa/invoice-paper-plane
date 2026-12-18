@@ -11,11 +11,11 @@ const ret = (o: Partial<Invoice>): Invoice => ({ id: "r1", created_at: now.toISO
 describe("ربح العميل في القايمة = ربح التقرير", () => {
   it("مرتجع كامل = ٠ مش −٥٠", () => {
     const r = profitRankingByCustomer([sale({}), ret({})], [prod], "month", null, now);
-    const row = r.customers[0];
+    const row = r!.customers[0]!;
     expect(Math.round(row.profit)).toBe(0);
   });
   it("مرتجع جزئي = ٦٠ (نصيب الخصم)", () => {
     const r = profitRankingByCustomer([sale({}), ret({ invoice_items: [{ id: "l2", invoice_id: "r1", product_id: "p1", product_name: "صنف", qty: 2, price: 130, total: 260, discount: 0, unit: "قطعة", unit_cost: 100, unit_factor: 1 }], total: 260, subtotal: 260 })], [prod], "month", null, now);
-    expect(Math.round(r.customers[0].profit)).toBe(60);
+    expect(Math.round(r!.customers[0]!.profit)).toBe(60);
   });
 });

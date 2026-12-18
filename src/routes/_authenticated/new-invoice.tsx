@@ -1567,6 +1567,11 @@ function NewInvoice() {
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
       const qty = Math.round(((Number(it.qty) || 0) * from) / factor * 1000) / 1000;
+      // **التكلفة المجمّدة بتتحوّل مع الوحدة**: كانت بتفضل تكلفة الوحدة القديمة، والسيرفر بياخد
+      // `unit_cost` من الموبايل زي ما هو — فبيع ٢ كرتونة (تكلفة ٥٤٠) والتحويل لعلبة كان يجمّد
+      // ٥٤٠ على علبة، ومرتجع كامل يطلع «ربح» ١٢٬٧٢٠ بدل ٨٤٠ (١٨ ديسمبر ٢٠٢٦).
+      const unitCost = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
+      const cost = unitCost > 0 ? Math.round((unitCost * factor) / (from || 1) * 10000) / 10000 : unitCost;
       // **في الشراء السعر من سلسلة الشراء بس**: `unit2_price` سعر **بيع** الكرتونة، والسطر كان
       // بياخده قبل سعر الشراء × المعامل — يعني فاتورة شراء بسعر بيع.
       const price = isPurchase
@@ -1582,6 +1587,7 @@ function NewInvoice() {
                 unit: prod.unit2_name as string,
                 unit_factor: factor,
                 qty,
+                unit_cost: cost,
                 price,
                 total: lineTotal(qty, price, Number(x.discount) || 0),
               }
@@ -1591,6 +1597,9 @@ function NewInvoice() {
     } else {
       const price = priceFor(prod);
       const qty = Math.round(((Number(it.qty) || 0) * from) / 1 * 1000) / 1000;
+      // نفس التحويل في الاتجاه التاني: كرتونة ← علبة بتقسم التكلفة على المعامل.
+      const unitCost2 = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
+      const cost2 = unitCost2 > 0 ? Math.round((unitCost2 / (from || 1)) * 10000) / 10000 : unitCost2;
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
@@ -1599,6 +1608,7 @@ function NewInvoice() {
                 unit: prod.unit,
                 unit_factor: 1,
                 qty,
+                unit_cost: cost2,
                 price,
                 total: lineTotal(qty, price, Number(x.discount) || 0),
               }

@@ -95,7 +95,10 @@ function ProductMovement() {
     const loadingMoves = itemInvoices === undefined && !movesFailed;
     const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
-    const { moves: invMoves, opening, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
+    // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
+    // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
+    // وأول سطر في القايمة تحته يقول رقم تاني (٩٥ فوق و«٨٥ ← ٩٥» تحت — ١٨ ديسمبر ٢٠٢٦).
+    const { moves: invMoves, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
     const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
     const pendingInWin = pendingRows.filter((m) => inWin(m.date));
@@ -106,10 +109,14 @@ function ProductMovement() {
     // قائمة واحدة بسلسلة مظبوطة: كل سطر بيبدأ من الرصيد اللي اللي فوقه خلّفه، والجرد الأوفلاين
     // بياخد مكانه وقت ما اتطبق مش وقت ما اتكتب.
     const chain = movementChain(Number(selected.qty), logRows, moves);
+    const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
     // unexplained five.
-    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), logRows) : 0;
+    // **السجل كله مش صفوف الفترة**: `unexplainedStock` بتحسب من كل حركات الفواتير، فلو الطرف
+    // التاني اتغذّى بصفوف الفترة بس، الجرد اللي قبل الفترة كان بيتحسب «مفسّر» ويتغيّر الرقم بمجرد
+    // تغيير الفترة — وهو مطبوع تحت عنوان «قبل أي فاتورة أو تحويل» (١٨ ديسمبر ٢٠٢٦).
+    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), log) : 0;
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
     const moveQty = (m: (typeof moves)[number]) => {
