@@ -215,7 +215,47 @@ function PartiesPage() {
    * الرقم بيتعرض **دايمًا** من المستندات اللي على الموبايل، والناقص بيتقال في سطر تحته. ممنوع
    * «الرصيد غير متاح» يمنع رقم: ده كان بيقفل شاشة الفلوس كلها على راجل ماسك كل مستنداته.
    */
-  const noBalanceFigure = balView === null || balancesMissing;
+  /**
+   * القايمة الرسمية ما نزلتش: نعرض الأطراف اللي في **فواتير الجهاز** بدل ما الشاشة ترفض تعرض حاجة.
+   *
+   * مينا على نت ضعيف، وجهاز لسه بينزّل ما يصحّش يقول «مفيش حاجة» وفيه فواتير بأسماء عملاء.
+   * القاعدة: الدمج بالـ`party_id` لو موجود، وإلا بالاسم بعد trim وتوحيد المسافات — من غير أي
+   * تطبيع تاني، عشان ما ندمجش «محمد علي» و«محمد على». الأرصدة لهؤلاء تفضل «غير متاح» (تحت)،
+   * لأن القايمة نفسها ناقصة.
+   */
+  const derivedParties = useMemo<Party[]>(() => {
+    if (parties.length > 0) return [];
+    const kindOf = (type: string): "customer" | "supplier" | null =>
+      type === "purchase" || type === "purchase_return"
+        ? "supplier"
+        : type === "sale_return" || type === "cash_sale" || type === "credit_sale"
+          ? "customer"
+          : null;
+    const seen = new Set<string>();
+    const out: Party[] = [];
+    for (const inv of allInvoices) {
+      if (kindOf(String(inv.invoice_type)) !== partyType) continue;
+      const name = (inv.party_name ?? "").trim().replace(/\s+/g, " ");
+      const key = inv.party_id ? `id:${inv.party_id}` : name ? `n:${name}` : "";
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: inv.party_id ?? `derived:${key}`,
+        name: name || "—",
+        phone: inv.party_phone ?? null,
+        party_type: partyType,
+        opening_balance: 0,
+        created_at: inv.created_at,
+      } as unknown as Party);
+    }
+    return out;
+  }, [allInvoices, parties.length, partyType]);
+  /** اللي بيترسم فعلًا: القايمة الرسمية لو نزلت، وإلا المستخرجة من فواتير الجهاز. */
+  const rows = parties.length > 0 ? parties : derivedParties;
+  const showingPartial = parties.length === 0 && derivedParties.length > 0;
+
+  // أطراف مستخرجة من فواتير ناقصة: مفيش رصيد يتقال — «غير متاح»، مش صفر.
+  const noBalanceFigure = balView === null || balancesMissing || showingPartial;
   /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
   const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
@@ -447,17 +487,17 @@ function PartiesPage() {
   const collator = useMemo(() => new Intl.Collator("ar"), []);
   const list = useMemo(() => {
     const byName = (a: Party, b: Party) => collator.compare(a.name, b.name);
-    const rows = s
-      ? parties.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
-      : parties;
-    const out = [...rows];
+    const picked = s
+      ? rows.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
+      : rows;
+    const out = [...picked];
     if (sort === "name") out.sort(byName);
     else if (sort === "recent")
       out.sort((a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b));
     else if (sort === "owedDesc") out.sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
     else out.sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
     return out;
-  }, [parties, s, sort, collator, whenById, balanceById]);
+  }, [rows, s, sort, collator, whenById, balanceById]);
   // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
   // بيتعمل على `list` نفسها.
   useEffect(() => {
@@ -621,6 +661,18 @@ function PartiesPage() {
         <p className="mt-3 text-xs text-muted-foreground">
           {t("معروض {a} من {b}", { a: String(list.length), b: String(parties.length) })}
         </p>
+      )}
+      {/* القايمة الرسمية ما نزلتش: بنقول ده صريح فوق الأطراف اللي في فواتير الجهاز، بدل ما نعرض
+          لا حاجة أو نوهم إن دي القايمة الكاملة. */}
+      {showingPartial && (
+        <div className="mt-3 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-center">
+          <p className="text-xs font-bold text-warning">
+            {t("القايمة نزلت جزئيًا — دي الأطراف اللي في فواتيرك على الجهاز.")}
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("نزّل البيانات كاملة لما النت يبقى كويس، وساعتها دي بتختفي والقايمة الرسمية بتحل مكانها.")}
+          </p>
+        </div>
       )}
       <div className="mt-2 space-y-2">
         {list.slice(0, shownRows).map((p) => {
