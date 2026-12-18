@@ -1886,7 +1886,11 @@ export function collectedOn(now: Date = new Date()): string {
  * money is already there - not a failure.
  */
 export async function collectCheque(c: Cheque, paymentId?: string) {
-  const day = collectedOn();
+  // **يوم التحصيل هو يوم الضغط، مش يوم المزامنة.** الشيك اللي بيتحصّل أوفلاين بيتسجل على يوم الضغط
+  // على الشاشة (`pendingAsPayments` بتقرا `w.createdAt`)، ولما الطابور يتزامن بعدين كان السند
+  // و`collected_at` بيتكتبوا بالنهاردة: تحصيل ٣٠ ديسمبر بيتزامن ٢ يناير ينتقل من ديسمبر ليناير في
+  // كشف العميل وفي كارت «محصل الشهر ده» (١٨ ديسمبر ٢٠٢٦). يوم الضغط هو اللي بيمشي.
+  const day = c.collected_at ? chequeDay(cairoDay(c.collected_at)) : collectedOn();
   const { data, error } = await fromAny("payments")
     .insert({
       ...(paymentId ? { id: paymentId } : {}),

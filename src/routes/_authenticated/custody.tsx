@@ -350,7 +350,7 @@ function Custody() {
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {c
-                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
+                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} + تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
                   : t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
               </p>
             </div>

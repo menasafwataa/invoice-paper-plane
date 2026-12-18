@@ -258,7 +258,7 @@ function PaymentsPage() {
   const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
   const listPages = () => {
     const per = 40;
-    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${moneyWithCurrency(Number(view.amount), settings)}`] as [string, string]);
+    const rows = paperVouchers.map(({ view }) => [listLine(view), `${moneyIn(view) >= 0 ? "+" : "−"}${moneyWithCurrency(Math.abs(Number(view.amount) || 0), settings)}`] as [string, string]);
     const totals: Array<[string, string]> = [[t("قبض من العملاء"), moneyWithCurrency(inTotal, settings)], [t("صرف للموردين"), moneyWithCurrency(outTotal, settings)]];
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
