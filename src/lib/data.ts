@@ -2388,7 +2388,14 @@ export const settingsQuery = () =>
     },
   });
 
-export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>) {
+/**
+ * `companyId`: الشركة اللي الحركة اتسجلت فيها، مش الشركة النشطة لحظة الإرسال.
+ *
+ * الإعدادات بتتحفظ أوفلاين وتتبعت بعدين، وكانت بتاخد `activeCompanyId()` وقت الإرسال — فحساب
+ * فيه شركتين: حفظ اسم لشركة «أ» أوفلاين، وتبديل لـ«ب» قبل ما يتبعت ⇒ **اسم «ب» بقى اسم «أ»**،
+ * و«أ» ما استلمتش، والطابور اتمسح (١٨ ديسمبر ٢٠٢٦).
+ */
+export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>, companyId?: string | null) {
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
   // Who is signed in is read from the device: asking the auth API is a network round trip in the
@@ -2413,7 +2420,7 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>)
     if (error) throw error;
   }
 
-  const cid = activeCompanyId();
+  const cid = companyId ?? activeCompanyId();
   if (cid && Object.keys(companyPatch).length > 0) {
     const { error } = await fromAny("company_settings").upsert(
       { company_id: cid, ...companyPatch },

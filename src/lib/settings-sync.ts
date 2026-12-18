@@ -1,5 +1,6 @@
 import type { AppSettings } from "@/lib/types";
 import { saveSettings } from "@/lib/data";
+import { activeCompanyId } from "@/lib/scope";
 
 /**
  * Settings are this phone's own preferences, so they are saved here first and sent when they can
@@ -10,6 +11,9 @@ import { saveSettings } from "@/lib/data";
 export type SettingsPatch = Partial<Omit<AppSettings, "user_id">>;
 
 const key = (userId: string) => `mandoob-settings-pending:${userId}`;
+/** الشركة اللي التغيير اتسجل فيها — بيتبعت عليها، مش على اللي شغالة وقت الإرسال. */
+const companyKey = (userId: string) => `mandoob-settings-pending-company:${userId}`;
+const memoryCompany = new Map<string, string | null>();
 
 /**
  * نسخة في الذاكرة لكل تغيير لسه ما اتبعتش.
@@ -37,6 +41,16 @@ export function readPendingSettings(userId: string): SettingsPatch | null {
 export function queueSettings(userId: string, patch: SettingsPatch): boolean {
   const merged = { ...(readPendingSettings(userId) ?? {}), ...patch };
   memoryPending.set(userId, merged);
+  // الشركة اللي الحركة اتعملت فيها. لو لسه مفيش تغيير معلّق، بتتسجل من دلوقتي.
+  const cid = activeCompanyId();
+  if (cid) {
+    memoryCompany.set(userId, cid);
+    try {
+      localStorage.setItem(companyKey(userId), cid);
+    } catch {
+      /* الذاكرة كفاية للجلسة دي */
+    }
+  }
   try {
     localStorage.setItem(key(userId), JSON.stringify(merged));
     return true;
@@ -62,8 +76,11 @@ export function settleSettings(userId: string, patch: SettingsPatch): void {
     if (sent === now) delete pending[k as keyof SettingsPatch];
   }
   try {
-    if (Object.keys(pending).length === 0) localStorage.removeItem(key(userId));
-    else localStorage.setItem(key(userId), JSON.stringify(pending));
+    if (Object.keys(pending).length === 0) {
+      localStorage.removeItem(key(userId));
+      localStorage.removeItem(companyKey(userId));
+      memoryCompany.delete(userId);
+    } else localStorage.setItem(key(userId), JSON.stringify(pending));
   } catch {
     // ignore
   }
@@ -92,8 +109,16 @@ async function flushOnce(userId: string): Promise<boolean> {
   const pending = readPendingSettings(userId);
   if (!pending) return true;
   if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+  let companyId: string | null = memoryCompany.get(userId) ?? null;
+  if (!companyId) {
+    try {
+      companyId = localStorage.getItem(companyKey(userId));
+    } catch {
+      companyId = null;
+    }
+  }
   try {
-    await saveSettings(pending);
+    await saveSettings(pending, companyId);
     settleSettings(userId, pending);
     return readPendingSettings(userId) === null;
   } catch {
