@@ -186,7 +186,7 @@ describe("لفة الشاشات", () => {
             </Suspense>
           </QueryClientProvider>,
         );
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 450));
       } catch (e) {
         const stack = String((e as Error)?.stack ?? "").split("\n").filter((l) => l.includes("src/")).slice(0, 2).join(" <- ");
         error = `render: ${(String(e).split("\n")[0] ?? "").slice(0, 100)} @ ${stack.slice(0, 160)}`;
