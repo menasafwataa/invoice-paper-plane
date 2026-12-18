@@ -197,7 +197,7 @@ function Custody() {
       <BranchLine
         view={branchView}
         scope="company"
-        companyNote="العهد والفلوس اللي في إيد المناديب لكل الشركة — كل مندوب ليه رقمه، ومش رقم فرع واحد."
+        companyNote="العهد والفلوس اللي في إيد المناديب لكل الشركة. كل مندوب ليه رقمه، ومش رقم فرع واحد."
       />
       <div className="mt-3 flex gap-2">
         <div className="flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الملاحظة...")} /></div>

@@ -99,7 +99,7 @@ function ActivityPage() {
   return (
     <div>
       <PageHeader back title={t("سجل النشاط")} />
-      <BranchLine view={branchView} scope="company" companyNote="السجل ده لكل الشركة — كل حركة بتتسجل بغض النظر عن الفرع." />
+      <BranchLine view={branchView} scope="company" companyNote="السجل ده لكل الشركة. كل حركة بتتسجل بغض النظر عن الفرع." />
       <div className="mb-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>

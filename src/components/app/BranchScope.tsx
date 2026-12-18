@@ -32,7 +32,7 @@ export function BranchLine({ view, extra, scope, companyNote }: { view: BranchVi
         {t("الفرع:")} <b className="text-primary">{t(label)}</b>
       </p>
       {company && (
-        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? "الأرقام دي للشركة كلها — رصيد العميل واحد في كل الفروع.")}</p>
+        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? "الأرقام دي للشركة كلها. رصيد العميل واحد في كل الفروع.")}</p>
       )}
       {!company && view.filtering && (
         <p className="text-[11px] text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>

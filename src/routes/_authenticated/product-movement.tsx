@@ -273,7 +273,7 @@ function ProductMovement() {
   return (
     <div>
       <PageHeader back title={t("حركة الصنف")} />
-      <BranchLine view={branchView} scope="company" companyNote="حركة الصنف دي لكل الشركة — الرصيد اللي فوق إجمالي كل الفروع." />
+      <BranchLine view={branchView} scope="company" companyNote="حركة الصنف دي لكل الشركة. الرصيد اللي فوق إجمالي كل الفروع." />
       <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => (
