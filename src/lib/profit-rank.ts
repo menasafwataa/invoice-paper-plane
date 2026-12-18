@@ -1,3 +1,4 @@
+import { invoiceDiscountOf, taxOnInvoice } from "./accounting";
 import { documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
@@ -233,7 +234,10 @@ function computeCustomerRanking(
     if (lines.length > 0 && !lines.some(lineHasCost)) continue;
     let profit = 0;
     for (const it of lines) if (lineHasCost(it)) profit += lineProfit(it);
-    profit = profit - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+    // **الضريبة مش ربح**: `extra_total` فيه سطر الضريبة، وكان بيتضاف على الربح — نفس فاتورة ربحها
+    // ٣٠٠ كانت تطلع في ترتيب العملاء ٤٢٦، وبعد مرتجع كامل −١١٤ (١٨ ديسمبر ٢٠٢٦). التقرير
+    // (`accounting.ts`) بيشيلها بـ`taxOnInvoice` — نفس القاعدة هنا.
+    profit = profit - invoiceDiscountOf(inv) + (Number(inv.extra_total) || 0) - taxOnInvoice(inv);
 
     const key = inv.party_id ?? inv.party_name ?? "";
     if (!key) continue;

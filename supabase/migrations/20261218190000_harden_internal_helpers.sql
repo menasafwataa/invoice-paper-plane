@@ -194,14 +194,18 @@ BEGIN
       v_cost := coalesce(v_cost, 0);
     END IF;
     -- unit_cost stays per sold unit (profit = total - qty * unit_cost); products.cost_price is per base unit.
-    IF p_type = 'purchase' AND v_price > 0 THEN v_cost := v_price; END IF;
+    -- نفس القاعدة على سطر الشراء نفسه: التكلفة صافي السعر بعد الخصم.
+    IF p_type = 'purchase' AND v_price > 0 THEN v_cost := round(v_price * (1 - v_disc / 100), 4); END IF;
     INSERT INTO public.invoice_items (user_id, company_id, created_by, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, discount, unit_factor, promo_id, promo_name, promo_kind, promo_discount)
     VALUES (uid, cid, uid, p_inv, v_pid, v_name, coalesce(NULLIF(it->>'unit',''), 'قطعة'), v_qty, v_price, v_line, v_cost, v_disc, v_factor, v_promo, v_promo_name, v_promo_kind, v_promo_disc);
     v_subtotal := v_subtotal + v_line;
     IF v_pid IS NOT NULL THEN
       UPDATE public.products
         SET qty = qty + v_sign * v_qty * v_factor,
-            cost_price = CASE WHEN p_type = 'purchase' AND v_price > 0 THEN v_price / v_factor ELSE cost_price END
+            -- **التكلفة بعد خصم السطر**: كانت `v_price / v_factor` بالسعر قبل الخصم، فشراء ١٠ كراتين
+            -- × ٦٠٠ بخصم ١٠٪ (المدفوع ٥,٤٠٠) كان بيسجّل ١٢٠ × ٥٠ = ٦,٠٠٠ في المخزون، والربح
+            -- ١٥/قطعة بدل ٢٠ — ٦٠٠ ج ربح ضايع (١٨ ديسمبر ٢٠٢٦).
+            cost_price = CASE WHEN p_type = 'purchase' AND v_price > 0 THEN round(v_price * (1 - v_disc / 100) / v_factor, 4) ELSE cost_price END
         WHERE id = v_pid AND company_id = cid;
       IF p_warehouse IS NOT NULL THEN
         PERFORM public._apply_stock(v_pid, p_warehouse, v_sign * v_qty * v_factor);

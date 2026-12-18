@@ -22,7 +22,30 @@ import { cairoDay } from "./cairo-time";
 import type { Advance, Expense, Invoice, Payment } from "./types";
 
 /** أقل حقول محتاجينها من كل مستند — نفس الأعمدة اللي في نسخة الجهاز. */
+/**
+ * هل الفلوس دي **كاش في إيد المندوب** فعلاً؟
+ *
+ * إنستا باي/فيزا/محفظة/تحويل بنكي/شيك مش نقدية في جيبه: بتروح على الحساب أو البنك. الحساب كان
+ * بيعدّها كلها كاش، فمندوب حصّل ١,٠٠٠ إنستا باي و٢,٠٠٠ كاش وسند ٥٠٠ فيزا كان بيتطالب بـ٣,٥٠٠
+ * والكاش الحقيقي ٢,٠٠٠ (١٨ ديسمبر ٢٠٢٦). والشيك «تحت التحصيل» ما يتحسبش كاش (قرار مينا).
+ */
+const CASH_WORDS = new Set(["", "نقدي", "cash", "كاش"]);
+
+function isCashMethod(method: string | null | undefined): boolean {
+  return CASH_WORDS.has(String(method ?? "").trim());
+}
+
+/** المدفوع كاش على فاتورة: من تقسيم الطرق لو موجود، وإلا المبلغ كله لو الطريقة نقدي. */
+function cashPaid(paid: number, parts: Array<{ method?: string | null; amount?: number }> | null | undefined): number {
+  if (!parts || parts.length === 0) return paid;
+  let cash = 0;
+  for (const p of parts) if (isCashMethod(p.method)) cash += Number(p.amount) || 0;
+  return Math.round(cash * 100) / 100;
+}
+
 type InvoiceLike = Pick<Invoice, "invoice_type" | "paid_amount" | "total" | "created_at"> & {
+  /** تقسيم المدفوع على الطرق: الكاش بس هو اللي في إيد المندوب. */
+  paid_parts?: Array<{ method?: string | null; amount?: number }> | null;
   created_by?: string | null;
   /** The original invoice a return points at: a return on a cash sale takes cash out of the till. */
   id?: string;
@@ -31,6 +54,8 @@ type InvoiceLike = Pick<Invoice, "invoice_type" | "paid_amount" | "total" | "cre
 type PaymentLike = Pick<Payment, "party_type" | "amount" | "created_at"> & {
   created_by?: string | null;
   direction?: Payment["direction"];
+  /** طريقة القبض: الشيك والإنستا باي مش كاش في إيده. */
+  method?: string | null;
 };
 type ExpenseLike = Pick<Expense, "amount" | "created_at"> & { created_by?: string | null };
 type AdvanceLike = Pick<Advance, "member_id" | "kind" | "amount" | "created_at">;
@@ -104,7 +129,8 @@ function within(iso: string, input: { day?: string | null; upToDay?: boolean }):
  */
 export function invoiceCash(inv: InvoiceLike, original?: InvoiceLike | null): number {
   if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
-    return Number(inv.paid_amount) || 0;
+    // الكاش بس: البيع المدفوع إنستا باي مش فلوس في إيده.
+    return cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
   }
   if (inv.invoice_type === "sale_return") {
     // **المرتجع ما بيخصمش من الكاش هنا خالص**. الفلوس اللي رجعت للعميل بتتحسب من **سند الصرف** بس
@@ -118,6 +144,7 @@ export function invoiceCash(inv: InvoiceLike, original?: InvoiceLike | null): nu
 /** تحصيل العميل من سند: موجب داخل، سالب لو فلوس رجعت للعميل. */
 export function paymentCash(p: PaymentLike): number {
   if (p.party_type !== "customer") return 0;
+  if (!isCashMethod(p.method)) return 0;
   return -voucherEffect(p.party_type, p.direction, p.amount);
 }
 
@@ -130,6 +157,7 @@ export function paymentCash(p: PaymentLike): number {
  */
 export function supplierCash(p: PaymentLike): number {
   if (p.party_type !== "supplier") return 0;
+  if (!isCashMethod(p.method)) return 0;
   return -voucherEffect(p.party_type, p.direction, p.amount);
 }
 
@@ -184,7 +212,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     // `payment = null`)، و`invoiceCash` بترجّع صفر لأي فاتورة شراء، فالمدفوع على الشراء كان ما
     // بيتحسبش في «اللي صرفه» خالص: نفس الـ١٠٠٠ مدفوعة للمورد كفاتورة شراء كانت بتطلّع «صرفه ٠»
     // والفرق ٠، وكمندوب كان بيتطالب بفلوس دفعها (مني، ١٨ ديسمبر ٢٠٢٦).
-    if (inv.invoice_type === "purchase") row(owner).spent += Number(inv.paid_amount) || 0;
+    if (inv.invoice_type === "purchase") row(owner).spent += cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
   }
   for (const p of input.payments) {
     const owner = p.created_by || NO_REP_ID;
