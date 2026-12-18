@@ -34,7 +34,7 @@ put("invoice:i0", { ...invoices[0] });
 
 const server = spawn("npx", ["--yes", "wrangler@3", "dev", "-c", "server/wrangler.json", "--port", String(PORT), "--ip", "127.0.0.1", "--compatibility-date", "2026-12-01"], { cwd: ".output", stdio: "ignore" });
 const ready = async () => { for (let i = 0; i < 90; i++) { try { const r = await fetch(`${BASE}/parties`); if (r.ok) return true; } catch {} await new Promise((r) => setTimeout(r, 500)); } return false; };
-const screens = [["reports", "/reports"], ["reports2", "/reports"]];
+const screens = [["payments", "/payments"], ["reports", "/reports"], ["collections", "/collections"], ["statement", "/statement/customer/c0"]];
 let browser;
 try {
   if (!(await ready())) throw new Error("no server");
@@ -45,16 +45,20 @@ try {
     const seedPage = await context.newPage();
     await seedPage.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await new Promise((r) => setTimeout(r, 2200));
-    await seedPage.evaluate(async (snapshot, uid, company) => {
+    await seedPage.evaluate(async (snapshot, uid, company, N, payN) => {
       localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: uid } }));
       localStorage.setItem(`scope-v1:${uid}`, JSON.stringify({ company_id: company, branch_id: null }));
+      // علامة «القايمة كاملة» اللي شاشات الفلوس بتشترطها (النسخة فاضية أوفلاين = "").
+      const mark = (list, rows) => localStorage.setItem(`list-complete-v1:${uid}:${list}`, JSON.stringify({ list, companyId: company, branchId: null, dataVersion: "", rows, windowed: false, proof: "count", at: Date.now() }));
+      mark("invoices", N);
+      mark("payments", payN);
       await new Promise((resolve) => {
         const req = indexedDB.open("mandoob-offline", 2);
         req.onupgradeneeded = () => { const db = req.result; for (const st of ["snapshots", "entries", "meta"]) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st); };
         req.onsuccess = () => { const db = req.result; const tx = db.transaction("snapshots", "readwrite"); tx.objectStore("snapshots").put(JSON.stringify(snapshot), `ocache-v2:u:${uid}:${company}`); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); };
         req.onerror = () => resolve();
       });
-    }, snap, UID, COMPANY);
+    }, snap, UID, COMPANY, N, payments.length);
     await seedPage.close();
     const page = await context.newPage();
     await page.setViewport({ width: 412, height: 900 });
@@ -75,7 +79,7 @@ try {
       if (len > 120) { paint = Date.now() - t0; break; }
       await new Promise((r) => setTimeout(r, 100));
     }
-    await new Promise((r) => setTimeout(r, 14000));
+    await new Promise((r) => setTimeout(r, 6000));
     const shot = `${OUT}/${name}.png`;
     await page.screenshot({ path: shot }).catch(() => {});
     const text = await page.evaluate(() => document.body.innerText.replace(/\n+/g, " / ").slice(0, 200)).catch(() => "");
