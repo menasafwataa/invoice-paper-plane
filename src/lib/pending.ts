@@ -1117,14 +1117,39 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
       if (old) add(old.party_type === "supplier" ? "supplier" : "customer", old.party_id, -voucherEffect(old.party_type, old.direction, old.amount));
     }
   }
-  // A voucher written on the device lowers the balance the same way it will once it is sent.
-  // مصدرين لنفس السند (الطابور + الصف المحلي): بيتحسبوا مرة واحدة بالـid.
+  /**
+   * A voucher written on the device lowers the balance the same way it will once it is sent.
+   *
+   * **مرة واحدة بس، وبين القايمتين كمان**: السند اللي اتحفظ أوفلاين بيتكتب في مرآة `payments`
+   * (فيدخل في `serverPayments`) **وكمان** بيرجع من الطابور. الفلتر بالـid كان **جوه**
+   * `pendingVouchers` بس، مش بينها وبين الأساس — فالسند كان بيتخصم مرتين: العميل اللي عليه ٥٬٠٠٠
+   * وسند ١٬٠٠٠ كان يبان ٣٬٠٠٠ في القايمة و٤٬٠٠٠ في التحصيلات، على نفس الشاشة. والشيك اللي
+   * اترجّع أوفلاين كان يفضل محسوب كأنه اتحصّل (١٨ ديسمبر ٢٠٢٦).
+   */
+  const serverIds = new Set((serverPayments ?? []).map((p) => p?.id).filter(Boolean) as string[]);
+  const cancelled = new Set<string>();
+  for (const w of writes) {
+    if (!w?.args) continue;
+    if (w.op !== "cheque_return" && w.op !== "cheque_delete") continue;
+    const cheque = (w.args as { cheque?: { id?: string; payment_id?: string | null } }).cheque;
+    if (!cheque?.id) continue;
+    for (const c of writes) {
+      if (!c || c.op !== "cheque_collect") continue;
+      if ((c.args as { cheque?: { id?: string } }).cheque?.id === cheque.id) {
+        cancelled.add((c.args as { paymentId?: string }).paymentId ?? "");
+      }
+    }
+    if (cheque.payment_id) cancelled.add(cheque.payment_id);
+  }
+  cancelled.delete("");
   const pendingVouchers = [...(input.localPayments ?? []), ...pendingAsPayments(writes)];
   const seenVoucher = new Set<string>();
   for (const pay of pendingVouchers) {
     if (pay?.id) {
       if (seenVoucher.has(pay.id)) continue;
       seenVoucher.add(pay.id);
+      // موجود على السيرفر أو ملغي = مش بيتحسب تاني.
+      if (serverIds.has(pay.id) || cancelled.has(pay.id)) continue;
     }
     if (!pay.party_id) continue;
     add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
