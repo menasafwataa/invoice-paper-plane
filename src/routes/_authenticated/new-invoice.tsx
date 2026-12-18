@@ -623,9 +623,18 @@ function NewInvoice() {
     // والعميل بيتقيد ٤٠٠ بدل ٤٥٠. نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
     // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
     const src = editing ?? copying ?? quoting;
-    return src && Number(src.discount) > 0 ? Number(src.discount) : 0;
+    if (!src) return 0;
+    // **الفاتورة اللي خصمها نسبة بتتفتح نسبة**: كانت بتفتح على المبلغ، فأي تعديل (حتى مضاعفة
+    // الكمية) بيثبّت الخصم مبلغ قديم ويحسبه غلط — فاتورة ١٠٠٠ بخصم ١٠٪ بقى خصمها ١٠٠ بعد
+    // التعديل بدل ٢٠٠، والنوع يتكتب «مبلغ» عند الحفظ (١٨ ديسمبر ٢٠٢٦).
+    if ((src as { discount_kind?: string | null }).discount_kind === "percent") {
+      return Math.min(Math.max(Number((src as { discount_pct?: number | null }).discount_pct) || 0, 0), 100);
+    }
+    return Number(src.discount) > 0 ? Number(src.discount) : 0;
   });
-  const [discountPct, setDiscountPct] = useState(false);
+  const [discountPct, setDiscountPct] = useState(
+    () => ((editing ?? copying ?? quoting) as { discount_kind?: string | null } | null)?.discount_kind === "percent",
+  );
   const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
     const src = editing ?? copying ?? quoting ?? source;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
@@ -2674,6 +2683,9 @@ function NewInvoice() {
             className="h-11 w-36 justify-center text-center"
             value={invDate}
             onChange={setInvDate}
+            // **مفيش تاريخ بكرة**: السيرفر بيرفضه بعد `20261213180000` (يوم القاهرة)، والمنتقي كان
+            // بيسيبه يتختار فالفاتورة ترجع ليوم تاني من غير ما حد يفهم (١٨ ديسمبر ٢٠٢٦).
+            max={cairoDay(new Date())}
             aria-label={t("التاريخ")}
           />
         </div>
