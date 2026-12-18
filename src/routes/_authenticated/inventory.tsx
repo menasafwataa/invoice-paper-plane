@@ -101,6 +101,11 @@ function Inventory() {
     return products.map((p) => ({ ...p, qty: branchFigures.get(p.id)?.qty ?? 0 }));
   }, [products, branchFigures, shownView.filtering, shownView.scoped, shownView.branchId]);
   const productsMissing = useNotLoaded("products");
+  // **أرصدة الفروع مش على الجهاز ≠ صفر لكل صنف**: `branchFigures.get(p.id)?.qty ?? 0` كانت
+  // بتحوّل خريطة فاضية لصفر — كل صنف «خلص»، وقيمة المخزون ٠٫٠٠، والجرد بيتكتب على صفر
+  // (١٨ ديسمبر ٢٠٢٦).
+  const stockMissing = useNotLoaded("product_stock");
+  const stockUnknown = narrowed(shownView) && stockMissing;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -183,6 +188,11 @@ function Inventory() {
    * count of one branch's shelf overwrite the company's total.
    */
   const startOrApplyStocktake = () => {
+    // الأرصدة نفسها مش على الجهاز: جرد على أرقام صفر = فروق مخترعة بتتحمّل على المخزن.
+    if (stockUnknown) {
+      toast.error(t("أرصدة الفروع لسه ما نزلتش على الجهاز — الجرد محتاج الأرقام الحقيقية."));
+      return;
+    }
     if (stocktake) return void applyStocktake();
     if (narrowed(shownView)) {
       setBranchChoice("all");
@@ -212,7 +222,7 @@ function Inventory() {
   const filtered = sorted(
     shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
   );
-  const low = shownProducts.filter(isLowStock);
+  const low = stockUnknown ? [] : shownProducts.filter(isLowStock);
   const stockCounts = stockAlertCounts(shownProducts);
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
@@ -231,6 +241,7 @@ function Inventory() {
   const uncostedShown = filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
   const paperNotes = [
     productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
+    stockUnknown ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     uncostedShown.length > 0
       ? t("{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده", { n: String(uncostedShown.length) })
       : "",
@@ -268,8 +279,8 @@ function Inventory() {
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("قيمة المخزون")} value={productsMissing ? "—" : <Money value={value} settings={settings} />} />
-          {!productsMissing && uncostedStock.length > 0 && (
+          <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
+          {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
             <p className="col-span-2 text-xs text-muted-foreground">
               {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
                 n: String(uncostedStock.length),
@@ -278,7 +289,7 @@ function Inventory() {
           )}
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
-          <Stat label={t("أصناف منخفضة")} value={String(low.length)} danger={low.length > 0} />
+          <Stat label={t("أصناف منخفضة")} value={stockUnknown ? "—" : String(low.length)} danger={low.length > 0} />
         </button>
       </div>
       {isAdmin && stocktake && (() => {
@@ -425,13 +436,13 @@ function Inventory() {
                 </div>
               ) : (
                 <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>
-                  {formatQty(p.qty)} <span className="text-xs font-normal">{p.unit}</span>
+                  {stockUnknown ? "—" : formatQty(p.qty)} <span className="text-xs font-normal">{p.unit}</span>
                 </span>
               )}
             </Link>
           );
         })}
-        {filtered.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
+        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
   );
