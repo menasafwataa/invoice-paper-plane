@@ -92,7 +92,7 @@ export function shouldUploadToDrive(input: {
   return input.now - input.lastAt >= AUTO_BACKUP_INTERVAL_MS;
 }
 
-export type AutoBackupReason = "off" | "unpaid" | "recent" | "running" | "saved" | "failed";
+export type AutoBackupReason = "off" | "unpaid" | "recent" | "running" | "saved" | "incomplete" | "failed";
 
 export interface AutoBackupResult {
   ran: boolean;
@@ -121,6 +121,16 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
     // من غير ما حد يلمس حاجة، **آخر نسخة كاملة تختفي**. الشاشة اليدوية بتحفظ لو `complete` بس،
     // والتلقائية بقت زيها (١٨ ديسمبر ٢٠٢٦).
     if (built.complete) await saveLocalBackup(built.file);
+    /**
+     * **محاولة ناقصة ما تقفلش اليوم.** كان الوقت بيتسجل في الحالتين، فجهاز فيه جدول مش منزّل
+     * (زي `wanted_items` اللي مرايته عمرها ما بتتكتب) كان «بينجح» كل يوم من غير ما يحفظ ملف،
+     * ويقفل ٢٤ ساعة على محاولة فاشلة — مستخدم مدفوع، ٣٦٥ يوم، صفر نسخ تلقائية وصفر تحذير
+     * (١٨ ديسمبر ٢٠٢٦). الناقصة ترجع `incomplete` وتسيب اليوم مفتوح، فالمحاولة الجاية بعد
+     * ما الجدول ينزل تلاقي يومها لسه محتاج نسخة.
+     */
+    if (!built.complete) {
+      return { ran: true, reason: "incomplete", complete: false, bytes: built.file.size, drive: await uploadDaily(userId, built, now, paid) };
+    }
     try {
       localStorage.setItem(lastKey(userId), String(now));
     } catch {
