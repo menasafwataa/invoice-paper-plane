@@ -1091,7 +1091,7 @@ function PartiesPage() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف")}
-        description={t('حذف "{v0}"؟ تبقى فواتيره محفوظة باسمه.', { v0: toDelete?.name ?? "" })}
+        description={t('حذف "{v0}"؟ الحذف بيتم بس لو مفيش عليه فواتير ولا سندات — غير كده استخدم «إيقاف».', { v0: toDelete?.name ?? "" })}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && remove(toDelete)}
       />
