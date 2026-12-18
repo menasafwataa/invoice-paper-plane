@@ -602,7 +602,13 @@ async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Prom
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   try {
     await withDeadline(runWrite(w, clientId, false, uid), QUICK_CHECK_MS);
-    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
+    // **ما يمسحش سجل الطابور وهو بيمسح الرفض.** الفحص ده بيشتغل في الخلفية بلا `await`، فممكن
+    // يخلص بعد ما دورة الطابور تكون جرّبت نفس السند ورفضه السيرفر وعلّمت عليه `lastError`. لو
+    // مسح السجل هنا، السند بيختفي من الشاشة ومن الطابور كأن الرفض ما حصلش — وهو اللي بيتقال له
+    // «مش مترفع» ويستنى إعادة المحاولة. السجل اللي عليه `lastError` أو عليه محاولة فاشلة بيفضل.
+    const left = readWrites(uid).filter(
+      (x) => x.clientId !== clientId || !!x.lastError || (Number(x.attempts) || 0) > 0,
+    );
     writeAll(uid, left);
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
   } catch (e) {
