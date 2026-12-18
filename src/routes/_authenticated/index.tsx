@@ -599,6 +599,19 @@ function Home() {
         {invoices.length === 0 && !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
+          ) : branchView.filtering && allInvoices.length > 0 ? (
+            // «لا توجد فواتير بعد» على فرع فاضي والشركة فيها فواتير: اللي بيقراها يفتكر البرنامج
+            // ضايع أو يبدأ يسجّل من الأول. الحالتين مختلفتين وليهم جملتين (١٨ ديسمبر ٢٠٢٦).
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">
+                {t("الفرع اللي انت فيه مفيهوش فواتير — الشركة فيها {n} فاتورة على فروع تانية.", {
+                  n: String(allInvoices.length),
+                })}
+              </p>
+              <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">
+                {t("شوف فواتير كل الفروع")}
+              </Link>
+            </div>
           ) : (
             <p className="py-6 text-center text-sm text-muted-foreground">
               {t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}
