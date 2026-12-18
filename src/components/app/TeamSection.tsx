@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
-import { Copy, RefreshCw, Users } from "lucide-react";
+import { Copy, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { listCompanies } from "@/lib/scope";
 import { assignMemberBranch, ensureJoinCodes, joinCompany, regenerateJoinCodes, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -117,6 +118,14 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
       <div className="flex items-center gap-2 font-bold"><Users className="size-5 text-primary" /> {t("الشركة والفريق")}</div>
+      {isOwner && (
+        // شاشة الصلاحيات للمالك بس، ومن هنا بيدخلها: مين يشوف إيه، ومين شغال ومين موقوف.
+        <Button asChild size="sm" variant="outline" className="w-full">
+          <Link to="/permissions">
+            <ShieldCheck className="size-4" /> {t("الصلاحيات — مين يشوف إيه")}
+          </Link>
+        </Button>
+      )}
       <p className="text-sm">
         {t("دورك:")} <b>{t(ROLE_LABEL[me.role])}</b>
         {me.rep_code ? <span className="text-muted-foreground"> — {t("كود المندوب")} {me.rep_code}</span> : null}
