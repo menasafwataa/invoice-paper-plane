@@ -67,7 +67,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMap, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapLoose, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
@@ -137,7 +137,11 @@ function PartiesPage() {
   // والتحميل ده بيعدّي الـ٤ ثواني على شبكة بطيئة فبيرجع لنسخة قديمة محفوظة على الجهاز من قبل
   // الاستيراد — قايمة العملاء تقول رقم والكشف يقول حاجة تانية. دلوقتي الاتنين بيقروا داتا كاملة.
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
-  const balMap = usePartyBalanceMap();
+  // الأرصدة **مش** suspense: الشاشة بترسم الأسماء فورًا، والرقم بيوصل ورا. اللي لسه ما وصلش
+  // بيتكتب «—» (تحت)، مش صفر.
+  const balView = usePartyBalanceMapLoose();
+  // رصيد لسه ما وصلش: خريطة فاضية و`withOpening: false` — والعمود بيكتب «—» مش صفر (تحت).
+  const balMap = balView ?? { map: new Map<string, number>(), withOpening: false, disagreements: [], missingDocs: 0 };
   const [showDisagreements, setShowDisagreements] = useState(false);
   // While the first download is still filling the phone, a difference from the server is expected
   // and means nothing: the warning waits (Mena, 14 December 2026).
@@ -211,7 +215,7 @@ function PartiesPage() {
    * الرقم بيتعرض **دايمًا** من المستندات اللي على الموبايل، والناقص بيتقال في سطر تحته. ممنوع
    * «الرصيد غير متاح» يمنع رقم: ده كان بيقفل شاشة الفلوس كلها على راجل ماسك كل مستنداته.
    */
-  const noBalanceFigure = false;
+  const noBalanceFigure = balView === null || balancesMissing;
   /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
   const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
@@ -432,20 +436,28 @@ function PartiesPage() {
     }
     return m;
   }, [parties, lastAt]);
-  const sorted = (rows: Party[]) => {
-    const byName = (a: Party, b: Party) => a.name.localeCompare(b.name, "ar");
-    if (sort === "name") return [...rows].sort(byName);
-    if (sort === "recent")
-      return [...rows].sort(
-        (a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b),
-      );
-    if (sort === "owedDesc")
-      return [...rows].sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
-    return [...rows].sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
-  };
-  const list = sorted(
-    parties.filter((p) => !s || `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s)),
-  );
+  /**
+   * الترتيب والفلترة مرة واحدة لكل تغيير، مش في كل رندر.
+   *
+   * `String.localeCompare(x, "ar")` بيبني `Collator` جوّه كل مقارنة — على ٥٠٠٠ عميل ده ~٦٠ ألف
+   * مقارنة، وده اللي كان بياكل ~٨٠٠ مللي بعد ما الهيدر يرسم (مراجعة ٤٠). `Intl.Collator` واحد
+   * متبني مرة واحدة بيدّي نفس الترتيب بجزء بسيط من التكلفة، والـ`useMemo` بيمنع إعادة الحساب في
+   * كل رندر (الرندر بيتكرر مع كل ٥٠ صف جديد بينزلوا).
+   */
+  const collator = useMemo(() => new Intl.Collator("ar"), []);
+  const list = useMemo(() => {
+    const byName = (a: Party, b: Party) => collator.compare(a.name, b.name);
+    const rows = s
+      ? parties.filter((p) => `${p.name} ${p.phone ?? ""}`.toLowerCase().includes(s))
+      : parties;
+    const out = [...rows];
+    if (sort === "name") out.sort(byName);
+    else if (sort === "recent")
+      out.sort((a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b));
+    else if (sort === "owedDesc") out.sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
+    else out.sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
+    return out;
+  }, [parties, s, sort, collator, whenById, balanceById]);
   // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
   // بيتعمل على `list` نفسها.
   useEffect(() => {
