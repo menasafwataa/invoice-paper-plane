@@ -57,6 +57,10 @@ function Visits() {
   const visits = filterByBranch(allVisits, branchView);
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
+  // **قايمة العملاء مش على الجهاز ≠ كلهم اتزاروا**: `remaining` كانت بتتحسب من قايمة فاضية
+  // فبتطلع «الباقي 0» و«كل العملاء اتزاروا النهارده — ممتاز!» (١٨ ديسمبر ٢٠٢٦).
+  const customersMissing = useNotLoaded("customers");
+  const listsMissing = notLoaded || customersMissing;
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -195,7 +199,7 @@ function Visits() {
           className={`rounded-xl border p-3 text-center shadow-card ${view === "remaining" ? "border-warning bg-warning/10" : "border-border bg-card"}`}
         >
           <p className="text-[11px] text-muted-foreground">{t("الباقي")}</p>
-          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing)}</p>
+          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing || customersMissing)}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
@@ -225,8 +229,8 @@ function Visits() {
           </div>
         ))}
         {remaining.length === 0 &&
-          (notLoaded ? (
-            <NotLoadedState what={t("الزيارات")} queryKey={["visits"]} />
+          (listsMissing ? (
+            <NotLoadedState what={t("العملاء")} queryKey={customersMissing ? ["customers"] : ["visits"]} />
           ) : (
             <EmptyState>{isToday ? t("كل العملاء اتزاروا النهارده — ممتاز!") : t("كل العملاء اتزاروا في الفترة دي")}</EmptyState>
           ))}
