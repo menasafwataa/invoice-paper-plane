@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -40,6 +41,9 @@ function Pricing() {
   // has already replaced.
   const products = useProductsWithPending();
   const productsMissing = useNotLoaded("products");
+  // **«لم يُبع لهذا التاجر» كدبة لما الفواتير مش على الجهاز**: `lastPartyPrices` بتقرا من
+  // قايمة فاضية فبتطلع لكل صنف «مفيش سعر» — والمندوب يظبط سعر غلط (١٨ ديسمبر ٢٠٢٦).
+  const invoicesMissing = useNotLoaded("invoices");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: invoices } = useSuspenseQuery(invoicesQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -96,7 +100,13 @@ function Pricing() {
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
-                  <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: moneyWithCurrency(last, settings) }) : t("لم يُبع لهذا التاجر")}</p>
+                  invoicesMissing ? (
+                    <p className="flex items-center gap-1 text-xs font-semibold text-warning">
+                      {t("آخر سعر مش متاح — الفواتير لسه ما نزلتش على الجهاز.")} <DownloadNowButton />
+                    </p>
+                  ) : (
+                    <p className="text-xs font-semibold text-info">{last !== undefined ? t("آخر سعر لـ {name}: {v0}", { name: party.name, v0: moneyWithCurrency(last, settings) }) : t("لم يُبع لهذا التاجر")}</p>
+                  )
                 )}
               </div>
               <NumberField
