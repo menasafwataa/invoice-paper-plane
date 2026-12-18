@@ -378,7 +378,8 @@ function InvoiceDetail() {
   const balAsOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
   const bal = balanceReady
     ? {
-        ...invoiceBalance(invoice, Number(party?.opening_balance) || 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
+        ...invoiceBalance(invoice, party ? Number(party.opening_balance) || 0 : 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
         ...(balAsOf ? { asOf: balAsOf } : {}),
       }
     : undefined;
@@ -488,15 +489,20 @@ function InvoiceDetail() {
       }
       if (inv.party_id) {
         const p = (purchaseSide ? suppliers : customers).find((x) => x.id === inv.party_id);
-        const b = paperAccountFor({
+        // **صف الطرف مش موجود ≠ افتتاحي صفر**: الافتتاحي فلوس، وما بيتفترضش صفر. عميل افتتاحي ٢,٣٢٥
+        // وصفه مش في النسخة اللي على الموبايل كان الورق يطبع «الحساب السابق» ناقص ٢,٣٢٥ بالظبط
+        // (نفس نوع غلطة ١٨,٩٣٤٫٧٦ بدل ١,٠٠٠٫٠٢) — ١٨ ديسمبر ٢٠٢٦.
+        const b = p
+          ? paperAccountFor({
           invoice: inv,
           partyType: side,
-          openingBalance: Number(p?.opening_balance) || 0,
+          openingBalance: Number(p.opening_balance) || 0,
           invoices: invs,
           // His own receipts when they answered, else the company-wide list on the device, else
           // «الرصيد غير متاح». Never the invoices alone.
           payments: partyPayments,
-        });
+        })
+          : undefined;
         if (b) {
           const asOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
           return { bal: asOf ? { ...b, asOf } : b, inv };
