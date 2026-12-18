@@ -132,6 +132,17 @@ export function formatDateLong(iso: string): string {
   return latinDigits(longFormatter.format(d));
 }
 
+/**
+ * مفتاح يوم (YYYY-MM-DD) زي ما البرنامج بيكتب التاريخ: «2026-12-18» → «18/12/2026».
+ *
+ * المفتاح ده اسم يوم، مش لحظة. `new Date("2026-12-18T00:00:00")` بيتقري بتوقيت الموبايل، فموبايل
+ * بتوقيت شرق القاهرة (أو غربها) بيطبع يوم تاني — تقرير الأرباح كان بيكتب الفترة «من 17/12» وهي
+ * بتبدأ 18/12 (١٩ ديسمبر ٢٠٢٦). الضهر UTC بيسيب المفتاح جوّه يومه القاهري على أي موبايل.
+ */
+export function formatDayKey(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? formatDate(`${day}T12:00:00Z`) : formatDate(day);
+}
+
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";

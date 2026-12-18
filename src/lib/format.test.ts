@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateLong, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -204,5 +204,13 @@ describe("a long date", () => {
   it("is the Cairo day, and a day key keeps its own day", () => {
     expect(formatDateLong("2026-12-18")).toBe(formatDateLong("2026-12-18T00:00:00Z"));
     expect(formatDateLong("2026-12-14T22:30:00Z")).toBe(formatDateLong("2026-12-15T10:00:00Z"));
+  });
+});
+
+describe("a day key", () => {
+  it("prints as the day it names, not as the phone's instant", () => {
+    expect(formatDayKey("2026-12-18")).toBe("18/12/2026");
+    expect(formatDayKey("2026-01-01")).toBe("01/01/2026");
+    expect(formatDayKey("")).toBe("");
   });
 });
