@@ -99,11 +99,22 @@ interface Parsed {
   bad?: string;
 }
 
-function num(raw: string, label: string): Parsed {
+/**
+ * رقم من الملف، مقرّب لعدد خانات **بيتناسب مع نوعه**.
+ *
+ * كان كله بيتقرّب قرشين (قاعدة الأسعار)، فالكمية ١٫٢٣٤ وحد الطلب ٠٫٠٠٥ كانوا يتحفظوا ١٫٢٣ و٠٫٠١
+ * — استيراد بيغيّر أرقام الملف من غير ما يقول (١٨ ديسمبر ٢٠٢٦). الكميات ٤ خانات، والفلوس قرشين.
+ */
+const roundTo = (n: number, places: number) => {
+  const f = 10 ** places;
+  return Math.round(n * f) / f;
+};
+
+function num(raw: string, label: string, places = 2): Parsed {
   const text = cellText(raw);
   if (!text || text === "-" || text === "—") return { value: undefined };
   if (!NUMERIC.test(text)) return { bad: `${label} «${text}» مش رقم` };
-  const v = round2(parseNumber(text));
+  const v = roundTo(parseNumber(text), places);
   return { value: Number.isFinite(v) ? v : 0 };
 }
 
@@ -190,17 +201,18 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
 
     const bad: string[] = [];
     if (kind === "products") {
-      const numericFields: Array<[string, (v: number) => number]> = [
-        ["sale_price", (v) => Math.max(v, 0)],
-        ["cost_price", (v) => Math.max(v, 0)],
-        ["qty", (v) => v],
-        ["min_qty", (v) => Math.max(v, 0)],
-        ["unit2_factor", (v) => v],
-        ["unit2_price", (v) => Math.max(v, 0)],
+      // [العمود، التصحيح، عدد الخانات] — الفلوس قرشين، والكميات ٤.
+      const numericFields: Array<[string, (v: number) => number, number]> = [
+        ["sale_price", (v) => Math.max(v, 0), 2],
+        ["cost_price", (v) => Math.max(v, 0), 2],
+        ["qty", (v) => v, 4],
+        ["min_qty", (v) => Math.max(v, 0), 4],
+        ["unit2_factor", (v) => v, 4],
+        ["unit2_price", (v) => Math.max(v, 0), 2],
       ];
-      for (const [key, fix] of numericFields) {
+      for (const [key, fix, places] of numericFields) {
         if (!has(key)) continue;
-        const p = num(cellOf(row, key), label(key));
+        const p = num(cellOf(row, key), label(key), places);
         if (p.bad) bad.push(p.bad);
         else if (p.value !== undefined) values[key] = fix(p.value);
       }

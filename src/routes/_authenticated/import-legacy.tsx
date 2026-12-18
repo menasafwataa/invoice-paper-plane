@@ -9,7 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { ensureMyCompany, partiesQuery, productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
-import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
+import { discardImport, fileFingerprint, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { cairoDay } from "@/lib/cairo-time";
@@ -45,7 +45,16 @@ function ImportLegacyPage() {
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
 
   const companyId = team.company?.id ?? null;
-  const storageKey = `legacy-import:${companyId ?? user.id}`;
+  /**
+   * **مفتاح الاستئناف بيخص الملف نفسه، مش الشركة بس.**
+   *
+   * كان `legacy-import:<company>` لكل الملفات، والبصمة كانت **ملخص الأرقام** — فملفين مختلفين
+   * بنفس عدد الفواتير والإجمالي والفترة (سيناريو واقعي جدًا في استيراد سنتين) كانوا ياخدوا نفس
+   * الحالة، والاستيراد يكمل على «بنود» الملف الأول بصنف وملاحظة الملف التاني ويقول «تم»
+   * (١٨ ديسمبر ٢٠٢٦). بصمة الملف (SHA-256 لأول ميجا + الحجم) بتخلّي كل ملف يبدأ من حالته.
+   */
+  const [fileKey, setFileKey] = useState<string>("");
+  const storageKey = `legacy-import:${companyId ?? user.id}:${fileKey}`;
 
   const [phase, setPhase] = useState<Phase>("pick");
   const [plan, setPlan] = useState<ImportPlan | null>(null);
@@ -102,7 +111,10 @@ function ImportLegacyPage() {
     setPhase("parsing");
     setFileName(file.name);
     try {
-      const data = await parseBackup(await file.arrayBuffer(), file.name);
+      const buffer = await file.arrayBuffer();
+      // بصمة المحتوى: ملف تاني = مفتاح تاني، حتى لو نفس الاسم.
+      setFileKey(await fileFingerprint(buffer));
+      const data = await parseBackup(buffer, file.name);
       const built = buildPlan(data, { companyId: cid, userId: user.id, existing });
       setPlan(built);
       setPhase("review");
