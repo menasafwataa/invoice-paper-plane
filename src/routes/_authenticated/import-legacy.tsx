@@ -3,6 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, FileUp, Loader2, TriangleAlert, UploadCloud } from "lucide-react";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -155,15 +156,26 @@ function ImportLegacyPage() {
     try {
       const cid = importCompany.current ?? companyId;
       if (!cid) return;
-      // النسخة الأول — ولو فشلت، الاستيراد ما يبدأش: استيراد بلا رجوع أسوأ من «جرّب تاني».
+      // النسخة الأول — ولو فشلت، الاستيراد ما يبدأش من غير موافقة صريحة: استيراد بلا رجوع
+      // أسوأ من «جرّب تاني». **بس «الذاكرة مليانة» كانت بتقفل الاستيراد خالص ومفيش بديل**
+      // (١٨ ديسمبر ٢٠٢٦) — بقى يسأله، ولو وافق يكمل وهو عارف إنه بلا نسخة.
       let backupName = "";
       try {
         backupName = await takePreImportBackup();
         setBackupNote(backupName);
       } catch (e) {
-        setPhase("review");
-        toast.error(t("مقدرتش آخد نسخة احتياطية قبل الاستيراد — الاستيراد مبدأش. جرّب تاني."));
-        return;
+        const goOn = await askConfirm({
+          message: t("مقدرتش آخد نسخة احتياطية قبل الاستيراد ({why}). تكمل من غير نسخة؟", { why: userMessage(e, t("مفيش مساحة على الجهاز")) }),
+          confirmLabel: t("كمّل من غير نسخة"),
+          cancelLabel: t("أوقف"),
+          danger: true,
+        });
+        if (!goOn) {
+          setPhase("review");
+          toast.error(t("الاستيراد مبدأش — فضّي مساحة على الموبايل وجرّب تاني."));
+          return;
+        }
+        setBackupNote(t("من غير نسخة — انت وافقت"));
       }
       const outcome = await runImport(plan, cid, storageKey, setProgress);
       await qc.invalidateQueries();
