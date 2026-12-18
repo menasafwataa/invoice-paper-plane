@@ -100,6 +100,9 @@ export function formatQty(n: number | string | null | undefined): string {
 }
 
 export function formatDate(iso: string): string {
+  // **الفاضي مش ١٩٧٠**: `new Date(null)` = لحظة الصفر، فتاريخ مش موجود كان بيتطبع «01/01/1970»
+  // على السطر بدل ما يبان إنه مش موجود.
+  if (!iso) return "";
   // القيمة اللي مش تاريخ بترجع فاضية، مش استثناء: `Intl.format` بيرمي `RangeError` على
   // `Invalid Date`، فسطر واحد بتاريخ ناقص (فاتورة اتشالت، تاريخ مش مكتوب) كان بيقفل الشاشة كلها
   // بشاشة خطأ إنجليزي. شاشة «استعلام سعر الشراء» بتبعت `?? ""` لما الفاتورة مش موجودة (١٩ ديسمبر ٢٠٢٦).
@@ -114,6 +117,7 @@ export function formatDate(iso: string): string {
  * بيشيل أي لبس بين اليوم والشهر.
  */
 export function formatDateLong(iso: string): string {
+  if (!iso) return "";
   const locale = getLocale();
   if (!longFormatter || longLocale !== locale) {
     longLocale = locale;
@@ -144,6 +148,7 @@ export function formatDayKey(day: string): string {
 }
 
 export function formatDateTime(iso: string): string {
+  if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return latinDigits(`${dayFormat().format(d)} ${timeFormat().format(d)}`);
@@ -151,6 +156,7 @@ export function formatDateTime(iso: string): string {
 
 /** الوقت بتوقيت القاهرة وحده: «2:14 م». للقوايم اللي يومها معروف من السطر نفسه. */
 export function formatTime(iso: string): string {
+  if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return latinDigits(timeFormat().format(d));

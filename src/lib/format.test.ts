@@ -197,6 +197,10 @@ describe("a value that is not a date", () => {
       expect(formatDate(bad)).toBe("");
       expect(formatDateTime(bad)).toBe("");
     }
+    // `new Date(null)` is the epoch, so a missing date printed «01/01/1970» instead of nothing.
+    expect(formatDate(null as unknown as string)).toBe("");
+    expect(formatDateLong(null as unknown as string)).toBe("");
+    expect(formatTime(null as unknown as string)).toBe("");
   });
 });
 
