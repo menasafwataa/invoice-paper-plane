@@ -10,6 +10,7 @@ import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
 import { applyQueuedChequeWrites, usePendingWrites } from "@/lib/pending";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -87,6 +88,7 @@ type Form = { customer_id: string; customer_name: string; amount: string; cheque
 const EMPTY: Form = { customer_id: "", customer_name: "", amount: "", cheque_number: "", bank: "", due_date: "", notes: "" };
 
 function ChequesPage() {
+  const { user } = Route.useRouteContext();
   const { data: settings } = useQuery(settingsQuery());
   if (!settings) {
     return (
@@ -108,6 +110,7 @@ function ChequesPage() {
 }
 
 function ChequesLoaded() {
+  const { user } = Route.useRouteContext();
   const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
   const { data: allCheques } = useSuspenseQuery(chequesQuery());
@@ -290,6 +293,8 @@ function ChequesLoaded() {
     );
 
   const showPending = filter === "all" || filter === "pending";
+  // الدور من الجهاز (أوفلاين) — نفس `capabilities()` اللي السيرفر بيحكم بيها.
+  const canAddCheque = deviceAllows(user?.id ?? null, COMPANY_ADMIN);
 
   return (
     <div>
@@ -297,9 +302,12 @@ function ChequesLoaded() {
         title={t("الشيكات")}
         back
         actions={
+          // بوابة الدور: تسجيل شيك جديد بيمسك فلوس — مالك أو مدير. المندوب بيشوف الشيكات اللي عليه بس.
+          canAddCheque ? (
           <Button size="sm" onClick={startNew}>
             <Plus className="size-4" /> {t("شيك جديد")}
           </Button>
+          ) : undefined
         }
       />
       <BranchLine view={branchView} />

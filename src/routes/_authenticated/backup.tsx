@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { MANAGERS_ONLY, roleAllows } from "@/lib/role-gate";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
@@ -584,7 +584,7 @@ function BackupPage() {
 
   // بوابة الدور: المندوب ما بياخدش نسخة كاملة ولا بيرجّعها. الزرار بيتقفل هنا **قبل** ما يتدوس،
   // والدور المش معروف = مقفول (مش مفتوح).
-  if (!roleAllows(user?.id ?? null, MANAGERS_ONLY)) {
+  if (!deviceAllows(user?.id ?? null, COMPANY_ADMIN)) {
     return (
       <div>
         <PageHeader back title={t("النسخ الاحتياطي")} subtitle={t("على جهازك أو درايف")} />
