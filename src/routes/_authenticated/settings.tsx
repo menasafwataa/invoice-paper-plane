@@ -114,6 +114,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
+import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useDenied } from "@/components/app/NotAllowed";
 
@@ -163,6 +164,13 @@ const SECTIONS = [
     title: "الشركة والفريق",
     sub: "الشركة والمندوب والفريق",
     icon: Building2,
+    tile: "bg-tile-3",
+  },
+  {
+    key: "permissions",
+    title: "الصلاحيات",
+    sub: "مين يشوف إيه ويعمل إيه",
+    icon: ShieldCheck,
     tile: "bg-tile-3",
   },
   {
@@ -1033,6 +1041,8 @@ function SettingsPageBody() {
             <NotifySection />
           </>
         )}
+        {sec === "permissions" && <PermissionsSection />}
+
         {sec === "printing" && (
           <>
             <Section
