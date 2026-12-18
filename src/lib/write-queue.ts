@@ -563,11 +563,12 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
     if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
-    // **الرفض الحقيقي بيظهر في نفس اللحظة** من غير ما الحفظ يستنى: محاولة سيرفر واحدة في الخلفية،
-    // ولو رجعت رفض (صلاحية/تحقق) الحركة تتشال من الطابور والسبب يطلع على الشاشة. قبل كده كان
-    // الرفض يستنى ٥ محاولات = ٧٫٥ دقيقة على الأقل. لو الشبكة وقعت، الحركة تفضل على الجهاز
-    // والطابور بيبعتها — العقد ما اتغيّرش: «اتحفظت» معناها على الجهاز، والمسار ما بيستناش.
-    void quickServerCheck(uid, clientId, w);
+    // **الطابور هو المُرسِل الوحيد.** الحدث اللي فوق (`oqueue-flush`) بيبدأ دورة الإرسال في التو،
+    // فالدورة هي اللي بتقول «وصل» وهي اللي بتحكي الرفض — ومفيش محاولة سيرفر تانية من هنا.
+    // قبل كده كان فيه «فحص سريع» بيبعت نفس الحركة في الخلفية بالتوازي مع الدورة: الحركة الواحدة
+    // كانت بتوصل السيرفر **مرتين** (والسند كان بيتسجل مرتين)، ولو الفحص سبق الدورة ومسح السجل
+    // كان الحركة بتختفي من الشاشة ومن الطابور قبل ما الدورة تعرف إنها وصلت — حركة محفوظة ومحدش
+    // شايفها. العقد زي ما هو: «اتحفظت» معناها على الجهاز، والحفظ ما بيستناش الشبكة.
     return "queued";
   }
   try {
@@ -587,42 +588,6 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     if (!parked) throw new Error("storage full: the move is not on the device");
     return "queued";
-  }
-}
-
-/**
- * محاولة واحدة سريعة على السيرفر بعد ما الحركة اتكتبت على الجهاز.
- *
- * مش جزء من مسار الحفظ: الشاشة بتتحرك على طول (`writeOrQueue` بترجّع فورًا والحركة على الجهاز).
- * وظيفتها الوحيدة إن **رفض السيرفر** (صلاحية أو تحقق) يظهر في وقته بدل ما يستنى دورة الطابور
- * (٥ محاولات = ٧٫٥ دقيقة على الأقل). اللي فشل بسبب الشبكة **ما بيتشالش** — بيفضل على الجهاز
- * والطابور بيبعته.
- */
-async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Promise<void> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return;
-  try {
-    await withDeadline(runWrite(w, clientId, false, uid), QUICK_CHECK_MS);
-    // **ما يمسحش سجل الطابور وهو بيمسح الرفض.** الفحص ده بيشتغل في الخلفية بلا `await`، فممكن
-    // يخلص بعد ما دورة الطابور تكون جرّبت نفس السند ورفضه السيرفر وعلّمت عليه `lastError`. لو
-    // مسح السجل هنا، السند بيختفي من الشاشة ومن الطابور كأن الرفض ما حصلش — وهو اللي بيتقال له
-    // «مش مترفع» ويستنى إعادة المحاولة. السجل اللي عليه `lastError` أو عليه محاولة فاشلة بيفضل.
-    const left = readWrites(uid).filter(
-      (x) => x.clientId !== clientId || !!x.lastError || (Number(x.attempts) || 0) > 0,
-    );
-    writeAll(uid, left);
-    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
-  } catch (e) {
-    if (isNetworkFailure(e)) return;
-    // **الرفض ما بيشيلش السجل من الطابور.** سند فلوس رفضه السيرفر (صلاحية أو تحقق) ما يختفيش من
-    // البرنامج: بيفضل ظاهر وقابل لإعادة المحاولة، والسبب بيتحفظ في `lastError` ويتعرض للمستخدم.
-    // (قرار مينا، ١٨ ديسمبر ٢٠٢٦ — قبل كده كان بيتشال كأنه نجح.)
-    const message = String((e as { message?: string } | null)?.message ?? "").trim();
-    const kept = readWrites(uid).map((x) => (x.clientId === clientId ? { ...x, lastError: message || "رفضه السيرفر" } : x));
-    writeAll(uid, kept);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("oqueue-change"));
-      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message } }));
-    }
   }
 }
 
@@ -696,9 +661,6 @@ export function dropQueuedProduct(userId: string, id: string): boolean {
 
 /** How long a save waits for the server before it waits on the device instead. */
 export const WRITE_WAIT_MS = 8000;
-
-/** مهلة المحاولة السريعة اللي بتظهر رفض السيرفر بعد الحفظ — قصيرة، ومش جزء من مسار الشاشة. */
-const QUICK_CHECK_MS = 8000;
 
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 
@@ -837,6 +799,7 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.
       if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
       const attempts = entry.attempts + 1;
+      const refusal = String((e as Error)?.message ?? e).trim();
       change((list) =>
         list.map((x) =>
           x.qid === entry.qid
@@ -850,6 +813,11 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
             : x,
         ),
       );
+      // **الرفض بيتقال على الشاشة في نفس اللحظة** (قرار مينا، ١٨ ديسمبر ٢٠٢٦): الدورة هي المُرسِل
+      // الوحيد، فهي اللي بتحكي السبب. السند بيفضل في الطابور بـ`lastError` — ما يختفيش من البرنامج.
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: refusal || "رفضه السيرفر" } }));
+      }
       // مهلة المستند نفسه مش شبكة فاصلة: اللي بعده بيتجرب في نفس الدورة.
       if (isDocumentDeadline(e)) continue;
       if (isNetworkFailure(e)) break;
