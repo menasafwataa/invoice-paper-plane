@@ -48,7 +48,7 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 
 import type { Invoice } from "./types";
-const { invoicesDelta, readDeltaMark, writeDeltaMark, resetDeltaCaches } = await import("./delta-sync");
+const { invoicesDelta, itemsDelta, readDeltaMark, writeDeltaMark, resetDeltaCaches } = await import("./delta-sync");
 
 const userId = "u1";
 
@@ -205,5 +205,62 @@ describe("حذف + إضافة، وتعديل من غير تغيير العدد",
       expect(a.total).toBe(999);
       expect(out.rows).toHaveLength(3);
     }
+  });
+});
+
+describe("بنود الفواتير (itemsDelta)", () => {
+  const item = (id: string, updated: string) => ({ id, created_at: updated, updated_at: updated });
+  beforeEach(() => {
+    localStorage.clear();
+    resetDeltaCaches();
+    saved = [] as unknown as Invoice[];
+    writeDeltaMark(userId, "invoice_items", { since: "2026-01-02T00:00:00Z", col: "updated_at", count: 2 });
+  });
+
+  it("مفيش تغيير: صفر تنزيل", async () => {
+    const savedItems = [item("x", "2026-01-01T00:00:00Z"), item("y", "2026-01-02T00:00:00Z")];
+    handler = (op) => (op.select === "updated_at" ? { data: [{ updated_at: "2026-01-02T00:00:00Z" }] } : op.head ? { count: 2 } : { data: [] });
+    const out = await itemsDelta(userId, savedItems);
+    expect(out.kind).toBe("unchanged");
+  });
+
+  it("بند اتعدّل من غير تغيير العدد: التعديل بيوصل", async () => {
+    const savedItems = [item("x", "2026-01-01T00:00:00Z"), item("y", "2026-01-02T00:00:00Z")];
+    handler = (op) => {
+      if (op.select === "updated_at") return { data: [{ updated_at: "2026-01-06T00:00:00Z" }] };
+      if (op.head) return { count: 2 };
+      if (op.select === "id") return { data: [{ id: "x" }, { id: "y" }] };
+      return { data: [{ ...item("x", "2026-01-06T00:00:00Z"), qty: 3 }] };
+    };
+    const out = await itemsDelta(userId, savedItems);
+    expect(out.kind).toBe("merged");
+    if (out.kind === "merged") {
+      expect((out.rows.find((r) => r.id === "x") as unknown as { qty?: number }).qty).toBe(3);
+      expect(out.rows).toHaveLength(2);
+    }
+  });
+
+  it("حذف بند وإضافة بند بنفس العدد", async () => {
+    const savedItems = [item("x", "2026-01-01T00:00:00Z"), item("y", "2026-01-02T00:00:00Z")];
+    handler = (op) => {
+      if (op.select === "updated_at") return { data: [{ updated_at: "2026-01-07T00:00:00Z" }] };
+      if (op.head) return { count: 2 };
+      if (op.select === "id") return { data: [{ id: "y" }, { id: "z" }] };
+      return { data: [item("z", "2026-01-07T00:00:00Z")] };
+    };
+    const out = await itemsDelta(userId, savedItems);
+    expect(out.kind).toBe("merged");
+    if (out.kind === "merged") {
+      expect(out.rows.map((r) => r.id).sort()).toEqual(["y", "z"]);
+      expect(out.removed).toBe(1);
+    }
+  });
+
+  it("من غير عمود updated_at: قراءة كاملة (fallback)", async () => {
+    const savedItems = [item("x", "2026-01-01T00:00:00Z")];
+    handler = (op) =>
+      op.select === "updated_at" ? { error: { code: "42703", message: "column invoice_items.updated_at does not exist" } } : { data: [], count: 1 };
+    const out = await itemsDelta(userId, savedItems);
+    expect(out.kind).toBe("full");
   });
 });

@@ -291,3 +291,53 @@ export async function savedInvoices(): Promise<Invoice[]> {
   const rows = await readSavedListLoose<Invoice>("invoices").catch(() => undefined);
   return Array.isArray(rows) ? rows : [];
 }
+
+/**
+ * نفس قرار `invoicesDelta` لبنود الفواتير.
+ *
+ * البنود هي الـ١٤ ميجا: قراءة كاملة كل مرة على ٦ كيلو/ث = ساعة. والبنود بتتغيّر مع تعديل الفاتورة،
+ * فعلامة الوقت لازم تكون `updated_at` (نفس العمود اللي على الجدول من ميجريشن الـdelta).
+ *
+ * **الحارس اللي بيمنع الغلط**: لو العمود مش موجود، أو العدّاد مش راجع، أو الفرق فشل، أو الأرقام مش
+ * متطابقة — `full` والقراءة الكاملة زي النهاردة. البطء أهون من بند ناقص.
+ */
+export async function itemsDelta<T extends { id: string }>(
+  userId: string,
+  saved: T[],
+  signal?: AbortSignal,
+): Promise<DeltaOutcome<T>> {
+  if (!userId) return { kind: "full", reason: "no-user" };
+  if (!saved.length) return { kind: "full", reason: "no-copy" };
+  if (!(await hasColumn("invoice_items", "updated_at"))) return { kind: "full", reason: "no-updated-at" };
+  const col = "updated_at" as const;
+  const mark = readDeltaMark(userId, "invoice_items");
+  if (!mark || mark.col !== col) return { kind: "full", reason: "no-mark" };
+
+  const count = await serverCount("invoice_items", signal);
+  if (count === null) return { kind: "full", reason: "no-count" };
+
+  const fresh = await rowsSince<T>("invoice_items", "*", col, mark.since, signal);
+  if (fresh === null) return { kind: "full", reason: "delta-failed" };
+
+  const byId = new Map(saved.map((row) => [row.id, row]));
+  let added = 0;
+  for (const row of fresh) {
+    if (!byId.has(row.id)) added += 1;
+    byId.set(row.id, row);
+  }
+  let rows = [...byId.values()];
+
+  // مفيش جديد **ومفيش صف اتغيّر** ومفيش حذف.
+  if (added === 0 && fresh.length === 0 && rows.length === count) return { kind: "unchanged", rows, bytes: 0 };
+
+  if (rows.length > count) {
+    const ids = await serverIds("invoice_items", signal);
+    if (!ids) return { kind: "full", reason: "ids-failed" };
+    const before = rows.length;
+    rows = rows.filter((row) => ids.has(row.id));
+    if (rows.length !== count) return { kind: "full", reason: "count-mismatch" };
+    return { kind: "merged", rows, added, removed: before - rows.length };
+  }
+  if (rows.length < count) return { kind: "full", reason: "server-ahead" };
+  return { kind: "merged", rows, added, removed: 0 };
+}
