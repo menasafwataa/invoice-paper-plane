@@ -867,13 +867,13 @@ function PartiesPage() {
               <div className="mt-1 flex items-center justify-between">
                 <span>{t("إجمالي حساب العملاء")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} after={totalSideWord(serverTotals.customers, "customer") && `(${totalSideWord(serverTotals.customers, "customer")})`} />
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>{t("إجمالي حساب الموردين")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} after={totalSideWord(serverTotals.suppliers, "supplier") && `(${totalSideWord(serverTotals.suppliers, "supplier")})`} />
                 </span>
               </div>
               <div className="flex items-center justify-between">
