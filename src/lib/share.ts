@@ -1179,6 +1179,16 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
  * title, bordered label/value boxes, then the numbers as bordered rows with the money right-aligned
  * in its own cell. Same markup and type scale as the receipt, so the two printouts read as one set.
  */
+/**
+ * عنوان الورقة: «تقرير — ديسمبر 2026»، من غير ما تتكرر كلمة «تقرير» لما الشاشة تدّي عنوان
+ * بيبدأ بيها أصلًا (كان بيطلع «تقرير — تقرير الأرباح — ديسمبر 2026»).
+ */
+function titleWithPeriod(period: string): string {
+  const prefix = t("تقرير");
+  const body = escapeHtml(period);
+  return period.trimStart().startsWith(prefix) ? body : `${prefix} — ${body}`;
+}
+
 export function reportHtml(
   storeName: string,
   period: string,
@@ -1196,7 +1206,7 @@ export function reportHtml(
   const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
   return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
-    <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
+    <div class="title">${titleWithPeriod(period)}</div>
     <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
     <table><thead><tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
     ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
