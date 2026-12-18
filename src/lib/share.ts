@@ -586,6 +586,9 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc .bkt .note{display:block;font-size:9px;font-weight:400;white-space:nowrap}
   .rc .ft{margin-top:4px;padding:0 3px;font-size:11.5px;text-align:start}
   .rc .notes{padding:2px 3px 0;font-size:11px}
+  /* تحذير مطبوع: مستطيل متصل بالعنوان، عريض، وما ينفعش يتقري كسطر عادي. */
+  .rc .warn{border:1px solid #000;border-top:0;padding:3px 4px;font-size:11px;font-weight:700;text-align:start;line-height:1.25}
+  .rc.narrow .warn{font-size:10px;padding:2px 3px}
   /* ٥٨ مم: الورقة ١٨١ بكسل بس. الخط ينزل درجة والهوامش تضيق، والأرقام تفضل كاملة. */
   .rc.narrow th,.rc.narrow td{font-size:11px;padding:2px 1px}
   .rc.narrow .bkt td{font-size:9px;padding:1px}
@@ -636,6 +639,22 @@ function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> =
     <div class="title">${title}</div>
     ${meta.map(([k, v]) => kvRow(k, v)).join("")}`;
 }
+
+/**
+ * تحذيرات الشاشة بتروح مع الورق.
+ *
+ * شاشة المخزون بتقول «٧ أصناف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده»، والورق كان
+ * بيطبع «الإجمالي» لوحده: ورقة بتتبعت للمحاسب برقم ناقص من غير حرف بيقول كده. نفس الحكاية في
+ * التحصيلات (أرقام من نسخة محفوظة) وكشف الحسابات (قوايم الأطراف مش على الجهاز).
+ *
+ * القاعدة: أي مستند بيطبع رقم، بياخد تحذيرات الشاشة اللي طلّعته معاه — ورق، PDF، واتساب، إكسل.
+ */
+const docNotes = (notes?: string[] | undefined): string =>
+  notes && notes.length > 0 ? notes.map((n) => `<div class="warn">⚠ ${escapeHtml(n)}</div>`).join("") : "";
+
+/** نفس التحذيرات في نص واتساب/إكسل، بنفس الكلمات اللي على الشاشة. */
+export const notesText = (notes?: string[] | undefined): string =>
+  notes && notes.length > 0 ? `\n${notes.map((n) => `⚠ ${n}`).join("\n")}` : "";
 
 const docFoot = (id: DocIdentity, extra?: string | null) => {
   const line = [id.footer ? escapeHtml(id.footer) : "", extra ? escapeHtml(extra) : ""].filter(Boolean).join(" — ");
@@ -1022,15 +1041,19 @@ export function inventoryHtml(
   rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
   currency: string,
   settings?: AppSettings | null,
+  /** تحذيرات الشاشة: صنف بكمية من غير سعر شراء قيمته مش صفر، هي مش معروفة. */
+  notes?: string[] | undefined,
 ): string {
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
+  // صف بلا سعر شراء قيمته **مش معروفة**، مش صفر: «0.00» في عمود القيمة بيتقري كإن الصنف ما لهوش قيمة.
+  const valueOf = (r: { qty: number; cost: number }) => (Number(r.cost) > 0 ? pmoney(r.qty * r.cost) : "—");
   const body = docTable(
     [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: colWidth(58, 32) }, { label: t("التكلفة"), kind: "money", width: colWidth(56, 38) }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: colWidth(62, 42) }],
-    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, Number(r.cost) > 0 ? pmoney(r.cost) : "—", valueOf(r)]),
     [t("الإجمالي"), "", "", pmoney(total)],
   );
-  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
+  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${body}${docFoot(id)}`);
 }
 
 /** Rows per thermal page: about what one RawBT job carries as a 576-dot raster. */
@@ -1047,9 +1070,11 @@ export function inventoryPagesHtml(
   currency: string,
   settings?: AppSettings | null,
   perPage: number = INVENTORY_PAGE_ROWS,
+  /** نفس تحذيرات الشاشة، على كل ورقة: الورقة اللي فيها الإجمالي هي اللي بتتقري لوحدها. */
+  notes?: string[] | undefined,
 ): string[] {
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
-  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
+  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings, notes)];
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
   const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
@@ -1060,11 +1085,11 @@ export function inventoryPagesHtml(
     const last = i === pages - 1;
     const body = docTable(
       cols,
-      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, Number(r.cost) > 0 ? pmoney(r.cost) : "—", Number(r.cost) > 0 ? pmoney(r.qty * r.cost) : "—"]),
       last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
     );
     const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
-    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
+    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${docNotes(notes)}${body}${docFoot(id)}`));
   }
   return out;
 }
@@ -1144,7 +1169,7 @@ export interface AccountsSection {
 }
 
 /** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
-export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null): string {
+export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null, notes?: string[] | undefined): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
   const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:${colWidth(112, 64)}px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
@@ -1162,12 +1187,12 @@ export function accountsSummaryHtml(storeName: string, sections: AccountsSection
       );
     })
     .join("")}</tbody></table>`;
-  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${table}${docFoot(id)}`);
 }
 
-export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string): string {
+export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string, notes?: string[] | undefined): string {
   return (
-    `${storeName}\n${t("كشف الحسابات")}\n` +
+    `${storeName}\n${t("كشف الحسابات")}${notesText(notes)}\n` +
     sections
       .map((s) => {
         const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
@@ -1198,6 +1223,8 @@ export function collectionsHtml(
   settings?: AppSettings | null,
   /** What everyone owes, before the bucket or the search narrowed the rows: printed beside the shown total. */
   allTotal?: number | undefined,
+  /** تحذيرات الشاشة: «أرقام من نسخة محفوظة — التاريخ». ورقة بتروح للعميل كأنها أرقام النهاردة. */
+  notes?: string[] | undefined,
 ): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
@@ -1216,7 +1243,7 @@ export function collectionsHtml(
   }${rows.length ? `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}${
     narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(allTotal ?? 0))}</td></tr>` : ""
   }</tbody></table>`;
-  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${table}${docFoot(id)}`);
 }
 
 export function quotationHtml(q: Quotation, settings: AppSettings | null, paper: Paper = getPaper()): string {

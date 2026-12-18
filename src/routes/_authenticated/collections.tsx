@@ -11,7 +11,7 @@ import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
-import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
+import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadXlsx } from "@/lib/xlsx";
 import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
@@ -188,26 +188,47 @@ function CollectionsLoaded() {
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
   const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
 
+  /**
+   * تحذيرات الشاشة بتروح مع الورق. الشاشة بتقول «أرقام من نسخة محفوظة — ١٥ ديسمبر»، والورقة كانت
+   * بتطلع بأرقام النهاردة وبلا سطر بيقول من إمتى — وبتتبعت للعميل على الواتساب كأنها أرقام اليوم.
+   */
+  const paperNotes = [
+    invoicesCopyAt || lastSyncedAt
+      ? t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()) })
+      : "",
+    partiesListMissing ? t("قايمة العملاء/الموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة") : "",
+  ].filter(Boolean) as string[];
+  const listRows = () =>
+    list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 }));
   const printList = () =>
     void printDoc(
       collectionsHtml(
         settings.store_name || t("مبيعاتي"),
         isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
-        list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+        listRows(),
         currencyOf(settings),
         settings,
         totalOwed,
+        paperNotes,
       ),
+      { text: collectionsText() },
     );
+
+  const collectionsText = () =>
+    `${settings.store_name || t("مبيعاتي")}\n${isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}\n------------------------\n` +
+    listRows().map((r, i) => `${i + 1}. ${r.name}: ${moneyWithCurrency(r.owed, settings)}`).join("\n") +
+    `\n------------------------\n${t("الإجمالي")}: ${moneyWithCurrency(totalOwed, settings)}` +
+    notesText(paperNotes);
 
   const listDoc = () =>
     collectionsHtml(
       settings.store_name || t("مبيعاتي"),
       isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
-      list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+      listRows(),
       currencyOf(settings),
       settings,
       totalOwed,
+      paperNotes,
     );
   const pdfList = async () => {
     try {
@@ -220,9 +241,10 @@ function CollectionsLoaded() {
   const csvList = () => {
     downloadXlsx(
       `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}`,
-      ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
-        list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
-      ),
+      ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>)
+        .concat(list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]))
+        // التحذير على الإكسل كمان: ملف بيتفتح على كمبيوتر المحاسب من غير سطر «نسخة محفوظة» = رقم ناقص.
+        .concat(paperNotes.length ? [paperNotes.map((n) => `⚠ ${n}`).join(" | ")] : []),
     );
   };
   const remind = (p: Party, aging: Aging) => {

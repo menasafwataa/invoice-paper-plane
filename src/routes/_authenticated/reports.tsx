@@ -163,8 +163,19 @@ function Reports() {
       invoicesData: owedInvoices.data,
       paymentsData: owedPayments.data,
     });
-  const figuresIncomplete = expensesMissing || paymentsMissing || productsMissing || partiesMissing;
-  const incompleteNote = figuresIncomplete ? t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة") : "";
+  // **الفواتير جزء من الشرط**: من غيرها المبيعات والمرتجعات وصافي البيع والأرباح كلهم أصفار —
+  // والشاشة كانت بتعرضهم كده بلا تحذير، والورق والواتساب كمان. أي قايمة ناقصة اسمها بيتقال.
+  const missingLists = [
+    invoicesMissing ? t("الفواتير") : "",
+    paymentsMissing ? t("المدفوعات") : "",
+    expensesMissing ? t("المصروفات") : "",
+    productsMissing ? t("الأصناف") : "",
+    partiesMissing ? t("العملاء") : "",
+  ].filter(Boolean) as string[];
+  const figuresIncomplete = missingLists.length > 0;
+  const incompleteNote = figuresIncomplete
+    ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") })
+    : "";
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(new Date());
   const monthFrom = firstOfMonth(monthKey);

@@ -150,6 +150,8 @@ function ProductsPage() {
   // The scanner opened from the item form fills the barcode field; the one on the list searches.
   const [formScanning, setFormScanning] = useState(false);
   const [toDelete, setToDelete] = useState<Product | null>(null);
+  // صنف فيه بضاعة: الحذف مش هينفع، والشاشة بتقول الكمية والقيمة بدل ما تسيب الضغط يمسحهم بصمت.
+  const [stockedDelete, setStockedDelete] = useState<Product | null>(null);
   // الأقسام: فلتر فوق، وإدارة (إضافة/تعديل/مسح)، وتعيين جماعي لكذا صنف مرة واحدة.
   const [cat, setCat] = useState("");
   const [catManager, setCatManager] = useState(false);
@@ -279,6 +281,12 @@ function ProductsPage() {
   };
 
   const remove = async (p: Product) => {
+    // الحارس الحقيقي على السيرفر (`guard_product_delete`)، والسطر ده بيمنع النداء أصلاً لو الشاشة
+    // لسه فيها كمية قديمة. الكمية اللي في المخزون مش بتتشال بحذف صنف.
+    if (Number(p.qty) !== 0) {
+      toast.error(t("الصنف فيه {qty} {unit} — صفّر الكمية أو وقّفه بدل ما تحذفه", { qty: formatQty(Number(p.qty)), unit: p.unit }));
+      return;
+    }
     try {
       // An item that never reached the server is deleted by dropping its queued write.
       if (isPendingProduct(p)) {
@@ -586,7 +594,7 @@ function ProductsPage() {
                     {isStopped(p) ? <RotateCcw className="text-primary" /> : <Ban className="text-muted-foreground" />}
                   </Button>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}><Trash2 className="text-destructive" /></Button>
                 </>
               )}
             </div>
@@ -757,6 +765,35 @@ function ProductsPage() {
       </Dialog>
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف الصنف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.name ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
+      {/* الكمية والقيمة بالاسم والرقم، وقرارين: وقّف الصنف (يفضل في الأصناف والفواتير القديمة) أو
+          صفّر الكمية الأول. مفيش زرار «حذف» هنا لأن السيرفر بيرفضه. */}
+      <Dialog open={!!stockedDelete} onOpenChange={(o) => !o && setStockedDelete(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("الصنف ده فيه بضاعة — مش هينفع يتحذف")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t("\"{v0}\" فيه {qty} {unit} بقيمة {value}. لو حذفته الكمية كانت هتتشال من المخزون ومن قيمة المخزون.", {
+              v0: stockedDelete?.name ?? "",
+              qty: formatQty(Number(stockedDelete?.qty ?? 0)),
+              unit: stockedDelete?.unit ?? "",
+              value: moneyWithCurrency(round2(Number(stockedDelete?.qty ?? 0) * (Number(stockedDelete?.cost_price) || 0)), settings),
+            })}
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setStockedDelete(null)}>{t("تمام")}</Button>
+            <Button
+              onClick={() => {
+                const p = stockedDelete;
+                setStockedDelete(null);
+                if (p) void toggleStop(p);
+              }}
+            >
+              {t("وقّف الصنف بدل الحذف")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
       {formScanning && (
         <BarcodeScanner

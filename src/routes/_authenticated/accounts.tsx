@@ -7,7 +7,7 @@ import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance,
 } from "@/lib/accounting";
 import { round2, currencyOf } from "@/lib/format";
-import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -64,14 +64,18 @@ function Accounts() {
     ];
     return { store, sections };
   };
+  // تحذير الشاشة بيمشي مع الورق: كشف حسابات بأرقام ناقصة من غير سطر بيقول كده = ورقة بتضلّل.
+  const paperNotes = partiesMissing ? [t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة، مش صفر")] : [];
   const printAll = () => {
     const { store, sections } = summary();
-    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), { text: accountsSummaryText(store, sections, currencyOf(settings)) });
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings, paperNotes), {
+      text: accountsSummaryText(store, sections, currencyOf(settings), paperNotes),
+    });
   };
   const pdfAll = async () => {
     try {
       const { store, sections } = summary();
-      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings, paperNotes), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));

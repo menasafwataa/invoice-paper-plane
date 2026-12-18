@@ -87,7 +87,7 @@ export type WriteOp =
   /** The owner's alert thresholds, typed in a shop with no signal. */
   | { op: "notify_thresholds"; args: { companyId: string; invoiceOver: number; discountPct: number } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
-  | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
+  | { op: "stock_count"; args: { id: string; qty: number; base?: number; warehouseId?: string | null } }
   /**
    * A sheet import taken on the device: the file is read and checked there, and the rows wait here
    * until the server can merge them. One entry, so the import is all of it or none of it.
@@ -297,19 +297,13 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       // فتطبيقه مرتين بيبعّد الكمية عن الواقع بالفرق كله من غير أي رسالة. صف الحركة بيتكتب بنفس
       // معرّف الطابور، فوجوده دليل إن الجرد وصل.
       if (await stockCountLanded(clientId)) return;
-      const applied = await setProductQty(w.args.id, w.args.qty, w.args.base);
-      // The count leaves its line in the log, in the same entry: a stocktake approved in a shop with
-      // no signal still says what it changed and from what.
-      const row = movementRow({
-        productId: w.args.id,
-        // الرقمين اللي اتطبّقوا فعلاً، مش اللي اتكتبوا في الشاشة: حركة تانية ممكن تكون عدّت في النص.
-        before: applied.before,
-        after: applied.after,
-        kind: "count",
+      // الكمية والحركة في نداء واحد (`apply_stock_count`)، والفرق بيتخصم من المخزن اللي اتعدّ فيه:
+      // الجرد على مستوى الشركة (أكثر من مخزن) بيروح دلو «من غير مخزن»، مش على الرئيسي.
+      return setProductQty(w.args.id, w.args.qty, w.args.base, {
+        warehouseId: w.args.warehouseId ?? null,
+        clientId,
         reference: cairoDay(new Date()),
       });
-      if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
-      return applied;
     }
     case "cheque": return saveCheque(w.args, clientId);
     // Setting the same values again is harmless, so a replayed edit changes nothing.

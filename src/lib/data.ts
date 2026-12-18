@@ -3077,8 +3077,11 @@ export const warehousesQuery = () =>
       withOfflineFallback(
         "warehouses",
         async (): Promise<Warehouse[]> => {
+          // دلو «من غير مخزن» مش مخزن بيتختار: صفوفه بتظهر كـ`unplaced` جنب رقم الفرع، ومش
+          // بيدخل قوايم المخازن ولا التحويلات.
           const { data, error } = await fromAny("warehouses")
             .select("*")
+            .neq("kind", "unplaced")
             .order("created_at", { ascending: true });
           if (error) throw error;
           return (data ?? []) as Warehouse[];
@@ -3116,32 +3119,34 @@ export async function stockCountLanded(clientId: string): Promise<boolean> {
  * الكمية المعدودة لصنف واحد من جرد معتمد، وبيرجّع الحركة اللي اتطبقت فعلاً (قبل/بعد) —
  * مش الرقمين اللي اتكتبوا في الشاشة، لأن حركة تانية ممكن تكون عدّت في النص.
  */
-export async function setProductQty(id: string, qty: number, base?: number): Promise<{ before: number; after: number }> {
-  // No base (an older queued count): the number is written as it is.
-  if (base === undefined) {
-    const { data: beforeRow, error: beforeError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
-    if (beforeError) throw beforeError;
-    const before = Number((beforeRow as { qty?: number } | null)?.qty) || 0;
-    const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
-    if (error) throw error;
-    // A server that refuses the row answers with no error and no rows: that is not a saved count.
-    if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
-    return { before, after: qty };
-  }
-  // A count is a difference against the quantity it was taken from, so a sale or a purchase that
-  // landed since then survives. The write only goes through if the quantity is still the one just
-  // read, otherwise it reads again: two devices can never overwrite each other's movement.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: row, error: readError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
-    if (readError) throw readError;
-    if (!row) throw new NotAllowedError("no rows");
-    const now = Number((row as { qty: number }).qty) || 0;
-    const target = Math.round((qty + (now - base)) * 1000) / 1000;
-    const { data, error } = await fromAny("products").update({ qty: target }).eq("id", id).eq("qty", now).select("id");
-    if (error) throw error;
-    if (data && (data as unknown[]).length > 0) return { before: now, after: target };
-  }
-  throw new Error("stock moved while counting");
+export async function setProductQty(
+  id: string,
+  qty: number,
+  base?: number,
+  opts?: {
+    /** المخزن اللي اتعدّ فيه. `null` لجرد الشركة: الفرق بيروح دلو «من غير مخزن». */
+    warehouseId?: string | null;
+    /** معرّف الطابور: إعادة الإرسال بعد رد ضايع ما تطبّقش الجرد تاني. */
+    clientId?: string;
+    reference?: string | null;
+  },
+): Promise<{ before: number; after: number }> {
+  // نداء واحد على السيرفر: قفل على الصنف، الكمية، وتخصيص الفرق على المخزن، وسطر الحركة — في
+  // معاملة واحدة. قبل كده الكمية والحركة كانوا نداءين، وقطع الاتصال بينهم كان بيخلّي إعادة الإرسال
+  // تطبّق الجرد مرتين. والقاعدة كانت بتحمّل الفرق على المخزن الرئيسي مهما كان اللي اتعدّ فيه.
+  const { data, error } = await supabase.rpc("apply_stock_count" as never, {
+    p_product: id,
+    p_qty: qty,
+    p_base: base ?? qty,
+    p_warehouse: opts?.warehouseId ?? null,
+    p_client_id: opts?.clientId ?? null,
+    p_reference: opts?.reference ?? null,
+  } as never);
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { qty_before?: number; qty_after?: number } | null | undefined;
+  // سيرفر رفض الصف بيرجّع بلا خطأ وبلا صفوف: ده مش جرد محفوظ.
+  if (!row) throw new NotAllowedError("no rows");
+  return { before: Number(row.qty_before) || 0, after: Number(row.qty_after) || 0 };
 }
 
 /**

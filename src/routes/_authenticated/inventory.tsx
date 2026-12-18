@@ -11,13 +11,13 @@ import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
-import { usePendingStockCounts, useProductsWithPending } from "@/lib/pending";
+import { usePendingStockCounts, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
 import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
-import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
+import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
 import { toast } from "sonner";
@@ -88,6 +88,14 @@ function Inventory() {
   // The quantity on a product row is the whole company's. In a branch view the row carries that
   // branch's shelves instead, so every figure and every printed report below is one branch's.
   const branchFigures = useBranchStock(shownView);
+  /**
+   * مخزن الجرد. شركة عندها مخزن واحد: الجرد فيه، والفرق بيتحمّل عليه — زي ما كان. أكثر من مخزن:
+   * الشاشة بتعدّ كمية الشركة كلها (والجرد بيسجّل كمية الشركة)، فالفرق **ما يتحمّلش على مخزن
+   * بعينه** — بيروح دلو «من غير مخزن» ويظهر `unplaced`، بدل ما يتحمّل على الرئيسي ويبقى رقم فرع
+   * حد غلط.
+   */
+  const warehouses = useWarehousesWithPending();
+  const countWarehouse = warehouses.length === 1 ? warehouses[0]!.id : null;
   const shownProducts = useMemo(() => {
     if (!narrowed(shownView) || !branchFigures) return products;
     return products.map((p) => ({ ...p, qty: branchFigures.get(p.id)?.qty ?? 0 }));
@@ -148,7 +156,7 @@ function Inventory() {
     let queued = 0;
     for (const p of changes) {
       try {
-        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty) } })) === "queued") queued++;
+        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
       } catch {
         failed++;
       }
@@ -180,6 +188,10 @@ function Inventory() {
       setBranchChoice("all");
       toast.info(t("الجرد بيسجّل كمية الشركة كلها، فالشاشة بقت على كل الفروع."));
       return;
+    }
+    // الفرق مش هيتحمّل على مخزن بعينه: بيتحفظ «من غير مخزن» ويظهر جنب رقم الفرع.
+    if (!countWarehouse && warehouses.length > 1) {
+      toast.info(t("الجرد على مستوى الشركة — الفرق بيتحفظ «من غير مخزن» ومش بيتحمّل على مخزن بعينه."));
     }
     setStocktake(true);
   };
@@ -213,22 +225,33 @@ function Inventory() {
   // تطلع فيها كل الأصناف (سكر وشاي، إجمالي ٧٠٠) والقايمة تحتها صنف واحد (١٠٠) — نفس الفلتر،
   // رقمين (١٨ ديسمبر ٢٠٢٦). `filtered` هي القايمة اللي بعد البحث والترتيب والفلتر.
   const reportRows = () => filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  // **الورق بياخد تحذيرات الشاشة**: الشاشة بتقول «{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة»،
+  // والورق/PDF/الواتساب كانوا بيطبعوا «قيمة المخزون ٤٠٬٠٠٠» وسطورهم «0.00» بلا حرف بيقول كده.
+  // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
+  const uncostedShown = filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
+  const paperNotes = [
+    productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
+    uncostedShown.length > 0
+      ? t("{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده", { n: String(uncostedShown.length) })
+      : "",
+  ].filter(Boolean) as string[];
   // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
   const print = () => void (getPaper() === "a4"
-    ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings))
-    : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings)));
+    ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes))
+    : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings, undefined, paperNotes)));
   const whatsapp = () => {
     // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
     const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
     openWhatsapp(
       `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
         filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
-        `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
+        `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}` +
+        notesText(paperNotes),
     );
   };
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
