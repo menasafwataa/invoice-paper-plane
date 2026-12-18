@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
+import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { storedUserId } from "@/lib/auth-session";
 import { normalizeArabicName } from "@/lib/party-search";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -105,7 +107,18 @@ function PriceListsPage() {
     setNameOpen(true);
   };
 
+  /**
+   * **المندوب مش بيعدّل أسعار الشركة** (RLS: `price_lists` للمالك/المدير من `20261219100000`).
+   * الشاشة كانت مفتوحة له: يعمل قايمة → «اتعملت القايمة» → السيرفر يرفض (42501) → رسالة إنجليزية
+   * → القايمة تختفي بعد الـrefresh. رسالتين متضادتين على نفس الضغطة (١٨ ديسمبر ٢٠٢٦).
+   */
+  const canEdit = deviceAllows(storedUserId(), COMPANY_ADMIN);
+
   const saveName = async () => {
+    if (!canEdit) {
+      toast.error(t("قوايم الأسعار للمالك أو المدير بس"));
+      return;
+    }
     if (!name.trim()) {
       toast.error(t("اكتب اسم القايمة"));
       return;
@@ -189,9 +202,11 @@ function PriceListsPage() {
         title={t("قوايم الأسعار")}
         back
         actions={
-          <Button size="sm" onClick={startNew}>
-            <Plus className="size-4" /> {t("قايمة جديدة")}
-          </Button>
+          canEdit ? (
+            <Button size="sm" onClick={startNew}>
+              <Plus className="size-4" /> {t("قايمة جديدة")}
+            </Button>
+          ) : null
         }
       />
 
@@ -247,19 +262,21 @@ function PriceListsPage() {
                     <Check className="size-4" />
                   </Button>
                 )}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("تعديل الاسم")}
-                  onClick={() => {
-                    setEditing(list);
-                    setName(list.name);
-                    setNameOpen(true);
-                  }}
-                >
-                  <Pencil className="size-4" />
-                </Button>
-                {!list.is_default && (
+                {canEdit && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("تعديل الاسم")}
+                    onClick={() => {
+                      setEditing(list);
+                      setName(list.name);
+                      setNameOpen(true);
+                    }}
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                )}
+                {canEdit && !list.is_default && (
                   <Button
                     size="icon"
                     variant="ghost"
