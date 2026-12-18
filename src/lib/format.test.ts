@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { formatDate, formatDateLong, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -197,5 +197,12 @@ describe("a value that is not a date", () => {
       expect(formatDate(bad)).toBe("");
       expect(formatDateTime(bad)).toBe("");
     }
+  });
+});
+
+describe("a long date", () => {
+  it("is the Cairo day, and a day key keeps its own day", () => {
+    expect(formatDateLong("2026-12-18")).toBe(formatDateLong("2026-12-18T00:00:00Z"));
+    expect(formatDateLong("2026-12-14T22:30:00Z")).toBe(formatDateLong("2026-12-15T10:00:00Z"));
   });
 });

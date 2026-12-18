@@ -118,6 +118,10 @@ export function formatDateLong(iso: string): string {
   if (!longFormatter || longLocale !== locale) {
     longLocale = locale;
     longFormatter = new Intl.DateTimeFormat(locale, {
+      // نفس القاعدة: التاريخ بيتقري بتوقيت القاهرة. من غيرها `formatDateLong` كانت بتطبع يوم
+      // الموبايل، ومفتاح يوم (YYYY-MM-DD) بيتقري UTC فنزّل يوم كامل على موبايل غرب جرينتش:
+      // «اتفعّلت النسخة المدفوعة لحد 4 ديسمبر» بدل 5 (١٩ ديسمبر ٢٠٢٦).
+      timeZone: "Africa/Cairo",
       day: "numeric",
       month: "long",
       year: "numeric",
