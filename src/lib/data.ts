@@ -2527,7 +2527,7 @@ function explain(error: { code?: string | null; message?: string | null; details
  */
 export async function savePaidParts(invoiceId: string, parts: PaidPart[] | null | undefined): Promise<void> {
   const value = parts && parts.length ? parts : null;
-  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId);
+  const { error } = await fromAny("invoices").update({ paid_parts: value }).eq("id", invoiceId).select("id");
   if (error) throw error;
 }
 
@@ -2987,8 +2987,10 @@ export async function updateExpense(
   id: string,
   patch: Partial<Omit<Expense, "id" | "created_at">>,
 ) {
-  const { error } = await fromAny("expenses").update(patch).eq("id", id);
+  // `select("id")`: RLS بترجّع «نجاح» بصفر صفوف، فالشاشة كانت بتقول «تم الحفظ» والمصروف ما اتغيّرش.
+  const { data, error } = await fromAny("expenses").update(patch).eq("id", id).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /* ---- Batch 7: warehouses, transfers, activity, notifications, receipts ---- */
@@ -3321,8 +3323,10 @@ export async function receiptUrl(path: string): Promise<string | null> {
 export async function updateSalePrices(prices: Record<string, number>) {
   let failed = 0;
   for (const [id, price] of Object.entries(prices)) {
-    const { error } = await supabase.from("products").update({ sale_price: price }).eq("id", id);
-    if (error) failed++;
+    // `select("id")` + صف راجع: RLS بترجّع نجاح بصفر صفوف، والشاشة كانت بتقول «تم الحفظ» والسعر
+    // ما اتغيّرش خالص (مراجعة ٢/١٠٠، ١٨ ديسمبر ٢٠٢٦). الصفر صفوف بقى فشل، مش نجاح.
+    const { data, error } = await supabase.from("products").update({ sale_price: price }).eq("id", id).select("id");
+    if (error || !data || (data as unknown[]).length === 0) failed++;
   }
   return failed;
 }
@@ -3459,7 +3463,7 @@ export async function deleteOrder(id: string) {
 
 /** A cancelled order keeps its place in the list but stops counting as work still waiting. */
 export async function cancelOrder(id: string) {
-  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id);
+  const { error } = await fromAny("orders").update({ status: "canceled" }).eq("id", id).select("id");
   if (error) throw error;
 }
 
@@ -3477,7 +3481,7 @@ export async function markOrderInvoiced(orderId: string, invoiceId: string) {
 
 /** A quotation that became an invoice remembers which one, so it is never converted twice. */
 export async function markQuotationInvoiced(quotationId: string, invoiceId: string) {
-  const { error } = await fromAny("quotations").update({ invoice_id: invoiceId }).eq("id", quotationId);
+  const { error } = await fromAny("quotations").update({ invoice_id: invoiceId }).eq("id", quotationId).select("id");
   if (error) throw error;
 }
 
@@ -3517,7 +3521,7 @@ export async function addWantedItem(w: {
 }
 
 export async function setWantedStatus(id: string, status: WantedItem["status"]): Promise<void> {
-  const { error } = await fromAny("wanted_items").update({ status }).eq("id", id);
+  const { error } = await fromAny("wanted_items").update({ status }).eq("id", id).select("id");
   if (error) throw error;
 }
 
@@ -3809,8 +3813,9 @@ export async function joinCompany(code: string): Promise<MemberRole> {
 }
 
 export async function renameCompany(companyId: string, name: string) {
-  const { error } = await fromAny("companies").update({ name }).eq("id", companyId);
+  const { data, error } = await fromAny("companies").update({ name }).eq("id", companyId).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
@@ -3844,8 +3849,9 @@ export async function ensureJoinCodes(): Promise<{
 }
 
 export async function setMemberRole(userId: string, role: MemberRole) {
-  const { error } = await fromAny("company_members").update({ role }).eq("user_id", userId);
+  const { data, error } = await fromAny("company_members").update({ role }).eq("user_id", userId).select("user_id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 /**
@@ -3858,8 +3864,9 @@ export async function assignMemberBranch(userId: string, branchId: string) {
 }
 
 export async function removeMember(userId: string) {
-  const { error } = await fromAny("company_members").delete().eq("user_id", userId);
+  const { data, error } = await fromAny("company_members").delete().eq("user_id", userId).select("user_id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
 export async function transferOwnership(userId: string) {
