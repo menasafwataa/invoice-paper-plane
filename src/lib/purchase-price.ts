@@ -37,7 +37,10 @@ export function lastSupplierPurchasePrices(
       // **السعر لكل وحدة أساس**: المورد سلّم كراتين (١٢٠ للكرتونة، معامل ١٢)، والسطر الجديد كان
       // بياخد ١٢٠ للقطعة → التكلفة ×١٢ وربح كل بيعة بعدها غلط.
       const factor = Number(it.unit_factor) || 1;
-      map.set(it.product_id, { price: Math.round((price / factor) * 10000) / 10000, at: inv.created_at });
+      // **خصم السطر جزء من التكلفة**: شراء ١٠ × ١٠٠ بخصم ١٠٪ = ٩٠ للوحدة، والسعر المقترح كان
+      // ١٠٠ — التكلفة أعلى من الحقيقة بـ١٠ لكل وحدة وربح كل بيعة أقل (١٨ ديسمبر ٢٠٢٦).
+      const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+      map.set(it.product_id, { price: Math.round(((price * (1 - disc / 100)) / factor) * 10000) / 10000, at: inv.created_at });
     }
   return map;
 }

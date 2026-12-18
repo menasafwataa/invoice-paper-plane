@@ -981,7 +981,7 @@ begin
       select x.id,
              (
                select round(
-                        coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) * greatest(coalesce(x.unit_factor, 1), 1),
+                        coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) / greatest(coalesce(pc.unit_factor, 1), 1) * greatest(coalesce(x.unit_factor, 1), 1),
                         4
                       )
                from public.invoice_items pc
@@ -1074,7 +1074,7 @@ begin
       select x.id,
              (
                select round(
-                        coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) * greatest(coalesce(x.unit_factor, 1), 1),
+                        coalesce(nullif(pc.unit_cost, 0), nullif(pc.price, 0)) / greatest(coalesce(pc.unit_factor, 1), 1) * greatest(coalesce(x.unit_factor, 1), 1),
                         4
                       )
                from public.invoice_items pc

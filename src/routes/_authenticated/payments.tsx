@@ -177,10 +177,15 @@ function PaymentsPage() {
   const paperVouchers = useMemo(() => groupVouchers(periodRows), [periodRows]);
   const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
 
-  const inTotal = round2(periodRows.filter((p) => directionOf(p) === "in").reduce((sum, p) => sum + Number(p.amount), 0));
-  const outTotal = round2(periodRows.filter((p) => directionOf(p) === "out").reduce((sum, p) => sum + Number(p.amount), 0));
+  // **الفلوس الداخلة والخارجة بإشارة المبلغ مش بالاتجاه لوحده**: سند إرجاع كاش مرتجع بيتسجل بمبلغ
+  // سالب واتجاه `in` (`20261212120000:186`)، فكان بيتحسب «قبض» — تحصيل ١٠٬٠٠٠ وإرجاع ١٬١٤٠ كان
+  // يطلع «قبض ٨٬٨٦٠ · صرف ٠»، والكشف بيقول «سند صرف» (١٨ ديسمبر ٢٠٢٦).
+  const signed = (p: Payment) => (directionOf(p) === "in" ? 1 : -1) * (Number(p.amount) || 0);
+  const inTotal = round2(periodRows.filter((p) => signed(p) > 0).reduce((sum, p) => sum + signed(p), 0));
+  const outTotal = round2(periodRows.filter((p) => signed(p) < 0).reduce((sum, p) => sum + Math.abs(signed(p)), 0));
 
-  const typeLabel = (p: Payment) => (directionOf(p) === "in" ? t("سند قبض") : t("سند صرف"));
+  // نفس القاعدة على التسمية: المبلغ السالب داخل = فلوس خرجت، يعني «سند صرف».
+  const typeLabel = (p: Payment) => (signed(p) >= 0 ? t("سند قبض") : t("سند صرف"));
 
   // The account figures on a voucher are that party's own rows, exactly the ones the statement
   // screen reads: the company-wide list on the device can be empty or half-downloaded, and a
