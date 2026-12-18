@@ -150,3 +150,4 @@ supabase/migrations/20261219220000_user_permissions.sql
 supabase/migrations/20261219230000_member_active.sql
 supabase/migrations/20261219240000_my_permissions.sql
 supabase/migrations/20261219250000_purchase_needs_suppliers.sql
+supabase/migrations/20261219260000_party_balances_restore_fixes.sql
