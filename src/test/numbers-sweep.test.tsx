@@ -253,7 +253,7 @@ describe("مراجعة الأرقام", () => {
   it("ROLE: المندوب مقابل المالك", async () => {
     const marks = ["الأجهزة", "أعضاء", "الفريق", "رصيد افتتاحي", "حد الائتمان", "طلبات التفعيل", "الفروع"];
     for (const role of ["owner", "rep"]) {
-      (fixtures.team as { me: { role: string } }).me.role = role;
+      (fixtures["team"] as { me: { role: string } }).me.role = role;
       const lines: string[] = [];
       for (const name of ["settings", "parties", "collections", "install-stats", "companies", "balance-audit", "reports"]) {
         const text = await open(name);
