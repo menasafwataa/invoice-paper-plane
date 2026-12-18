@@ -54,13 +54,15 @@ try {
     await page.setViewport({ width: 412, height: 900 });
     await page.setRequestInterception(true);
     page.on("request", (req) => (req.url().startsWith(BASE) ? req.continue() : req.abort()));
-    await page.evaluateOnNewDocument((uid, company) => {
+    const flagOffline = process.argv.includes("--flag-offline");
+    await page.evaluateOnNewDocument((uid, company, flag) => {
+      if (flag) Object.defineProperty(navigator, "onLine", { get: () => false, configurable: true });
       localStorage.setItem("onboarding-done", "1");
       localStorage.setItem(`account-ask-never:${uid}`, "1");
       localStorage.setItem(`anon-prompt-v1:${uid}`, "1");
       localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: uid } }));
       localStorage.setItem(`scope-v1:${uid}`, JSON.stringify({ company_id: company, branch_id: null }));
-    }, UID, COMPANY);
+    }, UID, COMPANY, flagOffline);
     const t0 = Date.now();
     await page.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
     // مراقب في الصفحة نفسها بدل ما نقرا innerText كل ٥٠ مللي (القراءة نفسها كانت بتغلي القياس).
@@ -86,6 +88,7 @@ try {
     const firstRow = m.firstRow < 0 ? -1 : Math.round(m.firstRow);
     const sawUnavailable = m.unavailable;
     const rowText = m.rowText;
+    await page.screenshot({ path: `/downloads/parties-run${r + 1}.png` }).catch(() => {});
     const finalText = await page.evaluate(() => document.body.innerText.slice(0, 400)).catch(() => "");
     runs.push({ firstTextMs: firstText, firstRowMs: firstRow, sawUnavailable, rowText, head: finalText.replace(/\n/g, " / ").slice(0, 220) });
     await page.close();
