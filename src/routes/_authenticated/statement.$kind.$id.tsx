@@ -599,7 +599,22 @@ function Statement() {
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">{balance < -0.004 ? (isSupplier ? t("رصيد لنا عند المورد") : t("رصيد للعميل (له)")) : isSupplier ? t("المستحق للمورد") : t("المستحق على العميل")}</p>
+            {/* **«المستحق» ليبل غلط لما فيه «إلى تاريخ»**: الرقم ساعتها رصيد **آخر الفترة**، والعميل
+                اللي سدد بعدها يبان عليه فلوس (فاتورة ٥٠٠٠ في نوفمبر وسند ٥٠٠٠ في ديسمبر، «إلى ٣٠/١١»
+                كانت تقول «٥٠٠٠ مستحق على العميل» والرصيد الحقيقي صفر — ١٨ ديسمبر ٢٠٢٦). */}
+            <p className="text-sm text-muted-foreground">
+              {to
+                ? isSupplier
+                  ? t("رصيد آخر الفترة (لنا عنده)")
+                  : t("رصيد آخر الفترة (عليه)")
+                : balance < -0.004
+                  ? isSupplier
+                    ? t("رصيد لنا عند المورد")
+                    : t("رصيد للعميل (له)")
+                  : isSupplier
+                    ? t("المستحق للمورد")
+                    : t("المستحق على العميل")}
+            </p>
             <p className={`mt-1 font-display text-3xl font-extrabold ${balCls}`}><Money value={Math.abs(balance) < 0.004 ? 0 : Math.abs(balance)} settings={settings} /></p>
           </>
         )}
