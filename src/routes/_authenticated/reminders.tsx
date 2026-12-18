@@ -79,6 +79,8 @@ function RemindersLoaded() {
     }
     const out: Array<Omit<ReminderRow, "lastReminded">> = [];
     for (const p of customers as Party[]) {
+      // **العميل الموقوف ما بيتبعتلوش مطالبة بفلوس**: كان بيتزار وبيتبعتله تذكير زي أي حد (١٨ ديسمبر ٢٠٢٦).
+      if ((p as { active?: boolean | null }).active === false) continue;
       const aging: Aging = agingBuckets(p.id, p.opening_balance, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
       if (aging.owed <= 0) continue;
       out.push({ id: p.id, name: p.name, phone: p.phone ?? null, owed: aging.owed, daysLate: aging.oldestDays });
@@ -105,7 +107,13 @@ function RemindersLoaded() {
 
   const remind = (row: ReminderRow) => {
     if (!row.phone) return;
-    openWhatsapp(reminderText(row, settings.store_name || t("مبيعاتي"), currencyOf(settings)), row.phone, settings.whatsapp_country_code);
+    // **المبلغ نفسه مش رمز العملة**: كان بيتبعت `currencyOf(settings)` في خانة المبلغ، فكل تذكير
+    // كان بيطلع «الرصيد المستحق: ج.م.» من غير رقم (١٨ ديسمبر ٢٠٢٦).
+    openWhatsapp(
+      reminderText(row, settings.store_name || t("مبيعاتي"), moneyWithCurrency(row.owed, settings)),
+      row.phone,
+      settings.whatsapp_country_code,
+    );
     // التسجيل بعد الفتح: لو واتساب ما فتحش، العميل ما يتحسبش إنه اتكلمنا معاه.
     markReminded(row.id);
     toast.success(t("اتسجل تذكير {name} النهاردة", { name: row.name }));
