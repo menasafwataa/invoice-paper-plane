@@ -254,13 +254,15 @@ export function displayedBalance(
   opening: number,
 ): number {
   const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
-  if (balances.withOpening) return stored;
+  // **نفس تقريب السيرفر، في آخر خطوة**: `party_balances_full` بترجّع مقرّبة، والصفر والافتتاحي
+  // اللي بيتجمعوا هنا ممكن يخلّوا الرقم ١٠٠٠٫٠٠٥ على الشاشة و١٠٠٠٫٠١ في الكشف. رقم واحد للحساب.
+  if (balances.withOpening) return round2(stored);
   // The opening balance may only be added from a list the server answered for. When the party list
   // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
   // that brought back a pre-import opening balance as a current figure. Callers must ask
   // balancesTrusted() first and print «—»; this branch exists only for the trusted case.
-  if (servedSavedAt(partyListKey(partyType)) !== undefined) return stored;
-  return stored + (Number(opening) || 0);
+  if (servedSavedAt(partyListKey(partyType)) !== undefined) return round2(stored);
+  return round2(stored + (Number(opening) || 0));
 }
 
 /** The offline key a party list is mirrored under. */
