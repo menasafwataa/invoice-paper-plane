@@ -45,11 +45,22 @@ export function queueSettings(userId: string, patch: SettingsPatch): boolean {
   }
 }
 
-/** Drops the keys that just reached the server, leaving anything else still waiting. */
+/**
+ * Drops the keys that just reached the server, leaving anything else still waiting.
+ *
+ * **بالقيمة مش بالاسم**: حفظين ورا بعض بسرعة (شبكة بطيئة) كانوا يبعتوا القيمة الأحدث ثم الأقدم،
+ * والأقدم توصل الأخيرة، و`settle` يمسح المفتاح من الطابور لأن «اسمه» اتبعت — فالتغيير الجديد
+ * يضيع من الاتنين. دلوقتي بيتشال بس المفتاح اللي **قيمته** هي اللي اتبعتت فعلاً؛ اللي اتغيّر في
+ * النص فاضل في الطابور وبيتبعت تاني (١٨ ديسمبر ٢٠٢٦).
+ */
 export function settleSettings(userId: string, patch: SettingsPatch): void {
   const pending = readPendingSettings(userId);
   if (!pending) return;
-  for (const k of Object.keys(patch)) delete pending[k as keyof SettingsPatch];
+  for (const k of Object.keys(patch)) {
+    const sent = JSON.stringify((patch as Record<string, unknown>)[k] ?? null);
+    const now = JSON.stringify((pending as Record<string, unknown>)[k] ?? null);
+    if (sent === now) delete pending[k as keyof SettingsPatch];
+  }
   try {
     if (Object.keys(pending).length === 0) localStorage.removeItem(key(userId));
     else localStorage.setItem(key(userId), JSON.stringify(pending));
@@ -60,15 +71,31 @@ export function settleSettings(userId: string, patch: SettingsPatch): void {
   else memoryPending.set(userId, pending);
 }
 
+/**
+ * طابور إرسال واحد لكل مستخدم: الحفظين اللي بيتزامنوا كانوا بيتبعتوا مع بعض، والأقدم توصل الأخيرة
+ * على السيرفر. كل إرسال بيستنى اللي قبله.
+ */
+const inflight = new Map<string, Promise<boolean>>();
+
 /** Sends what was saved with no connection. True when nothing is left waiting. */
-export async function flushSettings(userId: string): Promise<boolean> {
+export function flushSettings(userId: string): Promise<boolean> {
+  const prev = inflight.get(userId) ?? Promise.resolve(true);
+  const next = prev.catch(() => false).then(() => flushOnce(userId));
+  inflight.set(userId, next);
+  void next.finally(() => {
+    if (inflight.get(userId) === next) inflight.delete(userId);
+  });
+  return next;
+}
+
+async function flushOnce(userId: string): Promise<boolean> {
   const pending = readPendingSettings(userId);
   if (!pending) return true;
   if (typeof navigator !== "undefined" && !navigator.onLine) return false;
   try {
     await saveSettings(pending);
     settleSettings(userId, pending);
-    return true;
+    return readPendingSettings(userId) === null;
   } catch {
     return false;
   }
