@@ -25,6 +25,8 @@ import { printDoc, printDocPages } from "@/lib/print-doc";
 import { downloadXlsx } from "@/lib/xlsx";
 import { partyKindOf, type PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -43,6 +45,7 @@ import { t } from "@/lib/i18n";
 import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
+import { settleWithin } from "@/lib/prefetch";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
@@ -96,7 +99,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
   // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
   validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
   loader: ({ context: { queryClient: qc }, params }) => {
-    return Promise.all([qc.ensureQueryData(partiesQuery(partyKindOf(params["kind"]))), qc.ensureQueryData(settingsQuery())]);
+    return settleWithin([qc.ensureQueryData(partiesQuery(partyKindOf(params["kind"]))), qc.ensureQueryData(settingsQuery())]);
   },
   component: Statement,
   // Whatever a screen does with a half-written row, the man never reads an English exception on
@@ -123,6 +126,8 @@ function Statement() {
   // الأطراف اللي لسه على الجهاز مع اللي على السيرفر: عميل اتكتب من غير شبكة لازم كشفه يفتح
   // ويوريه رصيده الافتتاحي وحركاته، مش «لم يتم العثور على الحساب».
   const parties = usePartiesWithPending(kind);
+  // Called before the «الحساب مش موجود» return below, so the hooks run on every render of this screen.
+  const branchView = useBranchView();
   // كشف الحساب بيقرا حركات الطرف نفسه من السيرفر: عدد محدود من الصفوف بدل تحميل كل فواتير الشركة
   // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
   const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
@@ -574,6 +579,7 @@ function Statement() {
           </ExportButton>
         }
       />
+      <BranchLine view={branchView} scope="company" />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         {balance === null ? (
           <>

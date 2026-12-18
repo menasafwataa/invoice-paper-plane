@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/notifications")({
   head: () => ({
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/notifications")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(notificationsQuery()).catch(() => []), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+    settleWithin([qc.ensureQueryData(notificationsQuery()).catch(() => []), qc.ensureQueryData(teamQuery()).catch(() => null)]),
   component: NotificationsPage,
 });
 

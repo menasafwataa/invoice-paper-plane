@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { formatStockQty, type Product } from "@/lib/types";
-import { branchBadge, branchName, branchNoteText, type BranchChoice, type BranchInfo, type BranchStockFigure, type BranchView } from "@/lib/branch-scope";
+import { branchBadge, branchName, branchNoteText, narrowed, type BranchChoice, type BranchInfo, type BranchStockFigure, type BranchView } from "@/lib/branch-scope";
 
 /** Says out loud what the device cannot know about the branch, so a figure is never silently wider or narrower. */
 export function BranchNote({ view }: { view: BranchView }) {
@@ -14,21 +14,31 @@ export function BranchNote({ view }: { view: BranchView }) {
   );
 }
 
-/** One line that names the branch the figures below belong to. Nothing for a one-branch company. */
-export function BranchLine({ view, extra }: { view: BranchView; extra?: string }) {
+/**
+ * One line that names the branch the figures below belong to. Nothing for a one-branch company.
+ *
+ * `scope="company"` is for a screen whose numbers are the whole company's by decision (a customer's
+ * balance is the same in every branch): it says «كل الفروع» out loud instead of passing the branch
+ * on screen for the scope of a figure that is wider than it.
+ */
+export function BranchLine({ view, extra, scope, companyNote }: { view: BranchView; extra?: string; scope?: "company"; companyNote?: string }) {
   if (!view.multi) return null;
+  const company = scope === "company";
   const name = branchName(view.branchId, view.branches);
-  const label = view.filtering ? (name ?? "فرع غير معروف") : "كل الفروع";
+  const label = company || !narrowed(view) ? "كل الفروع" : (name ?? "فرع غير معروف");
   return (
     <>
       <p className="mt-1 text-[11px] text-muted-foreground">
         {t("الفرع:")} <b className="text-primary">{t(label)}</b>
       </p>
-      {view.filtering && (
+      {company && (
+        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? "الأرقام دي للشركة كلها. رصيد العميل واحد في كل الفروع.")}</p>
+      )}
+      {!company && view.filtering && (
         <p className="text-[11px] text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>
       )}
       {extra && <p className="text-[11px] text-muted-foreground">{t(extra)}</p>}
-      <BranchNote view={view} />
+      {!company && <BranchNote view={view} />}
     </>
   );
 }
@@ -45,7 +55,8 @@ export function BranchBadge({ id, branches, multi }: { id: string | null | undef
 
 /** Chips to look at the active branch, another one, or all of them. */
 export function BranchChoiceChips({ view, value, onChange }: { view: BranchView; value: BranchChoice; onChange: (v: BranchChoice) => void }) {
-  if (view.branches.length < 2) return null;
+  // A rep's rows are already one branch's, and the server never gave him another branch to look at.
+  if (view.scoped || view.branches.length < 2) return null;
   return (
     <div className="mt-2">
       <p className="mb-1 text-[11px] text-muted-foreground">{t("الفرع")}</p>
@@ -71,7 +82,7 @@ export function BranchChoiceChips({ view, value, onChange }: { view: BranchView;
  * with no branch narrowing it is the company total, and says so when the company has branches.
  */
 export function stockText(p: Product, view: BranchView, figures: Map<string, BranchStockFigure> | null): string {
-  if (!view.filtering || !figures) return `${t("المتوفر:")} ${formatStockQty(p)}`;
+  if (!figures) return `${t("المتوفر:")} ${formatStockQty(p)}`;
   const f = figures.get(p.id) ?? { qty: 0, unplaced: 0 };
   const unplaced = f.unplaced ? ` (+${formatStockQty({ ...p, qty: f.unplaced })} ${t("مش معروف فرعه")})` : "";
   return `${t("في الفرع:")} ${formatStockQty({ ...p, qty: f.qty })}${unplaced} • ${t("إجمالي الشركة:")} ${formatStockQty(p)}`;

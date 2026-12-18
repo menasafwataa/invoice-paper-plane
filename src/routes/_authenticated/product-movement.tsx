@@ -16,10 +16,13 @@ import { baseQtyOf, movementChain, movementWindow, productMovements, transferMov
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { BranchLine } from "@/components/app/BranchScope";
 import { SearchBox } from "@/components/app/SearchBox";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 /**
  * الحركة اللي اتكتبت على الجهاز واتطبقت على القاعدة بعدين بأكتر من دقيقة: الفرق بيتعرض،
@@ -54,7 +57,7 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => qc.ensureQueryData(productsQuery()),
+  loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(productsQuery())]),
   component: ProductMovement,
 });
 
@@ -68,6 +71,7 @@ function ProductMovement() {
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
   const { data: itemInvoices, isError: movesFailed } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
   const { data: settings } = useSuspenseQuery(settingsQuery());
+  const branchView = useBranchView();
   const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
   const { data: warehouses } = useQuery(warehousesQuery());
   // The log: a count or a hand-typed quantity, one line each, so the difference has a reason.
@@ -270,6 +274,7 @@ function ProductMovement() {
   return (
     <div>
       <PageHeader back title={t("حركة الصنف")} />
+      <BranchLine view={branchView} scope="company" companyNote="حركة الصنف دي لكل الشركة. الرصيد اللي فوق إجمالي كل الفروع." />
       <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
         {list.map((p) => (

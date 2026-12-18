@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Gift, Trash2 } from "lucide-react";
 import { productsQuery, promotionsQuery, savePromotion, teamQuery } from "@/lib/data";
-import { applyDeletes, pendingDeletedIds, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPromotionWrites, usePendingWrites } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { isStopped } from "@/lib/types";
@@ -19,6 +19,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/promotions")({
   head: () => ({
@@ -30,7 +31,8 @@ export const Route = createFileRoute("/_authenticated/promotions")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(promotionsQuery()), qc.ensureQueryData(teamQuery())]),
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(promotionsQuery()), qc.ensureQueryData(teamQuery())]),
   component: Promotions,
 });
 
@@ -44,7 +46,8 @@ function Promotions() {
   const { data: promos } = useSuspenseQuery(promotionsQuery());
   // A promotion deleted here leaves the list in the same tap.
   const writes = usePendingWrites();
-  const rows = applyDeletes(promos, pendingDeletedIds(writes, "promotion_delete"));
+  // العرض اللي لسه على الجهاز بيدخل القايمة (كان بيقول «تم حفظ العرض» ويختفي لحد المزامنة).
+  const rows = applyQueuedPromotionWrites(promos, writes);
   const notLoaded = useNotLoaded("promotions");
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -70,10 +73,10 @@ function Promotions() {
     if (kind === "percent" && v > 100) { toast.error(t("النسبة لا تزيد عن 100")); return; }
     setSaving(true);
     try {
-      await writeOrQueue({ op: "promotion", args: { product_id: productId, name: "", min_qty: mq, kind, value: v, starts_on: from || null, ends_on: to || null, active: true } });
+      const how = await writeOrQueue({ op: "promotion", args: { product_id: productId, name: "", min_qty: mq, kind, value: v, starts_on: from || null, ends_on: to || null, active: true } });
       setSearch(""); setProductId(null); setMinQty(0); setValue(0); setFrom(""); setTo("");
       await refresh();
-      toast.success(t("تم حفظ العرض"));
+      toast.success(how === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حفظ العرض"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ العرض"));
     } finally {

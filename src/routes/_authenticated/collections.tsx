@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
-import { invoicesQuery, partiesQuery, partyAgingQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
@@ -14,7 +14,7 @@ import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadXlsx } from "@/lib/xlsx";
 import { printDoc } from "@/lib/print-doc";
-import type { Party, PartyKind } from "@/lib/types";
+import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -28,6 +28,7 @@ import { applyQueuedInvoiceWrites, usePartyBalanceMap, usePendingPayments, usePe
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/collections")({
   head: () => ({
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/_authenticated/collections")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(partiesQuery("suppliers")),
       // Settings carry the currency: they cannot be invented, so a device without them shows the
@@ -66,67 +67,67 @@ function CollectionsLoaded() {
   const [bucket, setBucket] = useState<BucketKey | null>(null);
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  // أعمار الديون بتيجي من السيرفر (party_aging) — كل الأطراف في طلب واحد صغير، بدل ما الشاشة
-  // تنزّل كل فواتير الشركة وسنداتها على الموبايل وتحسبها. التحميل الكامل كان بيعدّي الـ٤ ثواني
-  // على شبكة بطيئة فيرجع لنسخة قديمة محفوظة على الجهاز، والعملاء الجايين من الاستيراد ما كانوش
-  // بيظهروا في القايمة خالص لأن مفيش فواتير في النسخة القديمة.
-  const agingRead = useSuspenseQuery(partyAgingQuery());
-  // لسه مفيش إجابة من السيرفر ولا نسخة محفوظة: ما نعرضش قايمة فاضية كأنها الحقيقة.
-  const agingMissing = useNotLoaded("party_aging");
-  // الدالة لسه ما اتعملتش على القاعدة (الملف ما اتشغّلش): نرجع للحساب على الجهاز زي الأول.
-  const serverAging = agingRead.data.unavailable || agingMissing;
-  const agingMap = useMemo(() => {
-    const map = new Map<string, Aging>();
-    for (const r of agingRead.data.rows) {
-      map.set(`${r.party_type}:${r.party_id}`, {
-        d0_30: Number(r.d0_30) || 0,
-        d31_60: Number(r.d31_60) || 0,
-        d61_90: Number(r.d61_90) || 0,
-        over90: Number(r.over90) || 0,
-        owed: Number(r.owed) || 0,
-        credit: Number(r.credit) || 0,
-        oldestDays: Number(r.oldest_days) || 0,
-      });
-    }
-    return map;
-  }, [agingRead.data]);
-  // الأرصدة من السيرفر كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
-  const balMap = usePartyBalanceMap();
-  // طرف مش موجود في إجابة السيرفر (اتضاف بعد آخر حساب، أو الدالة ما وصلتوش): حسابه على الجهاز
-  // محتاج فواتيره وسنداته. من غير ده كان بيتحسب بالرصيد الافتتاحي لوحده ويعرض رقم ناقص من غير
-  // ما يقول إنه ناقص — رقم فلوس بيغيب عن الشاشة.
-  const agingMissingForParty = (kind === "customers" ? customers : suppliers).some(
-    (p) => !agingMap.has(`${kind === "customers" ? "customer" : "supplier"}:${p.id}`),
-  );
-  // القوائم دي بتتقرا بس لو الدالة مش موجودة (أو مش متحمّلة) أو فيه طرف ناقص — غير كده مفيش داعي لتنزيلها.
-  const localAging = serverAging || agingMissingForParty;
-  const invoicesRead = useQuery({ ...invoicesQuery(), enabled: localAging });
-  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: localAging });
+  // أعمار الديون بتتحسب على الجهاز من مستنداته — بنفس `agingBuckets` اللي كانت بتبقى المسار البديل.
+  // قبل كده الشاشة كانت بتقرا `party_aging` من السيرفر الأول، فالسيرفر كان هو مصدر رقم الفلوس:
+  // صف قديم على السيرفر كان بيطلّع رقم غير اللي على المستندات، وأوفلاين كان الرقم آخر نسخة محفوظة.
+  // دلوقتي المستندات اللي على الجهاز هي المصدر، و`party_aging` فضلت على القاعدة كنسخة احتياطية
+  // لباقي العملاء وكمقارنة.
+  const invoicesRead = useQuery(invoicesQuery());
+  const paymentsRead = useQuery(paymentsQuery());
   /**
    * الحساب على الجهاز من غير القوايم = صفر لكل طرف، و«مفيش مستحقات — ممتاز!» على شغل عمره شهور.
    * سند أو فاتورة مش متقريّة مش صفر: الرقم «غير متاح» والزرار بيقول ينزّل إيه.
    */
   const invoicesNotLoaded = useNotLoaded("invoices");
   const paymentsNotLoaded = useNotLoaded("payments");
-  const localListsMissing =
-    localAging &&
-    !moneyListsOnDevice({
-      invoicesLoaded: !invoicesNotLoaded,
-      paymentsLoaded: !paymentsNotLoaded,
-      invoicesData: invoicesRead.data,
-      paymentsData: paymentsRead.data,
-    });
+  const localListsMissing = !moneyListsOnDevice({
+    invoicesLoaded: !invoicesNotLoaded,
+    paymentsLoaded: !paymentsNotLoaded,
+    invoicesData: invoicesRead.data,
+    paymentsData: paymentsRead.data,
+  });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const pendingPayments = usePendingPayments();
   const invoices = useMemo(
-    () => (localAging ? applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes) : []),
-    [localAging, queue, writes, invoicesRead.data],
+    () => applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes),
+    [queue, writes, invoicesRead.data],
   );
   const payments = useMemo(
-    () => (localAging ? [...pendingPayments, ...(paymentsRead.data ?? [])] : []),
-    [localAging, pendingPayments, paymentsRead.data],
+    () => [...pendingPayments, ...(paymentsRead.data ?? [])],
+    [pendingPayments, paymentsRead.data],
   );
+  // الأرصدة من الجهاز كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
+  const balMap = usePartyBalanceMap();
+  /**
+   * فهرسة مرة واحدة: كل طرف ومستنداته. `agingBuckets` بتتنادى لكل طرف بمستنداته هو، فالشاشة
+   * بتمشي على كل فاتورة مرة واحدة بدل ما كل طرف يمشي على كل فواتير الشركة (٢٠٤ طرف × ٩٣٠٠ فاتورة).
+   * نفس الدالة، نفس الأرقام — بس بترتيب يخلّي الشاشة تفتح في أقل من ثانية.
+   */
+  const agingMap = useMemo(() => {
+    const invByParty = new Map<string, Invoice[]>();
+    for (const inv of invoices) {
+      if (!inv.party_id) continue;
+      const list = invByParty.get(inv.party_id);
+      if (list) list.push(inv);
+      else invByParty.set(inv.party_id, [inv]);
+    }
+    const payByParty = new Map<string, Payment[]>();
+    for (const pay of payments) {
+      if (!pay.party_id) continue;
+      const list = payByParty.get(pay.party_id);
+      if (list) list.push(pay);
+      else payByParty.set(pay.party_id, [pay]);
+    }
+    const map = new Map<string, Aging>();
+    for (const p of customers) {
+      map.set(`customer:${p.id}`, agingBuckets(p.id, p.opening_balance, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer"));
+    }
+    for (const p of suppliers) {
+      map.set(`supplier:${p.id}`, agingBuckets(p.id, p.opening_balance, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "supplier"));
+    }
+    return map;
+  }, [customers, suppliers, invoices, payments]);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // أعمار الديون (٣٠/٦٠/٩٠+) من التقارير المتقدمة. الشاشة والأرقام المستحقة والتذكير اليدوي مجاني.
   const agingUnlocked = featureUnlocked("advancedReports");
@@ -232,7 +233,9 @@ function CollectionsLoaded() {
   return (
     <div>
       <PageHeader back title={t("التحصيلات وأعمار الديون")} />
-      <BranchLine view={branchView} />
+      {/* A customer's balance and his aging are the whole company's by decision: they are the same
+          number in every branch, so the line says «كل الفروع» rather than the branch on screen. */}
+      <BranchLine view={branchView} scope="company" />
       <div className="flex min-w-0 gap-1.5">
         <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("customers"); setBucket(null); }}>
           {t("العملاء")}
@@ -248,7 +251,7 @@ function CollectionsLoaded() {
           {partiesListMissing || localListsMissing ? t("غير متاح") : <Money value={totalOwed} settings={settings} />}
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
-        {!partiesListMissing && (localAging || invoicesCopyAt) && (invoicesCopyAt || lastSyncedAt) ? (
+        {!partiesListMissing && (invoicesCopyAt || lastSyncedAt) ? (
           <p className="mt-1 text-[11px] opacity-75">
             {t("أرقام من نسخة محفوظة — {at}", {
               at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()),
@@ -358,7 +361,7 @@ function CollectionsLoaded() {
           </div>
         ))}
         {list.length === 0 &&
-          (notLoaded || agingMissing || localListsMissing ? (
+          (notLoaded || localListsMissing ? (
             <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
             <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>

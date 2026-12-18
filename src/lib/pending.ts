@@ -25,7 +25,7 @@ import {
   normalizePartyBalancesRows,
   type BalanceDisagreement,
 } from "./party-balances";
-import type { Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
+import type { Cheque, Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -587,6 +587,74 @@ export function usePendingPayments(): Payment[] {
     }
     return out;
   }, [writes, local]);
+}
+
+/**
+ * الشيكات اللي لسه على الجهاز، مدموجة على اللي على السيرفر.
+ *
+ * الشيك بيتسجل على الجهاز الأول (زي أي مستند)، بس القايمة كانت بتقرا من السيرفر بس — فشيك
+ * اتسجل بلا نت كان بيختفي من الشاشة بعد ما يقول «اتسجل». دلوقتي بيظهر، والتعديل بيتطبق على
+ * صفه، والمسح بيشيله، لحد ما الطابور يخلص.
+ */
+export function applyQueuedChequeWrites(server: Cheque[], writes: QueuedWrite[]): Cheque[] {
+  const deleted = new Set<string>();
+  const patches = new Map<string, Record<string, unknown>>();
+  const fresh: Cheque[] = [];
+  for (const w of writes) {
+    if (!w || !w.args) continue;
+    if (w.op === "cheque") {
+      const d = w.args as unknown as Record<string, unknown>;
+      fresh.push({
+        id: w.qid,
+        customer_id: (d["customer_id"] as string | null) ?? null,
+        customer_name: (d["customer_name"] as string | null) ?? null,
+        amount: Number(d["amount"]) || 0,
+        cheque_number: (d["cheque_number"] as string | null) ?? null,
+        bank: (d["bank"] as string | null) ?? null,
+        due_date: String(d["due_date"] ?? ""),
+        status: "open" as Cheque["status"],
+        notes: (d["notes"] as string | null) ?? null,
+        created_at: new Date(w.createdAt).toISOString(),
+        branch_id: null,
+      });
+    } else if (w.op === "cheque_update") {
+      const a = w.args as unknown as { id?: string; patch?: Record<string, unknown> };
+      if (a?.id && a.patch) patches.set(a.id, a.patch);
+    } else if (w.op === "cheque_delete") {
+      const a = w.args as unknown as { cheque?: { id?: string } };
+      if (a?.cheque?.id) deleted.add(a.cheque.id);
+    }
+  }
+  const rows = server
+    .filter((c) => !deleted.has(c.id))
+    .map((c) => (patches.has(c.id) ? ({ ...c, ...patches.get(c.id) } as Cheque) : c));
+  return [...fresh, ...rows];
+}
+
+/**
+ * العروض اللي لسه على الجهاز: عرض اتضاف بلا نت بيظهر في القايمة، والمسح بيشيله.
+ * نفس حكاية الشيكات: الحفظ بيقول «تم» والقايمة كانت بتقرا من السيرفر بس.
+ */
+export function applyQueuedPromotionWrites(server: Promotion[], writes: QueuedWrite[]): Promotion[] {
+  const deleted = new Set(pendingDeletedIds(writes, "promotion_delete"));
+  const fresh: Promotion[] = [];
+  for (const w of writes) {
+    if (!w || !w.args || w.op !== "promotion") continue;
+    const d = w.args as unknown as Record<string, unknown>;
+    fresh.push({
+      id: w.qid,
+      product_id: String(d["product_id"] ?? ""),
+      name: String(d["name"] ?? ""),
+      min_qty: Number(d["min_qty"]) || 0,
+      kind: (d["kind"] as Promotion["kind"]) ?? "percent",
+      value: Number(d["value"]) || 0,
+      starts_on: (d["starts_on"] as string | null) ?? null,
+      ends_on: (d["ends_on"] as string | null) ?? null,
+      active: d["active"] !== false,
+      created_at: new Date(w.createdAt).toISOString(),
+    });
+  }
+  return [...fresh, ...server.filter((p) => !deleted.has(p.id))];
 }
 
 export function useVisitsWithPending(): Visit[] {

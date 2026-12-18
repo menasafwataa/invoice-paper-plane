@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import {
+  invoiceCash,
+  paymentCash,
+  settleReps,
+  settlementFigure,
+  settlementOf,
+  settlementRows,
+  settlementSide,
+  type SettlementInput,
+} from "./rep-settlement";
+
+/**
+ * تسوية المندوب على الجهاز: نفس معادلة member_cash() على السيرفر، من غير أي طلب شبكة.
+ * الاختبارات هنا بتقفل الأرقام اللي الشاشة بتطبعها، مش شكل الشاشة.
+ */
+
+const A = "member-a";
+const B = "member-b";
+
+const empty = (over: Partial<SettlementInput> = {}): SettlementInput => ({
+  memberIds: [A, B],
+  invoices: [],
+  payments: [],
+  expenses: [],
+  advances: [],
+  ...over,
+});
+
+describe("rep settlement", () => {
+  it("gives a zero row for a member with no movement at all", () => {
+    const rows = settleReps(empty());
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ memberId: A, custodyIn: 0, custodyBack: 0, difference: 0 });
+    expect(settlementSide(rows[0]!.difference)).toBe("even");
+  });
+
+  it("adds cash sales, collections and custody, and takes expenses and returns out", () => {
+    const rows = settleReps(
+      empty({
+        advances: [
+          { member_id: A, kind: "give", amount: 1000, created_at: "2026-12-15T09:00:00+02:00" },
+          { member_id: A, kind: "settle", amount: 400, created_at: "2026-12-16T09:00:00+02:00" },
+        ],
+        invoices: [
+          // 300 paid on a cash sale
+          { id: "cash-1", invoice_type: "cash_sale", paid_amount: 300, total: 300, created_at: "2026-12-15T10:00:00+02:00", created_by: A },
+          // 200 paid on a credit sale, 800 on the account
+          { invoice_type: "credit_sale", paid_amount: 200, total: 1000, created_at: "2026-12-15T11:00:00+02:00", created_by: A },
+          // a return on that cash sale hands 50 back out of the till
+          { id: "ret-1", invoice_type: "sale_return", paid_amount: 0, total: 50, created_at: "2026-12-15T12:00:00+02:00", created_by: A, ref_invoice_id: "cash-1" },
+          // a purchase never touches the rep's cash
+          { invoice_type: "purchase", paid_amount: 0, total: 5000, created_at: "2026-12-15T13:00:00+02:00", created_by: A },
+        ],
+        payments: [
+          { party_type: "customer", amount: 150, created_at: "2026-12-15T14:00:00+02:00", created_by: A },
+          // money that went back to the customer comes out of the cash
+          { party_type: "customer", amount: 30, direction: "out", created_at: "2026-12-15T15:00:00+02:00", created_by: A },
+          // كاش لمورد: خرج من إيد المندوب، فبيتحسب في «اللي صرفه» (كان مش محسوب خالص)
+          { party_type: "supplier", amount: 999, created_at: "2026-12-15T16:00:00+02:00", created_by: A },
+        ],
+        expenses: [{ amount: 70, created_at: "2026-12-15T17:00:00+02:00", created_by: A }],
+      }),
+    );
+    const a = settlementOf(rows, A)!;
+    expect(a.custodyIn).toBe(1000);
+    expect(a.custodyBack).toBe(400);
+    expect(a.custodyOpen).toBe(600);
+    expect(a.cashSales).toBe(450); // 300 + 200 − 50
+    expect(a.collected).toBe(120); // 150 − 30
+    expect(a.spent).toBe(1069); // 70 مصاريف + 999 كاش لمورد
+    // 600 + 450 + 120 − 1069
+    expect(a.difference).toBe(101);
+    expect(settlementFigure(a.difference)).toEqual({ side: "on", amount: 101 });
+    // the other member keeps a clean zero row
+    expect(settlementOf(rows, B)!.difference).toBe(0);
+  });
+
+  it("says the company owes the rep when he spent more than he holds", () => {
+    const rows = settleReps(
+      empty({
+        memberIds: [A],
+        advances: [{ member_id: A, kind: "give", amount: 100, created_at: "2026-12-15T09:00:00+02:00" }],
+        expenses: [{ amount: 250, created_at: "2026-12-15T10:00:00+02:00", created_by: A }],
+      }),
+    );
+    expect(rows[0]!.difference).toBe(-150);
+    expect(settlementFigure(rows[0]!.difference)).toEqual({ side: "for", amount: 150 });
+  });
+
+  it("measures a day by the Cairo calendar, not UTC", () => {
+    // 22:30 UTC on the 14th is 00:30 on the 15th in Cairo: it belongs to the 15th.
+    const rows = settleReps(
+      empty({
+        memberIds: [A],
+        day: "2026-12-15",
+        invoices: [{ invoice_type: "cash_sale", paid_amount: 500, total: 500, created_at: "2026-12-14T22:30:00Z", created_by: A }],
+      }),
+    );
+    expect(rows[0]!.cashSales).toBe(500);
+    const other = settleReps(
+      empty({
+        memberIds: [A],
+        day: "2026-12-14",
+        invoices: [{ invoice_type: "cash_sale", paid_amount: 500, total: 500, created_at: "2026-12-14T22:30:00Z", created_by: A }],
+      }),
+    );
+    expect(other[0]!.cashSales).toBe(0);
+  });
+
+  it("never puts a document with no owner on someone else's account", () => {
+    const rows = settleReps(
+      empty({
+        memberIds: [A],
+        invoices: [{ invoice_type: "cash_sale", paid_amount: 900, total: 900, created_at: "2026-12-15T10:00:00+02:00" }],
+      }),
+    );
+    expect(rows[0]!.cashSales).toBe(0);
+  });
+
+  it("reads one document's cash the same way in every screen", () => {
+    expect(invoiceCash({ invoice_type: "cash_sale", paid_amount: 120, total: 120, created_at: "" })).toBe(120);
+    // مرتجع بيخصم من الكاش بس لو الأصل بيع نقدي (نفس قاعدة member_cash)
+    expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" }, { invoice_type: "cash_sale", paid_amount: 0, total: 0, created_at: "" })).toBe(-45);
+    expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" }, { invoice_type: "credit_sale", paid_amount: 0, total: 0, created_at: "" })).toBe(0);
+    expect(invoiceCash({ invoice_type: "sale_return", paid_amount: 0, total: 45, created_at: "" })).toBe(0);
+    expect(invoiceCash({ invoice_type: "purchase_return", paid_amount: 0, total: 45, created_at: "" })).toBe(0);
+    expect(paymentCash({ party_type: "customer", amount: 80, created_at: "" })).toBe(80);
+    expect(paymentCash({ party_type: "customer", amount: 80, direction: "out", created_at: "" })).toBe(-80);
+    expect(paymentCash({ party_type: "supplier", amount: 80, created_at: "" })).toBe(0);
+  });
+
+  it("writes the settlement sheet as four figures and a difference", () => {
+    const rows = settleReps(
+      empty({
+        memberIds: [A],
+        advances: [{ member_id: A, kind: "give", amount: 500, created_at: "2026-12-15T09:00:00+02:00" }],
+        payments: [{ party_type: "customer", amount: 200, created_at: "2026-12-15T14:00:00+02:00", created_by: A }],
+      }),
+    );
+    const sheet = settlementRows(
+      rows[0]!,
+      { custody: "custody", collected: "collected", spent: "spent", returned: "returned", difference: "difference", on: "on him", for: "for him", even: "even" },
+      (n) => `${n}`,
+    );
+    expect(sheet.map((r) => r[0])).toEqual(["custody", "collected", "spent", "returned", "difference"]);
+    expect(sheet[0]![1]).toBe("500");
+    expect(sheet[1]![1]).toBe("200");
+    expect(sheet[4]![1]).toBe("on him 700");
+  });
+});

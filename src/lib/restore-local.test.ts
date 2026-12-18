@@ -20,9 +20,19 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 
 const written: Array<{ userId: string; key: string; rows: unknown[]; savedAt: number }> = [];
+// الموك لازم يغطي كل حاجة الكود بينادي عليها. `readOfflineEntry` اتضاف للكود بعد ما الموك اتكتب
+// (restore-local.ts:91 بيقرا اللي اتكتب عشان يقول إيه اللي استقر على الجهاز)، والموك ما كانش
+// بيعرّفه — فالاختبارات الأربعة كانت بتفشل على «الموك ناقص» مش على سلوك الاسترجاع. الموك بقى
+// بيقرا من نفس المخزن اللي بيكتب فيه.
 vi.mock("@/lib/offline-cache", () => ({
   writeOfflineEntry: vi.fn(async (userId: string, key: string, entry: { data: unknown; savedAt: number }) => {
     written.push({ userId, key, rows: Array.isArray(entry.data) ? entry.data : [entry.data], savedAt: entry.savedAt });
+  }),
+  readOfflineEntry: vi.fn(async (key: string, userId?: string | null) => {
+    const mine = written.filter((w) => w.key === key && (!userId || w.userId === userId));
+    const last = mine[mine.length - 1];
+    if (!last) return undefined;
+    return Array.isArray(last.rows) && last.rows.length === 1 ? last.rows[0] : last.rows;
   }),
 }));
 

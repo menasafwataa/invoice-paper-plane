@@ -1,1 +1,0 @@
-async function e(e,t){let n=new TextEncoder().encode(`mandoob:${t}:${e}`),r=await crypto.subtle.digest(`SHA-256`,n);return Array.from(new Uint8Array(r)).map(e=>e.toString(16).padStart(2,`0`)).join(``)}export{e as t};

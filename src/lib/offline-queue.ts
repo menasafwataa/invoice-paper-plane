@@ -1,5 +1,6 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline } from "./offline-errors";
+import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline, cancelWhenOffline } from "./offline-errors";
+import { yieldToUi } from "./sync-scheduler";
 import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
@@ -201,9 +202,21 @@ export function readQueue(userId: string): QueuedInvoice[] {
   return kept;
 }
 
+/**
+ * A flush pass writes the queue once per document. Every one of those writes used to fire
+ * `oqueue-change`, and every screen listening rebuilds every party's balance on it: twenty queued
+ * documents meant twenty full rebuilds in the middle of one pass. Inside a pass the event is held
+ * back and fired once at the end, so the screens read the queue once and still see the last state.
+ */
+let quietWrites = 0;
+
+function announceQueueChange() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+}
+
 function write(userId: string, q: QueuedInvoice[]) {
   storage()?.setItem(KEY(userId), JSON.stringify(q));
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  if (quietWrites === 0) announceQueueChange();
 }
 
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): QueuedInvoice {
@@ -485,6 +498,8 @@ export async function flushQueue(
     queue = edit(readQueue(userId));
     write(userId, queue);
   };
+  quietWrites++;
+  try {
   entries: for (const entry of [...queue].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
     // Not due yet: a refusal set a wait that grows with every refusal. The entry is kept and tried
@@ -511,13 +526,15 @@ export async function flushQueue(
       waiting++;
       continue;
     }
+    // Between two documents the thread goes back to the screen (P56).
+    await yieldToUi();
     // An edit needs the invoice's server id and an update call. Without one it waits rather than
     // going out as a new invoice, which would double what the customer owes.
     if (entry.kind === "update") {
       if (!sendUpdate || !entry.invoiceId) continue;
       try {
         const edited = await withDeadline(
-          sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts),
+          cancelWhenOffline(sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts), isOnline),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (edited === null) throw new DocumentDeadlineError("التعديل عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
@@ -531,7 +548,7 @@ export async function flushQueue(
         if (entry.extraPayment && sendPayment) {
           // Only an entry queued by an older build carries one; it is sent so that money is not lost.
           const paid = await withDeadline(
-            withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)),
+            withServerBranch(entry.branchId, () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline)),
             FLUSH_ENTRY_WAIT_MS,
           );
           if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
@@ -574,7 +591,7 @@ export async function flushQueue(
       if (!entry.invoiceSent) {
         // The entry id is the save key: if an earlier attempt already landed, this returns that invoice.
         const landed = await withDeadline(
-          withServerBranch(entry.branchId, () => send(invoice, entry.items, entry.localId, entry.extraPayment)),
+          withServerBranch(entry.branchId, () => cancelWhenOffline(send(invoice, entry.items, entry.localId, entry.extraPayment), isOnline)),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (landed === null) throw new DocumentDeadlineError("الفاتورة عدّت مهلتها في الطابور — هتتعاد في الدورة الجاية");
@@ -585,7 +602,7 @@ export async function flushQueue(
         // The payment went in the same call, so there is nothing left to send for this entry.
       } else if (entry.extraPayment && sendPayment) {
         // Older entries whose invoice went out before the payment did.
-        const paid = await withDeadline(withServerBranch(entry.branchId, () => sendPayment(entry.extraPayment as QueuedPayment)), FLUSH_ENTRY_WAIT_MS);
+        const paid = await withDeadline(withServerBranch(entry.branchId, () => cancelWhenOffline(sendPayment(entry.extraPayment as QueuedPayment), isOnline)), FLUSH_ENTRY_WAIT_MS);
         if (paid === null) throw new DocumentDeadlineError("السند عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
       }
       change((list) => list.filter((q) => q.localId !== entry.localId));
@@ -645,6 +662,12 @@ export async function flushQueue(
       break attempts;
     }
     }
+  }
+  } finally {
+    // One event for the whole pass, and never a stuck counter: the balances update after the last
+    // document, not after each one.
+    quietWrites = Math.max(quietWrites - 1, 0);
+    if (quietWrites === 0) announceQueueChange();
   }
   return { sent, updated, failed, waiting, repaired, stuck, remaining: queue.length };
 }

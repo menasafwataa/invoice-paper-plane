@@ -69,32 +69,8 @@ describe("الـloader ما يستناش الشبكة قبل الرسم", () => 
     // الجرد ده مقصود يبان: الشاشات دي لسه بتستنى، وهي الجولة الجاية.
     // الجرد ده مقصود يبان: ٢٤ شاشة لسه بتستنى القراءات في الـloader، وهي الجولة الجاية.
     // القايمة دي مقفولة: أي شاشة جديدة تتحط هنا لازم تتحوّل للنمط الجديد بدل ما تتضاف للقايمة.
-    expect(offenders).toEqual([
-      "accounts.tsx",
-      "activity.tsx",
-      "cheques.tsx",
-      "collections.tsx",
-      "custody.tsx",
-      "import-sheet.tsx",
-      "inventory.tsx",
-      "new-invoice.tsx",
-      "new-order.tsx",
-      "notifications.tsx",
-      "orders.tsx",
-      "parties.tsx",
-      "payments.tsx",
-      "price-lists.tsx",
-      "pricing.tsx",
-      "profit-rank.tsx",
-      "profits.tsx",
-      "promotions.tsx",
-      "quotations.tsx",
-      "settings.tsx",
-      "statement.$kind.$id.tsx",
-      "uncosted.tsx",
-      "visits.tsx",
-      "warehouses.tsx",
-    ]);
+    // القايمة فضيت: كل شاشة بترسم من الجهاز فورًا وبتكمّل القراءات في الخلفية.
+    expect(offenders).toEqual([]);
   });
 });
 

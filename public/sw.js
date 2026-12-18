@@ -63,6 +63,25 @@ async function precacheShell() {
   }
   const urls = new Set();
   for (const match of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) urls.add(match[1]);
+
+  // كل الـchunks مش الـentry بس: الصفحة الأولى بتذكر ملف واحد، والباقي بيتحمّل عند أول زيارة —
+  // فالشاشة اللي ما اتزارتش تفضل ناقصة أوفلاين (٧١ من ١٧٥ في قياس ١٨ ديسمبر). بنقرا الـentry نفسه
+  // ونجيب منه أسماء كل الـchunks اللي بيعملها الـbundler، ونخزنهم مع بعض.
+  const entry = [...urls].find((u) => /\/assets\/index-[\w.-]+\.js$/.test(u));
+  if (entry) {
+    try {
+      const res = await fetch(entry, { cache: "reload", credentials: "same-origin" });
+      if (res.ok) {
+        const code = await res.clone().text();
+        for (const m of code.matchAll(/assets\/([\w.-]+\.js)/g)) urls.add(`/assets/${m[1]}`);
+        for (const m of code.matchAll(/\.\/([\w.-]+\.js)/g)) urls.add(`/assets/${m[1]}`);
+        await cache.put(entry, res);
+      }
+    } catch {
+      // من غير قايمة الـchunks البرنامج بيرجع للسلوك القديم: الشاشة تتخزن عند أول زيارة.
+    }
+  }
+
   await Promise.all(
     [...urls].map(async (url) => {
       try {
@@ -73,6 +92,48 @@ async function precacheShell() {
       }
     }),
   );
+
+  // الـentry بيعمل import لملفات تانية بشكل غير مباشر (jspdf، html2canvas، ملفات اللغات): بنقرا
+  // الـchunks اللي نزلت فعلًا من الكاش ونلمّ اللي بتشاور عليه، لحد ما مفيش جديد (٣ موجات بالكتير).
+  const scanned = new Set([entry]);
+  for (let wave = 0; wave < 3; wave++) {
+    const fresh = [];
+    for (const url of [...urls]) {
+      if (!url.endsWith(".js") || scanned.has(url)) continue;
+      scanned.add(url);
+      const res = await cache.match(url);
+      if (!res) continue;
+      const code = await res.clone().text();
+      for (const m of code.matchAll(/assets\/([\w.-]+\.js)/g)) fresh.push(`/assets/${m[1]}`);
+      for (const m of code.matchAll(/\.\/([\w.-]+\.js)/g)) fresh.push(`/assets/${m[1]}`);
+    }
+    const next = fresh.filter((u) => !urls.has(u));
+    if (!next.length) break;
+    for (const u of next) urls.add(u);
+    await Promise.all(
+      next.map(async (url) => {
+        try {
+          const res = await fetch(url, { cache: "reload", credentials: "same-origin" });
+          if (res.ok) await cache.put(url, res);
+        } catch {
+          // chunk مش موجود دلوقتي: بيتخزن عند أول استخدام.
+        }
+      }),
+    );
+  }
+
+  // الكاش بيكبر مع كل نشر (٢٫٣ ميجا في النشر، و١٧٫٥ ميجا بعد أسبوع في القياس): امسح ملفات
+  // /assets/ اللي مش من البناء الحالي. محدود على /assets/ — الصفحة المحفوظة (SHELL_KEY) وتحميلات
+  // المستخدم ما بتتمسحش.
+  try {
+    const keep = new Set(urls);
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path.startsWith("/assets/") && !keep.has(path)) await cache.delete(req);
+    }
+  } catch {
+    // فشل التنظيف ما يمنعش التركيب.
+  }
 }
 
 const isFont = (url) =>
@@ -126,15 +187,30 @@ async function staleWhileRevalidate(req) {
 
 async function networkFirstPage(req) {
   const cache = await caches.open(RUNTIME);
-  try {
-    const res = await fetch(req);
-    if (res.ok) cache.put(req, res.clone());
-    return res;
-  } catch {
-    const cached = await cache.match(req);
-    if (cached) return cached;
-    // Any app page can boot the client router, which renders the requested URL.
-    const shell = await cache.match(SHELL_KEY);
-    return shell || Response.error();
+  const cached = await cache.match(req);
+
+  // مفيش نسخة محفوظة: الشبكة هي الطريق الوحيد.
+  if (!cached) {
+    try {
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    } catch {
+      // Any app page can boot the client router, which renders the requested URL.
+      const shell = await cache.match(SHELL_KEY);
+      return shell || Response.error();
+    }
   }
+
+  // فيه نسخة محفوظة: الشبكة بتاخد ٢٫٥ ثانية بالكتير، وبعدها المحفوظ بيرد فورًا — الفتح على شبكة
+  // بطيئة ما يعلّقش الشاشة. الشبكة لو رجعت بعد كده بتحدّث الكاش.
+  const network = fetch(req)
+    .then((res) => {
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    })
+    .catch(() => null);
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
+  const winner = await Promise.race([network, timeout]);
+  return winner || cached;
 }

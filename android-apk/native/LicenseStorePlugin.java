@@ -29,23 +29,32 @@ public class LicenseStorePlugin extends Plugin {
         return getContext().getSharedPreferences(STORE, Context.MODE_PRIVATE);
     }
 
+    /**
+     * المفتاح بيتبعت من الجافاسكريبت (مسكوت = "license"): الترخيص نفسه، أو "seen-at" — آخر وقت
+     * شافه البرنامج، اللي بيمنع ساعة الموبايل ترجع لورا وتخلّي كود منتهي يفضل شغّال.
+     */
+    private static String keyOf(PluginCall call) {
+        String key = call.getString("key", KEY);
+        return key == null || key.isEmpty() ? KEY : key;
+    }
+
     @PluginMethod
     public void get(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("value", prefs().getString(KEY, ""));
+        ret.put("value", prefs().getString(keyOf(call), ""));
         call.resolve(ret);
     }
 
     @PluginMethod
     public void set(PluginCall call) {
         String value = call.getString("value", "");
-        prefs().edit().putString(KEY, value == null ? "" : value).apply();
+        prefs().edit().putString(keyOf(call), value == null ? "" : value).apply();
         call.resolve();
     }
 
     @PluginMethod
     public void clear(PluginCall call) {
-        prefs().edit().remove(KEY).apply();
+        prefs().edit().remove(keyOf(call)).apply();
         call.resolve();
     }
 }

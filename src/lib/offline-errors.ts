@@ -30,6 +30,54 @@ export class InvoiceOfflineError extends Error {
 
 export const isOnline = (): boolean => (typeof navigator === "undefined" ? true : navigator.onLine);
 
+/**
+ * P56: the connection dropped in the middle of a request.
+ *
+ * A phone that loses its signal does not fail a request — it leaves it hanging until the socket
+gives up, which on a weak link is tens of seconds of the app looking like it is working on something
+he never asked for. The queues therefore cancel their attempt the moment the phone says it is
+offline, and the document stays where it is **without counting as an attempt**: being offline is
+not the document's fault.
+ */
+export class OfflineNowError extends Error {
+  constructor(message = "offline — the request was cancelled") {
+    super(message);
+    this.name = "OfflineNowError";
+  }
+}
+
+export function isOfflineNow(e: unknown): boolean {
+  return e instanceof OfflineNowError;
+}
+
+/**
+ * Runs a request that gives up the instant the phone goes offline.
+ *
+ * `withDeadline` alone stops the **waiting**; the request itself stays in the air until its own
+timeout, and every attempt made while the link is down is another socket opened for nothing. This
+rejects on the `offline` event (or at once, if the phone is already offline) so the queue can move
+on to the next beat instead of sitting on a request that cannot land.
+ */
+export function cancelWhenOffline<T>(p: Promise<T>, online: () => boolean = isOnline): Promise<T> {
+  // `false` only: a shell that answers nothing about its connection is not a phone that is offline.
+  if (online() === false) return Promise.reject(new OfflineNowError());
+  if (typeof window === "undefined") return p;
+  return new Promise<T>((resolve, reject) => {
+    const off = () => reject(new OfflineNowError());
+    window.addEventListener("offline", off);
+    p.then(
+      (value) => {
+        window.removeEventListener("offline", off);
+        resolve(value);
+      },
+      (error) => {
+        window.removeEventListener("offline", off);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */
 export function isNetworkFailure(e: unknown): boolean {
   if (e instanceof NeedsConnectionError) return true;

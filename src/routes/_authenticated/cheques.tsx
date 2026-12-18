@@ -7,8 +7,12 @@ import { chequeDay, chequesQuery, partiesQuery, settingsQuery } from "@/lib/data
 import { parseNumber } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
+import { applyQueuedChequeWrites, usePendingWrites } from "@/lib/pending";
 import type { Cheque, Party } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { DateField } from "@/components/app/DateField";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -24,6 +28,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { cairoDay } from "@/lib/cairo-time";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
   head: () => ({
@@ -37,7 +42,7 @@ export const Route = createFileRoute("/_authenticated/cheques")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(chequesQuery()).catch(() => []),
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(settingsQuery()).catch(() => null),
@@ -105,7 +110,15 @@ function ChequesPage() {
 function ChequesLoaded() {
   const qc = useQueryClient();
   const { data: settings } = useQuery(settingsQuery());
-  const { data: cheques } = useSuspenseQuery(chequesQuery());
+  const { data: allCheques } = useSuspenseQuery(chequesQuery());
+  // A cheque is one branch's work: an owner or manager working in one branch sees that branch's.
+  const branchView = useBranchView();
+  // اللي لسه على الجهاز بيدخل القايمة: شيك اتسجل بلا نت كان بيختفي بعد رسالة «اتسجل».
+  const pendingWrites = usePendingWrites();
+  const cheques = useMemo(
+    () => filterByBranch(applyQueuedChequeWrites(allCheques, pendingWrites), branchView),
+    [allCheques, pendingWrites, branchView],
+  );
   // سجل الشيكات مش على الجهاز: رسالة «مفيش شيكات» تحت بتخلّيه يسجّل من الأول ويضيّع اللي موجود،
   // فالسطر ده بيقول الحقيقة قبلها.
   const chequesMissing = useNotLoaded("cheques");
@@ -193,11 +206,14 @@ function ChequesLoaded() {
     try {
       // On the device first: the cheque is recorded even with no signal, and the server hears
       // about it in the background.
-      if (editing) await writeOrQueue({ op: "cheque_update", args: { id: editing.id, patch: draft } });
-      else await writeOrQueue({ op: "cheque", args: draft });
+      const how = editing
+        ? await writeOrQueue({ op: "cheque_update", args: { id: editing.id, patch: draft } })
+        : await writeOrQueue({ op: "cheque", args: draft });
       await refresh();
       setOpen(false);
-      toast.success(editing ? t("اتعدل الشيك") : t("اتسجل الشيك"));
+      // اللي على الجهاز بيقول إنه على الجهاز — مش «اتسجل» وسايبه يستنى النت من غير ما يعرف.
+      if (how === "queued") toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
+      else toast.success(editing ? t("اتعدل الشيك") : t("اتسجل الشيك"));
     } catch (error) {
       failure(error, t("مقدرتش أحفظ الشيك"));
     } finally {
@@ -286,6 +302,7 @@ function ChequesLoaded() {
           </Button>
         }
       />
+      <BranchLine view={branchView} />
 
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">

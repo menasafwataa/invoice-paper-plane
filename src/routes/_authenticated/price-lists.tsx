@@ -25,6 +25,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { t } from "@/lib/i18n";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -38,7 +39,7 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(priceListsQuery()).catch(() => []),
       qc.ensureQueryData(priceListPricesQuery()).catch(() => []),
       qc.ensureQueryData(productsQuery()),

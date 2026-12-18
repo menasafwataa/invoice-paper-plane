@@ -46,6 +46,7 @@ import { isStopped, type Invoice, type InvoiceItem, type Product } from "@/lib/t
 import type { VoiceOrder } from "@/lib/voice-order";
 
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
 /**
  * طلبية جديدة — شاشة كاملة بنفس شكل شاشة الفاتورة الكلاسيكية: هيدر أخضر فيه اسم العميل وكوده،
@@ -62,7 +63,7 @@ export const Route = createFileRoute("/_authenticated/new-order")({
     meta: [{ title: "طلبية جديدة — المندوب" }],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(partiesQuery("customers")),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),

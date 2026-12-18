@@ -6,7 +6,7 @@ import {
   collectCheque, deleteCheque, returnCheque,
   saveOrder, savePromotion, saveQuotation, setDefaultPriceList, setListPrice, setMemberTarget, setProductCategories, setProductQty,
   setProductStopped, transferStock, updateCheque, updateExpense, updatePayment, updateSalePrices, upsertCategory,
-  saveStockMovement, uploadReceipt, upsertParty, upsertProduct,
+  saveStockMovement, uploadReceipt, upsertParty, upsertProduct, pushNotification,
 } from "./data";
 import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
@@ -18,7 +18,8 @@ import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
 import { activeBranchId } from "./scope";
 import { withServerBranch } from "./branch-pin";
-import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, withDeadline } from "./offline-errors";
+import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
+import { yieldToUi } from "./sync-scheduler";
 import type { StockMovement } from "./local-ledger";
 import type { Cheque, Payment } from "./types";
 import { runSheetImport } from "./sheet/run";
@@ -652,6 +653,10 @@ let writePass: Promise<WriteFlushResult> | null = null;
 
 export function flushWrites(userId: string, isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine)): Promise<WriteFlushResult> {
   if (writePass) return writePass;
+  // No connection: the pass is not started at all, so nothing waits on a request that cannot land
+  // (P56). Everything stays where it is and the next cycle sends it. `false` only — an answer that
+  // is not there at all (a shell with no `navigator.onLine`) is not a phone that is offline.
+  if (isOnline() === false) return Promise.resolve({ sent: 0, failed: 0, remaining: readWrites(userId).length });
   const pass = runWritePass(userId, isOnline).finally(() => {
     if (writePass === pass) writePass = null;
   });
@@ -682,7 +687,7 @@ async function uploadQueuedReceipts(userId: string, isOnline: () => boolean): Pr
     try {
       const file = await getPendingReceipt(key);
       if (!file) continue;
-      const path = await withDeadline(uploadReceipt(userId, file), RECEIPT_WAIT_MS);
+      const path = await withDeadline(cancelWhenOffline(uploadReceipt(userId, file), isOnline), RECEIPT_WAIT_MS);
       if (path === null) continue;
       writeAll(
         userId,
@@ -695,7 +700,13 @@ async function uploadQueuedReceipts(userId: string, isOnline: () => boolean): Pr
       );
       await dropPendingReceipt(key).catch(() => undefined);
     } catch {
-      // الصورة تستنى الدورة الجاية. المصروف نفسه ما يتعلّقش بصورة.
+      // الصورة تستنى الدورة الجاية. المصروف نفسه ما يتعلّقش بصورة — **لكن المستخدم لازم يعرف**.
+      // قبل كده الصورة كانت تروح والمصروف يتنفّذ من غيرها في صمت، فالورقة اللي في إيده تبقى
+      // من غير الإيصال وهو فاكر إنه ارفق. إشعار بيفضل في قايمة الإشعارات (مش توست بيعدّي).
+      await pushNotification(
+        "receipt_failed",
+        "صورة إيصال مصروف ما اترفعتش — المصروف اتحفظ من غير الصورة. ارفعها من شاشة المصروفات.",
+      ).catch(() => undefined);
     }
   }
 }
@@ -715,8 +726,14 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
     if (!isOnline()) break;
     // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
     if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
+    // Between two documents the thread goes back to the screen: a pass over twenty queued writes
+    // must not be one long task he can feel (P56).
+    await yieldToUi();
     try {
-      const landed = await withDeadline(withServerBranch(entry.branchId, () => runWrite(entry, entry.clientId, true, userId)), FLUSH_ENTRY_WAIT_MS);
+      const landed = await withDeadline(
+        withServerBranch(entry.branchId, () => cancelWhenOffline(runWrite(entry, entry.clientId, true, userId), isOnline)),
+        FLUSH_ENTRY_WAIT_MS,
+      );
       if (landed === null) throw new DocumentDeadlineError("المستند عدّى مهلته في الطابور — هيتبعت في الدورة الجاية");
       // A voucher that has just landed goes to the screens and to the copy on the device before the
       // entry that carried it is cleared: the phone may lose the signal in that moment, and the
@@ -727,6 +744,9 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       change((list) => list.filter((x) => x.qid !== entry.qid));
       sent++;
     } catch (e) {
+      // The link went down in the middle of this document (P56): it was never tried, so it is not a
+      // refusal and not an attempt. It keeps its place and its wait, and the next cycle sends it.
+      if (isOfflineNow(e)) break;
       if (alreadyThere(e)) {
         // «مرفوض لأنه متسجل قبل كده» مش دليل إنه متسجل: لازم نتأكد إن الصف موجود فعلًا قبل ما
         // نشيل السجل من الطابور. من غير التأكد ده، سند كان بيتمسح من البرنامج بسبب تصادم مفتاح

@@ -128,6 +128,46 @@ describe("profit ranking", () => {
   });
 });
 
+describe("ربح الصنف = ربحه في شاشة الأرباح", () => {
+  it("خصم الفاتورة بيتوزّع على البنود، فالترتيب والأرباح يقولوا نفس الرقم", () => {
+    // فاتورة آجل ٥ × ١٣٠ = ٦٥٠ وخصم فاتورة ٥٠ (الإجمالي ٦٠٠). الترتيب كان بيقرا ربح السطر لوحده
+    // (٦٥٠ − ٣٠٠ = ٣٥٠) وشاشة الأرباح بتقرا بعد نصيب البند من الخصم (٣٠٠). نفس الصنف، نفس الفترة.
+    const sale = inv({
+      id: "s",
+      invoice_type: "credit_sale",
+      subtotal: 650,
+      discount: 50,
+      total: 600,
+      invoice_items: [line({ product_name: "أ", qty: 5, price: 130, total: 650, unit_cost: 60 })],
+    });
+    const rank = profitRanking([sale], [], "all", null)!;
+    expect(rank.items[0]!.profit).toBe(300);
+    expect(rank.invoices[0]!.profit).toBe(300);
+  });
+
+  it("ومع مرتجع بيرجع نصيبه من خصم الفاتورة الأصلية", () => {
+    const sale = inv({
+      id: "s",
+      invoice_type: "credit_sale",
+      subtotal: 650,
+      discount: 50,
+      total: 600,
+      invoice_items: [line({ product_name: "أ", qty: 5, price: 130, total: 650, unit_cost: 60 })],
+    });
+    const ret = inv({
+      id: "r",
+      invoice_type: "sale_return",
+      ref_invoice_id: "s",
+      created_at: "2026-11-12T10:00:00Z",
+      invoice_items: [line({ product_name: "أ", qty: 1, price: 130, total: 130, unit_cost: 60 })],
+    });
+    const rank = profitRanking([sale, ret], [], "all", null)!;
+    // نصيب المرتجع من الخصم = ٥٠ × (١٣٠ ÷ ٦٥٠) = ١٠ → ربحه ٧٠ − ١٠ = ٦٠، والصنف ٣٠٠ − ٦٠ = ٢٤٠.
+    expect(rank.items[0]!.profit).toBe(240);
+    expect(rank.invoices[0]!.profit).toBe(240);
+  });
+});
+
 describe("the lines it leaves out", () => {
   it("counts the lines with no cost, and what they sold for, instead of being quietly short", () => {
     const withCost = inv({ id: "a", invoice_items: [line({ product_name: "أ", unit_cost: 60 })] });

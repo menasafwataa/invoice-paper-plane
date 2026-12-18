@@ -403,6 +403,12 @@ export interface BackupResult {
   device: string[];
   /** Tables nothing could supply: the file is missing them, and it says so. */
   missing: string[];
+  /**
+   * The device could not read its own queue, so the documents that have not been sent yet are not
+   * in this file. The screen says it out loud; a file that looks whole but is short is the worst
+   * kind of backup.
+   */
+  pendingUnread?: boolean;
   complete: boolean;
 }
 
@@ -482,6 +488,8 @@ export async function buildDeviceBackup(
   // not when the file was made. Anyone holding the file can tell how fresh the paper is.
   const linesMirror = await readLinesMirror().catch(() => undefined);
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
+  /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
+  let pendingUnread = false;
   /**
    * المستندات اللي لسه ما اترفعتش: كانت **غايبة عن الملف** لأن الملف بيقرا مرايا الجهاز بس،
    * والمستند اللي اتعمل أوفلاين بيفضل في الطابور مش في المرايا. ملف من غيرهم بيضيّع شغل اليوم اللي
@@ -499,7 +507,9 @@ export async function buildDeviceBackup(
       backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
     }
   } catch {
-    /* طابور مش مقروء: الملف يمشي من غيره بدل ما يفشل */
+    // الطابور مش مقروء. الملف بيمشي (نسخة ناقصة أحسن من مفيش نسخة)، **بس بيتعلّم ناقص**:
+    // ملف بيشبه الكامل وفيه مستندات ناقصة أخطر من مفيش ملف — اللي بيرجّعه بيثق فيه.
+    pendingUnread = true;
   }
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
@@ -508,7 +518,9 @@ export async function buildDeviceBackup(
     device: [],
     missing,
     unavailable,
-    complete: missing.length === 0,
+    complete: missing.length === 0 && !pendingUnread,
+    // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
+    ...(pendingUnread ? { pending_unread: true } : {}),
     source: "device",
     lines: {
       source: linesRows ? "device" : "none",
@@ -524,14 +536,15 @@ export async function deviceBackupFile(
   onProgress?: (p: BackupProgress) => void,
 ): Promise<BackupResult> {
   const backup = await buildDeviceBackup(onProgress);
-  const meta = backup["_meta"] as { missing?: string[]; complete?: boolean } | undefined;
+  const meta = backup["_meta"] as { missing?: string[]; complete?: boolean; pending_unread?: boolean } | undefined;
   const missing = meta?.missing ?? [];
+  const pendingUnread = meta?.pending_unread === true;
   const bytes = await gzip(JSON.stringify(backup));
   const complete = meta?.complete ?? missing.length === 0;
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });
-  return { file, skipped: [], device: [], missing, complete };
+  return { file, skipped: [], device: [], missing, pendingUnread, complete };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */
@@ -821,6 +834,8 @@ export async function previewCountsOrNull(parsed: object): Promise<RestorePrevie
 export interface RestoreResult {
   restored: number;
   extra: number;
+  /** Something the restore could not do that the user must hear about (not a lost row). */
+  warning?: string;
   /**
    * True when the database does not have the version that reports what it could not take, so the
    * restore ran on the old count-only function. The screen says it: a restore with no report is not
@@ -1031,8 +1046,16 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
   if (fresh.rows === 0) throw new Error("restore wrote nothing");
   const second = await restoreOnce(fresh.data, onProgress);
   if (second.wroteNothing) throw new Error("restore wrote nothing");
-  if (print) writeRemappedMark(print);
-  return second.result;
+  // البصمة بتمنع استرجاع نفس الملف مرتين. لو ما اتسجلتش، الاسترجاع التاني هيكرّر المستندات —
+  // فبنقولها في النتيجة، والشاشة بتحذّر بدل ما تسيب المستخدم يكتشف التكرار بعدين.
+  const marked = print ? writeRemappedMark(print) : true;
+  return marked
+    ? second.result
+    : {
+        ...second.result,
+        warning:
+          "الاسترجاع تم، بس الجهاز ما قدرش يسجّل إن الملف ده اترجع — لو رجّعت نفس الملف تاني على نفس الحساب هيتكرر. ما تعملش استرجاع تاني للملف ده.",
+      };
 }
 
 /**
@@ -1073,11 +1096,13 @@ function readRemappedMark(): string {
   }
 }
 
-function writeRemappedMark(print: string): void {
+/** Saves the print. False when the device cannot remember it, so the caller can warn. */
+function writeRemappedMark(print: string): boolean {
   try {
     localStorage.setItem(REMAPPED_KEY, print);
+    return true;
   } catch {
-    /* a device that cannot remember still restores; it only loses the guard against a second run */
+    return false;
   }
 }
 

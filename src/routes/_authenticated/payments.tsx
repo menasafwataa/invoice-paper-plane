@@ -27,6 +27,7 @@ import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
+import { settleWithin } from "@/lib/prefetch";
 
 type Side = "all" | "in" | "out";
 type PaySort = "newest" | "oldest" | "amountDesc" | "amountAsc";
@@ -60,7 +61,7 @@ export const Route = createFileRoute("/_authenticated/payments")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
+    settleWithin([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
   component: PaymentsPage,
 });
 

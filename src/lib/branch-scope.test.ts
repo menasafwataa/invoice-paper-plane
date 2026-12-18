@@ -18,7 +18,7 @@ vi.mock("./scope", async () => {
   };
 });
 
-import { branchBadge, branchNoteText, computeBranchView, filterByBranch, stockByBranch } from "./branch-scope";
+import { branchBadge, branchNoteText, computeBranchView, filterByBranch, narrowed, stockByBranch } from "./branch-scope";
 import { resetPin, withServerBranch } from "./branch-pin";
 import { enqueueInvoice, flushQueue, readQueue } from "./offline-queue";
 import type { NewInvoice } from "./data";
@@ -37,9 +37,27 @@ describe("branch view", () => {
     expect(filterByBranch(rows, v).map((r) => r.id)).toEqual([1, 3, 4]);
   });
 
-  it("never narrows a rep (the server already does) and never narrows a one-branch company", () => {
-    expect(computeBranchView("rep", "A", branches).filtering).toBe(false);
+  it("never filters a rep's rows (the server already did) but still names his branch and its shelves", () => {
+    const rep = computeBranchView("rep", "B", branches, "A");
+    expect(rep.filtering).toBe(false);
+    expect(rep.scoped).toBe(true);
+    expect(rep.branchId).toBe("A");
+    expect(narrowed(rep)).toBe(true);
+    // A rep with no branch of his own works in the company's main branch.
+    expect(computeBranchView("rep", "B", branches, null).branchId).toBe("A");
+    // One branch in the company: nothing to narrow and nothing to say.
+    const one = computeBranchView("rep", "A", [branches[0]!], "A");
+    expect(one.filtering).toBe(false);
+    expect(one.scoped).toBe(false);
+    expect(one.multi).toBe(false);
     expect(computeBranchView("owner", "A", [branches[0]!]).filtering).toBe(false);
+  });
+
+  it("never hides a rep's own invoice that he made before he was moved to another branch", () => {
+    // The server answered for him: a row of his old branch is still his row.
+    const rep = computeBranchView("rep", "B", branches, "B");
+    const rows = [{ id: 1, branch_id: "A" }, { id: 2, branch_id: "B" }];
+    expect(filterByBranch(rows, rep).map((r) => r.id)).toEqual([1, 2]);
   });
 
   it("says so when the branch on screen is unknown, instead of passing for all branches or zero", () => {

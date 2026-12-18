@@ -11,21 +11,37 @@ export type SettingsPatch = Partial<Omit<AppSettings, "user_id">>;
 
 const key = (userId: string) => `mandoob-settings-pending:${userId}`;
 
+/**
+ * نسخة في الذاكرة لكل تغيير لسه ما اتبعتش.
+ *
+ * التخزين ممكن يرفض (مساحة أو private mode)، وقبل كده كان الرفض بيبلع التغيير: الشاشة تقول
+ * «اتحفظ» والسيرفر يفضل على القيمة القديمة. التغيير دلوقتي بيفضل في الذاكرة، فبيتبعت في نفس
+ * الجلسة، والشاشة بتقول لو ما قدرش يحتفظ بيه للجلسة اللي بعدها.
+ */
+const memoryPending = new Map<string, SettingsPatch>();
+
 export function readPendingSettings(userId: string): SettingsPatch | null {
+  const memory = memoryPending.get(userId) ?? null;
   try {
     const raw = localStorage.getItem(key(userId));
-    return raw ? (JSON.parse(raw) as SettingsPatch) : null;
+    const stored = raw ? (JSON.parse(raw) as SettingsPatch) : null;
+    if (!stored) return memory;
+    return memory ? { ...stored, ...memory } : stored;
   } catch {
-    return null;
+    return memory;
   }
 }
 
-export function queueSettings(userId: string, patch: SettingsPatch): void {
+/** Queues a change for the server. False means it is only in memory: it goes out this session but
+ *  will not survive a restart, so the caller can say that instead of claiming it was saved. */
+export function queueSettings(userId: string, patch: SettingsPatch): boolean {
   const merged = { ...(readPendingSettings(userId) ?? {}), ...patch };
+  memoryPending.set(userId, merged);
   try {
     localStorage.setItem(key(userId), JSON.stringify(merged));
+    return true;
   } catch {
-    // Not being able to remember it only means the server keeps the older value.
+    return false;
   }
 }
 
@@ -40,6 +56,8 @@ export function settleSettings(userId: string, patch: SettingsPatch): void {
   } catch {
     // ignore
   }
+  if (Object.keys(pending).length === 0) memoryPending.delete(userId);
+  else memoryPending.set(userId, pending);
 }
 
 /** Sends what was saved with no connection. True when nothing is left waiting. */

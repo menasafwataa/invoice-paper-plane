@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { ChevronLeft, Trophy } from "lucide-react";
-import { invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { invoicesByIdsQuery, invoicesWithLinesSinceQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
 import { emptyRankText, profitRanking, profitRankingByCustomer } from "@/lib/profit-rank";
@@ -10,11 +11,13 @@ import { formatDate, currencyOf } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
 import { useNotLoaded } from "@/lib/offline-status";
 
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
+import { settleWithin } from "@/lib/prefetch";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -51,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/profit-rank")({
   }),
   loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
   loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))),
       qc.ensureQueryData(productsQuery()),
     ]),
@@ -81,7 +84,25 @@ function ProfitRankLoaded() {
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
   // Unsent sales count here too, so the list adds up to the number on the card.
   const pending = usePendingInvoices();
-  const invoices = pending.length ? [...pending, ...savedInvoices] : savedInvoices;
+  const withPending = useMemo(() => (pending.length ? [...pending, ...savedInvoices] : savedInvoices), [pending, savedInvoices]);
+  // A return dated in this period can point at a sale dated before it. The profits screen fetches
+  // that sale so the discount share the return earns back is not lost; without it here the two
+  // screens would count the same return differently. Same fetch, same window, same number.
+  const refIds = useMemo(() => {
+    const have = new Set(withPending.map((i) => i.id));
+    const ids = new Set<string>();
+    for (const i of withPending) {
+      if (i.invoice_type === "sale_return" && i.ref_invoice_id && !have.has(i.ref_invoice_id)) ids.add(i.ref_invoice_id);
+    }
+    return [...ids].sort();
+  }, [withPending]);
+  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+  // The ranking is about the branch on screen: an owner or manager working in one branch must not
+  // find another branch's item at the top of his list. A rep's rows already come back as his own.
+  const invoices = useMemo(
+    () => filterByBranch(refInvoices.length ? [...withPending, ...refInvoices] : withPending, branchView),
+    [withPending, refInvoices, branchView],
+  );
   const { data: products } = useSuspenseQuery(productsQuery());
   // الصفر مش قيمة افتراضية: من غير الأصناف الأرباح ناقصة، والسطر بيقول كده.
   const productsMissing = useNotLoaded("products");

@@ -2,7 +2,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { listCompanies } from "@/lib/scope";
+import { activeBranchId, listCompanies } from "@/lib/scope";
 import { featureUnlocked } from "@/lib/license";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/warehouses")({
   head: () => ({
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(warehousesQuery()),
       qc.ensureQueryData(stockQuery()),
       qc.ensureQueryData(transfersQuery()),
@@ -100,13 +101,28 @@ function WarehousesPage() {
     return map;
   }, [stock, products]);
 
+  /**
+   * The transfer starts inside the branch on screen. An owner working in one branch should not have
+   * to notice that the form opened on another branch's warehouse, and a rep's target must be in his
+   * own branch or the database refuses the move after he has already typed the quantity.
+   */
+  const activeBranch = activeBranchId();
+  const branchWarehouses = activeBranch ? warehouses.filter((w) => !w.branch_id || w.branch_id === activeBranch) : warehouses;
+  const branchMain =
+    branchWarehouses.find((w) => w.kind === "main") ?? branchWarehouses.find((w) => w.kind !== "vehicle") ?? branchWarehouses[0] ?? null;
   const openTransfer = () => {
     if (isAdmin) {
-      setTrFrom(mainWarehouse?.id ?? warehouses[0]?.id ?? "");
-      setTrTo(myVehicle?.id ?? warehouses.find((w) => w.id !== (mainWarehouse?.id ?? ""))?.id ?? "");
+      const from = branchMain?.id ?? mainWarehouse?.id ?? "";
+      setTrFrom(from);
+      setTrTo(
+        myVehicle?.id ??
+          branchWarehouses.find((w) => w.id !== from)?.id ??
+          warehouses.find((w) => w.id !== from)?.id ??
+          "",
+      );
     } else if (myVehicle) {
       setTrFrom(myVehicle.id);
-      setTrTo(mainWarehouse?.id ?? "");
+      setTrTo(branchMain && branchMain.id !== myVehicle.id ? branchMain.id : "");
     }
     setTrProduct("");
     setTrQty(0);

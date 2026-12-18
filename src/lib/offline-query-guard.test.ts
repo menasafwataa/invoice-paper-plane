@@ -16,6 +16,8 @@ import { join, relative } from "node:path";
  */
 const KNOWN_WITHOUT_LOCAL = new Set([
   "dataEpochQuery", // route.tsx — قشرة البرنامج
+  // ملخص الرئيسية بقى ثابت بيرجع {} (النداء الشبكي اتشال في P62): مفيش قراءة أصلًا، فمفيش حاجة تعلّق.
+  "homeSummaryQuery",
 ]);
 
 // تعبيرات نمطية مش نصوص: الاستدعاء ممكن يكون withOfflineFallback<T>(...) بنوع عام، والنص الحرفي

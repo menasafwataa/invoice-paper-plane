@@ -33,6 +33,7 @@ import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
+import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -94,6 +95,15 @@ function BackupPage() {
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
   // restore that lost rows must not look like one that worked.
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
+  // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
+  const [lastFileTick, setLastFileTick] = useState(0);
+  const lastFileLine = useMemo(
+    () => lastBackupFileLine(user.id, (ms) => formatDateTime(new Date(ms).toISOString())),
+    // lastFileTick مش مستخدم جوه الحساب: هو اللي بيخلي السطر يتقرا تاني بعد كل تنزيل.
+    [user.id, lastFileTick],
+  );
+  // التذكير بيتحسب من آخر **تنزيل** (مش مشاركة): أسبوع من غير ملف على الجهاز = تنبيه.
+  const backupDue = useMemo(() => needsBackupReminder(user.id), [user.id, lastFileTick]);
   const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
   const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
@@ -123,6 +133,7 @@ function BackupPage() {
   const syncing = useRef(false);
   const stopLines = useRef(false);
   const autoRan = useRef(false);
+  const [cloudMissing, setCloudMissing] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async (quiet = false) => {
@@ -134,8 +145,12 @@ function BackupPage() {
       let theirs: BackupCopy[] = [];
       try {
         theirs = await listCloudBackups();
+        setCloudMissing(false);
       } catch {
+        // القايمة تفضل نسخ الجهاز، بس الشاشة لازم تقول إن نسخ الحساب مش ظاهرة — مش تعرضها ناقصة
+        // وتسيبه يفتكر إن دي كل نسخه (P71).
         theirs = [];
+        setCloudMissing(true);
       }
       setCloud(theirs);
       setLoaded(true);
@@ -172,7 +187,13 @@ function BackupPage() {
       setSaving(true);
       const res = await shareOrDownloadFile(file);
       setSaving(false);
-      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
+      if (res === "shared" || res === "downloaded") {
+        // التنزيل دليل إن الملف بقى في مكان يقدر يرجّعه منه؛ المشاركة لأ — بتسجل «طلّعتها» بس،
+        // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
+        markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+        setLastFileTick((n2) => n2 + 1);
+        toast.success(t("تم تجهيز النسخة"));
+      }
     } catch {
       setSaving(false);
       toast.error(t("تعذر تجهيز النسخة من السيرفر. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
@@ -186,7 +207,7 @@ function BackupPage() {
   const makeAndShare = useCallback(async () => {
     setBusy("share");
     try {
-      const { file, skipped, device, missing, complete } = await deviceBackupFile((p) =>
+      const { file, skipped, device, missing, pendingUnread, complete } = await deviceBackupFile((p) =>
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
       );
       setServerCopy(!complete);
@@ -206,6 +227,8 @@ function BackupPage() {
         // lose the last good backup to it. He is told exactly what is short, in the street, instead
         // of finding out months later that his only backup was missing a table.
         const parts: string[] = [];
+        // الطابور مش مقروء: المستندات اللي لسه ما اتبعتتش مش جوه الملف، والملف بيتعلّم ناقص.
+        if (pendingUnread) parts.push(t("المستندات اللي لسه ما اتبعتتش مش جوه الملف (الطابور مش مقروء)"));
         if (missing.length) parts.push(t("مفيش نسخة كاملة على الجهاز: {tables}", { tables: missing.join("، ") }));
         if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
         toast.warning(
@@ -218,7 +241,13 @@ function BackupPage() {
       setSaving(true);
       const res = await shareOrDownloadFile(file);
       setSaving(false);
-      if (res === "shared" || res === "downloaded") toast.success(t("تم تجهيز النسخة"));
+      if (res === "shared" || res === "downloaded") {
+        // التنزيل دليل إن الملف بقى في مكان يقدر يرجّعه منه؛ المشاركة لأ — بتسجل «طلّعتها» بس،
+        // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
+        markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+        setLastFileTick((n2) => n2 + 1);
+        toast.success(t("تم تجهيز النسخة"));
+      }
     } catch {
       setSaving(false);
       toast.error(t("تعذر تجهيز النسخة الاحتياطية. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
@@ -480,6 +509,9 @@ function BackupPage() {
       } else {
         toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
       }
+      // A restore that could not leave its own guard behind says so here: the next run of the same
+      // file would duplicate the account's documents.
+      if (r.warning) toast.warning(t(r.warning), { duration: 20_000 });
       const mergedTotal = Object.values(r.merged ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
       if (mergedTotal > 0) {
         toast.warning(t("{n} اسم مكرر اتدمج مع اللي موجود، وحركاته اتربطت بيه", { n: String(mergedTotal) }), { duration: 12_000 });
@@ -597,6 +629,15 @@ function BackupPage() {
       <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
+      {/* سطر ثابت: «آخر نسخة نزّلتها» أو إنه لسه ما نزّلش. النسخ اللي تحت جوه التطبيق مش بديل عنه. */}
+      <p className="mt-2 text-center text-[11px] font-semibold leading-relaxed text-muted-foreground" role="status">
+        {lastFileLine}
+      </p>
+      {backupDue && (
+        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-foreground">
+          {t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
+        </p>
+      )}
       {progress ? (
         <div className="mt-2 rounded-lg bg-muted px-3 py-2" role="status" aria-live="polite">
           <p className="text-xs font-semibold">
@@ -798,13 +839,24 @@ function BackupPage() {
               </p>
               <p className="text-[11px] text-muted-foreground">
                 {t("على الموبايل")} {c.size ? `· ${formatSize(c.size)}` : ""}
+                {" · "}
+                {t("بتتمسح مع بيانات الموقع — نزّلها على ملف عشان تفضل")}
               </p>
             </div>
             <Button
               variant="outline"
               size="sm"
               className="shrink-0"
-              onClick={() => void readLocalBackup(c.id).then((f) => shareOrDownloadFile(f))}
+              onClick={() =>
+                void readLocalBackup(c.id)
+                  .then((f) => shareOrDownloadFile(f))
+                  .then((res) => {
+                    if (res === "shared" || res === "downloaded") {
+                      markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
+                      setLastFileTick((n2) => n2 + 1);
+                    }
+                  })
+              }
               aria-label={t("مشاركة")}
             >
               <Share2 />
@@ -820,6 +872,12 @@ function BackupPage() {
             </Button>
           </div>
         ))}
+
+        {cloudMissing && (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs font-semibold text-warning-foreground">
+            {t("نسخ الحساب مش ظاهرة دلوقتي — اللي فوق دي نسخ الجهاز بس. افتح الشاشة وانت متصل عشان تشوفهم.")}
+          </p>
+        )}
 
         {cloud.map((c) => (
           <div key={c.id} className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-card p-3.5">

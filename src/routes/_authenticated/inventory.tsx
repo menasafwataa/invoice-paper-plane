@@ -16,12 +16,13 @@ import { settleStocktake } from "@/lib/stock-count";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
-import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { toast } from "sonner";
-import { BranchLine } from "@/components/app/BranchScope";
-import { useBranchView } from "@/lib/branch-view";
+import { BranchChoiceChips, BranchLine } from "@/components/app/BranchScope";
+import { useBranchStock, useBranchView } from "@/lib/branch-view";
+import { narrowed, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
@@ -34,9 +35,12 @@ import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { settleWithin } from "@/lib/prefetch";
 
-type StockSort = "name" | "qtyAsc" | "qtyDesc";
+type StockSort = "newest" | "name" | "qtyAsc" | "qtyDesc";
+// الأحدث فوق (P55): آخر صنف اتضاف (أو آخر جرد اتسجل) هو أول واحد في القايمة.
 const SORTS: Array<[StockSort, string]> = [
+  ["newest", "الأحدث"],
   ["name", "أبجدي"],
   ["qtyAsc", "الكمية الأصغر"],
   ["qtyDesc", "الكمية الأكبر"],
@@ -55,12 +59,17 @@ export const Route = createFileRoute("/_authenticated/inventory")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => Promise.all([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+  loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
   component: Inventory,
 });
 
 function Inventory() {
   const branchView = useBranchView();
+  // The active branch by default, or another one, or all of them. The stock figure here is a number
+  // about shelves, and shelves belong to a branch: the whole company's quantity shown under one
+  // branch's name is the worst thing this screen can do.
+  const [branchChoice, setBranchChoice] = useState<BranchChoice>("active");
+  const shownView = viewForChoice(branchView, branchChoice);
   /**
    * الأصناف من نفس المصدر اللي الرئيسية وشاشات البيع بتقرا منه: الكمية على الجهاز شاملة الفواتير
    * والتحويلات اللي لسه في الطابور (useProductsWithPending). قبل كده الشاشة كانت بتقرا رقم السيرفر
@@ -74,13 +83,20 @@ function Inventory() {
     () => (counted.size === 0 ? savedProducts : savedProducts.map((p) => (counted.has(p.id) ? { ...p, qty: counted.get(p.id)! } : p))),
     [savedProducts, counted],
   );
+  // The quantity on a product row is the whole company's. In a branch view the row carries that
+  // branch's shelves instead, so every figure and every printed report below is one branch's.
+  const branchFigures = useBranchStock(shownView);
+  const shownProducts = useMemo(() => {
+    if (!narrowed(shownView) || !branchFigures) return products;
+    return products.map((p) => ({ ...p, qty: branchFigures.get(p.id)?.qty ?? 0 }));
+  }, [products, branchFigures, shownView.filtering, shownView.scoped, shownView.branchId]);
   const productsMissing = useNotLoaded("products");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<StockSort>("name");
+  const [sort, setSort] = useState<StockSort>("newest");
   const { low: lowParam } = Route.useSearch();
   // Arriving from the «أصناف منخفضة» tile: show only what reached its order limit.
   const [lowOnly, setLowOnly] = useState(!!lowParam);
@@ -149,30 +165,54 @@ function Inventory() {
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();
+  /**
+   * A count is written as the item's company quantity, so it is only taken with the whole company on
+   * screen. In a branch view it switches the screen to «كل الفروع» and says why, instead of letting a
+   * count of one branch's shelf overwrite the company's total.
+   */
+  const startOrApplyStocktake = () => {
+    if (stocktake) return void applyStocktake();
+    if (narrowed(shownView)) {
+      setBranchChoice("all");
+      toast.info(t("الجرد بيسجّل كمية الشركة كلها، فالشاشة بقت على كل الفروع."));
+      return;
+    }
+    setStocktake(true);
+  };
   const sorted = (rows: Product[]) => {
     const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
+    // The day the item was added, then the id, so two items added in the same second keep one order.
+    if (sort === "newest")
+      return [...rows].sort((a, b) => {
+        const at = String(a.created_at ?? "");
+        const bt = String(b.created_at ?? "");
+        if (at !== bt) return at < bt ? 1 : -1;
+        return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+      });
     if (sort === "qtyAsc") return [...rows].sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
     if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
     return [...rows].sort(byName);
   };
   const filtered = sorted(
-    products.filter((p) => (!lowOnly || isLowStock(p)) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s))),
+    shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s))),
   );
-  const low = products.filter(isLowStock);
-  const stockCounts = stockAlertCounts(products);
-  const value = products.reduce((t, p) => t + Number(p.qty) * Number(p.cost_price), 0);
+  const low = shownProducts.filter(isLowStock);
+  const stockCounts = stockAlertCounts(shownProducts);
+  // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
+  // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
+  const value = round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.cost_price)), 0));
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
-  const uncostedStock = products.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
+  const uncostedStock = shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
 
-  const reportRows = () => sorted(products).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  const reportRows = () => sorted(shownProducts).map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
   const print = () => void printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings));
   const whatsapp = () => {
-    const total = products.reduce((sum, p) => sum + Number(p.qty) * Number(p.cost_price), 0);
+    const total = round2(shownProducts.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
     openWhatsapp(
       `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
-        products.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
-        `\n------------------------\n${t("عدد الأصناف")}: ${products.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
+        shownProducts.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
+        `\n------------------------\n${t("عدد الأصناف")}: ${shownProducts.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}`,
     );
   };
   const pdf = async () => {
@@ -187,7 +227,8 @@ function Inventory() {
   return (
     <div>
       <PageHeader title={t("المخزون")} />
-      <BranchLine view={branchView} />
+      <BranchLine view={shownView} />
+      <BranchChoiceChips view={branchView} value={branchChoice} onChange={setBranchChoice} />
       <div className="grid grid-cols-3 gap-2">
         <Link to="/products" className="block">
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
@@ -240,7 +281,7 @@ function Inventory() {
         );
       })()}
       {isAdmin && (
-        <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={() => (stocktake ? applyStocktake() : setStocktake(true))} disabled={saving}>
+        <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={startOrApplyStocktake} disabled={saving}>
           {saving ? t("جارٍ الحفظ...") : stocktake ? t("اعتماد الجرد") : t("بدء جرد المخزون")}
         </Button>
       )}
@@ -276,7 +317,7 @@ function Inventory() {
       </div>
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
-          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "أبجدي")}</b>
+          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
         <div className="grid grid-cols-3 gap-1.5">
           {SORTS.map(([k, l]) => (

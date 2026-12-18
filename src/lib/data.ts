@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
 import { storedUserId } from "./auth-session";
+import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveRoleOnDevice } from "./rep-scope";
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import { cairoDay } from "./cairo-time";
@@ -41,6 +42,7 @@ import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } fr
 import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyComplete, getCurrentDataVersion, markCovers, proofOutcome, readCompleteMark, saveCompleteMark, saveGateNote, setCurrentDataVersion } from "./list-completeness";
 import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
+import { scopeKey } from "./rep-scope";
 import { formatMoney, invoiceNo, moneyWithCurrency } from "./format";
 import { t } from "./i18n";
 import type {
@@ -181,8 +183,30 @@ async function fetchAllRows<T>(
  * split, the phone on the paper, extra charges, whether stock was applied); only the columns no
  * device code ever reads are gone.
  */
+/**
+ * نطاق الشاشة دلوقتي: الدور من مفتاحه على الجهاز، ولو مش موجود من نسخة «الفريق» اللي على الجهاز.
+ * دي قراءة من الجهاز — مفيش أي انتظار شبكة. (المنع الافتراضي في `computeRepScope` هو اللي بيحمي
+ * أول شاشة قبل ما الدور يتعرف.)
+ */
+async function repScopeNow() {
+  const userId = storedUserId();
+  let role = roleOnDevice(userId);
+  if (!role && userId) {
+    const team = await readOfflineEntry<{ me?: { role?: string | null } | null }>("team", userId).catch(() => undefined);
+    const fromCopy = team?.me?.role ?? null;
+    if (fromCopy) {
+      saveRoleOnDevice(userId, fromCopy);
+      role = fromCopy;
+    }
+  }
+  return computeRepScope(role, userId);
+}
+
 export const INVOICE_DOWNLOAD_COLS =
-  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id";
+  // `created_by` اتضاف في P57: فلتر المندوب على نسخة الجهاز بيقراه. ٣٦ بايت في الصف.
+  // `branch_id` اتضاف في P60: تسوية المندوب وأداء المناديب بيتحسبوا على الجهاز من المستندات المحفوظة،
+  // ومن غير فرع الفاتورة ما ينفعش نفلتر على الفرع. عمود صغير على كل صف.
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
  * ties it to its invoice and product. `promo_id/kind`, `created_at` (the invoice carries the date) and
@@ -702,7 +726,7 @@ async function countOfTable(table: string): Promise<number> {
 
 export const invoicesQuery = () =>
   queryOptions({
-    queryKey: ["invoices"],
+    queryKey: ["invoices", scopeKey()],
     queryFn: async () => {
       const rows = await withOfflineFallback(
         "invoices",
@@ -719,7 +743,8 @@ export const invoicesQuery = () =>
       // ممنوع الانتظار هنا: الشاشات اللي بتقرا القايمة دي بتعلّق على الكويري (suspense)، وأي
       // انتظار جوه الدالة دي بيبقى شاشة فاضية على جهاز حقيقي. التحقق بيمشي في الخلفية.
       void confirmStoredCopy("invoices", rows.length);
-      return rows;
+      // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
+      return filterRowsForRep(rows, await repScopeNow());
     },
   });
 
@@ -740,31 +765,16 @@ const EMPTY_SUMMARY: HomeSummary = {};
 export const homeSummaryQuery = () =>
   queryOptions({
     queryKey: ["home_summary"],
-    queryFn: () =>
-      withOfflineFallback(
-        "home_summary",
-        async (): Promise<HomeSummary> => {
-          const { data, error } = await supabase.rpc("home_summary" as never);
-          if (error) {
-            // The SQL that creates home_summary() has not been run on this database yet: say so on
-            // screen instead of showing zeros that look like real money.
-            if (
-              error.code === "PGRST202" ||
-              error.code === "42883" ||
-              /could not find the function|does not exist/i.test(error.message ?? "")
-            ) {
-              return { ...EMPTY_SUMMARY, unavailable: true };
-            }
-            throw error;
-          }
-          // The answer itself is not read: see the note on HomeSummary.
-          void data;
-          return {};
-        },
-        EMPTY_SUMMARY,
-        FIGURE_WAIT_MS,
-      ),
-    staleTime: 30_000,
+    /**
+     * ملخص الرئيسية بيتحسب على الجهاز، والنداء ده بقى محلي بالكامل.
+     *
+     * كان بينادي `home_summary()` على السيرفر وبيرمي الإجابة (`void data`) — طلب شبكة على كل فتحة
+     * للرئيسية، ومعاه خطوة في التنزيل، من غير أي رقم على الشاشة بيعتمد عليه: بيع اليوم/الشهر
+     * والأرصدة والعدادات كلها من مستندات الجهاز (شوف `salesOnDay` و`partyBalanceMapOf`). أوفلاين
+     * كان بيستنى مهلة القراءة على الفاضي. الدالة فضلت على القاعدة نسخة احتياطية لباقي العملاء.
+     */
+    queryFn: async (): Promise<HomeSummary> => ({}),
+    staleTime: Infinity,
   });
 
 /** One row per party with money owed, added up by the database (party_balances() RPC). */
@@ -930,20 +940,23 @@ export const partyAgingQuery = () =>
 /** The newest invoice headers only - what the home screen lists. */
 export const recentInvoicesQuery = () =>
   queryOptions({
-    queryKey: ["invoices_recent"],
-    queryFn: () =>
-      withOfflineFallback(
-        "invoices_recent",
-        async () => {
-          const { data, error } = await supabase
-            .from("invoices")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(6);
-          if (error) throw error;
-          return (data ?? []) as unknown as Invoice[];
-        },
-        [] as Invoice[],
+    queryKey: ["invoices_recent", scopeKey()],
+    queryFn: async () =>
+      filterRowsForRep(
+        await withOfflineFallback(
+          "invoices_recent",
+          async () => {
+            const { data, error } = await supabase
+              .from("invoices")
+              .select("*")
+              .order("created_at", { ascending: false })
+              .limit(6);
+            if (error) throw error;
+            return (data ?? []) as unknown as Invoice[];
+          },
+          [] as Invoice[],
+        ),
+        await repScopeNow(),
       ),
     staleTime: 30_000,
   });
@@ -954,20 +967,24 @@ export const recentInvoicesQuery = () =>
  */
 export const invoicesFirstPageQuery = (limit = 300) =>
   queryOptions({
-    queryKey: ["invoices_page", limit],
-    queryFn: () =>
-      withOfflineFallback(
-        "invoices_page",
-        async () => {
-          const { data, error } = await supabase
-            .from("invoices")
-            .select("*")
-            .order("created_at", { ascending: false })
-            .limit(limit);
-          if (error) throw error;
-          return (data ?? []) as unknown as Invoice[];
-        },
-        [] as Invoice[],
+    queryKey: ["invoices_page", limit, scopeKey()],
+    // ده اللي شاشة الفواتير بترسم منه فعلًا — وكان آخر مكان بيسرّب شغل مندوب تاني للمندوب (P75).
+    queryFn: async () =>
+      filterRowsForRep(
+        await withOfflineFallback(
+          "invoices_page",
+          async () => {
+            const { data, error } = await supabase
+              .from("invoices")
+              .select("*")
+              .order("created_at", { ascending: false })
+              .limit(limit);
+            if (error) throw error;
+            return (data ?? []) as unknown as Invoice[];
+          },
+          [] as Invoice[],
+        ),
+        await repScopeNow(),
       ),
     staleTime: 30_000,
   });
@@ -1185,13 +1202,17 @@ async function fetchPartyInvoices(partyId: string): Promise<Invoice[]> {
  */
 export const partyInvoicesQuery = (partyId: string) =>
   queryOptions({
-    queryKey: ["party_invoices", partyId],
+    queryKey: ["party_invoices", partyId, scopeKey()],
     // With nothing saved for "invoices" this comes back empty and marked not-loaded, instead of
     // throwing: a statement that cannot read its rows has to say so, not fall over.
     // This party's own rows are saved on the device under their own name, so a statement opens with
     // its rows and its balance without waiting for a link that is not there.
-    queryFn: () =>
-      withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[], undefined, `party_invoices:${partyId}`),
+    // كشف الحساب كان بيورّي للمندوب فواتير مندوبين تانيين على نفس العميل (P75).
+    queryFn: async () =>
+      filterRowsForRep(
+        await withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[], undefined, `party_invoices:${partyId}`),
+        await repScopeNow(),
+      ),
     staleTime: 30_000,
   });
 
@@ -1221,9 +1242,12 @@ async function fetchPartyPayments(partyId: string): Promise<Payment[]> {
  */
 export const partyPaymentsQuery = (partyId: string) =>
   queryOptions({
-    queryKey: ["party_payments", partyId],
-    queryFn: () =>
-      withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[], undefined, `party_payments:${partyId}`),
+    queryKey: ["party_payments", partyId, scopeKey()],
+    queryFn: async () =>
+      filterRowsForRep(
+        await withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[], undefined, `party_payments:${partyId}`),
+        await repScopeNow(),
+      ),
     staleTime: 30_000,
   });
 
@@ -1350,57 +1374,61 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
 
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
   queryOptions({
-    queryKey: ["invoices_lines_since", fromIso ?? "all"],
-    queryFn: async (): Promise<Invoice[]> => {
-      const saved = async (): Promise<Invoice[] | undefined> => {
-        const mirror = await readLinesMirror();
-        if (!mirror) return undefined;
-        // The saved window has to start at or before the period asked for. A shorter window would
-        // show a smaller total with the same confidence as the real one, so it is refused instead.
-        if (!linesCoverPeriod(mirror.fromIso, fromIso)) return undefined;
-        markServedFromDevice("invoices_lines_since", mirror.savedAt);
-        return fromIso ? mirror.rows.filter((r) => r.created_at >= fromIso) : mirror.rows;
-      };
-      // With no connection, answer from the device at once: the request cannot finish, and the
-      // screen used to sit on its spinner waiting for it.
-      // نسخة البنود (المرايا) مش موجودة أو مش مغطية الفترة: بنجمّع من مخزن الشاشات (فواتير + بنود)
-      // قبل ما نقول «محتاجة نت». الشاشات بتحفظ الفواتير وبنودها أصلاً، والصورة اللي مينا بعتها
-      // (١٦ ديسمبر ٦:٥٣) كانت شاشة تقارير واقفة على رسالة نت والجهاز حامل الأرقام.
-      const fromDevice = async (): Promise<Invoice[] | undefined> => {
-        const mirrorRows = await saved();
-        if (mirrorRows) return mirrorRows;
-        const onDevice = await invoicesWithLinesFromDevice(fromIso);
-        if (onDevice.length === 0) return undefined;
-        markServedFromDevice("invoices_lines_since", Date.now());
-        return onDevice;
-      };
-      if (isOfflineNow()) {
-        const rows = await fromDevice();
-        if (rows) return rows;
-        throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
-      }
-      try {
-        const uidForToken = storedUserId();
-        const token = uidForToken ? linesToken(uidForToken) : undefined;
-        const rows = await withDeadline(fetchInvoicesWithLines(fromIso));
-        if (rows) {
-          // Keep what came back, so the next time the network is gone this period is here.
-          void saveLinesFromQuery(rows, fromIso, undefined, token).catch(() => undefined);
-          return rows;
-        }
-        // The request is still hanging: the phone says it is online but nothing is going through.
-        // نفس القاعدة: اللي على الجهاز أولى من رسالة «محتاجة نت».
-        const fallback = await fromDevice();
-        if (fallback) return fallback;
-        throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
-      } catch (e) {
-        const rows = await fromDevice();
-        if (rows) return rows;
-        throw e;
-      }
-    },
+    queryKey: ["invoices_lines_since", fromIso ?? "all", scopeKey()],
+    // كل الطرق (السيرفر، المرايا، مخزن الشاشات) بتمر من هنا، فالفلتر بيتحط مرة واحدة.
+    queryFn: async (): Promise<Invoice[]> =>
+      filterRowsForRep(await invoicesWithLinesSinceRows(fromIso), await repScopeNow()),
     staleTime: 30_000,
   });
+
+async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoice[]> {
+    const saved = async (): Promise<Invoice[] | undefined> => {
+      const mirror = await readLinesMirror();
+      if (!mirror) return undefined;
+      // The saved window has to start at or before the period asked for. A shorter window would
+      // show a smaller total with the same confidence as the real one, so it is refused instead.
+      if (!linesCoverPeriod(mirror.fromIso, fromIso)) return undefined;
+      markServedFromDevice("invoices_lines_since", mirror.savedAt);
+      return fromIso ? mirror.rows.filter((r) => r.created_at >= fromIso) : mirror.rows;
+    };
+    // With no connection, answer from the device at once: the request cannot finish, and the
+    // screen used to sit on its spinner waiting for it.
+    // نسخة البنود (المرايا) مش موجودة أو مش مغطية الفترة: بنجمّع من مخزن الشاشات (فواتير + بنود)
+    // قبل ما نقول «محتاجة نت». الشاشات بتحفظ الفواتير وبنودها أصلاً، والصورة اللي مينا بعتها
+    // (١٦ ديسمبر ٦:٥٣) كانت شاشة تقارير واقفة على رسالة نت والجهاز حامل الأرقام.
+    const fromDevice = async (): Promise<Invoice[] | undefined> => {
+      const mirrorRows = await saved();
+      if (mirrorRows) return mirrorRows;
+      const onDevice = await invoicesWithLinesFromDevice(fromIso);
+      if (onDevice.length === 0) return undefined;
+      markServedFromDevice("invoices_lines_since", Date.now());
+      return onDevice;
+    };
+    if (isOfflineNow()) {
+      const rows = await fromDevice();
+      if (rows) return rows;
+      throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+    }
+    try {
+      const uidForToken = storedUserId();
+      const token = uidForToken ? linesToken(uidForToken) : undefined;
+      const rows = await withDeadline(fetchInvoicesWithLines(fromIso));
+      if (rows) {
+        // Keep what came back, so the next time the network is gone this period is here.
+        void saveLinesFromQuery(rows, fromIso, undefined, token).catch(() => undefined);
+        return rows;
+      }
+      // The request is still hanging: the phone says it is online but nothing is going through.
+      // نفس القاعدة: اللي على الجهاز أولى من رسالة «محتاجة نت».
+      const fallback = await fromDevice();
+      if (fallback) return fallback;
+      throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+    } catch (e) {
+      const rows = await fromDevice();
+      if (rows) return rows;
+      throw e;
+    }
+}
 
 /**
  * Whether the lines saved on the device can answer a period truthfully.
@@ -1694,7 +1722,7 @@ export const purchasePriceItemsQuery = (name: string) =>
 
 export const paymentsQuery = () =>
   queryOptions({
-    queryKey: ["payments"],
+    queryKey: ["payments", scopeKey()],
     queryFn: async () => {
       const rows = await withOfflineFallback(
         "payments",
@@ -1707,7 +1735,7 @@ export const paymentsQuery = () =>
         NO_DEADLINE,
       );
       void confirmStoredCopy("payments", rows.length);
-      return rows;
+      return filterRowsForRep(rows, await repScopeNow());
     },
   });
 
@@ -1902,9 +1930,13 @@ export const priceListsQuery = () =>
         "price_lists",
         async (): Promise<PriceList[]> => {
           // fromAny: newer than the generated Database types.
+          // القايمة الافتراضية فوق دايمًا، وبعدها الأحدث إنشاءً (P55/P55b): «تجزئة» هي اللي بيبيع
+          // بيها كل يوم، والباقي اللي لسه اتعمل هو اللي بيتحط فيه أسعار دلوقتي. `is_default` هو
+          // اللي بيقول الافتراضية — مش مكانها في القايمة.
           const { data, error } = await fromAny("price_lists")
             .select("*")
             .order("is_default", { ascending: false })
+            .order("created_at", { ascending: false })
             .order("name", { ascending: true });
           if (error) throw error;
           return (data ?? []) as PriceList[];
@@ -2021,13 +2053,15 @@ export async function setCustomerPriceList(customerId: string, listId: string | 
 
 export const expensesQuery = () =>
   queryOptions({
-    queryKey: ["expenses"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryKey: ["expenses", scopeKey()],
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "expenses",
         (signal) => fetchAllRows<Expense>("expenses", "*", "created_at", false, signal),
         [] as Expense[],
-      ),
+      );
+      return filterRowsForRep(rows, await repScopeNow());
+    },
   });
 
 /** An invoice with its lines from the 90-day copy kept for the reports, when it is in it. */
@@ -3218,13 +3252,15 @@ export function refreshAll(qc: QueryClient) {
 
 export const quotationsQuery = () =>
   queryOptions({
-    queryKey: ["quotations"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryKey: ["quotations", scopeKey()],
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "quotations",
         (signal) => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false, signal),
-        [],
-      ),
+        [] as Quotation[],
+      );
+      return filterRowsForRep(rows, await repScopeNow());
+    },
   });
 
 export async function saveQuotation(
@@ -3283,16 +3319,18 @@ export const installStatsQuery = () =>
 /** Customer orders: what was asked for and when it is due. Never an invoice until he converts it. */
 export const ordersQuery = () =>
   queryOptions({
-    queryKey: ["orders"],
+    queryKey: ["orders", scopeKey()],
     // الطلب ممكن يتكتب من برّه (لينك الطلب) في أي لحظة: الشاشة بتسحب من السيرفر كل مرة تفتح،
     // عشان طلب العميل ما يستخبّاش ورا نسخة محفوظة على الجهاز.
     refetchOnMount: "always",
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "orders",
         (signal) => fetchAllRows<Order>("orders" as never, "*", "created_at", false, signal),
         [] as Order[],
-      ),
+      );
+      return filterRowsForRep(rows, await repScopeNow());
+    },
   });
 
 export async function saveOrder(o: {
@@ -3447,13 +3485,16 @@ export async function deletePromotion(id: string) {
 
 export const advancesQuery = () =>
   queryOptions({
-    queryKey: ["advances"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryKey: ["advances", scopeKey()],
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "advances",
         (signal) => fetchAllRows<Advance>("rep_advances" as never, "*", "created_at", false, signal),
-        [],
-      ),
+        [] as Advance[],
+      );
+      // عهدة المندوب بيكتبها المدير، فمالكها `member_id` مش اللي كتبها.
+      return filterRowsForRep(rows, await repScopeNow(), "member_id");
+    },
   });
 
 export async function addAdvance(a: {
@@ -3588,8 +3629,11 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 export const teamQuery = () =>
   queryOptions({
     queryKey: ["team"],
-    queryFn: () =>
-      withOfflineFallback(
+    // الدور بيتحفظ من **أي** إجابة: من السيرفر أو من نسخة الجهاز. قبل كده كان بيتحفظ جوّه قراءة
+    // السيرفر بس، فجهاز فتح أول مرة وهو أوفلاين كان بيفضل بلا دور — وفلتر المندوب ما يشتغلش،
+    // فيشوف مستندات مندوب تاني لو النسخة القديمة فيها شغل حد غيره (قاسه التشغيل: P75).
+    queryFn: async () => {
+      const team = await withOfflineFallback(
         "team",
         async (): Promise<{
           me: Membership | null;
@@ -3603,6 +3647,8 @@ export const teamQuery = () =>
           if (memErr) throw memErr;
           const members = (memRows ?? []) as Membership[];
           const me = members.find((m) => m.user_id === uid) ?? null;
+          // الدور بيتحفظ على الجهاز هنا، عشان فلتر المندوب يشتغل بعد كده من غير شبكة.
+          saveRoleOnDevice(uid ?? null, me?.role ?? null);
           let company: CompanyInfo | null = null;
           if (me) {
             const { data: c } = await fromAny("companies")
@@ -3644,7 +3690,11 @@ export const teamQuery = () =>
           return { me, members, company };
         },
         { me: null, members: [], company: null },
-      ),
+      );
+      const role = team?.me?.role;
+      if (role) saveRoleOnDevice(storedUserId() ?? null, role);
+      return team;
+    },
   });
 
 /**

@@ -20,7 +20,7 @@ describe("كشف الحساب: الرصيد النهائي", () => {
   it("سندات مش متقريّة ⇒ «الرصيد غير متاح» مش رقم", () => {
     const html = statementHtml("كشف حساب", "محمود فؤاد", statementRowsForPrint([row()], false), null, "ج.م");
     // السطر نفسه بيقول «غير متاح» من غير أي رقم جنبه.
-    expect(html).toMatch(/الرصيد النهائي[\s\S]{0,300}?الرصيد غير متاح/);
+    expect(html).toMatch(/الصافي[\s\S]{0,300}?الرصيد غير متاح/);
     expect(html).not.toMatch(/18,934\.76/);
   });
 

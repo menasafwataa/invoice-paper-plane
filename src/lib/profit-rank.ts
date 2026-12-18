@@ -1,4 +1,4 @@
-import { inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
+import { documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -108,18 +108,9 @@ function computeRanking(
   let skippedLines = 0;
   let skippedSales = 0;
 
-  // Same rule as the report: a line with no cost recorded is not profit, so it is left out here too.
-  const costedProfit = (inv: Invoice) => {
-    const lines = inv.invoice_items ?? [];
-    // A document where not one line carries a purchase price has no profit anyone worked out.
-    // Subtracting its discount from an empty cost side printed «−100» as «الفاتورة الأكثر ربحاً»:
-    // a loss that never happened, with a minus sign in a card. Zero is the honest answer here —
-    // unknownProfitLines() reads it as «مش معروف» and the card asks for the purchase price.
-    if (lines.length > 0 && !lines.some(lineHasCost)) return 0;
-    let p = 0;
-    for (const it of lines) if (lineHasCost(it)) p += lineProfit(it);
-    return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
-  };
+  // The period's own documents, so a return can find the sale it came from even when that sale is
+  // inside the window but the return is the one being read first.
+  const byId = new Map(invoices.map((i) => [i.id, i]));
 
   for (const inv of invoices) {
     // The window, not only its start: the query fetches from the first day on, so everything
@@ -127,16 +118,26 @@ function computeRanking(
     if (!inRange(inv.created_at, range, now, win)) continue;
     const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
     if (!sign) continue;
+    // What the line is missing first, so a line with no cost is still named in the count.
     for (const it of inv.invoice_items ?? []) {
       if (!lineHasCost(it)) {
         skippedLines++;
         skippedSales += sign * Number(it.total);
-        continue;
       }
+    }
+    // The profit of each line comes from `documentProfit`, the same function the reports screen and
+    // the profits screen read: the invoice's discount and extras are shared over its lines by their
+    // value, and a return earns its share back. This card used to read the bare line profit
+    // (price × qty − cost), so the invoice discount never reached the item rows: a credit sale of
+    // 5 × 130 with a 50 discount showed 350 on this list and 300 on the profits screen, same period,
+    // same item. One document, one profit.
+    const doc = documentProfit(inv, inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined);
+    for (const l of doc.lines) {
+      const it = l.item;
       const row = byItem.get(it.product_name) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
       if (!row.productId && it.product_id) row.productId = it.product_id;
-      row.profit += sign * lineProfit(it);
-      row.units += sign * (Number(it.qty) || 0);
+      row.profit += l.profit;
+      row.units += l.qty;
       row.lines += sign;
       row.sales = (row.sales ?? 0) + sign * (Number(it.total) || 0);
       byItem.set(it.product_name, row);
@@ -153,7 +154,8 @@ function computeRanking(
       cur.label = `${cur.number ? `#${cur.number} — ` : ""}${cur.party}`;
       cur.day = inv.created_at;
     }
-    cur.profit += sign * costedProfit(inv);
+    // `documentProfit` already carries the sign of the document, so a return subtracts itself.
+    cur.profit += documentProfit(inv, inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined).total;
     byInvoice.set(key, cur);
   }
 

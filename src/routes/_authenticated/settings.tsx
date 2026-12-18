@@ -129,11 +129,11 @@ export const Route = createFileRoute("/_authenticated/settings")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient } }) =>
-    Promise.all([
-      queryClient.ensureQueryData(settingsQuery()),
-      queryClient.ensureQueryData(teamQuery()).catch(() => null),
-    ]),
+  // الشاشة ترسم من الجهاز فورًا، والقراءتين بيكمّلوا في الخلفية (قاعدة مينا: مفيش انتظار نت قبل الرسم).
+  loader: ({ context: { queryClient } }) => {
+    void queryClient.ensureQueryData(settingsQuery()).catch(() => null);
+    void queryClient.ensureQueryData(teamQuery()).catch(() => null);
+  },
   validateSearch: (search: Record<string, unknown>) => ({
     sec: typeof search["sec"] === "string" ? (search["sec"] as string) : undefined,
   }),
@@ -509,7 +509,9 @@ function SettingsPage() {
     qc.setQueryData(settingsQuery().queryKey, { ...s, language: code });
     await setLang(code);
     // The server hears about it in the background: a phone setting never waits on a request.
-    queueSettings(user.id, patch);
+    // A change the device could not store is still sent this session; saying so is what keeps
+    // «اتحفظ» from being a promise the phone cannot keep after a restart.
+    if (!queueSettings(user.id, patch)) toast.warning(t("اللغة اتغيرت، بس الجهاز مش قادر يحفظ التغيير بعد ما تقفل البرنامج — جرّب تاني."));
     void flushSettings(user.id);
     setLangBusy(false);
   };
@@ -565,7 +567,7 @@ function SettingsPage() {
       );
       // Nothing here waits on the server: the patch is on the device and the send happens in the
       // background, so a preference saves with or without a connection.
-      queueSettings(user.id, patch);
+      if (!queueSettings(user.id, patch)) toast.warning(t("الإعدادات اتغيرت، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
       void flushSettings(user.id);
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
       setCurrentPin("");

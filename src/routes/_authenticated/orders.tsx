@@ -26,6 +26,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/orders")({
   head: () => ({
@@ -38,7 +40,7 @@ export const Route = createFileRoute("/_authenticated/orders")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([qc.ensureQueryData(ordersQuery()), qc.ensureQueryData(productsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(settingsQuery())]),
+    settleWithin([qc.ensureQueryData(ordersQuery()), qc.ensureQueryData(productsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(settingsQuery())]),
   component: Orders,
 });
 
@@ -228,7 +230,7 @@ function Orders() {
   };
 
   const cancel = async (o: Order) => {
-    if (!window.confirm(t("إلغاء الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
+    if (!(await askConfirm({ message: t("إلغاء الطلبية {n}؟", { n: invoiceNo(o.number) }), confirmLabel: t("الغي"), cancelLabel: t("رجوع"), danger: true }))) return;
     setBusy(o.id);
     try {
       // Still on the device: the cancel goes into the order that has not been sent yet, so the
@@ -261,7 +263,7 @@ function Orders() {
   };
 
   const remove = async (o: Order) => {
-    if (!window.confirm(t("حذف الطلبية {n}؟", { n: invoiceNo(o.number) }))) return;
+    if (!(await askConfirm({ message: t("حذف الطلبية {n}؟", { n: invoiceNo(o.number) }), confirmLabel: t("امسح"), cancelLabel: t("رجوع"), danger: true }))) return;
     // An order that never reached the server is dropped from the device, not asked of the server.
     if (pendingIds.has(o.id)) {
       const uid = await currentUserId();

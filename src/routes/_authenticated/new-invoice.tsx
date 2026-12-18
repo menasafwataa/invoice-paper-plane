@@ -34,7 +34,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued } from "@/lib/offlin
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
-import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
 import {
   allStoredPurchasePrices,
@@ -77,7 +77,7 @@ import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
-import { userFacingError } from "@/lib/offline-errors";
+import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
   displayedBalance,
@@ -86,6 +86,7 @@ import {
   lastPartyPrices,
   liveLineCost,
   priceVsCost,
+  remainingOf,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
@@ -101,6 +102,8 @@ import {
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { saveActionFor } from "@/lib/invoice-save-button";
+import { seedReturnLines } from "@/lib/return-lines";
+import { REQUIRE_RETURN_PRICE, firstLineMissingPrice } from "@/lib/return-price-required";
 import { refundPlan } from "@/lib/return-refund";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
@@ -162,6 +165,7 @@ import {
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { withServerBranch } from "@/lib/branch-pin";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
@@ -233,36 +237,22 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
     copy: search.copy,
     return_of: search.return_of,
   }),
-  loader: ({ context: { queryClient: qc }, deps }) =>
-    Promise.all([
-      // Editing, duplicating or returning reads that ONE invoice with its lines, which also survives
-      // with no connection (the copy saved when it was opened). Asking for the whole history's lines
-      // here is what left the copy screen spinning forever on his data.
-      deps.edit || deps.copy || deps.return_of
-        ? qc
-            .ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!))
-            .catch(() => null)
-        : Promise.resolve(null),
-      qc.ensureQueryData(productsQuery()),
-      // Best effort, all of them: a list the phone has not downloaded yet must cost that list, not
-      // the screen. An unguarded ensureQueryData here rejects the whole loader, and the route's
-      // error boundary then draws «تعذر تحميل الصفحة» for a draft that only lacked promotions.
-      qc.ensureQueryData(promotionsQuery()).catch(() => null),
-      // The customer and supplier lists are not what the form is made of: the name box is usable
-      // before they arrive, and the device copy answers the moment it is read. Awaiting them here
-      // held the whole invoice screen on two lists it may already have (Mena, 14 December 2026).
-      void qc.prefetchQuery(partiesQuery("customers")),
-      void qc.prefetchQuery(partiesQuery("suppliers")),
-      // The history is not what a draft is made of: the order, its lines, the items and the
-      // customer are. A cold fetch of ten thousand invoices used to hold the whole screen, and
-      // when it missed its deadline the draft never drew at all. Best effort, like the two below.
-      qc.ensureQueryData(invoicesQuery()).catch(() => null),
-      qc.ensureQueryData(paymentsQuery()).catch(() => null),
-      qc.ensureQueryData(settingsQuery()).catch(() => null),
-      qc.ensureQueryData(quotationsQuery()).catch(() => null),
-      qc.ensureQueryData(warehousesQuery()).catch(() => []),
-      qc.ensureQueryData(teamQuery()).catch(() => null),
-    ]),
+  // الشاشة ترسم من الجهاز فورًا: كل قراءة هنا بتبدأ في الخلفية، والـloader ما بيستناش حاجة.
+  // (قاعدة مينا: مفيش شاشة تستنى نت قبل أول رسم.)
+  loader: ({ context: { queryClient: qc }, deps }) => {
+    if (deps.edit || deps.copy || deps.return_of)
+      void qc.ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!)).catch(() => null);
+    void qc.ensureQueryData(productsQuery()).catch(() => null);
+    void qc.ensureQueryData(promotionsQuery()).catch(() => null);
+    void qc.ensureQueryData(invoicesQuery()).catch(() => null);
+    void qc.ensureQueryData(paymentsQuery()).catch(() => null);
+    void qc.ensureQueryData(settingsQuery()).catch(() => null);
+    void qc.ensureQueryData(quotationsQuery()).catch(() => null);
+    void qc.ensureQueryData(teamQuery()).catch(() => null);
+    void qc.ensureQueryData(warehousesQuery()).catch(() => []);
+    void qc.prefetchQuery(partiesQuery("customers"));
+    void qc.prefetchQuery(partiesQuery("suppliers"));
+  },
   component: NewInvoiceGate,
 });
 
@@ -542,31 +532,9 @@ function NewInvoice() {
           Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
-    if (source) {
-      // Keep the line's unit factor and discount: dropping them would return cartons as single pieces in stock.
-      return (source.invoice_items ?? [])
-        .filter((i) => i.product_id)
-        .map((i) => {
-          const factor = Number(i.unit_factor) || 1;
-          const maxBase = returnable.get(i.product_id as string) ?? 0;
-          const qty = round2(Math.max(Math.min(Number(i.qty), maxBase / factor), 0));
-          return {
-            product_id: i.product_id,
-            product_name: i.product_name,
-            unit: i.unit,
-            qty,
-            price: Number(i.price),
-            discount: Number(i.discount) || 0,
-            unit_factor: factor,
-            // The cost the sale was saved with, so the return takes back exactly the profit it made.
-            unit_cost:
-              Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, factor),
-            total: 0,
-          };
-        })
-        .filter((i) => i.qty > 0)
-        .map((i) => ({ ...i, total: lineTotal(i.qty, i.price, i.discount) }));
-    }
+    // Keep the line's unit factor and discount: dropping them would return cartons as single
+    // pieces in stock. The same function fills them again if the original invoice arrives late.
+    if (source) return seedReturnLines(source, returnable, freezeCost);
     return [];
   });
   /**
@@ -606,6 +574,32 @@ function NewInvoice() {
     }, 0);
     return () => clearTimeout(settle);
   }, [ordering, products]);
+  /**
+   * The original invoice of a return can arrive after this screen has already drawn: the initializer
+   * above runs once, so a return opened from an invoice that was not in the cache started with no
+   * lines and never got them — every item had to be typed again, priced from the item's cost instead
+   * of from the invoice being returned.
+   *
+   * Fills them when it lands, and only while he has not typed a line himself: his work always wins
+   * over the original invoice's.
+   */
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const filledFromSource = useRef(!return_of || Boolean(source));
+  useEffect(() => {
+    if (!source || filledFromSource.current) return;
+    filledFromSource.current = true;
+    if (itemsNow.current.length > 0) return;
+    const lines = seedReturnLines(source, returnable, freezeCost);
+    if (lines.length === 0) return;
+    setItems(lines);
+    // Nothing was typed here: a draft the original invoice filled is not work he can lose.
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+    }, 0);
+    return () => clearTimeout(settle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);
@@ -679,7 +673,20 @@ function NewInvoice() {
     items: InvoiceItem[];
   } | null>(null);
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
-  const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? warehouses[0] ?? null;
+  /**
+   * The invoice is stamped with the branch the device is working in, so it may only draw from that
+   * branch's shelves: an invoice in one branch taking stock out of another would be one number with
+   * two owners. A warehouse with no branch (made offline, or a legacy row) stays visible, and an
+   * invoice being edited keeps its own warehouse even when that one is in another branch.
+   */
+  const branchWarehouses = useMemo(() => {
+    const b = activeBranchId();
+    if (!b) return warehouses;
+    const inBranch = warehouses.filter((w) => !w.branch_id || w.branch_id === b);
+    const own = editing?.warehouse_id ? warehouses.find((w) => w.id === editing.warehouse_id) : undefined;
+    return own && !inBranch.some((w) => w.id === own.id) ? [...inBranch, own] : inBranch;
+  }, [warehouses, editing?.warehouse_id]);
+  const mainWarehouse = branchWarehouses.find((w) => w.kind === "main") ?? branchWarehouses[0] ?? null;
   const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
   // POS quick sale: cash only, no customer needed.
   const [noParty, setNoParty] = useState(pos === "1" && !edit && !copy && !quote);
@@ -948,13 +955,13 @@ function NewInvoice() {
   const partsDiff = paidSplit.length ? paidPartsGap(paidSplit, Number(paidToSave) || 0) : 0;
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
-  const balanceAfter = editing
-    ? balanceAfterEdit({
-        balance,
-        stored: editing,
-        next: { isReturn: isReturnType, total, paid: paidToSave },
-      })
-    : balance + (type === "sale_return" || type === "purchase_return" ? -total : total - paidNow);
+  // نفس الدالة في الحالتين: فاتورة جديدة = حالة مخزّنة صفرية. المعادلة المكتوبة هنا كانت نسخة
+  // تانية من نفس القاعدة، وأي فرق بينهم = «الرصيد بعد الفاتورة» يخالف أثر الحفظ (مراجعة ١٨ ديسمبر).
+  const balanceAfter = balanceAfterEdit({
+    balance,
+    stored: editing ?? { invoice_type: null, total: 0, paid_amount: 0 },
+    next: { isReturn: isReturnType, total, paid: paidToSave },
+  });
   /** What the change does to the party's balance: shown next to the choice, before it is saved. */
   const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
   /** The row may only say «الرصيد زي ما هو» when this save cannot move the balance. */
@@ -1028,7 +1035,7 @@ function NewInvoice() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const storedPrices = useMemo(() => allStoredPurchasePrices(selected?.name ?? null), [otherPrices, selected?.name]);
   const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
-  const { data: pickedLines } = useQuery({
+  const { data: pickedLines, isError: pickedLinesFailed } = useQuery({
     queryKey: ["purchase_lines_pick", lastPick?.id],
     enabled: isPurchase && !!lastPick?.id,
     staleTime: 300_000,
@@ -1036,10 +1043,20 @@ function NewInvoice() {
       try {
         return await fetchPurchaseLines(lastPick?.id ?? null, lastPick?.name ?? "", 50);
       } catch {
+        // بلع صامت كان معناه: الفاتورة تفتح بسعر مش آخر سعر، ومحدش يقول ليه (P71).
         return [] as Awaited<ReturnType<typeof fetchPurchaseLines>>;
       }
     },
   });
+  // آخر أسعار المورد ما وصلتش: نقولها مرة، واللي في الخانة يفضل من آخر مرة على الجهاز.
+  const priceMissReported = useRef(false);
+  useEffect(() => {
+    if (!pickedLinesFailed || priceMissReported.current) return;
+    priceMissReported.current = true;
+    toast.warning(
+      t("مش عارف آخر أسعار {s} دلوقتي — السعر اللي في الخانة من آخر مرة على الجهاز", { s: lastPick?.name ?? "" }),
+    );
+  }, [pickedLinesFailed, lastPick?.name]);
   useEffect(() => {
     if (!lastPick?.id || !pickedLines?.length) return;
     const line = newestPurchaseLine(pickedLines, lastPick.id, lastPick.name);
@@ -1324,7 +1341,8 @@ function NewInvoice() {
       setProductSearch(only.name);
       setPickQty("1");
       setPickPrice(String(priceFor(only)));
-      toast.info(t("الصنف «{n}» موجود — هيتضاف هو بدل صنف جديد", { n: only.name }));
+      // نص واضح يقول له يعمل إيه بدل ما يتكلم عن «صنف جديد» وهو بيضيف سطر في فاتورة.
+        toast.info(t("اختار «{n}» من القايمة عشان السعر والكمية يتحسبوا", { n: only.name }));
       return;
     }
     if (!pick && near.length > 1) {
@@ -1405,15 +1423,27 @@ function NewInvoice() {
   };
   /** Imports the lines of an older invoice into this draft (the customer may differ). */
   const importFrom = async (inv: { id: string }) => {
-    setImportOpen(false);
+    // The sheet closes **after** the lines arrive. It used to close first and the catch returned in
+    // silence, so a failed fetch looked like a dead button: the sheet vanished and nothing was added.
+    // Now a failure keeps the sheet open and says what happened.
     // The list is headers-only, so the picked invoice's lines are fetched here.
     let full: Invoice;
     try {
       full = (await qc.fetchQuery(invoiceQuery(inv.id))) as Invoice;
-    } catch {
+    } catch (e) {
+      toast.error(
+        isNetworkFailure(e)
+          ? t("ما قدرتش أجيب بنود الفاتورة دي — مشكلة في الاتصال. جرّب تاني، الفاتورة زي ما هي.")
+          : t("ما قدرتش أجيب بنود الفاتورة دي. جرّب تاني، الفاتورة زي ما هي."),
+        { duration: 8000 },
+      );
       return;
     }
-    if (!full) return;
+    if (!full) {
+      toast.error(t("الفاتورة دي مش موجودة على الجهاز — افتحها الأول وبعدين استورد منها."), { duration: 8000 });
+      return;
+    }
+    setImportOpen(false);
     setItems((cur) => {
       const next = [...cur];
       for (const li of full.invoice_items ?? []) {
@@ -1660,11 +1690,13 @@ function NewInvoice() {
    * Paper and PDF read the screen, not the books. On an edited invoice that is only honest if he
    * knows it: the sheet would carry figures that are not saved yet.
    */
-  const unsavedPrintOk = () => {
+  const unsavedPrintOk = async () => {
     if (!editing || !dirty) return true;
-    return window.confirm(
-      t("فيه تعديلات مش محفوظة — الورق هيطلع باللي على الشاشة، مش باللي محفوظ. تكمل؟"),
-    );
+    return askConfirm({
+      message: t("فيه تعديلات مش محفوظة — الورق هيطلع باللي على الشاشة، مش باللي محفوظ. تكمل؟"),
+      confirmLabel: t("اطبع"),
+      cancelLabel: t("رجوع"),
+    });
   };
 
   /**
@@ -1712,9 +1744,11 @@ function NewInvoice() {
     }
     // The device has nothing about this party: the sheet would print «الرصيد غير متاح» where the
     // customer's account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
-    return window.confirm(
-      t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
-    )
+    return (await askConfirm({
+      message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+      confirmLabel: t("اطبع"),
+      cancelLabel: t("رجوع"),
+    }))
       ? undefined
       : null;
   };
@@ -1724,12 +1758,12 @@ function NewInvoice() {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
     }
-    if (!unsavedPrintOk()) return;
+    if (!(await unsavedPrintOk())) return;
     try {
       const inv = draftInvoice();
       // A sheet with no number is one he cannot hand to a customer: worth one question, never a
       // silent «مسودة» on paper that leaves the shop.
-      if (!inv.number && !window.confirm(t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"))) return;
+      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
       const bal = await draftBalance(inv);
       if (bal === null) return;
       await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
@@ -1748,10 +1782,10 @@ function NewInvoice() {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
     }
-    if (!unsavedPrintOk()) return;
+    if (!(await unsavedPrintOk())) return;
     try {
       const inv = draftInvoice();
-      if (!inv.number && !window.confirm(t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"))) return;
+      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
       const bal = await draftBalance(inv);
       if (bal === null) return;
       const { file } = await sharePdf(
@@ -1859,6 +1893,16 @@ function NewInvoice() {
       toast.error(t("أضف صنفاً واحداً على الأقل"));
       return;
     }
+    // A standalone purchase return has no original invoice to take a price from, so a line whose
+    // price fell through to zero would be saved as a real, wrong number. The question is Mena's
+    // (stop the save, or accept zero), so this sits behind a flag that is off.
+    if (REQUIRE_RETURN_PRICE && isReturnType && !source && !editing) {
+      const missing = firstLineMissingPrice(items);
+      if (missing) {
+        toast.error(t("الصنف {name} مالوش سعر — اكتب السعر", { name: missing }));
+        return;
+      }
+    }
     const name = partyName.trim();
     if (!noParty && !name) {
       toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
@@ -1890,7 +1934,7 @@ function NewInvoice() {
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
     // on every invoice with a bonus made him confirm something he never chose.
     if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
-      if (!window.confirm(t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"))) return;
+      if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) return;
     }
     if (isSale || type === "purchase_return") {
       // Stock of the warehouse this invoice draws from, not the company total: a carton in the
@@ -1930,9 +1974,11 @@ function NewInvoice() {
       });
       if (
         short.length &&
-        !window.confirm(
-          t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }),
-        )
+        !(await askConfirm({
+          message: t("الكمية أكبر من المتوفر في المخزون لـ {n} صنف. تكمل؟", { n: String(short.length) }),
+          confirmLabel: t("احفظ"),
+          cancelLabel: t("رجوع"),
+        }))
       )
         return;
     }
@@ -1958,13 +2004,15 @@ function NewInvoice() {
         const projected = current + (total - paidNow);
         if (projected > limit + 0.004) {
           if (
-            !window.confirm(
-              t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", {
+            !(await askConfirm({
+              message: t("تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟", {
                 name: selected.name,
                 limit: moneyWithCurrency(limit, settings),
                 proj: moneyWithCurrency(projected, settings),
               }),
-            )
+              confirmLabel: t("احفظ"),
+              cancelLabel: t("رجوع"),
+            }))
           )
             return;
           creditOverride = { name: selected.name, projected, limit };
@@ -2213,7 +2261,11 @@ function NewInvoice() {
       // answer for it either).
       try {
         const adoptUid = await currentUserId();
-        if (adoptUid) await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+        if (adoptUid) {
+          await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+          // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
+          await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+        }
       } catch {
         /* the invoice is saved; the device copy is retried the next time the invoice is opened online */
       }
@@ -2387,7 +2439,8 @@ function NewInvoice() {
   // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
   // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
   // to save ١٠٥ and print it (Mena, 14 December 2026).
-  const remainingNow = isReturnType ? 0 : round2(Math.max(total - (Number(paidToSave) || 0), 0));
+  // نفس دالة المكتبة: صيغة تانية لـ«المتبقي» في الشاشة كانت بتعمل فرق بعدين.
+  const remainingNow = isReturnType ? 0 : remainingOf({ total, paid_amount: paidToSave });
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
   // it is not loaded than to let him hand back more than he took.
@@ -2692,7 +2745,7 @@ function NewInvoice() {
         </div>
       )}
 
-      {warehouses.length > 1 && (
+      {branchWarehouses.length > 1 && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
           {editing ? (
@@ -2716,7 +2769,7 @@ function NewInvoice() {
               onChange={(e) => setWarehouseId(e.target.value)}
               aria-label={t("المخزن")}
             >
-              {warehouses.map((w) => (
+              {branchWarehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
                 </option>

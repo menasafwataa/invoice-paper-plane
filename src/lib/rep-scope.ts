@@ -1,0 +1,125 @@
+/**
+ * فلتر المندوب على نسخة الجهاز.
+ *
+ * السيرفر بيقفل على المندوب أصلاً: سياسات `invoices` و`invoice_items` و`payments` و`expenses` و
+ * `quotations` و`rep_advances` كلها `is_company_admin OR created_by = auth.uid()` (أو `member_id`)،
+ * فالكود ده مش بديل عن سياسة ولا بيغيّرها. اللي بيخصه هو **نسخة الجهاز**: جهاز اتنزّل عليه شغل
+ * الشركة كله وقت ما الحساب كان مالك أو مدير، وبعدين بقى مندوب — الكاش بيفضل فيه شغل غيره ويظهرله
+ * أوفلاين، والسيرفر مش موجود عشان يمنعه.
+ *
+ * قاعدة مينا (١٨ ديسمبر ٢٠٢٦): «مفيش رقم يختفي». الصف اللي مش معروف مين عمله — اتعمل على الجهاز ده
+ * ولسه ما اترفعش، أو اتحفظ قبل ما العمود يتنزّل — يفضل ظاهر. اللي بيتخفي بس هو الصف اللي بيقول
+ * صريح إنه بتاع حد تاني.
+ *
+ * والدور بيتقرا من الجهاز من غير أي انتظار شبكة: أي انتظار هنا معناه قايمة واقفة على السبينر.
+ */
+import { storedUserId } from "./auth-session";
+
+const ROLE_KEY = (userId: string) => `role-v1:${userId}`;
+
+let memo: { uid: string | null; role: string | null } | null = null;
+
+/** الدور آخر مرة السيرفر قاله. بيتنادى من `teamQuery` بس، والجهاز بيفتكره للفتحة الجاية. */
+export function saveRoleOnDevice(userId: string | null, role: string | null): void {
+  if (!userId) return;
+  memo = { uid: userId, role };
+  try {
+    localStorage.setItem(ROLE_KEY(userId), role ?? "");
+  } catch {
+    // مفيش مكان نحفظ فيه: الفلتر بيقف، والسيرفر لسه بيمنع القراءة.
+  }
+}
+
+/** بينسى الذاكرة المؤقتة (خروج من الحساب): الحساب اللي بعده ما يورثش دور اللي قبله. */
+export function forgetRoleOnDevice(): void {
+  memo = null;
+}
+
+/** الدور المحفوظ على الجهاز، أو null لما ما اتعرفش لسه (أول فتحة، أو جهاز عمره ما فتح الفريق). */
+export function roleOnDevice(userId: string | null): string | null {
+  if (!userId) return null;
+  if (memo && memo.uid === userId) return memo.role;
+  try {
+    const raw = localStorage.getItem(ROLE_KEY(userId));
+    if (raw === null) return null;
+    const role = raw === "" ? null : raw;
+    memo = { uid: userId, role };
+    return role;
+  } catch {
+    return null;
+  }
+}
+
+export interface RepScope {
+  /** true لما الشاشة تتقفل على مستندات المندوب نفسه. */
+  filtering: boolean;
+  userId: string | null;
+}
+
+/**
+ * نطاق الشاشة. الدور مش معروف = مفيش فلتر (السيرفر هو اللي بيقفل)، ومفيش تخمين.
+ */
+export function computeRepScope(role: string | null, userId: string | null): RepScope {
+  // مفيش مستخدم معروف = مفيش مقارنة تتقارن. (الجلسة موجودة دايمًا على الشاشات دي.)
+  if (!userId) return { filtering: false, userId };
+  // **منع افتراضي**: النطاق بيبدأ بمستندات المستخدم نفسه، والدور المعروف (مالك/مدير) هو اللي
+  // بيوسّعه. الدور المش معروف ما بيفتحش كل حاجة — لأن الاعتماد على «الدور هيتحفظ بعد شوية» بيخلي
+  // الأمان متوقف على ترتيب فتح الشاشات، وأول شاشة على جهاز نضيف أوفلاين كانت بتسرّب شغل مندوب
+  // تاني (قاسه التشغيل، P76).
+  if (role === "owner" || role === "manager") return { filtering: false, userId };
+  return { filtering: true, userId };
+}
+
+/** نطاق الشاشة من الجهاز، من غير أي قراءة شبكة. */
+export function currentRepScope(): RepScope {
+  const userId = storedUserId();
+  return computeRepScope(roleOnDevice(userId), userId);
+}
+
+/**
+ * مفتاح النطاق اللي بيدخل جوّه `queryKey` (P76).
+ *
+ * الفلتر بيتحسب جوّه `queryFn`، فلو المفتاح ما اتغيّرش مع الدور، القايمة اللي اتقرت والمستخدم مندوب
+ * (أو والدور لسه ما اتعرفش) بتفضل في الكاش بعد ما يبقى مالك/مدير. النتيجة: أرقام ناقصة على الشاشة
+ * لحد ما الكاش يزهّق لوحده.
+ *
+ * القراءة من الجهاز بس (localStorage)، زي `roleOnDevice`: مفيش انتظار شبكة، والمفتاح بيتغيّر في
+ * نفس اللحظة اللي الدور بيتغيّر فيها.
+ */
+export function scopeKey(): string {
+  const userId = storedUserId();
+  if (!userId) return "none";
+  const role = roleOnDevice(userId);
+  if (role === "owner" || role === "manager") return role;
+  return "self";
+}
+
+/**
+ * الصف ظاهر للمندوب؟
+ * - مفيش مالك مسجّل (اتعمل على الجهاز ولسه ما اترفعش، أو محفوظ قبل العمود): ظاهر.
+ * - المالك هو نفسه: ظاهر.
+ * - المالك حد تاني: مخفي.
+ */
+export function rowVisibleToRep(
+  row: { created_by?: string | null; member_id?: string | null },
+  scope: RepScope,
+  field: "created_by" | "member_id" = "created_by",
+): boolean {
+  if (!scope.filtering) return true;
+  const owner = row[field];
+  if (!owner) return true;
+  return owner === scope.userId;
+}
+
+/**
+ * الفلتر نفسه. `field` بيتغيّر للعهد: عهدة المندوب بيكتبها المدير، فاللي بيملكها هو `member_id`
+ * مش اللي كتبها — الفلتر بـ`created_by` كان هيخفي للمندوب عهدته هو.
+ */
+export function filterRowsForRep<T extends { created_by?: string | null; member_id?: string | null }>(
+  rows: T[],
+  scope: RepScope,
+  field: "created_by" | "member_id" = "created_by",
+): T[] {
+  if (!scope.filtering) return rows;
+  return rows.filter((r) => rowVisibleToRep(r, scope, field));
+}

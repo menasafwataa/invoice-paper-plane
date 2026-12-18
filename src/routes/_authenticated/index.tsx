@@ -245,7 +245,8 @@ const ACTIONS = [
 ] as const;
 
 function Home() {
-  const { data: summary } = useSuspenseQuery(homeSummaryQuery());
+  // النداء ده محلي (ملخص الرئيسية كله من مستندات الجهاز)، وبيتنادى عشان خطوة التنزيل تفضل زي ما هي.
+  useSuspenseQuery(homeSummaryQuery());
   // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
@@ -268,7 +269,6 @@ function Home() {
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
   const balMap = usePartyBalanceMap();
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
-  const summaryMissing = useNotLoaded("home_summary");
   // The two sales figures are built from the invoices on the device, and the two balances from the
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
   // call the screen does not even read failed to answer.
@@ -479,12 +479,6 @@ function Home() {
       {branchView.multi && (
         <p className="mt-2 rounded-xl border border-border bg-muted p-2.5 text-xs text-muted-foreground">
           {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
-        </p>
-      )}
-
-      {summary.unavailable && (
-        <p className="mt-2 rounded-xl bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
-          {t("الإحصائيات مش محدّثة — لازم تشغّل تحديث قاعدة البيانات (ملف SQL) مرة واحدة.")}
         </p>
       )}
 

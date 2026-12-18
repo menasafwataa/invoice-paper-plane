@@ -10,7 +10,7 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { moneyWithCurrency, currencyOf, formatQty } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { marginPct, profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
@@ -27,6 +27,7 @@ import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
+import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/profits")({
   head: () => ({
@@ -39,7 +40,7 @@ export const Route = createFileRoute("/_authenticated/profits")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    Promise.all([
+    settleWithin([
       qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso("month"))),
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),
@@ -139,7 +140,10 @@ function ProfitsLoaded() {
   const customers: Array<[string, { sales: number; profit: number }]> = [...byCustomer.values()]
     .sort((a, b) => b.profit - a.profit)
     .map((c) => [c.name, c]);
-  const totalProfit = (tab === "items" ? items : customers).reduce((s, [, v]) => s + v.profit, 0);
+  // الإجمالي = مجموع الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). قبل كده كان بيتجمع خام ويتقرّب
+  // مرة واحدة، فلو الربح الخام فيه كسور أقل من قرش الصفوف ما بتجمعش على الإجمالي:
+  // 100.004 + 66.664 + 122.224 = 288.892 → الصفوف 288.88 والإجمالي 288.89.
+  const totalProfit = round2((tab === "items" ? items : customers).reduce((s, [, v]) => s + round2(v.profit), 0));
   const rangeLabel = periodLabelOf(period);
   const shown = tab === "items" ? items : customers;
   const reportDoc = () =>
@@ -235,9 +239,22 @@ function ProfitsLoaded() {
         <ExportXlsx
           filename={`${t("تقرير الأرباح")}-${cairoDay(new Date())}`}
           sheetName={t("الأرباح")}
+          // الملف بيحمل نفس اللي على الشاشة: الفترة، سطر لكل صنف/عميل، وبعده الإجمالي والخصومات
+          // وعدد البنود اللي من غير تكلفة. قبل كده كان بيطلع الصفوف بس، فالإجمالي اللي على الشاشة
+          // والـPDF مكانش موجود في الملف.
           rows={() => [
+            [t("الفترة"), rangeLabel],
             [tab === "items" ? t("الصنف") : t("العميل"), t("الربح"), t("المبيعات"), t("الهامش %")],
             ...shown.map(([name, v]) => [name, v.profit, v.sales, marginPct(v.profit, v.sales) ?? ""]),
+            [],
+            [
+              tab === "items" ? t("إجمالي ربح الأصناف") : t("إجمالي ربح العملاء"),
+              profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : totalProfit,
+            ],
+            ...discountRows.map(([label, value]) => [label, value] as Array<string | number>),
+            ...(uncosted > 0
+              ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), uncosted] as Array<string | number>]
+              : []),
           ]}
         />
       </div>
