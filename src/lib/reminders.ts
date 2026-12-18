@@ -19,8 +19,8 @@ export interface ReminderRow {
   name: string;
   phone: string | null;
   owed: number;
-  /** أقدم مستحق بالأيام — اللي بيفرق في التذكير. */
-  daysLate: number;
+  /** أقدم مستحق بالأيام — اللي بيفرق في التذكير. `null` لما يبقى رصيد افتتاحي (مالوش تاريخ). */
+  daysLate: number | null;
   /** آخر يوم اتكلمنا فيه (YYYY-MM-DD بتوقيت القاهرة)، أو null. */
   lastReminded: string | null;
 }
@@ -100,7 +100,7 @@ export function todayReminders(
     .filter((r) => r.owed > 0)
     .map((r) => ({ ...r, lastReminded: r.lastReminded ?? lastReminded(r.id) }))
     .filter((r) => dueForReminder(r.lastReminded, today))
-    .sort((a, b) => b.daysLate - a.daysLate || b.owed - a.owed);
+    .sort((a, b) => (b.daysLate ?? -1) - (a.daysLate ?? -1) || b.owed - a.owed);
 }
 
 export function readPrefs(): ReminderPrefs {

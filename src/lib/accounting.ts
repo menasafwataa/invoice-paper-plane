@@ -1366,8 +1366,12 @@ export interface Aging {
   owed: number;
   /** Credit in the party's favour when they paid or returned more than they owed. */
   credit: number;
-  /** Age in days of the oldest unpaid amount (0 when nothing is owed). */
-  oldestDays: number;
+  /**
+   * Age in days of the oldest unpaid amount that has a date (0 when nothing is owed), or `null` when
+   * the oldest thing still owed is the opening balance — its age is not known, and «91 يوم» was a
+   * number nobody computed. الشاشة بتكتب «افتتاحي»، والرسالة بتسيب سطر الأيام.
+   */
+  oldestDays: number | null;
 }
 
 /**
@@ -1420,14 +1424,20 @@ export function agingBuckets(
   const day = 86_400_000;
   for (const d of debts) {
     if (d.amount <= 0) continue;
-    const days = d.at === 0 ? 9999 : Math.max(Math.floor((now.getTime() - d.at) / day), 0);
+    // **الرصيد الافتتاحي مالوش تاريخ.** عمره كان بيتحسب ٩١ يوم بالظبط — رقم مخترع بيغطي على عمر
+    // الفواتير الحقيقية اللي بعده، وبيتبعت للعميل في رسالة الواتساب (١٨ ديسمبر ٢٠٢٦). الافتتاحي
+    // بيروح في +90 زي ما هو، لكن **مش بيدخل** في عمر «أقدم مستحق»: العمر بيتحسب من الأقدم اللي له
+    // تاريخ، ولو مفيش، العمر `null` والشاشة تكتب «افتتاحي».
+    if (d.at === 0) { out.over90 += d.amount; out.owed += d.amount; continue; }
+    const days = Math.max(Math.floor((now.getTime() - d.at) / day), 0);
     if (days <= 30) out.d0_30 += d.amount;
     else if (days <= 60) out.d31_60 += d.amount;
     else if (days <= 90) out.d61_90 += d.amount;
     else out.over90 += d.amount;
     out.owed += d.amount;
-    out.oldestDays = Math.max(out.oldestDays, days === 9999 ? 91 : days);
+    out.oldestDays = Math.max(out.oldestDays ?? 0, days);
   }
+  if (out.owed > 0 && out.oldestDays === 0 && !debts.some((d) => d.amount > 0 && d.at > 0)) out.oldestDays = null;
   out.owed = round2(out.owed);
   return out;
 }

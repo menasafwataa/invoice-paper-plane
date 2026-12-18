@@ -1218,7 +1218,7 @@ export function accountsSummaryText(storeName: string, sections: AccountsSection
 export function collectionsHtml(
   storeName: string,
   title: string,
-  rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
+  rows: Array<{ name: string; owed: number; /** عمر أقدم مستحق، أو null لما يبقى رصيد افتتاحي (مالوش تاريخ) */ oldestDays: number | null; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
   currency: string,
   settings?: AppSettings | null,
   /** What everyone owes, before the bucket or the search narrowed the rows: printed beside the shown total. */
@@ -1234,7 +1234,7 @@ export function collectionsHtml(
   const body = rows
     .map(
       (r) =>
-        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
+        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${r.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
         `<tr class="bk"><td colspan="2" style="padding:0"><table class="bkt"><tbody><tr>${bucket(t("حتى 30"), r.d0_30)}${bucket("31–60", r.d31_60)}${bucket("61–90", r.d61_90)}${bucket("+90", r.over90)}</tr></tbody></table></td></tr>`,
     )
     .join("");

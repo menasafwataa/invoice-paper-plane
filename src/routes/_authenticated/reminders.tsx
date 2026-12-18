@@ -32,9 +32,12 @@ export const Route = createFileRoute("/_authenticated/reminders")({
 
 /** الرسالة اللي بتفتح في واتساب: الاسم والمبلغ وأيام التأخير. نفس نص التحصيلات. */
 function reminderText(row: ReminderRow, store: string, owed: string): string {
+  // **سطر الأيام بيتشال لما العمر مش معروف** (رصيد افتتاحي مالوش تاريخ): «٩١ يوم» كان رقم مخترع
+  // بيتبعت للعميل في رسالة (١٨ ديسمبر ٢٠٢٦).
+  const days = row.daysLate === null ? "" : `\n${t("مضى على أقدم مستحق {days} يوم.", { days: String(row.daysLate) })}`;
   return t(
-    "عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nمضى على أقدم مستحق {days} يوم.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.",
-    { name: row.name, store, owed: owed, days: String(row.daysLate) },
+    "عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.{days}\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.",
+    { name: row.name, store, owed: owed, days },
   );
 }
 
@@ -176,7 +179,7 @@ function RemindersLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind: "customer", id: row.id }} className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{row.name}</p>
                 <p className="text-[11px] text-muted-foreground">
-                  {t("متأخر {d} يوم", { d: String(row.daysLate) })}
+                  {row.daysLate === null ? t("رصيد افتتاحي — العمر مش معروف") : t("متأخر {d} يوم", { d: String(row.daysLate) })}
                   {row.lastReminded ? ` · ${t("آخر تذكير {d}", { d: row.lastReminded })}` : ` · ${t("عمره ما اتذكّر")}`}
                 </p>
               </Link>

@@ -207,7 +207,7 @@ function Custody() {
     return settlementRows(
       row,
       {
-        custody: t("العهدة اللي معاه"),
+        custody: t("العهدة المستلمة"),
         collected: t("اللي حصّله"),
         spent: t("اللي صرفه"),
         returned: t("اللي رجّعه"),
@@ -235,7 +235,7 @@ function Custody() {
     return settlementRows(
       row,
       {
-        custody: t("العهدة اللي معاه"),
+        custody: t("العهدة المستلمة"),
         collected: t("اللي حصّله"),
         spent: t("اللي صرفه"),
         returned: t("اللي رجّعه"),

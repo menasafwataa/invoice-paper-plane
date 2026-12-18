@@ -276,8 +276,12 @@ export function settlementRows(
   money: (n: number) => string,
 ): Array<[string, string]> {
   const fig = settlementFigure(r.difference);
+  // **الورق لازم يجمع على «الفرق».** السطر الأول كان «العهدة اللي معاه» = المفتوحة (تسليم − تسوية)،
+  // وتحته «اللي رجّعه» بيتشال تاني: ٨٠٠ + ٥٠٠ − ٥٠ − ٢٠٠ = ١٠٥٠، والفرق المطبوع ١٢٥٠ — الفرق بينهم
+  // هو التسوية بالظبط، فالقارئ ما يقدرش يجمع الورقة. السطر الأول بقى **التسليم** (١٠٠٠)، والطرح
+  // واحد: ١٠٠٠ + ٥٠٠ − ٥٠ − ٢٠٠ = ١٢٥٠ (١٨ ديسمبر ٢٠٢٦).
   return [
-    [labels.custody, money(r.custodyOpen)],
+    [labels.custody, money(r.custodyIn)],
     [labels.collected, money(r.cashSales + r.collected)],
     [labels.spent, money(r.spent)],
     [labels.returned, money(r.custodyBack)],

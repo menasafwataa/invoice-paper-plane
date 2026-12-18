@@ -242,7 +242,7 @@ function CollectionsLoaded() {
     downloadXlsx(
       `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}`,
       ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>)
-        .concat(list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]))
+        .concat(list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays ?? t("افتتاحي"), round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]))
         // التحذير على الإكسل كمان: ملف بيتفتح على كمبيوتر المحاسب من غير سطر «نسخة محفوظة» = رقم ناقص.
         .concat(paperNotes.length ? [paperNotes.map((n) => `⚠ ${n}`).join(" | ")] : []),
     );
@@ -357,7 +357,7 @@ function CollectionsLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {agingUnlocked ? t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays }) : null}
+                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })) : null}
                   {aging.credit > 0.004 ? ` — ${t("رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) })}` : ""}
                 </p>
               </Link>
