@@ -1,7 +1,9 @@
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { unzipSync } from "fflate";
-import type { NormalizedImport, ImportedInvoice, ImportedVoucher } from "./model";
+import { normalizeDateMs, type NormalizedImport, type ImportedInvoice, type ImportedVoucher } from "./model";
+import { round2 } from "../format";
+export { normalizeDateMs };
 
 export interface Detection {
   format: "legacy-room" | "unknown";
@@ -109,7 +111,8 @@ function parseRemarks(raw: unknown): BillRemarks {
   }
 }
 
-const round = (n: number) => Math.round(n * 100) / 100;
+const round = (n: number) => round2(n);
+
 
 /** Merchant rows that are not real parties: app counters and malformed rows. */
 function junkReason(guid: string, name: string, type: string): string | null {
@@ -160,7 +163,7 @@ export async function parseLegacyRoom(bytes: Uint8Array): Promise<NormalizedImpo
       const merchantRef = String(row[1] ?? "");
       const merchantName = String(row[2] ?? "").trim() || null;
       const colType = String(row[3] ?? "");
-      const dateMs = Number(row[4]) || 0;
+      const dateMs = normalizeDateMs(row[4]);
       const total = Number(row[5]) || 0;
       const paid = Number(row[6]) || 0;
       const remarks = parseRemarks(row[7]);

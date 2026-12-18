@@ -61,3 +61,16 @@ export interface NormalizedImport {
   skipped: { ref: string; reason: string }[];
   warnings: string[];
 }
+
+/**
+ * تاريخ الفاتورة/السند: **ثواني ولا ميلي؟**
+ *
+ * البرنامج القديم بيخزن الميلي، بس لو أي نسخة خزنت ثواني (١٧٣٥٦٨٩٦٠٠) القيمة كانت بتتقري
+ * ميلي ← **١٩٧٠-٠١-٢١**، ولو حصل ده كل الفواتير تروح ١٩٧٠ والتقارير تبقى بلا معنى
+ * (١٨ ديسمبر ٢٠٢٦). أقل من ١٠^١١ (سنة ١٩٧٣ بالميلي) يبقى ثواني.
+ */
+export function normalizeDateMs(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n < 1e11 ? n * 1000 : n);
+}
