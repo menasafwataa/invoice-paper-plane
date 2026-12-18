@@ -564,11 +564,7 @@ export function baseQtyOf(move: { unitFactor?: number | null } | object | null |
  */
 export function movementWindow<T extends MovementLike>(moves: T[], currentQty: number, win: RangeWindow | null) {
   const endOfDay = (day: string) => dayStart(day).getTime() + 86_400_000 - 1;
-  const inside = (m: T) => {
-    if (!win) return true;
-    const t = new Date(m.date).getTime();
-    return t >= dayStart(win.from).getTime() && t <= endOfDay(win.to);
-  };
+  const inside = (m: T) => inDayWindow(m.date, win);
   const shown = moves.filter(inside);
   const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
   const net = (list: T[]) => list.reduce((s, m) => s + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
@@ -581,6 +577,21 @@ export function movementWindow<T extends MovementLike>(moves: T[], currentQty: n
     totalIn: shown.reduce((s, m) => s + baseQtyOf(m, m.inQty), 0),
     totalOut: shown.reduce((s, m) => s + baseQtyOf(m, m.outQty), 0),
   };
+}
+
+/**
+ * هل اللحظة دي جوّه الفترة، بحدود **الأيام القاهرية** بالظبط زي `movementWindow`؟
+ *
+ * شاشة حركة الصنف كانت بتبني حدودها بـ`new Date(`${day}T00:00:00`)` — نص الليل بتوقيت الموبايل —
+ * وسطور التحويلات والطابور بتتفلتر بيها، بينما سطور الفواتير بتتفلتر بـ`dayStart` (القاهرة). على
+ * موبايل مش بتوقيت القاهرة الفرق ساعات كاملة: تحويل اتسجل ١١ بالليل يوم ١٧ يظهر في فترة «١٨» عند
+ * الفواتير ويختفي عند التحويلات (١٩ ديسمبر ٢٠٢٦).
+ */
+export function inDayWindow(iso: string, win: RangeWindow | null): boolean {
+  if (!win) return true;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return false;
+  return t >= dayStart(win.from).getTime() && t <= dayStart(win.to).getTime() + 86_400_000 - 1;
 }
 
 export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {

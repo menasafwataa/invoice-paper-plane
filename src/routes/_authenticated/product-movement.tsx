@@ -12,7 +12,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
-import { baseQtyOf, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
+import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -110,7 +110,9 @@ function ProductMovementBody() {
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
     // وأول سطر في القايمة تحته يقول رقم تاني (٩٥ فوق و«٨٥ ← ٩٥» تحت — ١٨ ديسمبر ٢٠٢٦).
     const { moves: invMoves, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
-    const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
+    // نفس حدود `movementWindow` بالظبط (أيام القاهرة): التحويلات وصفوف الطابور كانت بتتفلتر بنص
+    // ليل الموبايل، فكانت تختلف عن سطور الفواتير في نفس القايمة ونفس الفترة.
+    const inWin = (iso: string) => inDayWindow(iso, win);
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
     const pendingInWin = pendingRows.filter((m) => inWin(m.date));
     const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
