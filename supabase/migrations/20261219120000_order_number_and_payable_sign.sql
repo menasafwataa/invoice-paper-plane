@@ -171,6 +171,9 @@ BEGIN
   IF auth.uid() IS NULL THEN RETURN NEW; END IF;
   admin := public.is_company_admin(cid);
   IF admin OR OLD.created_by IS DISTINCT FROM auth.uid() THEN RETURN NEW; END IF;
+  -- تحويل نقدي↔آجل بيصفّر `paid_amount` عن قصد (`setInvoiceKind`): التغيير مع النوع مسموح،
+  -- وإلا الحارس يقفل شاشة كاملة على المندوب.
+  IF NEW.invoice_type IS DISTINCT FROM OLD.invoice_type THEN RETURN NEW; END IF;
   IF coalesce(NEW.paid_amount, 0) < coalesce(OLD.paid_amount, 0) - 0.004 THEN
     RAISE EXCEPTION 'المدفوع على الفاتورة ما يتقلّلش من الجهاز' USING errcode = 'insufficient_privilege';
   END IF;
