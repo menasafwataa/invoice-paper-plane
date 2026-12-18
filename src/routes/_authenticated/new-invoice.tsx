@@ -430,9 +430,26 @@ function NewInvoice() {
     const total = Number(editing.total) || 0;
     return total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit";
   });
-  const [method, setMethod] = useState<Method>(
-    editing?.invoice_type === "credit_sale" ? "credit" : "cash",
-  );
+  /**
+   * طريقة الدفع على الشاشة. في التعديل بتتقرا من اللي محفوظ على الفاتورة نفسها (جزء واحد بطريقة
+   * معروفة)، مش من «نقدي» الافتراضية — الـselect كان بيقول «نقدي» على فاتورة اتدفعت بتحويل.
+   */
+  const [method, setMethod] = useState<Method>(() => {
+    if (editing?.invoice_type === "credit_sale") return "credit";
+    const stored = editing?.paid_parts?.length === 1 ? editing.paid_parts[0] : null;
+    const label = String(stored?.method ?? "").trim();
+    const found = label ? METHODS.find((m) => t(m.label) === label) : undefined;
+    return found?.key ?? "cash";
+  });
+  /**
+   * هل اتلمست طريقة الدفع أو أجزاؤها على الشاشة دي؟
+   *
+   * التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو (تعديل سعر مش إعادة كتابة لطريقة الدفع)، وده
+   * صح طول ما محدش لمس الطرق. لكن لما يختار طريقة تانية، لازم هي اللي تتكتب — وإلا الشاشة تقول
+   * «تحويل بنكي» والفاتورة تفضل «نقدي» (١٨ ديسمبر ٢٠٢٦).
+   */
+  const [methodTouched, setMethodTouched] = useState(false);
+  const [partsTouched, setPartsTouched] = useState(false);
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
   /**
    * نقدي/آجل as the screen has it now, and as the invoice is stored. A saved invoice can change it,
@@ -873,6 +890,9 @@ function NewInvoice() {
       setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
       setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
       setMethod(kept.method as Method);
+      // مسودة محفوظة هي شغل بإيده: طريقتها وأجزاؤها هي اللي هتتكتب لو كمّل الحفظ.
+      setMethodTouched(true);
+      setPartsTouched(true);
       setDiscount(kept.discount);
       setDiscountPct(kept.discountPct);
       setExtras(kept.extras);
@@ -2131,19 +2151,30 @@ function NewInvoice() {
         amount: paidNow,
       };
       const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
+      // تقسيم الشاشة بالمبلغ اللي هيتحفظ فعلاً — مش paidNow: نقدي/آجل ممكن يغيّر المدفوع في
+      // التعديل، والتقسيم لازم يساوي المدفوع اللي في نفس الحفظ.
+      const screenParts = normalizePaidParts(paidSplit, paidToSave, {
+        method: methodPart.method,
+        amount: paidToSave,
+      });
+      /**
+       * تقسيم الطرق اللي التعديل بيكتبه. لمس الطرق على الشاشة (أو مسودة رجعت) معناه إن الشاشة هي
+       * المصدر: تتكتب زي ما هي. من غير لمس، تقسيم الفاتورة المحفوظ يفضل زي ما هو وبيتحرك بس لو
+       * المدفوع نفسه اتغيّر — نفس السلوك القديم بالحرف.
+       */
+      const editParts = editing
+        ? methodTouched || partsTouched
+          ? screenParts
+          : partsAfterPaidChange(editing.paid_parts, paidToSave)
+        : undefined;
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
-        // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
-        // ولما المدفوع نفسه يتغيّر، التقسيم بيتحرك معاه بنفس القاعدة اللي بتحفظه على السيرفر
-        // (`partsAfterPaidChange`): طريقة واحدة بتفضل باسمها بالمبلغ الجديد، وأكتر من طريقة ما
-        // بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب «نقدي» على أي تعديل للمدفوع، فالشاشة
-        // توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
-        ...(editing
-          ? (() => {
-              const parts = partsAfterPaidChange(editing.paid_parts, paidToSave);
-              return parts === undefined ? {} : { paid_parts: parts };
-            })()
-          : { paid_parts: partsToSave }),
+        // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
+        // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
+        // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
+        // «نقدي» على أي تعديل للمدفوع، فالشاشة توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من
+        // السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
+        ...(editing ? (editParts === undefined ? {} : { paid_parts: editParts }) : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
@@ -2215,7 +2246,7 @@ function NewInvoice() {
       }
       // An edit that moved the paid amount keeps the split of methods in step with it. Computed
       // here so the device copy, the direct save and the queued edit all write the same thing.
-      editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
+      editedParts = editing ? editParts : undefined;
       if (editing) {
         // The edit is on the device before the request leaves, the same way a new invoice is: the
         // screen shows the edited figures at once and the queue sends it in the background. Waiting
@@ -3740,7 +3771,7 @@ function NewInvoice() {
                 </span>
               </Row>
             )}
-            {isSale && !editing && !noParty && (
+            {isSale && !noParty && (
               <Row label={t("طريقة الدفع")}>
                 <select
                   className="h-10 w-36 px-2 text-sm"
@@ -3749,6 +3780,7 @@ function NewInvoice() {
                     // The method no longer decides the type: «آجل» is the type, set by its own chip.
                     const m = e.target.value as Method;
                     setMethod(m);
+                    setMethodTouched(true);
                     if (m === "cash") setSaleKind("cash");
                   }}
                 >
@@ -3771,19 +3803,21 @@ function NewInvoice() {
                       className="h-10 w-24 text-center"
                       placeholder={t("مفيش")}
                       value={part.amount}
-                      onValue={(v) =>
-                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))
-                      }
+                      onValue={(v) => {
+                        setPartsTouched(true);
+                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)));
+                      }}
                     />
                     <select
                       className="h-10 min-w-0 flex-1 px-2 text-sm"
                       aria-label={t("طريقة الدفع")}
                       value={part.method}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setPartsTouched(true);
                         setPaidSplit(
                           paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)),
-                        )
-                      }
+                        );
+                      }}
                     >
                       {METHOD_CHOICES.map((m) => (
                         <option key={m.key} value={t(m.label)}>
@@ -3794,7 +3828,10 @@ function NewInvoice() {
                     <button
                       type="button"
                       className="text-xs font-bold text-destructive"
-                      onClick={() => setPaidSplit(paidSplit.filter((_, j) => j !== i))}
+                      onClick={() => {
+                        setPartsTouched(true);
+                        setPaidSplit(paidSplit.filter((_, j) => j !== i));
+                      }}
                     >
                       {t("احذف")}
                     </button>
@@ -3837,14 +3874,15 @@ function NewInvoice() {
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
-                onClick={() =>
+                onClick={() => {
+                  setPartsTouched(true);
                   setPaidSplit([
                     {
                       amount: typedPaid > 0 ? typedPaid : 0,
                       method: t(METHOD_CHOICES.find((m) => m.key === method)?.label ?? METHOD_CHOICES[0]!.label),
                     },
-                  ])
-                }
+                  ]);
+                }}
               >
                 {t("+ قسّم المدفوع على أكتر من طريقة")}
               </button>
@@ -3853,9 +3891,10 @@ function NewInvoice() {
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
-                onClick={() =>
-                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }])
-                }
+                onClick={() => {
+                  setPartsTouched(true);
+                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }]);
+                }}
               >
                 {t("+ جزء بطريقة تانية")}
               </button>
