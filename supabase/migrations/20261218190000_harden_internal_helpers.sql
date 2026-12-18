@@ -227,7 +227,8 @@ BEGIN
      WHERE n.nspname = 'public'
        AND p.prosecdef
        AND p.proname LIKE '\_%'
-       AND p.proname NOT IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse')
+       -- `_session_uid` بترجّع `auth.uid()` وملهاش دعوة بأي شركة: مفيش `my_company_id` تتحط فيها.
+       AND p.proname NOT IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse', '_session_uid')
        AND p.proname NOT LIKE '\\_%' OR (p.proname IN ('_apply_stock', '_reverse_invoice_stock', '_ensure_main_warehouse'))
        AND p.prosrc NOT ILIKE '%my_company_id%'
   LOOP

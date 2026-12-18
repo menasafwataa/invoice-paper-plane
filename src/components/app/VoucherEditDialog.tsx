@@ -50,8 +50,12 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
 
   const save = async () => {
     if (!payment) return;
-    if (amount <= 0) {
-      toast.error(t("اكتب مبلغاً صحيحاً"));
+    // **سند الصرف اللي أصله بالسالب** (مرتجع كاش بيتسجل في `payments` بمبلغ سالب): التعديل كان
+    // بيرفض السالب وبيطلب مبلغ موجب، فالسند ما بيتعدلش خالص أو بيتحول لقبض (مني، ١٨ ديسمبر ٢٠٢٦).
+    // السالب مقبول لو الأصل سالب، والموجب مقبول لو الأصل موجب — والإشارة ما بتتقلبش من الشاشة.
+    const negativeOrigin = Number(payment.amount) < 0;
+    if (negativeOrigin ? amount >= 0 : amount <= 0) {
+      toast.error(negativeOrigin ? t("المبلغ لازم يفضل بالسالب — ده سند صرف") : t("اكتب مبلغاً صحيحاً"));
       return;
     }
     setSaving(true);
@@ -103,7 +107,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
           <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={day} onChange={setDay} /></label>
           {(() => {
-            if (!payment || !(amount > 0)) return null;
+            if (!payment || amount === 0) return null;
             const current = balances.map.get(`${payment.party_type}:${payment.party_id}`);
             // No figure on the device for this party: say nothing rather than print a number
             // nobody computed.

@@ -50,6 +50,9 @@ BEGIN
       FROM information_schema.columns c
       JOIN pg_class k ON k.relname = c.table_name AND k.relnamespace = 'public'::regnamespace AND k.relkind = 'r'
      WHERE c.table_schema = 'public' AND c.column_name = 'branch_id'
+       -- `user_scope`: صف المستخدم نفسه، وسياسته «own» (user_id = auth.uid()) أضيق من أي سياسة فرع —
+       -- سياسة فرع عليها كانت هتمنعه يقرا صفه هو لما يبقى في فرع تاني.
+       AND c.table_name NOT IN ('user_scope')
        AND NOT EXISTS (
          SELECT 1 FROM pg_policies p
           WHERE p.schemaname = 'public' AND p.tablename = c.table_name AND p.policyname = 'branch scope'
