@@ -134,7 +134,15 @@ export interface Invoice {
   party_name: string | null;
   party_phone: string | null;
   subtotal: number;
+  /**
+   * الخصم على الفاتورة **بالجنيه** دايمًا — ده الرقم اللي بيتطبع وبيتحسب منه الإجمالي.
+   * لما `discount_kind = 'percent'`، الرقم ده محسوب من `discount_pct` وبيفضل هو المصدر للمبلغ.
+   */
   discount: number;
+  /** الخصم مدخل بأي شكل: مبلغ (`amount`) أو نسبة (`percent`). الافتراضي `amount`. */
+  discount_kind?: "amount" | "percent" | null;
+  /** النسبة اللي المستخدم كتبها (0-100) — للعرض وإعادة الحساب بس، مش للمبلغ. */
+  discount_pct?: number | null;
   /** Named extra charges (loading, packing, delivery...) added on top of the items. */
   extra_charges?: ExtraCharge[] | null;
   extra_total?: number | null;

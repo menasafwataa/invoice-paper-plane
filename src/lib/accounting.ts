@@ -181,6 +181,30 @@ export interface PartyBalancesRows {
  * تعديل في واحدة بيخلّي الجهاز والسيرفر يختلفوا في نفس السطر. السعر بيتقرّب خانتين قبل الضرب زي
  * `round(price,2)` في السيرفر بالحرف.
  */
+/**
+ * خصم الفاتورة **بالجنيه** — مصدر واحد لكل مكان بيحسب.
+ *
+ * الخصم ممكن يتكتب مبلغ (`amount`) أو نسبة (`percent`). المبلغ المحسوب من النسبة بيتخزن في
+ * `inv.discount` وقت الحفظ، فالأرقام المطبوعة والقديمة ما بتتغيرش لو النسبة اتقرّبت؛ والدالة دي
+ * بتحسب من النسبة بس لما المبلغ يكون ناقص (صف قديم أو مستورد). القاعدة: **الرقم المخزّن هو الحقيقة**،
+ * والنسبة طريقة إدخال.
+ */
+export function invoiceDiscountOf(inv: {
+  discount?: unknown;
+  discount_kind?: unknown;
+  discount_pct?: unknown;
+  subtotal?: unknown;
+}): number {
+  const stored = Number(inv.discount);
+  if (Number.isFinite(stored) && stored > 0) return Math.round(stored * 100) / 100;
+  if (inv.discount_kind === "percent") {
+    const pct = Math.min(Math.max(Number(inv.discount_pct) || 0, 0), 100);
+    const base = Number(inv.subtotal) || 0;
+    return Math.round(base * pct) / 100;
+  }
+  return 0;
+}
+
 export function lineTotalOf(it: { qty?: unknown; price?: unknown; discount?: unknown; total?: unknown }): number {
   const stored = Number(it.total);
   if (stored) return stored;
@@ -610,9 +634,10 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   let adjust = 0;
   if (isReturn) {
     const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
-    if (orig && Number(orig.discount) > 0 && origValue > 0) adjust = Number(orig.discount) * Math.min(1, value / origValue);
+    const origDiscount = orig ? invoiceDiscountOf(orig) : 0;
+    if (orig && origDiscount > 0 && origValue > 0) adjust = origDiscount * Math.min(1, value / origValue);
   } else {
-    adjust = (Number(inv.extra_total) || 0) - (Number(inv.discount) || 0);
+    adjust = (Number(inv.extra_total) || 0) - invoiceDiscountOf(inv);
   }
   if (its.length === 0) {
     // An invoice with no lines — one imported from the old program — has no line revenue and no cost
@@ -670,7 +695,7 @@ export function buildReport(
         if (it.promo_kind === "bonus") r.bonusValue += Number(it.promo_discount) || 0;
         else if (it.promo_name) r.promoDiscounts += Number(it.promo_discount) || 0;
       }
-      r.discounts += Number(inv.discount) || 0;
+      r.discounts += invoiceDiscountOf(inv);
       r.extras += Number(inv.extra_total) || 0;
       r.count++;
       if (inv.invoice_type === "cash_sale") {
@@ -848,7 +873,7 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
 export function invoiceProfit(inv: Invoice, costMap: Map<string, number>): number {
   let p = 0;
   for (const it of inv.invoice_items ?? []) p += lineProfit(it);
-  return p - (Number(inv.discount) || 0) + (Number(inv.extra_total) || 0);
+  return p - invoiceDiscountOf(inv) + (Number(inv.extra_total) || 0);
 }
 
 export interface Movement {
