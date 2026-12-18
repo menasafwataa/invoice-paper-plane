@@ -11,6 +11,7 @@ import { parseBackup } from "@/lib/legacy/parse";
 import { buildPlan, matchKey, normalizeName, reconPassed, type ExistingData, type ExistingParty, type ImportPlan } from "@/lib/legacy/plan";
 import { discardImport, runImport, type RunProgress } from "@/lib/legacy/run";
 import { t } from "@/lib/i18n";
+import { MANAGERS_ONLY, roleAllows } from "@/lib/role-gate";
 import { cairoDay } from "@/lib/cairo-time";
 import { userMessage } from "@/lib/user-error";
 import { formatDate, moneyWithCurrency } from "@/lib/format";
@@ -161,6 +162,19 @@ function ImportLegacyPage() {
   };
 
   const failed = plan?.recon.filter((r) => !r.ok) ?? [];
+
+  // بوابة الدور: الاستيراد بيكتب آلاف الصفوف في الشركة — مالك أو مدير بس.
+  if (!roleAllows(user?.id ?? null, MANAGERS_ONLY)) {
+    return (
+      <div>
+        <PageHeader back title={t("استيراد بيانات من برنامج تاني")} />
+        <div className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-4 text-center" role="status">
+          <p className="text-sm font-bold text-warning">{t("الاستيراد للمالك أو المدير")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("كلّم المالك لو محتاج تستورد ملف.")}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 pb-24">
