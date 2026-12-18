@@ -1,15 +1,12 @@
+import { importNorm } from "../import-norm";
 import { legacyUuid } from "./uuid";
 import type { NormalizedImport, ImportedInvoice } from "./model";
 import { round2 } from "../format";
 
 /** Normalized Arabic name for matching (dedupe against existing rows). */
 export function normalizeName(name: string): string {
-  return name
-    .trim()
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+  // نسخة `import_norm` في القاعدة بالحرف (شوف `import-norm.ts`).
+  return importNorm(name);
 }
 
 export interface ExistingParty {
@@ -31,13 +28,9 @@ export interface ExistingData {
 
 /** Same normalization the SQL import uses (public.import_norm): no hamza forms, no taa marbuta. */
 export function matchKey(name: string): string {
-  return name
-    .trim()
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+  // كانت بتحوّل ى لـا (والكومنت بيقول مطابق للقاعدة وهو مش): «مصطفى» عندها = «مصطفا»،
+  // و«مصطفي» عند القاعدة. تطبيع واحد في كل حتة دلوقتي.
+  return importNorm(name);
 }
 
 export interface PartyMatch {

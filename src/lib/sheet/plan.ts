@@ -1,5 +1,5 @@
 import { parseNumber, round2 } from "../format";
-import { normalizeName } from "../legacy/plan";
+import { importNorm, importPhoneKey } from "../import-norm";
 import { cellText, labelFor, looksLikeTotals, type SheetKind, type SheetRow } from "./table";
 
 /**
@@ -87,9 +87,8 @@ export interface PlanInput {
 
 /** أرقام الموبايل بتتقارن بآخر ٩ أرقام: 0101… و +20101… و 101… نفس الرقم. */
 export function phoneKey(raw: string | null | undefined): string | null {
-  const digits = String(raw ?? "").replace(/\D/g, "");
-  if (digits.length < 7) return null;
-  return digits.slice(-9);
+  // نفس `import_phone_key` في القاعدة بالحرف — التطبيع في مكان واحد.
+  return importPhoneKey(raw);
 }
 
 const NUMERIC = /^[-+]?[\d٠-٩۰-۹\s.,٫٬]*$/;
@@ -134,10 +133,10 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
   const byName = new Map<string, ExistingRow>();
   const byCode = new Map<string, ExistingRow>();
   for (const row of existing) {
-    byName.set(normalizeName(row.name), row);
+    byName.set(importNorm(row.name), row);
     const p = phoneKey(row.phone);
     if (p && !byPhone.has(p)) byPhone.set(p, row);
-    const c = row.code ? normalizeName(row.code) : "";
+    const c = row.code ? importNorm(row.code) : "";
     if (c && !byCode.has(c)) byCode.set(c, row);
   }
 
@@ -245,7 +244,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
 
     // تكرار جوه الملف نفسه: الأول هو اللي بيتسجل.
     const phone = typeof values["phone"] === "string" ? phoneKey(values["phone"] as string) : null;
-    const nameKey = normalizeName(name);
+    const nameKey = importNorm(name);
     const earlier = phone ? seenPhones.get(phone) : seenNames.get(nameKey);
     if (earlier) {
       planned.push({
@@ -263,7 +262,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
     seenNames.set(nameKey, row.rowNumber);
 
     // مطابقة الموجود: العميل بالموبايل بعدين الاسم، والصنف بالاسم بعدين الكود.
-    const codeKey = typeof values["code"] === "string" ? normalizeName(values["code"] as string) : "";
+    const codeKey = typeof values["code"] === "string" ? importNorm(values["code"] as string) : "";
     const match =
       kind === "products"
         ? (byName.get(nameKey) ?? (codeKey ? byCode.get(codeKey) : undefined))
@@ -286,7 +285,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       }
       if (key === "category") {
         const currentName = match.category_id ? (categoryNames.get(match.category_id) ?? "") : "";
-        if (normalizeName(currentName) !== normalizeName(String(next))) changes.push(label(key));
+        if (importNorm(currentName) !== importNorm(String(next))) changes.push(label(key));
         continue;
       }
       const current = match[key as keyof ExistingRow];
@@ -296,7 +295,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
         changes.push(label(key));
       }
     }
-    if (normalizeName(match.name) !== nameKey) changes.unshift(label("name"));
+    if (importNorm(match.name) !== nameKey) changes.unshift(label("name"));
 
     if (changes.length === 0) {
       planned.push({
