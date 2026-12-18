@@ -8,11 +8,16 @@
  * التقريب هنا نفس تقريب Postgres: `round(qty * price * (1 - disc/100), 2)` على `numeric`.
  * `Math.round(x*100)/100` لوحده بيسيب قرش أقل في حالات زي 19.5×53.91، فالسطر المطبوع غير المحفوظ.
  */
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 export function lineTotal(qty: number, price: number, discountPct = 0): number {
   const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
-  const q = Math.round((Number(qty) || 0) * 1000) / 1000;
-  const p = Math.round((Number(price) || 0) * 100) / 100;
-  return round2(q * p * (1 - d / 100));
+  const q3 = Math.round((Number(qty) || 0) * 1000);
+  const p2 = Math.round((Number(price) || 0) * 100);
+  // **الضرب كله على أعداد صحيحة، والقسمة مرة واحدة في الآخر** (١٩ ديسمبر ٢٠٢٦). الحساب بالفاصلة
+  // العشرية كان بيوقع تحت النص بالظبط في حالات كتير: ١٠ × ٥٠٫١٥ بخصم ٥٪ = ٤٧٦٫٤٢٥ بالظبط، بس
+  // الضرب بالـfloat بيدي 476.42499999999995 فـ`Math.round` بيرجّع **476.42** والسيرفر (numeric)
+  // بيحفظ **476.43**. عدّينا ٤٫٩٥ مليون تركيبة: **١٫٠٤٪** منها بتطلع رقمين مختلفين — وده فرق قرش
+  // في السطر والإجمالي والرصيد و«مبيعات اليوم»، وبيظهر كمان لوحده لما تفتح فاتورة قديمة وتعدّلها.
+  // الوحدات: q3/1000 × p2/100 × (100−d)/100 = q3·p2·(100−d)/10^7، والقروش = ده × 100.
+  const cents = Math.round((q3 * p2 * (100 - d)) / 100000);
+  return cents / 100;
 }

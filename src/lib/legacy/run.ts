@@ -210,7 +210,11 @@ export async function runImport(
     zero_customers: 500,
     zero_suppliers: 500,
   };
-  const TARGETS: Target[] = ["zero_customers", "zero_suppliers", "products", "customers", "suppliers", "invoices", "invoice_items", "payments"];
+  // **التصفير آخر حاجة** (١٩ ديسمبر ٢٠٢٦). كان في الأول، وكل دفعة بتتثبت لوحدها: فلو أي دفعة
+  // بعديه فشلت (نت قطع، ٥٢٢، رقم مكرر، الشاشة اتقفلت) أو المستخدم لغى الاستيراد، كانت أرصدة
+  // العملاء والموردين **صفر في القاعدة** والسجل اللي يعوّضها ماوصلش — والشاشة تقول «ما اتمسحش حاجة».
+  // مفيش اعتماد عليه قبل الفواتير: التصفير تحديث على صف العميل، والاستكمال بيبعته تاني بأمان.
+  const TARGETS: Target[] = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "zero_customers", "zero_suppliers"];
 
   const totalRows = TARGETS.reduce((n, t) => n + rowsByTarget[t].length, 0);
   let uploadedRows = 0;
