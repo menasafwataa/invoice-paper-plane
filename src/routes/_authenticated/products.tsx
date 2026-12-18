@@ -38,6 +38,7 @@ import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
+import { narrowed } from "@/lib/branch-scope";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
 
@@ -463,10 +464,16 @@ function ProductsPage() {
     }
   };
 
+  // **الإكسل يطبع كمية الفرع اللي على الشاشة**: كان بيصدّر `Number(p.qty)` (كمية الشركة كلها)
+  // والشاشة بتعرض كمية الفرع — شركة بفرعين: الشاشة ٥ والإكسل ٨ (١٨ ديسمبر ٢٠٢٦).
+  const qtyForExport = (p: Product) => (narrowed(branchView) && branchStock ? (branchStock.get(p.id)?.qty ?? 0) : Number(p.qty));
   const exportCsv = () =>
     downloadXlsx(`${t("الأصناف")}-${cairoDay(new Date())}.xlsx`, [
       [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
-      ...shown.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
+      ...shown.map((p) => {
+        const qty = qtyForExport(p);
+        return [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), qty, Number(p.min_qty), round2(qty * Number(p.cost_price))];
+      }),
     ]);
 
   return (
