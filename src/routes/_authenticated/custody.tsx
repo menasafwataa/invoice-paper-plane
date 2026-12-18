@@ -197,10 +197,30 @@ function Custody() {
         <ExportXlsx
           filename={`${t("العهدة والسلف")}-${localDay(new Date().toISOString())}`}
           sheetName={t("العهدة")}
-          rows={() => [
-            [t("الشخص"), t("النوع"), t("التاريخ"), t("المبلغ"), t("ملاحظة")],
-            ...shown.map((a) => [nameOf(a.member_id), a.kind === "give" ? t("تسليم عهدة") : t("تسوية"), formatDateTime(a.created_at), Number(a.amount), a.note ?? ""]),
-          ]}
+          // الملف كان بيطلّع السلف بس، وأرقام الكاش اللي فوق على الشاشة (مبيعات نقدية، تحصيل،
+          // مصروف، تسليمات، المتبقي في الإيد) مكانتش بتتصدّر خالص. دلوقتي الجدولين في نفس الورقة:
+          // كاش كل شخص الأول، وبعده حركات العهدة. رقم مش متاح بيتساب فاضي — مش صفر.
+          rows={() => {
+            const money2 = (n: number | null | undefined) =>
+              n === null || n === undefined || !Number.isFinite(Number(n)) ? "" : Math.round(Number(n) * 100) / 100;
+            return [
+              [t("الشخص"), t("مبيعات نقدية"), t("تحصيل"), t("مصروف"), t("تسليمات"), t("المتبقي في الإيد")],
+              ...whoList.map((m) => {
+                const c = cashOf(m.user_id);
+                return [
+                  nameOf(m.user_id),
+                  money2(c?.cashSales),
+                  money2(c?.collected),
+                  money2(c?.spent),
+                  money2(c?.handed),
+                  money2(c?.inHand),
+                ];
+              }),
+              [],
+              [t("الشخص"), t("النوع"), t("التاريخ"), t("المبلغ"), t("ملاحظة")],
+              ...shown.map((a) => [nameOf(a.member_id), a.kind === "give" ? t("تسليم عهدة") : t("تسوية"), formatDateTime(a.created_at), Number(a.amount), a.note ?? ""]),
+            ];
+          }}
         />
         <Button size="icon" variant="outline" className="rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdf()} disabled={list.length === 0}><FileDown className="size-5" /></Button>
       </div>
