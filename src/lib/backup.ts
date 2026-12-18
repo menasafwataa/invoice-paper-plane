@@ -307,6 +307,16 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     at: linesFromDevice ? (linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null) : new Date().toISOString(),
     rows: Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0,
   };
+  /**
+   * **الجداول اللي ملف من غيرها مش نسخة.** قايمة `missing` بتتكوّن من الجداول اللي ليها مرآة على
+   * الجهاز ومالهاش صف — لكن جدول مش في أي قايمة (زي `branches` و`company_settings` قبل ما يتضافوا)
+   * كان بيغيب من الملف ومن `missing` مع بعض، فالملف يقول «كاملة» وهو ناقص جداول. القايمة دي بتتحقق
+   * من الوجود نفسه، مش من العدّاد (١٨ ديسمبر ٢٠٢٦).
+   */
+  const mandatory = ["products", "customers", "invoices", "invoice_items", "payments", "branches", "company_settings"] as const;
+  for (const t of mandatory) {
+    if (!(t in backup) && !missing.includes(t)) missing.push(t);
+  }
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
