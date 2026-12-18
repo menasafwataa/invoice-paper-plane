@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
-import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
 import { storedUserId } from "@/lib/auth-session";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
@@ -178,7 +179,12 @@ function AppLayout() {
   const documentsOnDevice =
     savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
-  const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
+  const teamMe =
+    (useQuery(teamQuery()).data as { me?: { role?: string | null; is_active?: boolean | null } | null } | undefined)?.me ?? null;
+  const roleOfTeam = teamMe?.role ?? null;
+  // **حساب مقفول**: صاحب الحساب قفله من شاشة الصلاحيات (`company_members.is_active`). القفل في
+  // القاعدة بيمنع القراءة والكتابة، بس الشاشة كانت بتفضل شغالة على نسخة الجهاز وتقول «مفيش بيانات».
+  const accountLocked = teamMe?.is_active === false;
   const { pathname } = useLocation();
   const qc = useQueryClient();
   // An account created while the signup trigger was missing has no company row at all, and every
@@ -241,6 +247,9 @@ function AppLayout() {
         const team = await qc.ensureQueryData(teamQuery());
         if (cancelled || !user?.id || !team.me) return;
         const outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
+        // الصلاحيات بتنزل مع الفريق: البوابات بتقراها من الجهاز، فلازم تبقى محفوظة قبل ما حد يفتح
+        // شاشة. لو النت قطع، الحكم بيرجع لافتراضي الدور (والسيرفر لسه بيمنع).
+        void refreshMyPermissions(user.id, team.me.company_id).catch(() => undefined);
         if (outcome === "cleared") {
           // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
           await qc.invalidateQueries();
@@ -845,11 +854,40 @@ function AppLayout() {
     };
   }, [hasPin, timeout, unlockKey]);
 
+  /**
+   * الحساب المقفول: نسخة الجهاز بتتمسح مرة واحدة لما نعرف إنه مقفول.
+   *
+   * القفل معناه «مفيش بيانات على جهازه»، والنسخة اللي كانت نازلة قبل القفل بتفضل تقرا أوفلاين لو
+   * سبناها. البيانات نفسها على السيرفر مكانها، وأول ما يتفتح بتنزل تاني.
+   */
+  useEffect(() => {
+    if (!accountLocked || !user?.id) return;
+    clearOfflineMirror(user.id);
+    forgetPermissionCache(user.id);
+    forgetRoleOnDevice();
+  }, [accountLocked, user?.id]);
+
   const showTabs = !NO_TABS.some((p) => pathname.startsWith(p));
   // **مقفول لحد ما نعرف**: `unlocked` بيبدأ `null` لحد الإفكت اللي بيقرا `sessionStorage`،
   // و`=== false` كانت بتخلّي المحتوى يترسم قبل شاشة القفل في أول فتحة (اللي ماسك الموبايل
   // بيشوف الشاشة) — ١٨ ديسمبر ٢٠٢٦. `!== true` بتقفل في الحالتين (مش عارف / مقفول).
   const locked = hasPin && unlocked !== true;
+
+  // الحساب المقفول ما بيفتحش البرنامج: رسالة واحدة بتقول السبب وزر خروج. من غير السطر ده الشاشة
+  // كانت بتفضل شغالة على آخر نسخة، وكل حفظ يترفض من السيرفر من غير سبب مفهوم.
+  if (accountLocked) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-xl font-bold">{t("الحساب مقفول")}</h1>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {t("صاحب الحساب قفل حسابك. بياناتك مكانها ومش اتمسحت — كلّمه يفتحه وترجع شغال زي ما كنت.")}
+        </p>
+        <button type="button" onClick={() => void signOut()} className="text-xs font-semibold text-primary underline">
+          {t("تسجيل الخروج")}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
