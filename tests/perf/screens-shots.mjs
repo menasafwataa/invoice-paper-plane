@@ -11,7 +11,8 @@ const PORT = 4491, BASE = `http://127.0.0.1:${PORT}`, UID = "u-shots", COMPANY =
 const OUT = "/downloads/shots";
 mkdirSync(OUT, { recursive: true });
 
-const day = (i) => new Date(Date.UTC(2026, 0, 1) + i * 3600_000).toISOString();
+// تواريخ حديثة: التقارير بتقرا فترة الشهر الحالي، فمستندات يناير كانت بتطلع صفر.
+const day = (i) => new Date(Date.now() - i * 3600_000).toISOString();
 const invoices = Array.from({ length: N }, (_, i) => ({ id: `i${i}`, number: String(90000 + i), invoice_type: i % 5 === 0 ? "purchase" : i % 3 === 0 ? "cash_sale" : "credit_sale", party_id: `c${i % 60}`, party_name: `عميل ${i % 60}`, subtotal: 1000 + i, discount: 0, extra_total: 0, total: 1000 + i, paid_amount: i % 2 ? 500 : 1000, created_at: day(i), notes: null, stock_applied: true }));
 const items = Array.from({ length: N * 3 }, (_, i) => ({ id: `it${i}`, invoice_id: `i${i % N}`, product_id: `p${i % 40}`, product_name: `صنف ${i % 40}`, unit: "قطعة", qty: 1 + (i % 5), price: 50 + (i % 40), total: (1 + (i % 5)) * (50 + (i % 40)), unit_cost: 40, unit_factor: 1, discount: 0 }));
 for (const inv of invoices) inv.invoice_items = items.filter((it) => it.invoice_id === inv.id);
@@ -30,8 +31,26 @@ put("team", { me: { role: "owner" }, members: [], branches: [{ id: "b1", name: "
 put("party_balances", customers.map((c, i) => ({ party_id: c.id, balance: i % 3 === 0 ? 0 : 500 + i })));
 put("doc_counts", { counts: { invoices: N, payments: payments.length } });
 put("invoices_with_lines_since", invoices);
-for (const scope of ["owner", "none", "self"]) put(`invoices_lines_since_${scope}`, invoices, ["invoices_lines_since", "2026-12-01", scope]); put("lines_mirror", { rows: items, fromIso: null }); put("invoices_by_ids", []);
+// مفتاح التقارير = ["invoices_lines_since", fromIso, scope] وfromIso = بداية الشهر بالقاهرة − يوم (ISO كامل).
+const fromIso = "2026-11-29T22:00:00.000Z";
+for (const scope of ["owner", "none", "self"]) {
+  put(`invoices_lines_since_iso_${scope}`, invoices, ["invoices_lines_since", fromIso, scope]);
+  put(`invoices_lines_since_day_${scope}`, invoices, ["invoices_lines_since", "2026-12-01", scope]);
+} put("lines_mirror", { rows: items, fromIso: null }); put("invoices_by_ids", []);
 put("invoice:i0", { ...invoices[0] });
+put("expenses", []);
+put("targets", []);
+put("notifications", []); put("activity", []); put("visits", []); put("orders", []); put("quotations", []); put("cheques", []);
+
+// كل مفاتيح الكاش موجودة (ولو فاضية): أي مفتاح ناقص بيخلي الشاشة تعتبر نفسها «لسه ما نزّلتش».
+for (const k of ["orders","wanted","products","customers","suppliers","invoices","invoice_items","invoices_recent","invoices_page","home_summary","party_balances","doc_counts","party_aging","party_invoices","party_payments","member_cash","payments","cheques","price_lists","price_list_prices","expenses","settings","team","notifications","warehouses","product_stock","stock_transfers","stock_movements","quotations","visits","promotions","advances","targets","activity"]) {
+  if (!(k in snap)) put(k, []);
+}
+
+// scoped variants: الشاشات بتسأل ["expenses","none"] مش ["expenses"] — نزرع الاتنين.
+for (const [k, v] of Object.entries({ ...snap })) {
+  for (const scope of ["none", "owner", "self"]) snap[`${k}@${scope}`] = { data: v.data, savedAt: now, queryKey: [k, scope] };
+}
 
 const server = spawn("npx", ["--yes", "wrangler@3", "dev", "-c", "server/wrangler.json", "--port", String(PORT), "--ip", "127.0.0.1", "--compatibility-date", "2026-12-01"], { cwd: ".output", stdio: "ignore" });
 const ready = async () => { for (let i = 0; i < 90; i++) { try { const r = await fetch(`${BASE}/parties`); if (r.ok) return true; } catch {} await new Promise((r) => setTimeout(r, 500)); } return false; };
@@ -53,6 +72,8 @@ try {
       const mark = (list, rows) => localStorage.setItem(`list-complete-v1:${uid}:${list}`, JSON.stringify({ list, companyId: company, branchId: null, dataVersion: "", rows, windowed: false, proof: "count", at: Date.now() }));
       mark("invoices", N);
       mark("payments", payN);
+      // الجهاز «دافّي»: التنزيل الأول خلص (وإلا كل شاشة فلوس بتقول «لسه ما نزلتش»).
+      localStorage.setItem(`mandoob-warm:v2:${uid}`, new Date().toISOString());
       await new Promise((resolve) => {
         const req = indexedDB.open("mandoob-offline", 2);
         req.onupgradeneeded = () => { const db = req.result; for (const st of ["snapshots", "entries", "meta"]) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st); };
@@ -63,9 +84,15 @@ try {
     await seedPage.close();
     const page = await context.newPage();
     await page.setViewport({ width: 412, height: 900 });
+    const errs = [];
+    page.on("pageerror", (e) => errs.push("pageerror: " + String(e).slice(0, 200)));
+    page.on("console", (m) => { if (m.type() === "error") errs.push("console: " + m.text().slice(0, 200)); });
     await page.setRequestInterception(true);
     page.on("request", (req) => (req.url().startsWith(BASE) ? req.continue() : req.abort()));
     await page.evaluateOnNewDocument((uid, company) => {
+      window.__errs = [];
+      window.addEventListener("unhandledrejection", (e) => { try { window.__errs.push("rej: " + (e.reason && (e.reason.stack || e.reason.message || String(e.reason))).slice(0, 400)); } catch {} });
+      window.addEventListener("error", (e) => { try { window.__errs.push("err: " + (e.error && (e.error.stack || e.error.message) || e.message).slice(0, 400)); } catch {} });
       localStorage.setItem("onboarding-done", "1");
       localStorage.setItem(`account-ask-never:${uid}`, "1");
       localStorage.setItem(`anon-prompt-v1:${uid}`, "1");
@@ -83,9 +110,15 @@ try {
     await new Promise((r) => setTimeout(r, 6000));
     const shot = `${OUT}/${name}.png`;
     await page.screenshot({ path: shot }).catch(() => {});
-    const text = await page.evaluate(() => document.body.innerText.replace(/\n+/g, " / ").slice(0, 200)).catch(() => "");
-    out.push({ name, path, paintMs: paint, shot, head: text });
+    const text = await page.evaluate(() => document.body.innerText.replace(/\n+/g, " / ")).catch(() => "");
+    out.push({ name, path, paintMs: paint, shot, head: text, errs });
+    if (errs.length) console.log("ERRS " + name + " :: " + errs.slice(0, 4).join(" | "));
     console.log(`SHOT ${name.padEnd(11)} ${String(paint).padStart(5)}ms  ${shot}  ${text.slice(0, 90)}`);
+    if (name === "reports") {
+      console.log("FULLTEXT " + text.slice(0, 700));
+      const errs2 = await page.evaluate(() => window.__errs || []).catch(() => []);
+      console.log("STACKS " + JSON.stringify(errs2.slice(0, 4)));
+    }
     await page.close();
     await context.close();
   }
