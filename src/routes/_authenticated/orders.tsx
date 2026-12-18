@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
-import { ordersQuery, partiesQuery, partyInvoicesQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { ordersQuery, partiesQuery, partyInvoicesQuery, priceListPricesForQuery, priceListsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { Money } from "@/components/app/Money";
 import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
@@ -27,6 +27,7 @@ import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings
 
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
+import { orderPrice } from "@/lib/pricing";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { settleWithin } from "@/lib/prefetch";
 
@@ -480,7 +481,7 @@ function OrderEditor({
   open: boolean;
   order: Order | null;
   products: Product[];
-  customers: Array<{ id: string; name: string; phone?: string | null }>;
+  customers: Array<{ id: string; name: string; phone?: string | null; price_list_id?: string | null }>;
   pricingMode: string;
   settings: AppSettings | null | undefined;
   onClose: () => void;
@@ -514,11 +515,42 @@ function OrderEditor({
     return m;
   }, [products]);
   const { data: partyInvoiceRows = [] } = useQuery({ ...partyInvoicesQuery(customerId ?? ""), enabled: !!customerId });
+  /**
+   * **نفس سلسلة السعر اللي في «طلبية جديدة»**: قايمة سعر العميل، ثم آخر سعر دفعه، ثم سعر البيع.
+   *
+   * التعديل كان بيقفز لسعر الكارت في وضع `list`، فإضافة نفس الصنف من «تعديل طلبية» تتحفظ ١٠٠
+   * وأول بند ٨٠ لنفس العميل (١٨ ديسمبر ٢٠٢٦). سلسلتين مختلفتين = رقمين لنفس الصنف.
+   */
+  const listMode = pricingMode === "list";
+  const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
+  const chosenList = useMemo(
+    () =>
+      listMode
+        ? ((customers.find((c) => c.id === customerId) as { price_list_id?: string | null } | undefined)?.price_list_id ??
+          priceLists.find((l) => l.is_default)?.id ??
+          null)
+        : null,
+    [listMode, customers, customerId, priceLists],
+  );
+  const { data: listPrices = [] } = useQuery(priceListPricesForQuery(chosenList));
+  const listPriceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of listPrices) if (!chosenList || row.list_id === chosenList) map.set(row.product_id, Number(row.price));
+    return map;
+  }, [listPrices, chosenList]);
   const lastPrices = useMemo(
-    () => (customerId && pricingMode === "party" ? lastPartyPrices(customerId, partyInvoiceRows, ["cash_sale", "credit_sale"]) : new Map<string, number>()),
+    () =>
+      customerId && (pricingMode === "party" || pricingMode === "list")
+        ? lastPartyPrices(customerId, partyInvoiceRows, ["cash_sale", "credit_sale"])
+        : new Map<string, number>(),
     [customerId, pricingMode, partyInvoiceRows],
   );
-  const priceFor = (p: Product) => lastPrices.get(p.id) ?? (Number(p.sale_price) || 0);
+  const priceFor = (p: Product) =>
+    orderPrice({
+      listPrice: listPriceMap.get(p.id),
+      lastPaid: lastPrices.get(p.id),
+      salePrice: Number(p.sale_price) || 0,
+    });
 
   const addProduct = (p: Product) => {
     const price = priceFor(p);
