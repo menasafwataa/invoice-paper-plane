@@ -2,41 +2,49 @@
 -- اتصلح في `20261218230000`. رقم فيه حروف (ترحيل، أو رقم اتكتب بإيده) بيرمي `22P02`، و`refillNumbers`
 -- بتبلع الخطأ في الجهاز، فالفاتورة تطلع **من غير رقم** أوفلاين ومفيش رسالة.
 --
--- الإصلاح: نفس الحارس — الأرقام اللي آخر جزء منها أرقام بس، وبـ`bigint` مش `integer`.
+-- النسخة الأولى من الملف ده كانت بتعمل **جراحة نصية** على التعريف الحي وبتدوّر على شكل معيّن —
+-- والجسم الحقيقي فيه `NULLIF(...)` حوالين التعبير، فالبحث ما لاقاش ورمى استثناء وأوقف السلسلة.
+-- النسخة دي **جسم كامل** بـ`CREATE OR REPLACE`: مفيش بحث في نص، مفيش اعتماد على شكل التعريف الحي.
 --
 -- آمنة تتشغّل أكتر من مرة.
 
-do $$
-declare
-  def text;
-  before text;
-begin
-  def := pg_get_functiondef('public.reserve_invoice_numbers(integer)'::regprocedure);
+CREATE OR REPLACE FUNCTION public.reserve_invoice_numbers(p_count integer DEFAULT 100)
+ RETURNS TABLE(first_seq integer, last_seq integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  uid uuid := auth.uid();
+  cid uuid := public.my_company_id();
+  v_last integer;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'not authenticated'; END IF;
+  IF cid IS NULL THEN RAISE EXCEPTION 'no company'; END IF;
+  IF p_count IS NULL OR p_count < 1 OR p_count > 200 THEN RAISE EXCEPTION 'count must be between 1 and 200'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.company_members WHERE company_id = cid AND user_id = uid) THEN
+    RAISE EXCEPTION 'not a member';
+  END IF;
+  UPDATE public.companies
+    SET invoice_counter = greatest(invoice_counter,
+      coalesce((
+        SELECT max(NULLIF(regexp_replace(number, '^.*-', '', 'g'), '')::bigint)
+          FROM public.invoices
+         -- **الأرقام اللي آخرها رقم بس**: رقم زي «INV-ABC» أو «2026/12/ABC» كان بيوقف الحجز كله
+         -- (invalid input syntax for type integer)، والفواتير الأوفلاين تتخزن من غير رقم.
+         WHERE company_id = cid
+           AND number ~ '-[0-9]+$'
+      ), 0)) + p_count
+    WHERE id = cid
+    RETURNING invoice_counter INTO v_last;
+  INSERT INTO public.invoice_number_blocks (company_id, user_id, first_seq, last_seq)
+  VALUES (cid, uid, v_last - p_count + 1, v_last);
+  RETURN QUERY SELECT v_last - p_count + 1, v_last;
+END;
+$function$;
 
-  if position('number ~ ''-[0-9]+$''' in def) > 0 then
-    raise notice 'reserve_invoice_numbers : الحارس موجود — مفيش تغيير';
-    return;
-  end if;
-
-  before := def;
-  -- الشكل القديم: regexp_replace(number, '^.*-', '', 'g')::integer
-  def := replace(def, '(regexp_replace(number, ''^.*-'', '''', ''g''))::integer', '(regexp_replace(number, ''^.*-'', '''', ''g''))::bigint');
-  def := replace(def, 'number ~ ''-[0-9]+$''', 'number ~ ''-[0-9]+$''');
-  if def = before then
-    raise exception 'reserve_invoice_numbers: الشكل مش متوقع. اتوقف بدون أي تغيير — ابعت التعريف الحي.';
-  end if;
-
-  -- شرط الاستبعاد: نضيفه في نفس مكان الفلترة على الشركة لو موجود.
-  if position('number ~ ''-[0-9]+$''' in def) = 0 then
-    def := replace(def, 'where company_id = p_company', 'where company_id = p_company and number ~ ''-[0-9]+$''');
-  end if;
-  if position('number ~ ''-[0-9]+$''' in def) = 0 then
-    raise exception 'reserve_invoice_numbers: مش لاقي مكان الفلترة. اتوقف بدون أي تغيير.';
-  end if;
-
-  execute def;
-  raise notice 'reserve_invoice_numbers : الأرقام غير الرقمية بتتخطى';
-end $$;
+REVOKE EXECUTE ON FUNCTION public.reserve_invoice_numbers(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reserve_invoice_numbers(integer) TO authenticated;
 
 -- حارس: الدالة لازم تفضل بتحمي التحويل.
 DO $$

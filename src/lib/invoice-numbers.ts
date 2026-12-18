@@ -114,8 +114,17 @@ export async function refillNumbers(userId: string, reserve: (count: number) => 
       if (!block) break;
       addBlock(userId, block.first, block.last);
     }
-  } catch {
+  } catch (e) {
     // Offline or refused: the numbers it already has stay, and the next call tries again.
+    // **بس مش في سر**: الرقم اللي مبيوصلش معناه فاتورة بتطبع من غير رقم، وكان الخطأ بيتشال هنا
+    // وخلاص (مراجعة ١/١٠٠، ١٨ ديسمبر ٢٠٢٦). الشاشة بتسمع الحدث وبتقول للمستخدم.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("invoice-number-refill-failed", {
+          detail: { message: String((e as { message?: string } | null)?.message ?? e ?? "") },
+        }),
+      );
+    }
   } finally {
     refilling = false;
   }

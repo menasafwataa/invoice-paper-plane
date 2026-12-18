@@ -15,7 +15,7 @@
 --
 -- الفحص القديم كان بيمنع كل حاجة مش في شركة اللي بينادي. دلوقتي بنقبل كمان:
 --   • صاحب الشركة نفسه (`companies.owner_id = auth.uid()`) — مسار إنشاء الشركة والتسجيل.
---   • شركة لسه مالهاش أعضاء خالص — أول لحظة في التسجيل، قبل ما صف العضوية يتكتب.
+--   • (اتشال) شركة مالهاش أعضاء — كان بيفتح الشركة لأي حساب مسجّل معاه الـuuid.
 -- أي حساب تاني بيتنده على شركة مش بتاعته بيتوقف زي الأول بالحرف.
 CREATE OR REPLACE FUNCTION public._ensure_main_warehouse(cid uuid)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -23,15 +23,15 @@ DECLARE
   w uuid;
   mine uuid := public.my_company_id();
   v_owner uuid;
-  v_members integer;
 BEGIN
   IF cid IS NULL THEN RAISE EXCEPTION 'invalid company'; END IF;
+  -- **صاحب الشركة بس**، مش «شركة مالهاش أعضاء»: الفرع ده كان ثغرة — أي حساب مسجّل معاه uuid شركة
+  -- فاضية كان يقدر يكتب جواها (اتجربت وعدّت، ١٨ ديسمبر ٢٠٢٦). مسار التسجيل مش محتاجه:
+  -- `handle_new_user_settings` بيكتب `companies.owner_id = NEW.id` و`auth.uid()` هو نفس المستخدم.
   IF mine IS DISTINCT FROM cid THEN
     SELECT c.owner_id INTO v_owner FROM public.companies c WHERE c.id = cid;
-    IF v_owner IS NULL THEN RAISE EXCEPTION 'invalid company'; END IF;
-    IF v_owner IS DISTINCT FROM auth.uid() THEN
-      SELECT count(*) INTO v_members FROM public.company_members m WHERE m.company_id = cid;
-      IF v_members > 0 THEN RAISE EXCEPTION 'invalid company'; END IF;
+    IF v_owner IS NULL OR v_owner IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'invalid company';
     END IF;
   END IF;
   SELECT id INTO w FROM public.warehouses WHERE company_id = cid AND kind = 'main' ORDER BY created_at LIMIT 1;
@@ -59,6 +59,12 @@ BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'no session' USING errcode = '42501';
   END IF;
+  -- **سباق**: قفل على المستخدم نفسه، لأن الدالة بقت تقرا بعدين تكتب (مفيش `ON CONFLICT` يمسك
+  -- التكرار). `data.ts` و`backup.ts` بينادوها مع بعض، فنداءين متوازيين كانوا ممكن يعملوا شركتين
+  -- لنفس المستخدم. القفل بيمشي مع الـtransaction وبيتحل لوحده.
+  -- (مش unique على `owner_id`: الشركة الواحدة بتسمح بأكتر من شركة للمالك، وده قرار متعمّد في
+  -- `20261206040000` — القيد كان هيرجّع القرار ده لورا.)
+  PERFORM pg_advisory_xact_lock(hashtext('ensure_my_company:' || uid::text));
 
   SELECT m.company_id INTO cid FROM public.company_members m
    WHERE m.user_id = uid ORDER BY m.created_at, m.company_id LIMIT 1;
