@@ -350,6 +350,14 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       skip++;
       continue;
     }
+    // **المندوب ما يقدرش يعدّل صنف موجود** (RLS `products update` للمالك/المدير)، والسيرفر بيرفض
+    // **الملف كله** لو فيه صف تعديل واحد — فالصنف الجديد كمان ما بيتسجلش. الخطة كانت تعدّه
+    // «هيتحدّث» والمطابقة تقول سليمة (١٨ ديسمبر ٢٠٢٦). بقى صف خطأ برقمه وسببه.
+    if (!isAdmin && kind === "products") {
+      problems.push(`صف ${row.rowNumber}: «${name}» موجود بالفعل — تعديل الأصناف للمالك أو المدير بس.`);
+      error++;
+      continue;
+    }
     planned.push({ rowNumber: row.rowNumber, action: "update", values: values as unknown as SheetValues, changes, name });
     update++;
   }
