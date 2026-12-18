@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
+import { normalizeArabicName } from "@/lib/party-search";
 import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
 import { formatMoney } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -96,8 +97,10 @@ function UncostedPage() {
   // في `reports.tsx`. «دلوقتي» بتتقري مرة عند فتح الشاشة، فالحدود ما بتتحركش تحت إيده.
   const now = useMemo(() => new Date(), []);
   const rows = useMemo(() => uncostedItems(invoices, products, rangeKey, now, win), [invoices, products, rangeKey, now, win]);
-  const s = search.trim().toLowerCase();
-  const list = sortUncosted(rows.filter((r) => !s || r.name.toLowerCase().includes(s)), sort);
+  // **البحث بيوحّد العربي زي شاشة الأصناف**: «شاى» ما كانش بيلاقي «شاي» (١٨ ديسمبر ٢٠٢٦).
+  const s = search.trim();
+  const ns = normalizeArabicName(s);
+  const list = sortUncosted(rows.filter((r) => !s || normalizeArabicName(r.name).includes(ns)), sort);
   const lines = rows.reduce((n, r) => n + r.lines, 0);
   const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
