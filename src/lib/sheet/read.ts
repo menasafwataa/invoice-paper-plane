@@ -11,21 +11,32 @@ const MAX_ROWS = 20000;
 
 const EMPTY: SheetTable = { rows: [] };
 
-function tableFromMatrix(matrix: string[][]): SheetTable {
-  const rows: SheetRow[] = matrix.map((cells, i) => ({ rowNumber: i + 1, cells }));
+function tableFromMatrix(matrix: string[][], numbers?: number[]): SheetTable {
+  const rows: SheetRow[] = matrix.map((cells, i) => ({ rowNumber: numbers?.[i] ?? i + 1, cells }));
   return { rows };
 }
 
-/** يرجّع نص الملف: UTF-8 لو سليم، وإلا الصفحة العربية القديمة (windows-1256). */
+/** يرجّع نص الملف: UTF-8 لو سليم، والصفحة العربية القديمة (windows-1256) لو الملف فعلاً منها. */
 function decodeText(bytes: Uint8Array): string {
+  // **بايت واحد تالف ما يقلبش الملف كله**: أي فشل في UTF-8 كان بيحوّل الملف لwindows-1256،
+  // فملف عربي سليم فيه بايت واحد غلط كان بيتقري كله «ط§ظ„ط§ط³ظ…» والأسماء بتتسجل كده
+  // (١٨ ديسمبر ٢٠٢٦). بقى: UTF-8 غير قاطع الأول، والتحويل لـ1256 بس لما UTF-8 يسيب حروف
+  // مكسورة كتير (أكثر من ١٪) — يعني الملف مش UTF-8 من الأصل.
+  const utf8 = new TextDecoder("utf-8").decode(bytes);
+  const len = utf8.length || 1;
+  const broken = (utf8.match(/\ufffd/g) ?? []).length;
+  // **علامات «UTF-8 أصله 1256»**: ملف عربي بصيغة 1256 لما يتقرا UTF-8 بيطلع حروف عربية
+  // متقطعة مع علامات لاتينية/ترقيم (§ „ … ³) — مش حروف مكسورة. الملف السليم اللي فيه بايت
+  // واحد غلط بيطلع حرف مكسور واحد بس. عشان كده بنشوف الاتنين.
+  const mojibake = (utf8.match(/[\u0080-\u00BF\u201A-\u203A]/g) ?? []).length;
+  const looksLegacy = mojibake / len > 0.15;
+  if (broken / len <= 0.1 && !looksLegacy) return utf8;
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const legacy = new TextDecoder("windows-1256").decode(bytes);
+    const legacyBroken = (legacy.match(/\ufffd/g) ?? []).length;
+    return legacyBroken < broken || looksLegacy ? legacy : utf8;
   } catch {
-    try {
-      return new TextDecoder("windows-1256").decode(bytes);
-    } catch {
-      return new TextDecoder("utf-8").decode(bytes);
-    }
+    return utf8;
   }
 }
 
@@ -70,9 +81,22 @@ export function sniffDelimiter(text: string): string {
 
 /** CSV بقواعد RFC 4180: علامات تنصيص، "" جوه النص، وفواصل سطرين. */
 export function parseDelimited(text: string, delimiter?: string): string[][] {
+  return parseDelimitedWithLines(text, delimiter).cells;
+}
+
+/**
+ * نفس القراءة، ومعاها رقم السطر الحقيقي في الملف لكل صف.
+ *
+ * **الرقم كان `i+1` بعد ما الصفوف الفاضية تتشال**: ٥ سطور فيهم ٢ فاضيين كانوا يطلعوا ١،٢،٣ —
+ * ورسالة الخطأ تدل على سطر غلط (١٨ ديسمبر ٢٠٢٦).
+ */
+export function parseDelimitedWithLines(text: string, delimiter?: string): { cells: string[][]; lines: number[] } {
   const body = text.replace(/^\ufeff/, "");
   const d = delimiter ?? sniffDelimiter(body);
   const rows: string[][] = [];
+  const lines: number[] = [];
+  let line = 1;
+  let rowLine = 1;
   let row: string[] = [];
   let cell = "";
   let inQuotes = false;
@@ -84,7 +108,10 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
           cell += '"';
           i++;
         } else inQuotes = false;
-      } else cell += ch;
+      } else {
+        if (ch === "\n") line++;
+        cell += ch;
+      }
       continue;
     }
     if (ch === '"' && cell.trim() === "") {
@@ -101,8 +128,11 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
       if (ch === "\r" && body[i + 1] === "\n") i++;
       row.push(cell);
       rows.push(row);
+      lines.push(rowLine);
       row = [];
       cell = "";
+      line++;
+      rowLine = line;
       continue;
     }
     cell += ch;
@@ -110,8 +140,10 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
   if (cell.length > 0 || row.length > 0) {
     row.push(cell);
     rows.push(row);
+    lines.push(rowLine);
   }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  const keep = rows.map((r) => r.some((c) => c.trim() !== ""));
+  return { cells: rows.filter((_, i) => keep[i]), lines: lines.filter((_, i) => keep[i]) };
 }
 
 function colIndex(ref: string): number {
@@ -187,12 +219,34 @@ export function parseXlsx(bytes: Uint8Array): SheetTable {
     sheetPath = found ?? null;
   }
   if (!sheetPath) throw new Error("الملف مضغوط بس مش ملف Excel — مفيش ورقة جواه.");
+  // **مش أول ورقة بالضرورة**: ملف فيه ورقة «تعليمات» أو «ملخص» الأول كان بيتقرا منها
+  // («الورقة فاضية» أو أعمدة غلط). بنقرا كل الأوراق وناخد اللي فيها صفوف أكتر — ورقة
+  // البيانات هي اللي بتبقى أطول (١٨ ديسمبر ٢٠٢٦).
+  const allSheets = Object.keys(files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const order = [sheetPath, ...allSheets.filter((p) => p !== sheetPath)];
+  let best: SheetTable | null = null;
+  for (const path of order) {
+    const sheetXml = get(path);
+    if (!sheetXml) continue;
+    let table: SheetTable;
+    try {
+      table = tableOfSheet(sheetXml, shared, xml);
+    } catch {
+      continue;
+    }
+    if (!best || table.rows.length > best.rows.length) best = table;
+  }
+  if (!best) throw new Error("مش لاقي ورقة البيانات جوه الملف.");
+  return best;
+}
 
-  const sheetXml = get(sheetPath);
-  if (!sheetXml) throw new Error("مش لاقي ورقة البيانات جوه الملف.");
-
+/** صفوف ورقة واحدة في ملف xlsx، بأرقام سطورها الحقيقية. */
+function tableOfSheet(sheetXml: string, shared: string[], xml: (text: string) => Document): SheetTable {
   const matrix: string[][] = [];
+  const numbers: number[] = [];
+  let n = 0;
   for (const rowEl of Array.from(xml(sheetXml).getElementsByTagName("row"))) {
+    n++;
     const cells: string[] = [];
     for (const cell of Array.from(rowEl.getElementsByTagName("c"))) {
       const ref = cell.getAttribute("r");
@@ -200,10 +254,15 @@ export function parseXlsx(bytes: Uint8Array): SheetTable {
       while (cells.length < idx) cells.push("");
       cells[idx] = xlsxCell(cell, shared);
     }
-    if (cells.some((c) => c.trim() !== "")) matrix.push(cells);
+    if (cells.some((c) => c.trim() !== "")) {
+      matrix.push(cells);
+      // رقم الصف الحقيقي من الملف (r)، مش ترتيب الصفوف بعد شيل الفاضي.
+      const r = Number(rowEl.getAttribute("r"));
+      numbers.push(Number.isFinite(r) && r > 0 ? r : n);
+    }
     if (matrix.length > MAX_ROWS) throw new Error(`الملف فيه أكتر من ${MAX_ROWS} صف — قسّمه على ملفين.`);
   }
-  return tableFromMatrix(matrix);
+  return tableFromMatrix(matrix, numbers);
 }
 
 /** جدول HTML (اللي بيتحفظ باسم xls من برامج كتير). */
@@ -221,14 +280,35 @@ export function parseHtmlTable(text: string): SheetTable {
     }
   }
   const matrix: string[][] = [];
+  const numbers: number[] = [];
+  // **الخلايا بترتيبها في السطر، والمدموجة بتاخد عرضها**: كان `td` كلها بتتجمع قبل `th`،
+  // و`colspan/rowspan` بيتجاهلوا — فالرصيد يتقرا من عمود تاني في جداول برامج المحاسبة
+  // (١٨ ديسمبر ٢٠٢٦).
+  let carry: number[] = [];
+  let line = 0;
   for (const tr of Array.from(best?.getElementsByTagName("tr") ?? [])) {
-    const cells = Array.from(tr.getElementsByTagName("td")).concat(
-      Array.from(tr.getElementsByTagName("th")),
-    );
-    if (cells.length === 0) continue;
-    matrix.push(cells.map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim()));
+    line++;
+    const els = Array.from(tr.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
+    if (els.length === 0) continue;
+    const cells: string[] = [];
+    const next: number[] = [];
+    const push = (text: string, colspan: number, rowspan: number) => {
+      const col = cells.length;
+      cells.push(text);
+      for (let k = 1; k < colspan; k++) cells.push("");
+      if (rowspan > 1) next[col] = rowspan - 1;
+    };
+    for (const el of els) {
+      // خلية محجوزة من rowspan في سطر فوق: بتاخد مكانها فاضية عشان الأعمدة ما تتزحلقش.
+      while ((carry[cells.length] ?? 0) > 0) cells.push("");
+      const span = (name: string) => Math.max(1, Math.min(50, Number((el as Element).getAttribute(name) ?? 1) || 1));
+      push((el.textContent ?? "").replace(/\s+/g, " ").trim(), span("colspan"), span("rowspan"));
+    }
+    carry = next;
+    matrix.push(cells);
+    numbers.push(line);
   }
-  return tableFromMatrix(matrix);
+  return tableFromMatrix(matrix, numbers);
 }
 
 /** الدالة اللي الشاشة بتنادي: بايتات الملف ← صفوف وعناوين. */
@@ -259,10 +339,10 @@ export async function readSheetFile(buf: ArrayBuffer, fileName = ""): Promise<Sh
     return parseHtmlTable(text);
   }
 
-  const matrix = parseDelimited(text);
-  if (matrix.length === 0) throw new Error("مفيش صفوف في الملف — اتأكد إن فيه بيانات.");
-  if (matrix.length > MAX_ROWS) throw new Error(`الملف فيه أكتر من ${MAX_ROWS} صف — قسّمه على ملفين.`);
-  return tableFromMatrix(matrix);
+  const matrix = parseDelimitedWithLines(text);
+  if (matrix.cells.length === 0) throw new Error("مفيش صفوف في الملف — اتأكد إن فيه بيانات.");
+  if (matrix.cells.length > MAX_ROWS) throw new Error(`الملف فيه أكتر من ${MAX_ROWS} صف — قسّمه على ملفين.`);
+  return tableFromMatrix(matrix.cells, matrix.lines);
 }
 
 export { EMPTY };
