@@ -25,6 +25,7 @@ put("payments", payments); put("customers", customers); put("parties", customers
 put("products", products); put("stock", products); put("settings", { store_name: "المندوب", currency: "EGP" });
 put("team", { me: { role: "owner" } });
 put("doc_counts", { counts: { invoices: N, payments: N } });
+put("party_balances", Array.from({ length: 1000 }, (_, i) => ({ party_id: `c${i}`, balance: (i % 7) * 500 })));
 put("invoices_with_lines_since", invoices); put("lines_mirror", { rows: items, fromIso: null }); put("invoices_by_ids", []);
 
 const server = spawn("npx", ["--yes", "wrangler@3", "dev", "-c", "server/wrangler.json", "--port", String(PORT), "--ip", "127.0.0.1", "--compatibility-date", "2026-12-01"], { cwd: ".output", stdio: "ignore" });
@@ -33,24 +34,28 @@ let browser;
 try {
   if (!(await ready())) throw new Error("no server");
   browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
-  const seed = await browser.newPage();
-  await seed.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  await new Promise((r) => setTimeout(r, 2500));
-  await seed.evaluate(async (snapshot, uid, company) => {
-    localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: uid } }));
-    localStorage.setItem(`scope-v1:${uid}`, JSON.stringify({ company_id: company, branch_id: null }));
-    await new Promise((resolve) => {
-      const req = indexedDB.open("mandoob-offline", 2);
-      req.onupgradeneeded = () => { const db = req.result; for (const s of ["snapshots", "entries", "meta"]) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s); };
-      req.onsuccess = () => { const db = req.result; const tx = db.transaction("snapshots", "readwrite"); tx.objectStore("snapshots").put(JSON.stringify(snapshot), `ocache-v2:u:${uid}:${company}`); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); };
-      req.onerror = () => resolve();
-    });
-  }, snap, UID, COMPANY);
-  await seed.close();
-
+  // كل لفة في بروفايل جديد نضيف + زرع نفس البيانات: كل رقم «بارد» ومقارن بظروفه.
+  const seedInto = async (page) => {
+    await page.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await new Promise((r) => setTimeout(r, 2500));
+    await page.evaluate(async (snapshot, uid, company) => {
+      localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: uid } }));
+      localStorage.setItem(`scope-v1:${uid}`, JSON.stringify({ company_id: company, branch_id: null }));
+      await new Promise((resolve) => {
+        const req = indexedDB.open("mandoob-offline", 2);
+        req.onupgradeneeded = () => { const db = req.result; for (const st of ["snapshots", "entries", "meta"]) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st); };
+        req.onsuccess = () => { const db = req.result; const tx = db.transaction("snapshots", "readwrite"); tx.objectStore("snapshots").put(JSON.stringify(snapshot), `ocache-v2:u:${uid}:${company}`); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); };
+        req.onerror = () => resolve();
+      });
+    }, snap, UID, COMPANY);
+  };
   const runs = [];
   for (let r = 0; r < RUNS; r++) {
-    const page = await browser.newPage();
+    const context = await browser.createBrowserContext();
+    const seedPage = await context.newPage();
+    await seedInto(seedPage);
+    await seedPage.close();
+    const page = await context.newPage();
     await page.setViewport({ width: 412, height: 900 });
     await page.setRequestInterception(true);
     page.on("request", (req) => (req.url().startsWith(BASE) ? req.continue() : req.abort()));
@@ -67,12 +72,13 @@ try {
     await page.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
     // مراقب في الصفحة نفسها بدل ما نقرا innerText كل ٥٠ مللي (القراءة نفسها كانت بتغلي القياس).
     await page.evaluateOnNewDocument(() => {
-      window.__m = { firstText: -1, firstRow: -1, unavailable: false, rowText: "" };
+      window.__m = { firstText: -1, firstRow: -1, unavailable: false, rowText: "", unavailableAt: -1, balanceAt: -1 };
       const tick = () => {
         const m = window.__m;
         const text = document.body ? document.body.innerText : "";
         if (m.firstText < 0 && text.trim().length > 0) m.firstText = performance.now();
-        if (/غير متاح/.test(text)) m.unavailable = true;
+        if (/غير متاح/.test(text)) { m.unavailable = true; if (m.unavailableAt < 0) m.unavailableAt = performance.now(); }
+        if (m.balanceAt < 0 && /(المستحق على العميل|رصيد للعميل)/.test(text)) m.balanceAt = performance.now();
         if (m.firstRow < 0) {
           const hit = /عميل\s*\d+/.exec(text);
           if (hit) { m.firstRow = performance.now(); m.rowText = hit[0]; }
@@ -83,15 +89,17 @@ try {
     });
     await page.goto(`${BASE}/parties`, { waitUntil: "domcontentloaded", timeout: 60000 });
     await new Promise((res) => setTimeout(res, 12000));
-    const m = await page.evaluate(() => window.__m).catch(() => ({ firstText: -1, firstRow: -1, unavailable: false, rowText: "" }));
+    const m = await page.evaluate(() => window.__m).catch(() => ({ firstText: -1, firstRow: -1, unavailable: false, rowText: "", unavailableAt: -1, balanceAt: -1 }));
+    const stillUnavailable = await page.evaluate(() => /غير متاح/.test(document.body.innerText)).catch(() => null);
     const firstText = m.firstText < 0 ? -1 : Math.round(m.firstText);
     const firstRow = m.firstRow < 0 ? -1 : Math.round(m.firstRow);
     const sawUnavailable = m.unavailable;
     const rowText = m.rowText;
     await page.screenshot({ path: `/downloads/parties-run${r + 1}.png` }).catch(() => {});
     const finalText = await page.evaluate(() => document.body.innerText.slice(0, 400)).catch(() => "");
-    runs.push({ firstTextMs: firstText, firstRowMs: firstRow, sawUnavailable, rowText, head: finalText.replace(/\n/g, " / ").slice(0, 220) });
+    runs.push({ firstTextMs: firstText, firstRowMs: firstRow, sawUnavailable, unavailableAtMs: m.unavailableAt < 0 ? -1 : Math.round(m.unavailableAt), balanceAtMs: m.balanceAt < 0 ? -1 : Math.round(m.balanceAt), stillUnavailableAt12s: stillUnavailable, rowText, head: finalText.replace(/\n/g, " / ").slice(0, 220) });
     await page.close();
+    await context.close();
   }
   console.log(JSON.stringify({ invoices: N, customers: customers.length, runs }, null, 1));
 } finally { if (browser) await browser.close().catch(() => {}); server.kill("SIGKILL"); }
