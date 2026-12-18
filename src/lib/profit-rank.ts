@@ -1,4 +1,3 @@
-import { invoiceDiscountOf, taxOnInvoice } from "./accounting";
 import { documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
 import { formatMoney, invoiceNo } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
@@ -215,6 +214,11 @@ function computeCustomerRanking(
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
 
   const byCustomer = new Map<string, RankedCustomer>();
+  // **خريطة بالـid**: المرتجع لازم يشوف فاتورته الأصلية عشان ياخد نصيبه من خصمها، زي `documentProfit`
+  // في التقرير. كان بيحسب لوحده (`invoiceDiscountOf` على المرتجع نفسه) فالمرتجع الكامل بيسيب
+  // خسارة وهمية −٥٠، والجزئي بيطلع ٤٠ بدل ٦٠ (١٨ ديسمبر ٢٠٢٦).
+  const byId = new Map<string, Invoice>();
+  for (const inv of invoices) byId.set(inv.id, inv);
   let skippedLines = 0;
   let skippedSales = 0;
 
@@ -232,12 +236,14 @@ function computeCustomerRanking(
     }
     // فاتورة من غير أي تكلفة مسجّلة: ربحها مش معروف، فمش بنخترع صفر ولا بنحسبها.
     if (lines.length > 0 && !lines.some(lineHasCost)) continue;
-    let profit = 0;
-    for (const it of lines) if (lineHasCost(it)) profit += lineProfit(it);
-    // **الضريبة مش ربح**: `extra_total` فيه سطر الضريبة، وكان بيتضاف على الربح — نفس فاتورة ربحها
-    // ٣٠٠ كانت تطلع في ترتيب العملاء ٤٢٦، وبعد مرتجع كامل −١١٤ (١٨ ديسمبر ٢٠٢٦). التقرير
-    // (`accounting.ts`) بيشيلها بـ`taxOnInvoice` — نفس القاعدة هنا.
-    profit = profit - invoiceDiscountOf(inv) + (Number(inv.extra_total) || 0) - taxOnInvoice(inv);
+    // **نفس دالة التقرير بالحرف** (`documentProfit`): الخصم موزّع على البنود، والمرتجع بياخد
+    // نصيبه من خصم أصله، والفاتورة بلا بنود ربحها مش معروف فبتتحسب صفر مش خسارة.
+    const dp = documentProfit(inv, sign < 0 && inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined);
+    // **الضريبة مش ربح** و**الخصم موزّع على البنود** و**المرتجع بياخد نصيبه من خصم أصله**:
+    // كل ده جوه `documentProfit`، نفس الدالة اللي التقرير وتبويب «حسب العميل» بيستخدموها.
+    // القايمة كانت بتحسب لوحدها: مرتجع كامل بيسيب −٥٠، والجزئي ٤٠ بدل ٦٠، والفاتورة المستوردة
+    // بلا بنود بتطلع −١٠٠ (١٨ ديسمبر ٢٠٢٦).
+    const profit = dp.total;
 
     const key = inv.party_id ?? inv.party_name ?? "";
     if (!key) continue;
@@ -245,7 +251,8 @@ function computeCustomerRanking(
       byCustomer.get(key) ??
       ({ name: inv.party_name || t("نقدي"), partyId: inv.party_id ?? null, sales: 0, profit: 0, margin: null, invoices: 0 } as RankedCustomer);
     row.sales += sign * (Number(inv.total) || 0);
-    row.profit += sign * profit;
+    // `documentProfit` بترجّع الربح بإشارته (المرتجع سالب)، فمفيش `sign` هنا تاني.
+    row.profit += profit;
     row.invoices += sign;
     byCustomer.set(key, row);
   }
