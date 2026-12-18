@@ -126,7 +126,10 @@ export const DEVICE_COPIES: Record<string, string> = {
   stock_movements: "stock_movements",
   notifications: "notifications",
   orders: "orders",
-  wanted_items: "wanted",
+  // `wanted_items` كانت هنا ومفتاحها `wanted`، **ومرايتها عمرها ما بتتكتب** (`wantedQuery`
+  // محدش بيناديها ولا ليها خطوة في الـwarmup). النتيجة: الجدول يفضل في `missing` في كل جهاز،
+  // فـ`complete` = false دايمًا، والنسخة التلقائية اليومية ما بتحفظش ملف أبدًا (١٨ ديسمبر ٢٠٢٦).
+  // مش مرآة جهاز — جدول سيرفر بس، وبيتقال في `server_only`.
 };
 
 /** What the device itself can supply for a table, or undefined when it has nothing. */
