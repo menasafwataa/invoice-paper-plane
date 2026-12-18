@@ -119,6 +119,16 @@ function num(raw: string, label: string, places = 2): Parsed {
 }
 
 /** خطة كاملة من الملف: كل صف بقراره، والمشاكل اللي بتمنع الكتابة. */
+/**
+ * **الموبايل اللي جاي من خلية رقمية فقد الصفر الأول**: Excel بيخزّن 01012345678 كرقم
+ * 1012345678، فالرقم بيتحفظ من غير صفر ويبقى مش رقمه — المطابقة شغالة لكن الرقم المعروض
+ * واللي بيتبعت عليه واتساب غلط (١٨ ديسمبر ٢٠٢٦). رقم محلي ١٠ خانات بيبدأ بـ1 يترجّعله صفره.
+ */
+export function keepLeadingZero(phone: string): string {
+  const digits = String(phone ?? "").replace(/[^0-9]/g, "");
+  return /^1\d{9}$/.test(digits) ? `0${digits}` : phone;
+}
+
 export function buildSheetPlan(input: PlanInput): SheetPlan {
   const { kind, headers, mapping, rows, existing, isAdmin } = input;
   const warnings: string[] = [];
@@ -242,7 +252,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       const phoneCell = cellOf(row, "phone");
       if (phoneCell) {
         if (!PHONE_OK.test(phoneCell)) bad.push(`الموبايل «${phoneCell}» فيه حروف`);
-        else values["phone"] = phoneCell;
+        else values["phone"] = keepLeadingZero(phoneCell);
       }
     }
 
