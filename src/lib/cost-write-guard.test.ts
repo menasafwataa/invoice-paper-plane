@@ -18,6 +18,8 @@ describe("حارس السيرفر: السطر اللي بيكتب التكلفة
     const definers = files.filter((f) => /CREATE OR REPLACE FUNCTION public\._write_invoice_items\(/i.test(readFileSync(resolve(dir, f), "utf8")));
     expect(definers.length).toBeGreaterThan(0);
     const newest = readFileSync(resolve(dir, definers[definers.length - 1]!), "utf8");
-    expect(newest).toMatch(/cost_price = CASE WHEN p_type = 'purchase' AND v_price > 0 THEN v_price \/ v_factor ELSE cost_price END/);
+    // الصيغة اتطوّرت: سعر الشراء بقى بيتخصم منه خصم السطر قبل ما يتحوّل لوحدة الصنف.
+    // الحارس بيمسك نفس الحاجة: فاتورة الشراء بتكتب cost_price على الصنف.
+    expect(newest).toMatch(/cost_price = CASE WHEN p_type = 'purchase' AND v_price > 0[\s\S]{0,900}?ELSE cost_price END/);
   });
 });
