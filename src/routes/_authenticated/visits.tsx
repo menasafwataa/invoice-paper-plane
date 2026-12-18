@@ -13,6 +13,9 @@ import { dayStart } from "@/lib/accounting";
 import { formatDateTime } from "@/lib/format";
 import { isSameCairoDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -47,7 +50,10 @@ function Visits() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // The rows the server has plus the ones still on the device: a visit recorded with no signal
   // stays on the list through a reload, not only until the page is drawn again.
-  const visits = useVisitsWithPending();
+  const allVisits = useVisitsWithPending();
+  // Visits, and the sales that count as visits, are the branch's: an owner in one branch sees his own.
+  const branchView = useBranchView();
+  const visits = filterByBranch(allVisits, branchView);
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
   const qc = useQueryClient();
@@ -66,7 +72,7 @@ function Visits() {
     ...invoicesWithLinesSinceQuery(win ? dayStart(win.from).toISOString() : null),
     enabled: !!win,
   });
-  const recentInvoices = win ? (windowInvoices ?? []) : dayInvoices;
+  const recentInvoices = filterByBranch(win ? (windowInvoices ?? []) : dayInvoices, branchView);
   // The period's invoices are not on the phone: the counts below would be low, so the screen says so
   // instead of letting a short number pass for the real one.
   const windowInvoicesMissing = !!win && !windowInvoices;
@@ -141,6 +147,7 @@ function Visits() {
   return (
     <div>
       <PageHeader back title={isToday ? t("زيارات اليوم") : t("الزيارات")} />
+      <BranchLine view={branchView} />
       <PeriodPicker value={period} onChange={setPeriod} />
       {!isToday && <p className="mt-2 text-center text-xs text-muted-foreground">{periodLabel(period)}</p>}
       {windowInvoicesMissing && (

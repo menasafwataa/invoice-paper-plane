@@ -18,6 +18,9 @@ import { AUDIT_LABELS, auditBooks, linesLookMissing, type AuditIssue, type Audit
 import { readSavedList } from "@/lib/offline-cache";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
+import { BranchLine } from "@/components/app/BranchScope";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 
@@ -59,6 +62,7 @@ function BalanceAudit() {
   // قايمة كل الفواتير (حتى اللي من غير بنود) + بنودها من نسخة الجهاز. الاعتماد على استعلام
   // «الفواتير ببنودها» لوحده كان بيخبّي الفواتير اللي مفيهاش بنود، وهي بالظبط اللي بندوّر عليها.
   const { data: allInvoices, isError } = useQuery(invoicesQuery());
+  const branchView = useBranchView();
   const { data: withLines } = useQuery(invoicesWithLinesSinceQuery(null));
   const [copied, setCopied] = useState(false);
   // سجل حركات المخزون (جرد/تعديل يدوي) من نسخة الجهاز: بيدخل في «مجموع الحركات» جنب الفواتير،
@@ -92,8 +96,13 @@ function BalanceAudit() {
 
   const invoices = useMemo(() => {
     const linesById = new Map((withLines ?? []).map((i) => [i.id, i.invoice_items ?? []]));
-    return (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] }));
-  }, [allInvoices, withLines]);
+    // The audit is about the branch on screen: an owner in one branch must not be handed another
+    // branch's documents. Rows saved before branches existed stay visible, as everywhere.
+    return filterByBranch(
+      (allInvoices ?? []).map((i) => ({ ...i, invoice_items: i.invoice_items ?? linesById.get(i.id) ?? [] })),
+      branchView,
+    );
+  }, [allInvoices, withLines, branchView]);
 
   const coverage = useMemo(
     () => ({
@@ -155,6 +164,7 @@ function BalanceAudit() {
   return (
     <div>
       <PageHeader back title={t("فحص الأرصدة")} subtitle={t("قراءة بس — مفيش أي تعديل")} />
+      <BranchLine view={branchView} />
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
       ) : (
