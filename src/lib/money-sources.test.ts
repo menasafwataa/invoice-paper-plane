@@ -34,6 +34,9 @@ const ALLOWED: Record<string, string> = {
   // Collections keeps its old on-phone aging only while party_aging() is not installed; the money
   // it shows comes from the server (party_aging + party_balances) in every other case.
   "routes/_authenticated/collections.tsx": "aging fallback while the SQL is not installed",
+  // تذكيرات النهاردة بتحسب من مستندات الجهاز بنفس `agingBuckets` ونفس مصدر التحصيلات — شاشة تانية
+  // على نفس القاعدة، مش مصدر تالت للحساب.
+  "routes/_authenticated/reminders.tsx": "same device-document aging as collections",
   // The invoice item price history is a per-party query, not a company-wide list, and it is not a
   // balance; it is allowed to read items for one party.
   "routes/_authenticated/new-invoice.tsx": "per-party price history, no balance maths on lists",

@@ -38,12 +38,17 @@ export function seedReturnLines(
   freezeCost: (productId: string | null | undefined, factor?: number | null) => number | null,
 ): InvoiceItem[] {
   if (!source) return [];
+  // السقف **متناقص لكل صنف**: فاتورة فيها نفس الصنف على سطرين (٥+٥) والمرتجع المتاح ٥ كانت بتاخد
+  // ٥+٥ = ١٠ لأن كل سطر بياخد السقف كامل، والسيرفر يرفض برسالة عامة. الخصم هنا بالسطر مش بالصنف.
+  const left = new Map<string, number>();
   return (source.invoice_items ?? [])
     .filter((i) => i.product_id)
     .map((i) => {
       const factor = Number(i.unit_factor) || 1;
-      const maxBase = returnable.get(i.product_id as string) ?? 0;
+      const pid = i.product_id as string;
+      const maxBase = left.get(pid) ?? returnable.get(pid) ?? 0;
       const qty = round2(Math.max(Math.min(Number(i.qty), maxBase / factor), 0));
+      left.set(pid, Math.max(maxBase - qty * factor, 0));
       return {
         product_id: i.product_id,
         product_name: i.product_name,
