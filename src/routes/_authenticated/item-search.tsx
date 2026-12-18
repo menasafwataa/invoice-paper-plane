@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import type { Invoice } from "@/lib/types";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
+import { useBranchView } from "@/lib/branch-view";
+import { filterByBranch } from "@/lib/branch-scope";
 
 export const Route = createFileRoute("/_authenticated/item-search")({
   head: () => ({
@@ -38,7 +40,11 @@ function ItemSearch() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
   const win = periodWindow(period);
   const range: ReportRange = win ? "custom" : "all";
-  const { data: invoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  const { data: allInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
+  // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
+  const branchView = useBranchView();
+  const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
   const linesMissing = useNotLoaded("invoices_lines_since");
   const { data: settings } = useSuspenseQuery(settingsQuery());
