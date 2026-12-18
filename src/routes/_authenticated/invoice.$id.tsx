@@ -736,7 +736,7 @@ function InvoiceDetail() {
           <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={<Money value={Number(bal.overpaid)} settings={settings} />} valueClass="text-success" />
         )}
         <div className="flex justify-between border-t border-border pt-2">
-          <span className="font-bold">{t("الرصيد الحالي:")}</span>
+          <span className="font-bold">{t("الرصيد بعد الفاتورة:")}</span>
           <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
         {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}

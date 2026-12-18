@@ -304,7 +304,7 @@ export function accountLines(
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
+  if (hasParty) out.push({ label: bal ? withSide(t("الحساب بعد الفاتورة"), bal.current) : t("الحساب بعد الفاتورة"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;
 }
@@ -981,7 +981,7 @@ export function statementHtml(
     t("لا توجد حركات"),
   );
   const total = kvRow(
-    t("الصافي"),
+    t("الرصيد الحالي"),
     finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
   );
   return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${statementTotalsRows(rows, cur)}${total}${docFoot(id)}`);
@@ -1026,7 +1026,7 @@ export function statementPagesHtml(
     const last = i === pages - 1;
     const total = last
       ? statementTotalsRows(rows, cur) + kvRow(
-          t("الصافي"),
+          t("الرصيد الحالي"),
           finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
         )
       : "";
