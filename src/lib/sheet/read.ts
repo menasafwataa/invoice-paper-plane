@@ -311,6 +311,13 @@ export function parseHtmlTable(text: string): SheetTable {
   return tableFromMatrix(matrix, numbers);
 }
 
+/** عدّ أسطر النص بسرعة (من غير بناء الصفوف). */
+export function countLines(text: string): number {
+  let n = 1;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
+  return n;
+}
+
 /** الدالة اللي الشاشة بتنادي: بايتات الملف ← صفوف وعناوين. */
 export async function readSheetFile(buf: ArrayBuffer, fileName = ""): Promise<SheetTable> {
   const bytes = new Uint8Array(buf);
@@ -339,6 +346,11 @@ export async function readSheetFile(buf: ArrayBuffer, fileName = ""): Promise<Sh
     return parseHtmlTable(text);
   }
 
+  // **الفحص قبل القراءة الكاملة**: الملف كان بيتقري كله في الذاكرة وبعدها يترفض بـ«٢٠ ألف صف»
+  // (١٨ ديسمبر ٢٠٢٦). عدّ الأسطر الأول بيرفض الملف الكبير قبل ما يتفك.
+  if (countLines(text) > MAX_ROWS + 100) {
+    throw new Error(`الملف فيه أكتر من ${MAX_ROWS} صف — قسّمه على ملفين.`);
+  }
   const matrix = parseDelimitedWithLines(text);
   if (matrix.cells.length === 0) throw new Error("مفيش صفوف في الملف — اتأكد إن فيه بيانات.");
   if (matrix.cells.length > MAX_ROWS) throw new Error(`الملف فيه أكتر من ${MAX_ROWS} صف — قسّمه على ملفين.`);
