@@ -22,6 +22,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 /**
@@ -270,7 +271,9 @@ function ProductMovement() {
   }
 
   const s = search.trim().toLowerCase();
-  const list = products.filter((p) => !s || `${p.name} ${p.code ?? ""}`.toLowerCase().includes(s));
+  // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
+  const ns = normalizeArabicName(s);
+  const list = products.filter((p) => !s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns));
   return (
     <div>
       <PageHeader back title={t("حركة الصنف")} />

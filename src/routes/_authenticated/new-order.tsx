@@ -46,6 +46,7 @@ import { isStopped, type Invoice, type InvoiceItem, type Product } from "@/lib/t
 import type { VoiceOrder } from "@/lib/voice-order";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 /**
@@ -103,7 +104,7 @@ function NewOrder() {
   const party = customers.find((c) => c.id === customerId) ?? null;
 
   const q = pick.trim().toLowerCase();
-  const found = q ? products.filter((p) => !isStopped(p) && `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6) : [];
+  const found = q ? products.filter((p) => !isStopped(p) && normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(normalizeArabicName(q))).slice(0, 6) : [];
 
   const { data: partyInvoiceRows = [] } = useQuery({
     ...partyInvoicesQuery(customerId ?? ""),

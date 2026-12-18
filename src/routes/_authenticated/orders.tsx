@@ -26,6 +26,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { settleWithin } from "@/lib/prefetch";
 
@@ -496,7 +497,7 @@ function OrderEditor({
 
   const q = pick.trim().toLowerCase();
   const found = q
-    ? products.filter((p) => !isStopped(p) && `${p.name} ${p.code ?? ""}`.toLowerCase().includes(q)).slice(0, 6)
+    ? products.filter((p) => !isStopped(p) && normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(normalizeArabicName(q))).slice(0, 6)
     : [];
 
   // The same two things the invoice line carries: what the item cost (so a line at or below cost is

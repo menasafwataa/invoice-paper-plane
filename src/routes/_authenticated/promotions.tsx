@@ -19,6 +19,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/promotions")({
@@ -62,7 +63,7 @@ function Promotions() {
   const [saving, setSaving] = useState(false);
 
   const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? "—";
-  const matches = search.trim() && !productId ? products.filter((p) => !isStopped(p) && p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 6) : [];
+  const matches = search.trim() && !productId ? products.filter((p) => !isStopped(p) && normalizeArabicName(p.name).includes(normalizeArabicName(search))).slice(0, 6) : [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["promotions"] });
 
   const add = async () => {
