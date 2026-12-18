@@ -2201,9 +2201,9 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
     extra_charges: q.invoice.extra_charges ?? [],
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
-    paid_amount:
-      (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) +
-      (q.extraPayment?.amount ?? 0),
+    // سند الزيادة بيتحسب سند لوحده (`pendingAsPayments`)، مش مدفوع على الفاتورة: الفاتورة كانت
+    // تطبع «مدفوع ١٣٠٠» على إجمالي ١٠٠٠ والسيرفر يحفظ ١٠٠٠ + سند ٣٠٠ (١٨ ديسمبر ٢٠٢٦).
+    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,

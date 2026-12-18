@@ -73,7 +73,11 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
     // The extra payment counts as paid too: the balance formula then lowers the old balance by it.
-    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
+    // **سند الزيادة ما بيتحسبش في `paid_amount`.** ده سند من بناء قديم (قبل ١١ ديسمبر)، والسيرفر
+    // بيكتبه **سند منفصل** — فإضافته هنا كانت بتخلي الفاتورة المعلّقة تطبع «مدفوع ١٣٠٠» على إجمالي
+    // ١٠٠٠، والورق يختلف عن اللي السيرفر هيحفظه. أثر الرصيد جاي من السند نفسه (شوف
+    // `pendingAsPayments`)، والمدفوع على الفاتورة هو مدفوعها.
+    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
@@ -144,7 +148,7 @@ export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice 
         ? edited.invoice_type === "cash_sale"
           ? total
           : 0
-        : Number(edited.paid_amount) || 0) + (q.extraPayment?.amount ?? 0),
+        : Number(edited.paid_amount) || 0),
     notes: edited.notes ?? null,
     ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
     warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,
