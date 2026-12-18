@@ -125,3 +125,4 @@ supabase/migrations/20261219100000_prices_and_scope_owner_only.sql
 supabase/migrations/20261219101000_member_cash_cash_only.sql
 supabase/migrations/20261219102000_invoice_items_and_reverse_guards.sql
 supabase/migrations/20261219103000_seq_and_delete_and_notifications.sql
+supabase/migrations/20261219104000_invoice_money_guard.sql
