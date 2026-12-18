@@ -115,6 +115,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
 import { useSignOut } from "@/hooks/use-sign-out";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
@@ -364,7 +365,17 @@ function NotifySection() {
 }
 
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الإعدادات: صلاحية «الإعدادات».
+ */
 function SettingsPage() {
+  const denied = useDenied("settings");
+  if (denied) return denied;
+  return <SettingsPageBody />;
+}
+
+function SettingsPageBody() {
   const { data: s } = useSuspenseQuery(settingsQuery());
   // «مش منزّلة» ≠ «إعدادات فاضية»: الفرق ده هو الفرق بين حفظ صح ومسح إعدادات.
   const settingsMissing = useNotLoaded("settings");

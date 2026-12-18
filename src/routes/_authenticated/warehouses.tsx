@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/warehouses")({
   head: () => ({
@@ -45,7 +46,17 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
   component: WarehousesPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * المخازن: صلاحية «المخزون».
+ */
 function WarehousesPage() {
+  const denied = useDenied("stock");
+  if (denied) return denied;
+  return <WarehousesPageBody />;
+}
+
+function WarehousesPageBody() {
   // A warehouse made with no signal is in the list, and in every picker, at once.
   const warehouses = useWarehousesWithPending();
   // Quantities with the transfers still on the device already applied: the shelf on screen is the

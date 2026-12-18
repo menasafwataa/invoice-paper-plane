@@ -35,6 +35,7 @@ import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { writeOrQueue } from "@/lib/write-queue";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
@@ -55,7 +56,17 @@ export const Route = createFileRoute("/_authenticated/expenses")({
   component: ExpensesPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * المصروفات: صلاحية «المصروفات».
+ */
 function ExpensesPage() {
+  const denied = useDenied("expenses");
+  if (denied) return denied;
+  return <ExpensesPageBody />;
+}
+
+function ExpensesPageBody() {
   const allExpenses = useExpensesWithPending();
   const branchView = useBranchView();
   const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);

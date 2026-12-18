@@ -41,6 +41,7 @@ import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { narrowed } from "@/lib/branch-scope";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
+import { useAllowed, useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -109,7 +110,23 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["unit2_price", "سعر بيع الوحدة الثانية", true],
 ];
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الأصناف: صلاحية «الأصناف».
+ */
 function ProductsPage() {
+  const denied = useDenied("products");
+  if (denied) return denied;
+  return <ProductsPageBody />;
+}
+
+function ProductsPageBody() {
+  /**
+   * «أسعار الشراء والتكلفة» صلاحية: مقفولة ⇒ الحقل والعمود مش موجودين خالص، مش معطّلين.
+   * والرقم نفسه ما بينزلش على الجهاز أصلًا لما الصلاحية مقفولة (`can()` في الـRLS).
+   */
+  const showCost = useAllowed("purchase_cost") !== false;
+  const visibleFields = showCost ? FIELDS : FIELDS.filter(([key]) => key !== "cost_price");
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
   const products = useProductsWithPending();
@@ -468,11 +485,16 @@ function ProductsPage() {
   // والشاشة بتعرض كمية الفرع — شركة بفرعين: الشاشة ٥ والإكسل ٨ (١٨ ديسمبر ٢٠٢٦).
   const qtyForExport = (p: Product) => (narrowed(branchView) && branchStock ? (branchStock.get(p.id)?.qty ?? 0) : Number(p.qty));
   const exportCsv = () =>
+    // التصدير بيمشي على نفس الصلاحية: مقفولة ⇒ ملف من غير سعر الشراء وقيمة المخزون.
     downloadXlsx(`${t("الأصناف")}-${cairoDay(new Date())}.xlsx`, [
-      [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
+      showCost
+        ? [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")]
+        : [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر البيع"), t("الكمية"), t("حد الطلب")],
       ...shown.map((p) => {
         const qty = qtyForExport(p);
-        return [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), qty, Number(p.min_qty), round2(qty * Number(p.cost_price))];
+        return showCost
+          ? [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), qty, Number(p.min_qty), round2(qty * Number(p.cost_price))]
+          : [p.name, p.code ?? "", p.unit, Number(p.sale_price), qty, Number(p.min_qty)];
       }),
     ]);
 
@@ -577,7 +599,10 @@ function ProductsPage() {
                     )}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">{t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></p>
+                <p className="text-xs text-muted-foreground">
+                  {t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />
+                  {showCost && <>  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></>}
+                </p>
                 <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
                   {stockText(p, branchView, branchStock)}{alert ? ` — ${stockAlertLabel(alert)}` : ""}
@@ -618,7 +643,7 @@ function ProductsPage() {
         <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto pb-24">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
-            {FIELDS.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
+            {visibleFields.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">{t(label)}</Label>
                 {key === "code" ? (
@@ -662,7 +687,7 @@ function ProductsPage() {
           </button>
           {more && (
           <div className="grid grid-cols-2 gap-2.5">
-            {FIELDS.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
+            {visibleFields.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "code" || key === "unit2_name" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">
                   {t(label)}

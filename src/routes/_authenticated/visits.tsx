@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { visitsCount } from "@/lib/visits-count";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/visits")({
   head: () => ({
@@ -47,7 +48,17 @@ export const Route = createFileRoute("/_authenticated/visits")({
 });
 
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الزيارات: صلاحية «الزيارات».
+ */
 function Visits() {
+  const denied = useDenied("visits");
+  if (denied) return denied;
+  return <VisitsBody />;
+}
+
+function VisitsBody() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // The rows the server has plus the ones still on the device: a visit recorded with no signal
   // stays on the list through a reload, not only until the page is drawn again.

@@ -36,6 +36,7 @@ import { branchScopeText, filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
@@ -69,7 +70,17 @@ export const Route = createFileRoute("/_authenticated/reports")({
   component: Reports,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * التقارير: صلاحية «التقارير».
+ */
 function Reports() {
+  const denied = useDenied("reports");
+  if (denied) return denied;
+  return <ReportsBody />;
+}
+
+function ReportsBody() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
   // Sales and purchases are two reports, not one mixed sheet: he asked for them apart.
   const [reportKind, setReportKind] = useState<"sales" | "purchases">("sales");

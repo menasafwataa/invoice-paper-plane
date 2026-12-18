@@ -30,6 +30,7 @@ import { normalizeArabicName } from "@/lib/party-search";
 import { orderPrice } from "@/lib/pricing";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/orders")({
   head: () => ({
@@ -120,7 +121,17 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
   return !!p && (Number(p.qty) || 0) >= (Number(it.qty) || 0);
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الطلبات: صلاحية «الطلبات».
+ */
 function Orders() {
+  const denied = useDenied("orders");
+  if (denied) return denied;
+  return <OrdersBody />;
+}
+
+function OrdersBody() {
   // Including the ones still on the device: an order taken with no signal is in this list at once.
   const orders = useOrdersWithPending();
   const pendingOrders = usePendingOrders();

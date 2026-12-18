@@ -30,6 +30,7 @@ import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/collections")({
   head: () => ({
@@ -409,7 +410,17 @@ function CollectionsLoaded() {
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * التحصيلات: صلاحية «التحصيلات».
+ */
 function Collections() {
+  const denied = useDenied("collections");
+  if (denied) return denied;
+  return <CollectionsBody />;
+}
+
+function CollectionsBody() {
   const { data: settings } = useQuery(settingsQuery());
   // الشاشة نفسها مجانية: مين عليه فلوس وكام، وتذكير واتساب بإيد المندوب. المدفوع هو أعمار الديون
   // (٣٠/٦٠/٩٠+) والتذكير التلقائي، والقفل عليهم جوه الشاشة — مش عليها.

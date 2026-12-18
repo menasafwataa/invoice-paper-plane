@@ -24,6 +24,7 @@ import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, ty
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /**
  * الحركة اللي اتكتبت على الجهاز واتطبقت على القاعدة بعدين بأكتر من دقيقة: الفرق بيتعرض،
@@ -62,7 +63,17 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
   component: ProductMovement,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * حركة الصنف: صلاحية «المخزون».
+ */
 function ProductMovement() {
+  const denied = useDenied("stock");
+  if (denied) return denied;
+  return <ProductMovementBody />;
+}
+
+function ProductMovementBody() {
   const { id } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.

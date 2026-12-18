@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 type StockSort = "newest" | "name" | "qtyAsc" | "qtyDesc";
 // الأحدث فوق (P55): آخر صنف اتضاف (أو آخر جرد اتسجل) هو أول واحد في القايمة.
@@ -65,7 +66,17 @@ export const Route = createFileRoute("/_authenticated/inventory")({
   component: Inventory,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * المخزون: صلاحية «المخزون».
+ */
 function Inventory() {
+  const denied = useDenied("stock");
+  if (denied) return denied;
+  return <InventoryBody />;
+}
+
+function InventoryBody() {
   const branchView = useBranchView();
   // The active branch by default, or another one, or all of them. The stock figure here is a number
   // about shelves, and shelves belong to a branch: the whole company's quantity shown under one

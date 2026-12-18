@@ -45,6 +45,7 @@ import { Switch } from "@/components/ui/switch";
 
 import { t } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /**
  * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
@@ -79,7 +80,17 @@ function formatSize(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} ${t("ميجا")}` : `${Math.max(1, Math.round(bytes / 1024))} ${t("كيلو")}`;
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * النسخة الاحتياطية: صلاحية «النسخ الاحتياطي والاستعادة».
+ */
 function BackupPage() {
+  const denied = useDenied("backup");
+  if (denied) return denied;
+  return <BackupPageBody />;
+}
+
+function BackupPageBody() {
   const { user } = Route.useRouteContext();
   // المندوب بياخد نسخة **من شغله هو** — مش نسخة الشركة الكاملة (أرصدة عملاء تانيين وتكاليف).
   // قرار مينا ١٨ ديسمبر ٢٠٢٦: «نسخة من شغلك انت — مش فيها بيانات الشركة».

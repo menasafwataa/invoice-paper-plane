@@ -5,6 +5,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useDenied } from "@/components/app/NotAllowed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -121,7 +122,17 @@ const SORTS: Array<[PartySort, string]> = [
   ["owedAsc", "المبلغ الأقل"],
 ];
 
+/**
+ * البوابة: العملاء صلاحية والموردين صلاحية تانية — الشاشة واحدة واللي يتقفل بيتقفل لوحده.
+ */
 function PartiesPage() {
+  const { kind } = Route.useSearch();
+  const denied = useDenied(kind === "suppliers" ? "suppliers" : "customers");
+  if (denied) return denied;
+  return <PartiesBody />;
+}
+
+function PartiesBody() {
   const { kind } = Route.useSearch();
   const isSupplier = kind === "suppliers";
   // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.

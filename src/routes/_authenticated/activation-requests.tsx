@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { formatDateLong } from "@/lib/format";
 import { amIPlatformAdmin, listActivationRequests, setRequestStatus, type ActivationRequest, type RequestStatus } from "@/lib/activation-requests";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/activation-requests")({
   head: () => ({
@@ -48,7 +49,17 @@ function stamp(iso: string): string {
  *
  * Only the app owner's account can open it (the database decides; this screen just says so).
  */
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * طلبات التفعيل: صلاحية «طلبات التفعيل».
+ */
 function ActivationRequestsScreen() {
+  const denied = useDenied("activations");
+  if (denied) return denied;
+  return <ActivationRequestsScreenBody />;
+}
+
+function ActivationRequestsScreenBody() {
   const qc = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
   const admin = useQuery({ queryKey: ["platform-admin"], queryFn: amIPlatformAdmin, staleTime: 5 * 60_000 });

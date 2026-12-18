@@ -29,6 +29,7 @@ import { normalizeArabicName } from "@/lib/party-search";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -50,7 +51,17 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
   component: PriceListsPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * قوايم الأسعار: صلاحية «قوايم الأسعار».
+ */
 function PriceListsPage() {
+  const denied = useDenied("price_lists");
+  if (denied) return denied;
+  return <PriceListsPageBody />;
+}
+
+function PriceListsPageBody() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   // Including what was typed on the device and not sent yet: the screen never shows a price or a

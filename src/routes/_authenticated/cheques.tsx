@@ -30,6 +30,7 @@ import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { cairoDay, cairoMonth } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
   head: () => ({
@@ -87,7 +88,17 @@ type Form = { customer_id: string; customer_name: string; amount: string; cheque
 
 const EMPTY: Form = { customer_id: "", customer_name: "", amount: "", cheque_number: "", bank: "", due_date: "", notes: "" };
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الشيكات: صلاحية «الشيكات».
+ */
 function ChequesPage() {
+  const denied = useDenied("cheques");
+  if (denied) return denied;
+  return <ChequesPageBody />;
+}
+
+function ChequesPageBody() {
   const { user } = Route.useRouteContext();
   const { data: settings } = useQuery(settingsQuery());
   if (!settings) {
