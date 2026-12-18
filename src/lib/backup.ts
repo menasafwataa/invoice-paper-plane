@@ -1,3 +1,4 @@
+import { cairoDay } from "./cairo-time";
 import { supabase } from "@/integrations/supabase/client";
 import { remapIds, rowsWithoutId } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
@@ -1314,7 +1315,8 @@ export async function repBackupFile(
   const parsed = JSON.parse(await gunzip(new Uint8Array(await full.file.arrayBuffer()))) as Record<string, unknown>;
   const scoped = repBackupOf(parsed, userId);
   const bytes = await gzip(JSON.stringify(scoped));
-  const stamp = new Date().toISOString().slice(0, 10);
+  // اليوم بتوقيت القاهرة، مش UTC: ملف اتاخد ١ صباحًا ما يتسمّاش بيوم امبارح.
+  const stamp = cairoDay(new Date());
   const file = new File([bytes as unknown as BlobPart], `mandoub-rep-${stamp}.json.gz`, { type: "application/gzip" });
   return { ...full, file };
 }
