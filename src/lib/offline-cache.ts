@@ -1379,8 +1379,22 @@ export function resetOfflineCacheForTests(): void {
   liveAttempts.clear();
 }
 
+/**
+ * «مفيش نت دلوقتي» — **بما فيهم «متصل والنت ميت»**.
+ *
+ * `navigator.onLine` بيفضل true على شبكة موجودة ومش بتوصل (واي فاي بلا إنترنت، بيانات مقطوعة من
+ * المزوّد). في الحالة دي الشاشة كانت بتحاول الشبكة الأول وتستنى المهلة قبل ما ترجع للجهاز — وده
+ * بالظبط اللي مينا بيحسّه «تقيل مع النت». دلوقتي: لو آخر محاولة فشلت في آخر ٢٠ ثانية
+ * (`linkIsDown`)، الشاشة بتاخد نسخة الجهاز على طول من غير ما تستنى.
+ */
+/** للاختبارات: بيسجّل إن رابط الشبكة وقع دلوقتي (نفس اللي بيحصل بعد فشل قراءة). */
+export function noteLinkDownForTests(): void {
+  linkDown();
+}
+
 export function isOfflineNow(): boolean {
-  return typeof navigator !== "undefined" && !navigator.onLine;
+  if (typeof navigator === "undefined") return false;
+  return !navigator.onLine || linkIsDown();
 }
 
 /* ---- figures and lists that came from the device copy instead of the server ---- */
