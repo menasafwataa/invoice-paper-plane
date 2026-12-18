@@ -188,3 +188,14 @@ describe("parseNumber with a negative thousands number", () => {
     expect(parseNumber("-50")).toBe(-50);
   });
 });
+
+describe("a value that is not a date", () => {
+  it("prints nothing instead of taking the screen down", () => {
+    // `Intl.format` throws RangeError on an Invalid Date, so one row with a missing date used to
+    // crash the whole screen behind the app's English error page.
+    for (const bad of ["", "abc", "2026-13-45", null as unknown as string, undefined as unknown as string]) {
+      expect(formatDate(bad)).toBe("");
+      expect(formatDateTime(bad)).toBe("");
+    }
+  });
+});

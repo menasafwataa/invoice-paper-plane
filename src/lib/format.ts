@@ -100,7 +100,12 @@ export function formatQty(n: number | string | null | undefined): string {
 }
 
 export function formatDate(iso: string): string {
-  return latinDigits(dayFormat().format(new Date(iso)));
+  // القيمة اللي مش تاريخ بترجع فاضية، مش استثناء: `Intl.format` بيرمي `RangeError` على
+  // `Invalid Date`، فسطر واحد بتاريخ ناقص (فاتورة اتشالت، تاريخ مش مكتوب) كان بيقفل الشاشة كلها
+  // بشاشة خطأ إنجليزي. شاشة «استعلام سعر الشراء» بتبعت `?? ""` لما الفاتورة مش موجودة (١٩ ديسمبر ٢٠٢٦).
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(dayFormat().format(d));
 }
 
 /**
@@ -118,11 +123,14 @@ export function formatDateLong(iso: string): string {
       year: "numeric",
     });
   }
-  return latinDigits(longFormatter.format(new Date(iso)));
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(longFormatter.format(d));
 }
 
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
   return latinDigits(`${dayFormat().format(d)} ${timeFormat().format(d)}`);
 }
 
