@@ -411,14 +411,14 @@ function Home() {
           search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
+          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} settings={settings} />
         </Link>
         <Link
           to="/invoices"
           search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
+          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} settings={settings} />
         </Link>
         <Link
           to="/parties"
@@ -429,6 +429,7 @@ function Home() {
             label={t("مستحقات العملاء")}
             value={customerTile.value}
             after={customerTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
@@ -447,6 +448,7 @@ function Home() {
             label={t("مستحقات الموردين")}
             value={supplierTile.value}
             after={supplierTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
