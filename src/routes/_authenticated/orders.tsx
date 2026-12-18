@@ -301,7 +301,9 @@ function Orders() {
         <div className="flex flex-wrap gap-1.5">
           {ORDER_FILTERS.map((f) => (
             <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>
-              {t(f.label)} {counts[f.key]}
+              {/* **«محتاج شراء» بيعدّ صفوف القايمة مش الطلبيات**: كان يقول «٢» والقايمة تحته ٤ أصناف
+                  (أو صنف واحد) — رقمين لنفس الحاجة على نفس الشاشة (١٨ ديسمبر ٢٠٢٦). */}
+              {t(f.label)} {f.key === "purchase" ? shopping.length : counts[f.key]}
             </Button>
           ))}
         </div>
