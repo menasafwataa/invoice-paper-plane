@@ -761,7 +761,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <table>
       <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-        <tr class="tot"><td></td><td class="name">${t("الإجمالي")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
+        <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyText(qtyTotal))}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
       </tbody>
     </table>
     <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
