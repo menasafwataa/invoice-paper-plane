@@ -44,21 +44,27 @@ describe("الضريبة المتبقية على المستند عبر المر�
   const args = { lines: tiny, subtotal: 0.05, origSubtotal: 0.15 };
 
   it("تلات مرتجعات متساوية = الضريبة كلها مرة واحدة (٠٫٠٢ مش ٠٫٠٣)", () => {
-    const first = returnTaxShare({ ...args, alreadyReturnedTax: 0 });
-    const second = returnTaxShare({ ...args, alreadyReturnedTax: first?.amount ?? 0 });
-    const third = returnTaxShare({
-      ...args,
-      alreadyReturnedTax: (first?.amount ?? 0) + (second?.amount ?? 0),
-    });
-    const total = (first?.amount ?? 0) + (second?.amount ?? 0) + (third?.amount ?? 0);
-    expect(first?.amount).toBe(0.01);
-    expect(second?.amount).toBe(0.01);
-    expect(third).toBeNull();
-    expect(total).toBe(0.02);
+    // **التوزيع تراكمي** (١٩ ديسمبر ٢٠٢٦): نصيب كل مرتجع = تقريب(الضريبة × النسبة التراكمية) ناقص
+    // اللي اتخصم خلاص. على ٠٫٠٢ و٣ مرتجعات متساوية: ٠٫٠١ · ٠٫٠٠ · ٠٫٠١ — المجموع ٠٫٠٢ بالقرش.
+    // قبل كده كان كل مرتجع بياخد ٠٫٠١ لوحده (٠٫٠٣) والسقف هو اللي كان بيمنع الزيادة، وآخر مرتجع
+    // كان بيطلع من غير سطر خالص.
+    let paid = 0;
+    let sub = 0;
+    const shares: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = returnTaxShare({ ...args, alreadyReturnedTax: paid, alreadyReturnedSubtotal: sub });
+      shares.push(r?.amount ?? 0);
+      paid += r?.amount ?? 0;
+      sub += 0.05;
+    }
+    expect(Math.round(paid * 100) / 100).toBe(0.02);
+    expect(shares.reduce((a, b) => a + b, 0)).toBeCloseTo(0.02, 2);
   });
 
   it("لو الباقي أقل من النصيب، بياخد الباقي بالظبط", () => {
-    expect(returnTaxShare({ ...args, alreadyReturnedTax: 0.015 })?.amount).toBe(0.01);
+    // مرتجع كامل الكمية بعد ما اتخصم جزء من الضريبة: الباقي هو السقف.
+    const r = returnTaxShare({ lines: tiny, subtotal: 0.15, origSubtotal: 0.15, alreadyReturnedTax: 0.015 });
+    expect(r?.amount).toBe(0.01);
   });
 
   it("مفيش باقي = مفيش سطر (مش صفر مضاف)", () => {
