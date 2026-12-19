@@ -26,10 +26,13 @@ const settings = { currency: "ج.م", store_name: "شركة الاختبار", p
 
 /** قيمة سطر في بلوك الحساب (`<td class="k">label</td><td class="v">…`). */
 function lineOf(html: string, label: string): string | null {
-  const needle = `<td class="k">${label}</td><td class="v">`;
+  // اللافتة على الورق بتيجي ومعاها اتجاه («الحساب السابق (عليكم)»)، فبنطابق بالبداية.
+  const needle = `<td class="k">${label}`;
   const at = html.indexOf(needle);
   if (at < 0) return null;
-  const start = at + needle.length;
+  const vAt = html.indexOf(`<td class="v">`, at);
+  if (vAt < 0) return null;
+  const start = vAt + `<td class="v">`.length;
   const end = html.indexOf("</td>", start);
   const plain = html.slice(start, end).replace(/<[^>]*>/g, "");
   const num = plain.match(/-?\d[\d,]*(?:\.\d+)?/);
