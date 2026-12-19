@@ -63,7 +63,7 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
 
 function InvoiceError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
-  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} />;
+  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} withNav={false} />;
   return <InvoiceOfflineNotice error={error} onRetry={() => { void router.invalidate(); reset(); }} />;
 }
 
@@ -343,7 +343,7 @@ function InvoiceDetail() {
     if (e instanceof InvoiceOfflineError) {
       return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
     }
-    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} />;
+    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
