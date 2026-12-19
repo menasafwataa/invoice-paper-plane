@@ -35,7 +35,7 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";

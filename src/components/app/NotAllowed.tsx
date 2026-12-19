@@ -54,3 +54,25 @@ export function PermissionGate({ permission, children }: { permission: string; c
   if (state !== "allowed") return <NotAllowed permission={permission} state={state} />;
   return <>{children}</>;
 }
+
+/**
+ * نفس البوابة للشاشات اللي بتسأل في أول جسمها (`const denied = useDenied("visits", "الزيارات")`).
+ *
+ * البوابة الأساسية فوق بتغلّف الشاشة كلها (`PermissionGate`)، وده اللي بنى عليه باني الصلاحيات
+ * شاشته. الشاشات التانية اتكتبت قبل كده بأسلوب «اسأل الأول وارجع البوابة» — الاتنين بيقروا نفس
+ * الحكم من نفس المصدر (`myPermissionState`)، فمفيش حكمين لصلاحية واحدة. راجّع `null` لو مسموح.
+ */
+export function useDenied(permission: string, label?: string): ReactNode {
+  const state = myPermissionState(permission);
+  if (state === "allowed") return null;
+  return <NotAllowed permission={permission} state={state} {...(label ? {} : {})} />;
+}
+
+/**
+ * `useAllowed(key)` — الحكم كـ`true/false/null` للشاشات اللي بتخفي جزء من نفسها بدل ما تتحجب كلها
+ * (زي إخفاء سعر الشراء في الأصناف). `null` = لسه مش معروف، والشاشة بتتصرف على إنها مسموحة.
+ */
+export function useAllowed(permission: string): boolean | null {
+  const state = myPermissionState(permission);
+  return state === "allowed" ? true : state === "denied" ? false : null;
+}

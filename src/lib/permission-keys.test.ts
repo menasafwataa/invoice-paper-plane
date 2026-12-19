@@ -146,7 +146,9 @@ describe("الشاشات بتسأل القاعدة، مش بتخفي حاجة ل
   it("شاشة الصلاحيات للمالك بس وبتقول «مش متاح لك»", () => {
     const screen = read("src/routes/_authenticated/permissions.tsx");
     expect(screen).toMatch(/roleOf\(me\.role\) !== "owner"/);
-    expect(screen).toMatch(/<NotAllowed \/>/);
+    // الشاشة بقت بتنادي `<NotAllowed permission=… state=… />` بعد ما باني الصلاحيات غيّر توقيعه،
+    // والمهم إنها بتعرض البوابة (مش بتخفي حاجة بنفسها) — مش شكل الوسائط.
+    expect(screen).toMatch(/<NotAllowed\s/);
     expect(screen).toMatch(/setMemberActive/);
   });
 

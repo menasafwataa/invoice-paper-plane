@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ArrowRight, Copy, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 import { NotAllowed } from "@/components/app/NotAllowed";
+import { myPermissionState } from "@/lib/permissions-api";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,9 +96,9 @@ export function PermissionsPage() {
         </div>
       );
     }
-    return <NotAllowed />;
+    return <NotAllowed permission="users" state={myPermissionState("users")} />;
   }
-  if (roleOf(me.role) !== "owner") return <NotAllowed />;
+  if (roleOf(me.role) !== "owner") return <NotAllowed permission="users" state={myPermissionState("users")} />;
   return <PermissionsBody me={me} members={team?.members ?? []} companyId={me.company_id} joinRep={team?.company?.join_rep ?? null} joinManager={team?.company?.join_manager ?? null} />;
 }
 
@@ -203,7 +204,7 @@ function PermissionsBody({
 
   if (view.k === "user") {
     const member = staff.find((m) => m.user_id === view.id);
-    if (!member || member.role === "owner") return <NotAllowed />;
+    if (!member || member.role === "owner") return <NotAllowed permission="users" state={myPermissionState("users")} />;
     return (
       <UserPermissions
         member={member}
@@ -227,7 +228,7 @@ function PermissionsBody({
 
   if (view.k === "edit") {
     const member = staff.find((m) => m.user_id === view.id);
-    if (!member || member.role === "owner") return <NotAllowed />;
+    if (!member || member.role === "owner") return <NotAllowed permission="users" state={myPermissionState("users")} />;
     return (
       <EditMember
         member={member}

@@ -65,17 +65,17 @@ export function PermissionsSection() {
     [saved.data],
   );
   const withDraft = (key: string): boolean => {
-    if (key in draft) return draft[key];
-    const [kind, id, permission] = key.split("|");
+    if (key in draft) return draft[key] === true;
+    const [kind = "", id = "", permission = ""] = key.split("|");
     return kind === "role" ? rows.roles[`${id}:${permission}`] === true : rows.users[`${id}:${permission}`] === true;
   };
   const isSet = (key: string): boolean => {
-    const [kind, id, permission] = key.split("|");
+    const [kind = "", id = "", permission = ""] = key.split("|");
     return kind === "role" ? `${id}:${permission}` in rows.roles : `${id}:${permission}` in rows.users;
   };
 
   const toggle = async (key: string, next: boolean) => {
-    const [kind, id, permission] = key.split("|");
+    const [kind = "", id = "", permission = ""] = key.split("|");
     setDraft((d) => ({ ...d, [key]: next }));
     setBusy(key);
     try {
@@ -185,10 +185,10 @@ export function PermissionsSection() {
                     checked={on}
                     disabled={busy !== null}
                     onCheckedChange={(v) => void toggle(key, v)}
-                    aria-label={`${t(ROLE_LABEL[r])} — ${t(k.label)}`}
+                    aria-label={`${t(ROLE_LABEL[r] ?? r)} — ${t(k.label)}`}
                   />
                   <span className="text-[9px] text-muted-foreground">
-                    {t(ROLE_LABEL[r])}
+                    {t(ROLE_LABEL[r] ?? r)}
                     {isSet(key) ? "" : ` · ${permissionDefault(r, k.key) ? t("افتراضي مفتوح") : t("افتراضي مقفول")}`}
                   </span>
                 </span>
