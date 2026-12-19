@@ -1835,7 +1835,12 @@ export const docCountsQuery = () =>
             if (error) throw error;
             return count ?? 0;
           };
-          return { invoices: await countOf("invoices"), payments: await countOf("payments") };
+          // **العدّين بالتوازي، مش واحد ورا التاني** (١٩ ديسمبر ٢٠٢٦): الاتنين كانوا بيمشوا على
+          // سقف واحد (`FIGURE_WAIT_MS`)، فالعدّ الأول لو خد وقته كله التاني كان يطلع من غير وقت
+          // ويظهر «فشل» في التنزيل — وده اللي كان بيخلي خطوة «عدد المستندات» تفشل كل مرة على نت
+          // بطيء. نفس الرقمين، بس في نفس اللحظة.
+          const [invoices, payments] = await Promise.all([countOf("invoices"), countOf("payments")]);
+          return { invoices, payments };
         },
         null,
         FIGURE_WAIT_MS,
