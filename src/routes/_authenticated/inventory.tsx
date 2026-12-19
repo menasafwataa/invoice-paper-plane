@@ -323,7 +323,13 @@ function InventoryBody() {
           )}
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
-          <Stat label={t("أصناف منخفضة")} value={stockUnknown ? "—" : String(low.length)} danger={low.length > 0} />
+          {/* **قايمة الأصناف مش على الجهاز ≠ صفر أصناف منخفضة**: البلاطة كانت بتقرا «٠» والتنبيه
+              ما بيظهرش، بينما العدد الحقيقي مش معروف (١٩ ديسمبر ٢٠٢٦). */}
+          <Stat
+            label={t("أصناف منخفضة")}
+            value={productsMissing || stockUnknown ? "—" : String(low.length)}
+            danger={!productsMissing && !stockUnknown && low.length > 0}
+          />
         </button>
       </div>
       {isAdmin && stocktake && (() => {
@@ -396,7 +402,7 @@ function InventoryBody() {
       <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
         <MessageCircle />  {t("إرسال واتساب")}
       </Button>
-      {lowOnly && (
+      {lowOnly && !productsMissing && !stockUnknown && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
           <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: String(low.length) })}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
