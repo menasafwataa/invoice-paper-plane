@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
+import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { savedTaxNumber } from "./tax";
@@ -301,10 +301,26 @@ export function accountLines(
   // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
   // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
   const hasParty = !!invoice.party_id;
+  // **خمسة سطور** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): سابق · فاتورة · **إجمالي** · مدفوع · باقي.
+  // سطر «الإجمالي» هو اللي كان ناقص: الحساب السابق + إجمالي الفاتورة. بمثاله — عليه ١٠٬٠٠٠ وفاتورة
+  // ٥٬٠٠٠ دفع منها ٧٬٠٠٠ ⇒ الورق لازم يقول **١٥٬٠٠٠**، وبعده «مدفوع ٧٬٠٠٠» و«باقي ٨٬٠٠٠».
+  // من غيره الورق كان بيقفز من «إجمالي الفاتورة ٥٬٠٠٠» على «المدفوع ٧٬٠٠٠» والعميل يقرا إنه دفع
+  // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب بعد الفاتورة"), bal.current) : t("الحساب بعد الفاتورة"), value: bal ? figure(bal.current) : unavailable, strong: true });
+  if (hasParty) {
+    out.push({
+      label: t("الإجمالي"),
+      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
+    });
+  }
+  if (!isReturn) {
+    // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
+    // `paid_amount` بس، فسند قبض مربوط بـ٧٬٠٠٠ كان الورق يقول «مدفوع ٠».
+    const paidShown = bal ? round2((Number(invoice.total) || 0) - bal.effect) : Number(invoice.paid_amount) || 0;
+    out.push({ label: t("المدفوع"), value: money(paidShown) });
+  }
+  if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;
 }

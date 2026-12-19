@@ -88,7 +88,7 @@ describe("balance side labels", () => {
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
-    expect(html).toMatch(/الحساب بعد الفاتورة[^<]*\(لكم\)/);
+    expect(html).toMatch(/الباقي[^<]*\(لكم\)/);
   });
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
@@ -203,12 +203,15 @@ describe("the logo on a thermal print", () => {
 
 describe("thermal invoice layout", () => {
   const credit = { ...invoice, invoice_type: "credit_sale", total: 2562, paid_amount: 2000 } as unknown as Invoice;
-  it("prints the account block in Mena's order: previous, invoice total, paid, current", () => {
+  it("prints the account block in Mena's order: previous, invoice, total, paid, left", () => {
     const bal = { previous: 1200, effect: 562, remaining: 562, current: 1762 };
     for (const paper of ["thermal58", "thermal80"] as const) {
       const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, bal, paper);
       const at = (label: string) => html.search(new RegExp(`>${label}`));
-      const order = [/الحساب السابق/, /[اإ]جمالي الفاتورة/, /المدفوع/, /الحساب بعد الفاتورة/].map((re) => html.search(re));
+      // **خمسة سطور** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): سابق · فاتورة · إجمالي · مدفوع · باقي.
+      // الحساب جوه بلوك الحساب بس: «الإجمالي» بيظهر كمان في جدول الإجماليات فوقه.
+      const block = html.slice(html.indexOf("الحساب السابق"));
+      const order = [/الحساب السابق/, /[اإ]جمالي الفاتورة/, />الإجمالي/, /المدفوع/, /الباقي/].map((re) => block.search(re));
       expect(order.every((i) => i >= 0), paper).toBe(true);
       expect([...order].sort((a, b) => a - b), paper).toEqual(order);
       expect(html, paper).toContain("1,762");
@@ -219,11 +222,13 @@ describe("thermal invoice layout", () => {
   it("every surface carries the four lines, text included, even when the balance is missing", () => {
     for (const paper of ["thermal58", "thermal80", "a4"] as const) {
       const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, paper);
-      for (const l of ["الحساب السابق", "جمالي الفاتورة", "المدفوع", "الحساب بعد الفاتورة"]) expect(html, `${paper} ${l}`).toContain(l);
-      expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(2);
+      for (const l of ["الحساب السابق", "جمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي"]) expect(html, `${paper} ${l}`).toContain(l);
+      // ٣ سطور بتحتاج رصيد: السابق والإجمالي والباقي (كانوا ٢ قبل سطر «الإجمالي»).
+      expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(3);
     }
     const text = invoiceText(credit, settings);
-    const at = ["الحساب السابق", "إجمالي الفاتورة", "المدفوع", "الحساب بعد الفاتورة"].map((l) => text.indexOf(l));
+    const accText = text.slice(text.indexOf("الحساب السابق"));
+    const at = ["الحساب السابق", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي"].map((l) => accText.indexOf(l));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
@@ -270,7 +275,7 @@ describe("A4 sheet follows the old program", () => {
     // بنقيس على عنوان السطر نفسه (`class="k">…`)، مش على أي كلمة في البلوك: قيمة سطر تاني ممكن
     // تحتوي نفس الكلمة.
     // سطر «الإجمالي» (السابق + الفاتورة) اتشال: كان بيطبع نفس رقم «الحساب الحالي» تحته بالحرف.
-    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "المدفوع", "الحساب بعد الفاتورة (عليكم)"].map(
+    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي (عليكم)"].map(
       (l) => acc.indexOf(`class="k">${l}`),
     );
     expect(at.every((n) => n >= 0)).toBe(true);
