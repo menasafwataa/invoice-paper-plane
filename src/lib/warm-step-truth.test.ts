@@ -15,7 +15,8 @@ const STATS = readFileSync(resolve(process.cwd(), "src/lib/download-stats.ts"), 
 describe("سجل خطوات التنزيل", () => {
   it("صفر طلبات = مش نجاح، ومعاه سبب مقروء", () => {
     expect(SRC).toContain("const stepRequests = downloadRequestCount() - requestsBefore;");
-    expect(SRC).toContain("ok: !stepFailed && stepRequests > 0,");
+    // الشرط المقصود: صفر طلبات ⇒ مش نجاح. (بيتبعه شرط تاني: خطوة اتلغت مش نجاح كمان.)
+    expect(SRC).toContain("ok: !stepFailed && stepRequests > 0");
     expect(SRC).toContain('note: "مفيش طلب اتبعت في الخطوة دي"');
   });
 

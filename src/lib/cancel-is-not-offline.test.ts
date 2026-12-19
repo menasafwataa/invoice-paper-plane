@@ -52,6 +52,28 @@ describe("تصنيف الإلغاء", () => {
     expect(isCancellation(lost)).toBe(false);
   });
 
+  it("«connection lost» و«connection reset» انقطاع، حتى لو جه كـAbortError/كود ٢٠", () => {
+    for (const message of ["connection lost", "connection reset by peer", "Network connection aborted"]) {
+      expect(isNetworkFailure(new TypeError(message))).toBe(true);
+      const asAbort = new Error(message);
+      asAbort.name = "AbortError";
+      expect(isCancellation(asAbort)).toBe(false);
+      expect(isNetworkFailure(asAbort)).toBe(true);
+    }
+  });
+
+  it("مفيش حالة تالتة: كل خطأ إما إلغاء أو انقطاع أو رفض سيرفر", () => {
+    const cases: Array<[unknown, "cancel" | "network" | "server"]> = [
+      [new DOMException("signal is aborted without reason", "AbortError"), "cancel"],
+      [new TypeError("Failed to fetch"), "network"],
+      [Object.assign(new Error("duplicate key"), { code: "23505" }), "server"],
+    ];
+    for (const [error, expected] of cases) {
+      const actual = isCancellation(error) ? "cancel" : isNetworkFailure(error) ? "network" : "server";
+      expect(actual).toBe(expected);
+    }
+  });
+
   it("رفض السيرفر (بكود) مش انقطاع", () => {
     const refusal = Object.assign(new Error("duplicate key value"), { code: "23505" });
     expect(isNetworkFailure(refusal)).toBe(false);
