@@ -15,6 +15,10 @@
 --
 -- `update_invoice_v2` بتنادي `update_invoice` مباشرة، فالإصلاحين بيوصلوها من غير ما تتغيّر.
 
+-- ROLLBACK: أعِد تعريف `update_invoice` من `20261219310100_device_scope_and_stock_guards.sql` كما هو
+-- (يعني نرجع العيبين — النسبة بتتحول لمبلغ، والرصيد الدائن بيضيع — فالرجوع هنا بيتطلب كود قديم
+-- كمان، مش ميجريشن لوحده).
+
 CREATE OR REPLACE FUNCTION public.update_invoice(p_id uuid, p_invoice jsonb, p_items jsonb)
 RETURNS public.invoices
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
