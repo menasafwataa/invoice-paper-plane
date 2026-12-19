@@ -548,9 +548,24 @@ export async function startWarmUp(
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.
       const fromDevice = new Set(servedCopiesSnapshot().map((copy) => copy.key));
-      const missed = (step.covers ?? [step.key]).some(
+      let missed = (step.covers ?? [step.key]).some(
         (key) => isNotLoaded(key) || fromDevice.has(key),
       );
+      // **خطوة ما بعتتش طلب أصلًا** (١٩ ديسمبر ٢٠٢٦): `ensureQueryData` بيرجّع اللي في الكاش من غير
+      // ما يسأل السيرفر (زي ما هو مكتوب فوق بالحرف). فقايمة اتعلّمت «مش على الجهاز» — وده بيحصل في
+      // أول لحظة من `withOfflineFallback` قبل الطلب — بتفضل معلّمة كده للأبد لو الشاشة مفتوحة
+      // (فما ينفعش نمسح الكويري)، والخطوة تفشل كل مرة، و«جرّب تاني» ما بيفرقش حاجة. الشاشة نفسها
+      // بتقول «مفيش طلب اتبعت» — وده بالظبط اللي بيحصل.
+      // القاعدة الجديدة: لو الخطوة خلصت ومفيش أي طلب اتبعت فيها، بنعمل قراءة حقيقية مرة واحدة
+      // (refetch) وبعدها بنحكم. خطوة من غير طلب مش خطوة ناجحة ولا فاشلة — هي خطوة ما حصلتش.
+      if (missed && downloadRequestCount() === requestsBefore) {
+        for (const key of step.covers?.length ? step.covers : [step.key]) {
+          await qc.refetchQueries({ queryKey: [key], exact: true }).catch(() => undefined);
+        }
+        missed = (step.covers ?? [step.key]).some(
+          (key) => isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key),
+        );
+      }
       if (missed) {
         failed += 1;
         stepFailed = true;
