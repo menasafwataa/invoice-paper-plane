@@ -169,3 +169,4 @@ supabase/migrations/20261219420000_import_master_data_definer.sql
 supabase/migrations/20261219430000_commit_legacy_import_definer.sql
 supabase/migrations/20261219440000_commit_legacy_chunk_definer.sql
 supabase/migrations/20261219450000_products_cost_column_revoke.sql
+supabase/migrations/20261219460000_below_cost_alert_on_server.sql
