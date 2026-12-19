@@ -79,6 +79,11 @@ describe("the balances read the excess as the party's credit", () => {
     // The rule only holds because nothing clamps this at zero: a paid figure above the total leaves a
     // negative balance, which every screen already shows as a credit for the party.
     const { sql } = newestDefining("party_balances");
-    expect(sql).toMatch(/i\.total\s*-\s*i\.paid_amount/);
+    // **المعنى، مش النص الحرفي** (١٩ ديسمبر ٢٠٢٦): الحارس كان بيتوقع `i.total - i.paid_amount`
+    // بالحرف، والتعريف بقى `coalesce(i.total,0) - coalesce(i.paid_amount,0)` — نفس الحساب بالظبط
+    // (فرق صفر في القيمة) والحارس كان بيفشل على كود سليم. الحارس اللي بيفشل على كود سليم بيعلّم
+    // الناس يتجاهلوا التستات، فبنفحص **إن الفرق بيتحسب على الإجمالي ناقص المدفوع**، مع أو بدون
+    // `coalesce`.
+    expect(sql).toMatch(/coalesce\(\s*i\.total\s*,\s*0\s*\)\s*-\s*coalesce\(\s*i\.paid_amount\s*,\s*0\s*\)|i\.total\s*-\s*i\.paid_amount/);
   });
 });
