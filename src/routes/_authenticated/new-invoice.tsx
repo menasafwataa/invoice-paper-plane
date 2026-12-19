@@ -178,7 +178,7 @@ import { activeBranchId } from "@/lib/scope";
 import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
-import { unitSwitchQty } from "@/lib/unit-switch";
+import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -1654,8 +1654,19 @@ function NewInvoice() {
       return;
     }
     const apply = () => applyUnit(idx, second);
-    // السعر المكتوب بإيد المستخدم ما يتغيّرش من غير إذنه.
-    const auto = autoUnitPrice(prod as never, fromFactor > 1);
+    // السعر المكتوب بإيد المستخدم ما يتغيّرش من غير إذنه. **سطر المرتجع مالوش «سعر وحدة»**:
+    // سعره متولّد من الفاتورة الأصلية، فتبديل وحدته ما بيسألش — بيعيد حساب نفس القيمة.
+    const auto = isReturnType
+      ? unitSwitchPrice({
+          price: Number(it.price) || 0,
+          fromFactor,
+          toFactor,
+          isReturn: true,
+          isPurchase,
+          basePrice: priceFor(prod),
+          cartonPrice: Number(prod.unit2_price) || 0,
+        })
+      : autoUnitPrice(prod as never, fromFactor > 1);
     if (Math.abs((Number(it.price) || 0) - auto) >= 0.005) {
       toast(t("السعر اتعدّل بإيدك — أغيّره لسعر الوحدة الجديدة؟"), {
         action: { label: t("غيّر السعر"), onClick: apply },
@@ -1675,19 +1686,33 @@ function NewInvoice() {
     const from = Number(it.unit_factor) || 1;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
-      const qty = unitSwitchQty({ qty: Number(it.qty) || 0, fromFactor: from, toFactor: factor }).qty;
       // **التكلفة المجمّدة بتتحوّل مع الوحدة**: كانت بتفضل تكلفة الوحدة القديمة، والسيرفر بياخد
       // `unit_cost` من الموبايل زي ما هو — فبيع ٢ كرتونة (تكلفة ٥٤٠) والتحويل لعلبة كان يجمّد
       // ٥٤٠ على علبة، ومرتجع كامل يطلع «ربح» ١٢٬٧٢٠ بدل ٨٤٠ (١٨ ديسمبر ٢٠٢٦).
-      const unitCost = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
-      const cost = unitCost > 0 ? Math.round((unitCost * factor) / (from || 1) * 10000) / 10000 : unitCost;
-      // **في الشراء السعر من سلسلة الشراء بس**: `unit2_price` سعر **بيع** الكرتونة، والسطر كان
-      // بياخده قبل سعر الشراء × المعامل — يعني فاتورة شراء بسعر بيع.
-      const price = isPurchase
-        ? round2(priceFor(prod) * factor)
-        : Number(prod.unit2_price) > 0
-          ? Number(prod.unit2_price)
-          : round2(priceFor(prod) * factor);
+      const unitCostNow = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
+      /**
+       * **سطر المرتجع بيتسعّر من الفاتورة الأصلية، مش من كارت الصنف** (١٩ ديسمبر ٢٠٢٦).
+       *
+       * الكمية كانت بتتحوّل والسعر يفضل سعر الكرتونة: مرتجع ١٢ قطعة × ٥٠ = ٦٠٠، دوسة «كرتونة (١٢)»
+       * بقى ١ × ٧٢٠ = **٧٢٠** — نفس الكمية ونفس الأصل، و١٢٠ ج على العميل. القاعدة موجودة ومتستة في
+       * `unitSwitchPrice` من زمان، بس الشاشة كانت بتنادي `unitSwitchQty` بس.
+       *
+       * وفي الشراء السعر من سلسلة الشراء بس: `unit2_price` سعر **بيع** الكرتونة.
+       */
+      const switched = unitSwitchLine({
+        qty: Number(it.qty) || 0,
+        price: Number(it.price) || 0,
+        unitCost: unitCostNow,
+        fromFactor: from,
+        toFactor: factor,
+        isReturn: isReturnType,
+        isPurchase,
+        basePrice: priceFor(prod),
+        cartonPrice: Number(prod.unit2_price) || 0,
+      });
+      const price = switched.price;
+      const cost = switched.unitCost;
+      const qty = switched.qty;
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
@@ -1704,11 +1729,22 @@ function NewInvoice() {
         ),
       );
     } else {
-      const price = priceFor(prod);
-      const qty = unitSwitchQty({ qty: Number(it.qty) || 0, fromFactor: from, toFactor: 1 }).qty;
+      // نفس الدالة في الاتجاه التاني: مرتجع كرتونة ← قطع بيرجّع سعر القطعة الأصلي (٦٠٠ ÷ ١٢ = ٥٠).
+      const back = unitSwitchLine({
+        qty: Number(it.qty) || 0,
+        price: Number(it.price) || 0,
+        unitCost: Number((it as { unit_cost?: number | null }).unit_cost) || 0,
+        fromFactor: from,
+        toFactor: 1,
+        isReturn: isReturnType,
+        isPurchase,
+        basePrice: priceFor(prod),
+        cartonPrice: Number(prod.unit2_price) || 0,
+      });
+      const price = back.price;
+      const qty = back.qty;
       // نفس التحويل في الاتجاه التاني: كرتونة ← علبة بتقسم التكلفة على المعامل.
-      const unitCost2 = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
-      const cost2 = unitCost2 > 0 ? Math.round((unitCost2 / (from || 1)) * 10000) / 10000 : unitCost2;
+      const cost2 = back.unitCost;
       setItems((cur) =>
         cur.map((x, i) =>
           i === idx
