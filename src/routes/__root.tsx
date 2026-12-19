@@ -148,14 +148,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   pendingComponent: PendingScreen,
 });
 
+declare const __APK_SPA__: boolean | undefined;
+/** بناء الـAPK بيطلع صفحة واحدة (SPA): القالب المحفوظ لازم يبقى فاضي من محتوى أي مسار. */
+const SPA_SHELL = typeof __APK_SPA__ !== "undefined" && __APK_SPA__ === true;
+
 function RootShell({ children }: { children: ReactNode }) {
+  // في بناء الـAPK الصفحة المحفوظة (`_shell.html`) بتتخدم لكل المسارات. لو اتخبز فيها محتوى
+  // المسار `/`، أي مسار تاني بيتحمّل بعدها بيعمل hydration على شجرة مختلفة (#418) وبعدها #310 —
+  // وده كان بيحصل مع تنقل داخلي عادي، مش تحميل مباشر بس (٢٠ ديسمبر ٢٠٢٦).
+  // ففي البناء ده القالب على السيرفر بيفضل فاضي، والمحتوى كله بيترسم على العميل.
+  const body = SPA_SHELL && typeof document === "undefined" ? null : children;
   return (
     <html lang="ar" dir="rtl">
       <head>
         <HeadContent />
       </head>
       <body>
-        {children}
+        {body}
         <Scripts />
       </body>
     </html>
