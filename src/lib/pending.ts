@@ -167,22 +167,18 @@ export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice 
  * queued edits applied and the queued deletes taken out. A queued edit shows its new figures at once
  * instead of waiting for the sync: the app has to move with no signal.
  */
-export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice[], writes: QueuedWrite[]): Invoice[] {
-  const deleted = new Set(
-    writes.filter((w) => w.op === "invoice_delete").map((w) => (w as Extract<QueuedWrite, { op: "invoice_delete" }>).args.id),
-  );
-  const updates = new Map<string, QueuedInvoice>();
-  for (const q of queue) if (q.kind === "update" && q.invoiceId) updates.set(q.invoiceId, q);
-  const rows = server
-    .filter((i) => !deleted.has(i.id))
-    .map((i) => {
-      const q = updates.get(i.id);
-      return q ? asEditedInvoice(i, q) : i;
-    });
-  // **الفاتورة اللي وصلت السيرفر وردّها ضاع ما تتحسبش مرتين**: الطابور بيفضل شايلها (الرد ما وصلش،
-  // فمفيش حاجة تقول إنها نزلت)، والسيرفر بقى فيه صفها — فالقايمة كانت بتعرضها مرتين والرصيد
-  // بيخصمها مرتين (مني، ١٨ ديسمبر 2026). رقم الفاتورة هو المفتاح اللي الجهاز والسيرفر بيتفقوا
-  // عليه: الجهاز بياخده من البلوك المحجوز قبل الطباعة، والسيرفر بيحفظه زي ما هو.
+/**
+ * مفاتيح «الفاتورة دي موجودة على السيرفر» — مرة واحدة لكل قايمة، مش مع كل حدث في الطابور.
+ *
+ * كل حدث `oqueue-change` (واحد كل دورة مزامنة) كان بيعيد بناء مجموعتين من كل فاتورة على الجهاز:
+ * `id:…` و`n:…` — على ٣٨ ألف فاتورة يعني ٧٦ ألف نص جديد على الخيط الرئيسي في كل حدث، والجهاز
+ * بيجمّعهم بعدها (GC). القايمة نفسها مرجعها ثابت من react-query، فالذاكرة هنا بتخلي التكلفة على قد
+ * الطابور (٢٠ مستند) مش على قد التاريخ كله. (٢٠ ديسمبر ٢٠٢٦)
+ */
+const landedCache = new WeakMap<Invoice[], Set<string>>();
+function landedKeysOf(server: Invoice[]): Set<string> {
+  const hit = landedCache.get(server);
+  if (hit) return hit;
   const landed = new Set<string>();
   for (const r of server ?? []) {
     if (!r) continue;
@@ -190,11 +186,39 @@ export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice
     const tail = numberTail(r.number);
     if (tail !== null) landed.add(`n:${tail}`);
   }
+  landedCache.set(server, landed);
+  return landed;
+}
+
+export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice[], writes: QueuedWrite[]): Invoice[] {
+  const deleted = new Set(
+    writes.filter((w) => w.op === "invoice_delete").map((w) => (w as Extract<QueuedWrite, { op: "invoice_delete" }>).args.id),
+  );
+  const updates = new Map<string, QueuedInvoice>();
+  for (const q of queue) if (q.kind === "update" && q.invoiceId) updates.set(q.invoiceId, q);
+  // طابور فاضي = نفس القايمة بالحرف. الرجوع بنفس المرجع بيمنع إعادة حساب كل حاجة مبنية على القايمة
+  // (الأرصدة، الطرفين، شاشة الفاتورة) مع كل حدث طابور، ومعاه تخصيص مصفوفة جديدة من ٣٨ ألف صف.
+  if (!queue.length && !deleted.size) return server;
+  const rows =
+    deleted.size || updates.size
+      ? server
+          .filter((i) => !deleted.has(i.id))
+          .map((i) => {
+            const q = updates.get(i.id);
+            return q ? asEditedInvoice(i, q) : i;
+          })
+      : server;
+  // **الفاتورة اللي وصلت السيرفر وردّها ضاع ما تتحسبش مرتين**: الطابور بيفضل شايلها (الرد ما وصلش،
+  // فمفيش حاجة تقول إنها نزلت)، والسيرفر بقى فيه صفها — فالقايمة كانت بتعرضها مرتين والرصيد
+  // بيخصمها مرتين (مني، ١٨ ديسمبر 2026). رقم الفاتورة هو المفتاح اللي الجهاز والسيرفر بيتفقوا
+  // عليه: الجهاز بياخده من البلوك المحجوز قبل الطباعة، والسيرفر بيحفظه زي ما هو.
+  const landed = landedKeysOf(server);
   const fresh = pendingAsInvoices(queue).filter((p) => {
     if (landed.has(`id:${p.id}`)) return false;
     const tail = numberTail(p.number);
     return tail === null || !landed.has(`n:${tail}`);
   });
+  if (!fresh.length) return rows;
   return [...fresh, ...rows];
 }
 
@@ -1094,6 +1118,32 @@ function deviceBase(
   return map;
 }
 
+/**
+ * فهرس `id → صف` لقايمة الفواتير/السندات — محفوظ بمفتاح القايمة نفسها.
+ *
+ * `partyBalanceMapOf` بيتنادى مع كل حدث في الطابور (كل دورة مزامنة)، وكان بيبني خريطة من ٣٨ ألف
+ * فاتورة في كل نداء لمجرد إنه يقرأ منها اللي اتعدّل (غالبًا واحد أو اتنين). الفهرس ثابت ما دامت
+ * القايمة ما اتغيّرتش، فبنبنيه مرة ونقرأ منه بعدها. (٢٠ ديسمبر ٢٠٢٦)
+ */
+const invoiceIndexCache = new WeakMap<Invoice[], Map<string, Invoice>>();
+const paymentIndexCache = new WeakMap<Payment[], Map<string, Payment>>();
+function invoiceIndex(rows: Invoice[] | undefined | null): Map<string, Invoice> {
+  if (!Array.isArray(rows)) return new Map();
+  const hit = invoiceIndexCache.get(rows);
+  if (hit) return hit;
+  const map = new Map(rows.map((i) => [i.id, i] as const));
+  invoiceIndexCache.set(rows, map);
+  return map;
+}
+function paymentIndex(rows: Payment[] | undefined | null): Map<string, Payment> {
+  if (!Array.isArray(rows)) return new Map();
+  const hit = paymentIndexCache.get(rows);
+  if (hit) return hit;
+  const map = new Map(rows.map((p) => [p.id, p] as const));
+  paymentIndexCache.set(rows, map);
+  return map;
+}
+
 /** The balance map built from the rows the device holds, with the queue's own moves on top. */
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
@@ -1130,7 +1180,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
   }
   // An edit to an invoice already on the server moves it by the difference between the two states.
-  const invoiceById = new Map((serverInvoices ?? []).map((i) => [i.id, i]));
+  const invoiceById = invoiceIndex(serverInvoices);
   for (const q of queue) {
     if (q.kind !== "update" || !q.invoiceId) continue;
     // The invoice as the server had it: from the list when the device holds it, otherwise the few
@@ -1142,7 +1192,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     bump(before, before.party_id, -1);
     bump(after, after.party_id, 1);
   }
-  const paymentById = new Map((serverPayments ?? []).map((p) => [p.id, p]));
+  const paymentById = paymentIndex(serverPayments);
   for (const w of writes) {
     if (w.op === "invoice_delete") {
       const gone = invoiceById.get(w.args.id);
