@@ -1699,6 +1699,15 @@ function linkIsDown(): boolean {
   return Date.now() < linkDownUntil;
 }
 
+/**
+ * للحارس فقط: «الرابط ساقط» حالة على مستوى الموديول، فحارس بيمرّ بقراءة بمهلة قصيرة بيخلّي
+ * القراءة اللي بعده تتوقع رابط ميت. في البرنامج ده صح (رابط واحد للجهاز كله)، وفي الحارس لازم
+ * كل حالة تبدأ من غير وراثة.
+ */
+export function resetLinkDownForTests(): void {
+  linkDownUntil = 0;
+}
+
 /** Stops the other reads waiting on the same dead link: they answer from the device now. */
 function linkDown(except?: AbortController): void {
   linkDownUntil = Date.now() + LINK_DOWN_MS;
