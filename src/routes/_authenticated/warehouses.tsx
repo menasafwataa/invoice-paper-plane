@@ -14,6 +14,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { warehouseLoad } from "@/lib/warehouse-stock";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -207,6 +208,13 @@ function WarehousesPageBody() {
   };
 
   const remove = async (id: string) => {
+    // **مخزن فيه بضاعة ما بيتحذفش**: القاعدة بترفضه، والشاشة كانت بتحطه في الطابور وتقول «اتحذف»
+    // والمخزن يختفي من القايمة. بنرفض هنا قبل أي كتابة، وبنقول عدد الأصناف اللي فيها بضاعة.
+    const load = warehouseLoad(stock, id);
+    if (load.items > 0) {
+      setToDelete(null);
+      return void toast.error(t("المخزن فيه بضاعة في {n} صنف — انقلها لمخزن تاني الأول", { n: String(load.items) }));
+    }
     try {
       // Off the list now; the server hears about it in the background.
       const how = await writeOrQueue({ op: "warehouse_delete", args: { id } });
@@ -394,7 +402,7 @@ function WarehousesPageBody() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المخزن")} description={t("يُحذف المخزن ورصيده فيه. لا يمكن التراجع.")} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المخزن")} description={t("يُحذف المخزن الفاضي. لو فيه بضاعة، انقلها لمخزن تاني الأول.")} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>
   );
 }
