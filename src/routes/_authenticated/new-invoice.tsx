@@ -1782,11 +1782,11 @@ function NewInvoice() {
   const keepFailedSave = async (e: unknown): Promise<boolean> => {
     const a = lastAttempt.current;
     if (!a || editing) return false;
-    const err = e as { code?: string; message?: string } | null;
-    const network =
-      (typeof navigator !== "undefined" && !navigator.onLine) ||
-      (!err?.code && /fetch|network|timeout|load failed/i.test(String(err?.message ?? e)));
-    if (!network) return false;
+    // نفس السؤال اللي الشاشة بتسأله في كل مكان تاني، من مكان واحد: `isNetworkFailure` بتعرف
+    // `AbortError("connection lost")` (كود ٢٠ القديم) والجهاز الأوفلاين. النسخة اللي كانت مكتوبة
+    // هنا بالإيد كانت بتقرا كود ٢٠ كأنه رد سيرفر، ورسالتها مفيهاش «connection» ولا «lost» — ففاتورة
+    // الرابط قطعها كانت بتترمي كأنها مرفوضة بدل ما تتحفظ على الجهاز وتتبعت لوحدها (٢٠ ديسمبر ٢٠٢٦).
+    if (!isNetworkFailure(e)) return false;
     const uid = await currentUserId();
     if (!uid) return false;
     enqueueInvoice(uid, a.payload, a.items, Date.now(), saveKey.current);
