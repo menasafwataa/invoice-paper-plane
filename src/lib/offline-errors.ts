@@ -168,8 +168,14 @@ export function userFacingError(e: unknown): string {
   return /[\u0600-\u06FF]/.test(msg) ? msg.slice(0, 200) : SEND_FAILED;
 }
 
-/** The words for a screen whose figures are not on the device. */
-export const NEEDS_CONNECTION_PAGE = "الصفحة دي محتاجة نت";
+/**
+ * The words for a screen whose figures are not on the device.
+ *
+ * **«محتاجة نت» كانت مضلّلة** (٢٠ ديسمبر ٢٠٢٦): الشاشة بتقولها والجهاز متصل، واللي ناقص هو
+ * **البيانات** مش الاتصال. مينا بيقرا الرسالة ويقول «البرنامج عايز نت» وده عكس قاعدته. النص بقى
+ * يقول اللي ناقص فعلًا، و«مفيش اتصال» بتتقال في مكانها لما يكون فيه أوفلاين حقيقي.
+ */
+export const NEEDS_CONNECTION_PAGE = "الصفحة دي محتاجة تنزيل بياناتها على الموبايل";
 
 /**
  * How long the app waits for the network before it answers from what the device has.
