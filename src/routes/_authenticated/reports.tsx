@@ -296,7 +296,10 @@ function ReportsBody() {
    * رندر، فبتدخل في مصفوفة اعتماديات `buildReport` وتخليها تحسب في كل رندر. المصفوفة الواحدة دي
    * بتخلي الحساب مرة واحدة لكل تغيير حقيقي في المستندات.
    */
-  const refInvoices = useMemo(() => refInvoicesData ?? NO_INVOICES, [refInvoicesData]);
+  const refInvoices = useMemo(
+    () => filterByBranch(refInvoicesData ?? NO_INVOICES, branchView),
+    [refInvoicesData, branchView],
+  );
   /**
    * التقرير بيتحسب مرة لكل تغيير في مدخلاته، مش في كل رندر.
    *

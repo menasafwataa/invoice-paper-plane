@@ -112,7 +112,12 @@ function ProfitsLoaded() {
   }, [invoices]);
   const { data: refInvoicesData } = useQuery(invoicesByIdsQuery(refIds));
   // مرجع ثابت للفاضي، وإلا الـ`useMemo` تحت بيعيد الحساب في كل رندر (عيب ٧٧).
-  const refInvoices = useMemo(() => refInvoicesData ?? NO_INVOICES, [refInvoicesData]);
+  // ومفلترة بالفرع: فواتير الأصل (اللي مرتجع الفترة بيشاور عليها) بتتدخل حساب الربح، فلو جت من
+  // فرع تاني بتبقى صنف فرع تاني جوّه قايمة فرع واحد (عيب ٦٤).
+  const refInvoices = useMemo(
+    () => filterByBranch(refInvoicesData ?? NO_INVOICES, branchView),
+    [refInvoicesData, branchView],
+  );
 
   const { byItem, byCustomer, uncosted } = useMemo(() => {
     const byItem = new Map<string, { sold: number; profit: number; sales: number }>();
