@@ -745,7 +745,17 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
   const change = (edit: (list: QueuedWrite[]) => QueuedWrite[]) => writeAll(userId, edit(readWrites(userId)));
   // الصور الأول، بره الدورة: صورة واحدة تقيلة ما تمنعش أي مستند تاني إنه يتبعت.
   await uploadQueuedReceipts(userId, isOnline);
-  for (const entry of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
+  /**
+   * **المستند بيتنفّذ بنسخته اللي على الجهاز دلوقتي، مش باللقطة اللي قبل رفع الصور** (عيب ٧٩/٨٣،
+   * ١٩ ديسمبر ٢٠٢٦).
+   *
+   * `uploadQueuedReceipts` بيكتب مسار الصورة على سجل الطابور في التخزين، والدورة كانت بتلف على
+   * `start` اللي اتقرا **قبله** — فالمصروف بيتحفظ بـ`receipt_path: null` بعد ما الصورة اترفعت
+   * والنسخة المحلية منها اتمسحت، والصورة تفضل في المخزن ومحدش شايفها. النسخة الطازة بتحمل المسار.
+   */
+  const latest = new Map(readWrites(userId).map((x) => [x.qid, x] as const));
+  for (const stale of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
+    const entry = latest.get(stale.qid) ?? stale;
     if (!isOnline()) break;
     // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
     if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
