@@ -309,9 +309,16 @@ export function accountLines(
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
   if (hasParty) {
+    // **المرتجع الكاش: أثر المرتجع مش إجماليه** (١٩ ديسمبر ٢٠٢٦). التطبيق بيحسب أثر المرتجع
+    // `−الإجمالي + الكاش اللي رجع` (`returnAccountEffect`)، وكشف الحساب (`invoiceBalance`) بيستخدم
+    // نفس الرقم. الورق كان بيجمع الإجمالي كامل، فمرتجع ٢٠٠ كاش على رصيد ٥٠٠ كان يطبع
+    // «الإجمالي ٧٠٠» وتحته «الباقي ٥٠٠» — رقمين متضادين على ورقة بتتسلّم لعميل.
+    const effectForTotal = isReturn
+      ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null })
+      : Number(invoice.total) || 0;
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
+      value: bal ? figure(round2(bal.previous + effectForTotal)) : unavailable,
     });
   }
   if (!isReturn) {

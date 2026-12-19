@@ -66,3 +66,29 @@ describe("voice order", () => {
     });
   });
 });
+
+/**
+ * العلامة العشرية في الأمر الصوتي (١٩ ديسمبر ٢٠٢٦): `normalizeSpeech` كانت بتشيل النقطة مع الترقيم،
+ * فـ«١٫٢٥ شاي» تبقى ٢٥ شاي بسعر ١٠٠ = ٢٥٠٠ بدل ١٢٥. و«1.5» كانت تبقى ٥، و«١٫٥» تبقى ١.
+ */
+describe("الأرقام العشرية في الأمر الصوتي", () => {
+  it("«1.25» = ١٫٢٥ مش ٢٥", () => {
+    const order = parseVoiceOrder("فاتورة لأحمد 1.25 شاي", { parties, products });
+    expect(order.items).toEqual([{ productId: "x1", name: "شاي العروسة 250 جم", qty: 1.25 }]);
+  });
+
+  it("«١٫٥» بالفاصلة العشرية العربية = ١٫٥ مش ١", () => {
+    const order = parseVoiceOrder("فاتورة لأحمد ١٫٥ شاي", { parties, products });
+    expect(order.items).toEqual([{ productId: "x1", name: "شاي العروسة 250 جم", qty: 1.5 }]);
+  });
+
+  it("«1,5» بفاصلة = ١٫٥", () => {
+    const order = parseVoiceOrder("فاتورة لأحمد 1,5 شاي", { parties, products });
+    expect(order.items).toEqual([{ productId: "x1", name: "شاي العروسة 250 جم", qty: 1.5 }]);
+  });
+
+  it("النقطة في آخر الجملة مش بتتحوّل رقم: «٣ شاي.» = ٣", () => {
+    const order = parseVoiceOrder("فاتورة لأحمد ٣ شاي.", { parties, products });
+    expect(order.items).toEqual([{ productId: "x1", name: "شاي العروسة 250 جم", qty: 3 }]);
+  });
+});
