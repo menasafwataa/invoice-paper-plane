@@ -524,7 +524,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     // الصفر محايد: مفيش فلوس تتحرك، فمفيش لون ولا خط عريض يشد العين.
     return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
   };
-  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const qtyText = (n: number | string | null | undefined) => qtyPaper(n);
   // الخانة اللي مش موجودة على الورق تتطبع «—» مش فاضية ومش صفر: صفر معناها رقم حقيقي (بند هدية
   // سعره صفر)، والخانة الفاضية بتقرا كخطأ في الطباعة. (مين، ١٧ ديسمبر ٢٠٢٦)
   const blank = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
@@ -769,7 +769,7 @@ function invoiceHtmlThermal(
   const unit = cur ? ` <span class="u">${escapeHtml(cur)}</span>` : "";
   const money = (n: number | string | null | undefined) =>
     `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${unit}`;
-  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const qtyText = (n: number | string | null | undefined) => qtyPaper(n);
   // نفس قاعدة الورق: خانة مش موجودة = «—»، مش صفر ومش فاضية.
   const blankCell = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
   const p2 = (n: number) => String(n).padStart(2, "0");
@@ -910,6 +910,18 @@ function invoiceHtmlThermal(
  * holding the paper is never told the books already have it.
  */
 /**
+ * الكمية على الورق بدقتها الحقيقية (١٩ ديسمبر ٢٠٢٦). كانت `maximumFractionDigits: 2`، فوزن ٠٫١٢٥ كجم
+ * × ١٠٠ ج بيتطبع «٠٫١٣ كجم» وسطره «١٢٫٥٠ ج» — والعميل يضرب ٠٫١٣ × ١٠٠ = ١٣ ويقول الورقة غلط.
+ * الكمية مش فلوس: ما تتقرّبش. المبلغ المخزّن ما بيتغيّرش — ده عرض بس.
+ */
+function qtyPaper(n: number | string | null | undefined): string {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "0";
+  // ٦ خانات عشرية بتغطي أي وحدة وزن، و`Number` بيشيل الأصفار الزايدة: ٠٫١٢٥٠٠ ← ٠٫١٢٥.
+  return String(Number(v.toFixed(6)));
+}
+
+/**
  * مجموع الكميات **بس لو كل البنود بنفس الوحدة**. كرتونة + قطعة + كيس مش رقم، والجمع بينهم كان بيطبع
  * «٧» على فاتورة ٢ كرتونة + ٥ قطع. غير كده «—».
  */
@@ -918,7 +930,7 @@ function totalQtyText(items: ReadonlyArray<{ qty?: unknown; unit?: string | null
   const units = new Set(items.map((it) => String(it.unit ?? "").trim() || "—"));
   if (units.size > 1) return "—";
   const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
-  return total % 1 === 0 ? String(total) : String(Math.round(total * 100) / 100);
+  return qtyPaper(total);
 }
 
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {
