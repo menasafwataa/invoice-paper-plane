@@ -71,12 +71,12 @@ describe("حدث الطابور مش بيمسح تاريخ الفواتير", ()
     // فاتورة في الطابور برقم ١٠٠٠١، ونفس الرقم بقى موجود على السيرفر (الرد ضاع).
     const landed = invoices.slice(0, 5);
     const out = applyQueuedInvoiceWrites(landed, [queued(0, 10001)], []);
-    expect(out.filter((i) => i.number === 10001)).toHaveLength(1);
+    expect(out.filter((i) => String(i.number) === "10001")).toHaveLength(1);
   });
 
   it("فاتورة جديدة في الطابور بتظهر الأول", () => {
     const out = applyQueuedInvoiceWrites(invoices.slice(0, 10), [queued(7)], []);
     expect(out).toHaveLength(11);
-    expect(out[0]?.localId).toBe("q7");
+    expect((out[0] as unknown as { localId?: string })?.localId).toBe("q7");
   });
 });
