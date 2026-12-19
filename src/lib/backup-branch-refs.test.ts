@@ -21,7 +21,7 @@ const FILE = {
 
 describe("ترقيم مراجع الفرع مع الصف", () => {
   const out = remapIds(FILE).data as Record<string, Array<Record<string, unknown>>>;
-  const newBranch = out.branches![0]!.id as string;
+  const newBranch = out["branches"]![0]!["id"] as string;
 
   it("الفرع نفسه خد معرّف جديد", () => {
     expect(newBranch).not.toBe("b-old");
@@ -29,20 +29,20 @@ describe("ترقيم مراجع الفرع مع الصف", () => {
 
   it("كل branch_id في الملف بيشاور على الفرع الجديد", () => {
     for (const table of ["invoices", "invoice_items", "payments", "product_stock"]) {
-      expect(out[table]![0]!.branch_id, table).toBe(newBranch);
+      expect(out[table]![0]!["branch_id"], table).toBe(newBranch);
     }
   });
 
   it("المراجع التانية لسه بتتحوّل (مش بنصلح حاجة ونكسر حاجة)", () => {
-    expect(out.invoices![0]!.party_id).toBe(out.customers![0]!.id);
-    expect(out.invoice_items![0]!.invoice_id).toBe(out.invoices![0]!.id);
-    expect(out.invoice_items![0]!.product_id).toBe(out.products![0]!.id);
-    expect(out.product_stock![0]!.warehouse_id).toBe(out.warehouses![0]!.id);
-    expect(out.payments![0]!.invoice_id).toBe(out.invoices![0]!.id);
+    expect(out["invoices"]![0]!["party_id"]).toBe(out["customers"]![0]!["id"]);
+    expect(out["invoice_items"]![0]!["invoice_id"]).toBe(out["invoices"]![0]!["id"]);
+    expect(out["invoice_items"]![0]!["product_id"]).toBe(out["products"]![0]!["id"]);
+    expect(out["product_stock"]![0]!["warehouse_id"]).toBe(out["warehouses"]![0]!["id"]);
+    expect(out["payments"]![0]!["invoice_id"]).toBe(out["invoices"]![0]!["id"]);
   });
 
   it("فرع مش موجود في الملف: القيمة تفضل زي ما هي", () => {
     const res = remapIds({ invoices: [{ id: "i1", branch_id: "b-missing" }] }).data as Record<string, Array<Record<string, unknown>>>;
-    expect(res.invoices![0]!.branch_id).toBe("b-missing");
+    expect(res["invoices"]![0]!["branch_id"]).toBe("b-missing");
   });
 });
