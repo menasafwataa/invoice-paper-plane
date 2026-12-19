@@ -3430,6 +3430,13 @@ function NewInvoice() {
         </tbody>
       </table>
 
+      {/*
+        **مساحة تحت المحتوى بقدر الشريط الثابت** (١٩ ديسمبر ٢٠٢٦).
+        الشريط ده `fixed bottom-0` وارتفاعه ~١٣٠ بكسل، والصفحة ما كانش ليها `padding-bottom`، فآخر
+        صفوف جدول الأصناف (وفيها زر «أضف» في قايمة الأصناف) كانت **تحت الشريط**: الضغط عليها بيروح
+        للشريط، وأدوات الفحص بتقول «obscured». أي عنصر تفاعلي في آخر الصفحة كان مش قابلالضغط.
+      */}
+      <div className="h-36" aria-hidden />
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
         <div className="mx-auto max-w-lg">
           {editing && dirty && (
