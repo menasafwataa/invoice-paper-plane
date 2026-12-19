@@ -125,7 +125,7 @@ export function partyBalance(
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   for (const inv of invoices) {
     if (inv.party_id !== partyId) continue;
-    if (inv.invoice_type === returnType) bal -= Number(inv.total);
+    if (inv.invoice_type === returnType) bal += returnAccountEffect(inv);
     else if (mainTypes.includes(inv.invoice_type)) bal += Number(inv.total) - Number(inv.paid_amount);
   }
   for (const p of payments) {
@@ -341,7 +341,7 @@ export function statementRows(
   for (const inv of invoices ?? []) {
     if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) {
-      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: Number(inv.total), invoiceId: inv.id });
+      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: returnCredit(inv), invoiceId: inv.id });
     } else if (mainTypes.includes(inv.invoice_type)) {
       // الفاتورة سطر بقيمتها الكاملة، والمدفوع معاها سطر لوحده — مش سطر واحد بالصافي.
       // مينا بيرجع للكشف يشوف اتحاسب على إيه واتحصّل منه إيه؛ السطر الصافي بيخفي الاتنين.
@@ -1299,6 +1299,17 @@ export function returnAccountEffect(inv: { total?: number | null; refund_cash?: 
 }
 
 /**
+ * اللي بيتخصم من حساب الطرف بسبب مرتجع = قيمة المرتجع **ناقص الكاش اللي رجع معاه** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * `returnAccountEffect` بالسالب. كل مكان بيحسب «دائن» لمرتجع لازم يمشي على القاعدة دي؛ أي مكان
+ * بياخد `total` لوحده بيكبّر الدين بمقدار الكاش اللي رجع — وده اللي كان بيخلّي كشف الحساب يقول
+ * ٣٠٠ وبلوك الفاتورة يقول ٥٠٠ لنفس الحساب.
+ */
+export function returnCredit(inv: { total?: number | null; refund_cash?: number | null }): number {
+  return round2(-returnAccountEffect(inv));
+}
+
+/**
  * اللي اتحصّل على فاتورة معيّنة بسند قبض **مربوط بيها** (`payments.invoice_id`).
  *
  * `paid_amount` على الفاتورة ما بيتغيّرش لما سند يتسجل من كشف الحساب؛ الربط في العمود. الشاشة
@@ -1356,7 +1367,7 @@ export function invoiceBalance(
   for (const inv of invoices) {
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
-    if (inv.invoice_type === returnType) delta = -(Number(inv.total) || 0);
+    if (inv.invoice_type === returnType) delta = returnAccountEffect(inv);
     else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
     else continue;
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
@@ -1458,7 +1469,7 @@ export function agingBuckets(
   else credits += -open;
   for (const inv of invoices) {
     if (inv.party_id !== partyId) continue;
-    if (inv.invoice_type === returnType) credits += Number(inv.total) || 0;
+    if (inv.invoice_type === returnType) credits += returnCredit(inv);
     else if (mainTypes.includes(inv.invoice_type)) {
       const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
       // An invoice paid past its total is money in the account, exactly as partyBalance reads it.
