@@ -69,5 +69,7 @@ export async function preloadRouteChunks(router: AnyRouter): Promise<number> {
 /** Asks the worker to save this build's shell and files, replacing the previous build's. */
 export function refreshShellCache(): void {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.controller?.postMessage({ type: "precache" });
+  // معرّف البناء بيمشي مع الرسالة: الـworker بيفتح كاش باسمه وينزّل فيه، والبناء القديم بيفضل
+  // شغال لحد ما الجديد ينزل كامل.
+  navigator.serviceWorker.controller?.postMessage({ type: "precache", build: appBuildId() });
 }
