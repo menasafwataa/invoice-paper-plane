@@ -462,6 +462,9 @@ function InventoryBody() {
                     className="h-9 w-24 text-center"
                     placeholder={formatQty(baseToTyped(Number(p.qty), units[p.id] ?? "base", p.unit2_factor))}
                     value={baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor)}
+                    // **عدّ صفر ≠ مش معدود**: الخانة كانت بتفرّغ الصفر، فاللي عدّ الصنف وطلع منه صفر
+                    // كان بيشوف الخانة فاضية والرقم القديم في الـplaceholder — كأنه ما عدّش (١٩ ديسمبر ٢٠٢٦).
+                    emptyWhenZero={counts[p.id] === undefined}
                     onValue={(v) => {
                       setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b));
                       setCounts((c) => ({ ...c, [p.id]: typedToBase(v, units[p.id] ?? "base", p.unit2_factor) }));
