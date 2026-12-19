@@ -1268,6 +1268,14 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   const cur = currencyOf(settings);
   const money = (n: number | string | null | undefined) =>
     `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${cur ? ` ${escapeHtml(cur)}` : ""}`;
+  /**
+   * **الكمية عدد مش فلوس** (عيب ٨٩، ١٩ ديسمبر ٢٠٢٦).
+   *
+   * خانة الكمية في عرض السعر كانت بتطبع `money(it.qty)`، فالعرض بيقول «2 ج.م كرتونة» — كمية
+   * بفلوس. الفاتورة بتطبع نفس الخانة بـ`qtyCell` (عدد)، والاتنين لازم يتقروا بنفس الشكل.
+   */
+  const qty = (n: number | string | null | undefined) =>
+    pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }));
   const p2 = (n: number) => String(n).padStart(2, "0");
   const stamp = (d: Date) => cairoStamp(d);
   const day = new Date(q.created_at);
@@ -1276,7 +1284,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
   const rows = (q.items ?? [])
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${money(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qty(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${money(it.price)}</td><td>${money(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = totalQtyText(q.items ?? []);
@@ -1318,7 +1326,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     (q.items ?? []).map((it, i) => [
       String(i + 1),
       `${escapeHtml(it.product_name)}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}`,
-      money(it.qty),
+      qty(it.qty),
       money(it.price),
       money(it.total),
     ]),
