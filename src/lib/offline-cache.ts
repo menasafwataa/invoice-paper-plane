@@ -1,6 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
-import { noteAbort } from "./offline-errors";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
@@ -1708,22 +1707,19 @@ export function resetLinkDownForTests(): void {
   linkDownUntil = 0;
 }
 
-/** Stops the other reads waiting on the same dead link: they answer from the device now. */
-function linkDown(except?: AbortController): void {
+/**
+ * Stops the other reads **waiting** on the same dead link: they answer from the device now.
+ *
+ * **بيوقف الانتظار، ومش بيلغي الطلبات** (١٩ ديسمبر ٢٠٢٦). كان بيلغي كل `liveAttempts`، وكل قراءة
+ * ملغية كانت ترمي `AbortError` ⇒ `isNetworkFailure` تقول «شبكة ساقطة» ⇒ `linkDown` تاني ⇒ تلغي
+ * اللي بعدها، والحالة تغذّي نفسها: الرابط يفضل «ساقط» ٢٠ ثانية والقراءات تتلغي ورا بعضها،
+ * وقايمة الأصناف ترجع فاضية والصنف موجود على السيرفر. اللي بيوقف الانتظار هو `linkDownListeners`
+ * تحت — كل قراءة شغالة بتحط مستمع، وأول ما الرابط يسقط بتاخد نسخة الجهاز فورًا من غير ما تلغي
+ * الطلب: الطلب يكمل في الخلفية، ولو النت رجع الكاش بيتحدّث لوحده.
+ */
+function linkDown(): void {
   linkDownUntil = Date.now() + LINK_DOWN_MS;
   for (const fire of [...linkDownListeners]) fire();
-  for (const [key, controller] of [...liveAttempts]) {
-    if (controller === except) continue;
-    // أثناء التنزيل ممنوع نلغي قراءات تانية: رابط بيسقط مرة كان بياخد معاه كل الخطوات الشغالة.
-    if (downloadMode) continue;
-    liveAttempts.delete(key);
-    try {
-      noteAbort("link-down");
-      controller.abort();
-    } catch {
-      /* the request already finished */
-    }
-  }
 }
 
 /** The link answered: it is not down any more. */
@@ -1856,7 +1852,7 @@ export async function withOfflineFallback<T>(
     }
     if (live === null) {
       // The deadline passed with nothing back: the link is down, not just this list.
-      linkDown(controller);
+      linkDown();
       if (strictOnline && !isOfflineNow()) throw new NeedsConnectionError();
       const copy = await saved();
       if (copy !== undefined) return copy;
@@ -1874,7 +1870,7 @@ export async function withOfflineFallback<T>(
   } catch (e) {
     // A request that never reached the server (or was cancelled by the link going down) says the
     // link is down. A refusal by the server carries a code and says nothing about the link.
-    if (isNetworkFailure(e)) linkDown(controller);
+    if (isNetworkFailure(e)) linkDown();
     if (strictOnline && !isOfflineNow()) throw e;
     // A refresh that fails for any reason shows the saved copy and says it is one, instead of a
     // blank screen or a number that looks live. Only a key with nothing saved still throws.
