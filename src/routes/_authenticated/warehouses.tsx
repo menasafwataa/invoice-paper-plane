@@ -7,12 +7,13 @@ import { featureUnlocked } from "@/lib/license";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
-import { formatStockQty } from "@/lib/types";
+import { formatStockQty, hasUnit2 } from "@/lib/types";
 import { productsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, parseNumber, formatQty } from "@/lib/format";
+import { formatDateTime, formatQty } from "@/lib/format";
+import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -80,6 +81,9 @@ function WarehousesPageBody() {
   const [trTo, setTrTo] = useState("");
   const [trProduct, setTrProduct] = useState("");
   const [trQty, setTrQty] = useState(0);
+  // **التحويل بيتسجّل بالوحدة الأساسية**: صنف الكرتونة ١٢ اللي بيتكتب فيه ٣ بينقل ٣ قطع، مش ٣ كراتين.
+  // الخانة كانت بتسأل «الكمية» من غير وحدة، فالرقم اللي بيكتبه بيتفسّر غلط (١٩ ديسمبر ٢٠٢٦).
+  const [trUnit, setTrUnit] = useState<CountUnit>("base");
   const [busy, setBusy] = useState(false);
 
   const me = team?.me ?? null;
@@ -137,6 +141,7 @@ function WarehousesPageBody() {
     }
     setTrProduct("");
     setTrQty(0);
+    setTrUnit("base");
     setTrOpen(true);
   };
 
@@ -156,18 +161,24 @@ function WarehousesPageBody() {
     }
   };
 
+  const transferProduct = trProduct ? products.find((p) => p.id === trProduct) ?? null : null;
+  const transferHasSecond = !!transferProduct && hasUnit2(transferProduct);
+  const transferUnitName = trUnit === "second" ? (transferProduct?.unit2_name ?? transferProduct?.unit ?? "") : (transferProduct?.unit ?? "");
+  // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
+  // before this one. It is always in base units — the same units the database stores.
+  const availableBase = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
+  // اللي اتكتب في الخانة → وحدة أساسية قبل أي مقارنة أو حفظ، زي الجرد بالظبط.
+  const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
+
   const doTransfer = async () => {
-    const v = trQty;
+    const v = transferBase;
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
     if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
-    // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
-    // before this one. A move larger than what is there is refused here, before anything is written.
-    const available = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
-    if (v > available) {
-      const product = products.find((p) => p.id === trProduct);
-      const shown = product ? formatStockQty({ ...product, qty: available }) : String(available);
+    if (v > availableBase) {
+      const shown = transferProduct ? formatStockQty({ ...transferProduct, qty: availableBase }) : String(availableBase);
       return void toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر — المتاح {n}", { n: shown }));
     }
+    const moved = transferProduct ? formatStockQty({ ...transferProduct, qty: v }) : formatQty(v);
     setBusy(true);
     try {
       // On the device first: the quantities move here at once and the server is told in the
@@ -175,7 +186,11 @@ function WarehousesPageBody() {
       // repeated request id as done without moving anything, so a retry cannot move stock twice.
       const how = await writeOrQueue({ op: "transfer", args: { from: trFrom, to: trTo, productId: trProduct, qty: v } });
       setTrOpen(false);
-      toast.success(how === "queued" ? t("التحويل اتحفظ على الموبايل — هيتبعت لوحده") : t("تم التحويل"));
+      toast.success(
+        how === "queued"
+          ? t("اتحفظ تحويل {q} على الموبايل — هيتبعت لوحده", { q: moved })
+          : t("تم تحويل {q} من {from} إلى {to}", { q: moved, from: whNameOf(trFrom), to: whNameOf(trTo) }),
+      );
     } catch (e) {
       const msg = (e as Error)?.message || "";
       if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
@@ -262,8 +277,12 @@ function WarehousesPageBody() {
           <div key={tr.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
-                {tr.product_name || "—"} — {formatQty(tr.qty)}
-                {tr.product_id ? ` ${products.find((p) => p.id === tr.product_id)?.unit ?? ""}` : ""}
+                {tr.product_name || "—"} — {(() => {
+                  // **الكمية بالوحدة اللي بتتقرا**: التحويل بيتخزن بالوحدة الأساسية، فصنف الكرتونة ١٢
+                  // كان بيتعرض «٣٦ قطعة» بينما كل شاشة تانية بتقول «٣ كرتونة».
+                  const row = tr.product_id ? products.find((p) => p.id === tr.product_id) : undefined;
+                  return row ? formatStockQty({ ...row, qty: Number(tr.qty) }) : formatQty(tr.qty);
+                })()}
                 {tr.pending ? (
                   <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                     {t("على الموبايل — هتتبعت")}
@@ -308,11 +327,57 @@ function WarehousesPageBody() {
               {warehouses.filter((w) => w.id !== trFrom).map((w) => <option key={w.id} value={w.id}>{label(w)}</option>)}
             </select>
             <label className="text-xs font-semibold text-muted-foreground">{t("الصنف")}</label>
-            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trProduct} onChange={(e) => setTrProduct(e.target.value)} aria-label={t("الصنف")}>
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={trProduct}
+              onChange={(e) => {
+                const id = e.target.value;
+                setTrProduct(id);
+                // صنف من غير وحدة تانية: الخانة ترجع للوحدة الأساسية بدل ما تفضل على وحدة مش موجودة.
+                const row = products.find((p) => p.id === id);
+                if (!row || !hasUnit2(row)) setTrUnit("base");
+              }}
+              aria-label={t("الصنف")}
+            >
               <option value="">{t("اختر الصنف")}</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <NumberField placeholder={t("الكمية")} value={trQty} onValue={setTrQty} />
+            {transferProduct && (
+              <p className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs">
+                {t("المتاح في المخزن المصدر:")} <b>{formatStockQty({ ...transferProduct, qty: availableBase })}</b>
+              </p>
+            )}
+            {transferHasSecond && (
+              <div className="flex gap-1">
+                {(["base", "second"] as CountUnit[]).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setTrUnit(u)}
+                    className={`flex-1 rounded-md border px-2 py-1 text-xs font-bold ${
+                      trUnit === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                    }`}
+                  >
+                    {u === "base" ? transferProduct?.unit : transferProduct?.unit2_name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <NumberField
+              placeholder={transferProduct ? t("الكمية ({u})", { u: transferUnitName }) : t("الكمية")}
+              value={trQty}
+              onValue={setTrQty}
+            />
+            {transferProduct && trUnit === "second" && trQty > 0 && (
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                {t("{n} {u} = {b} {base}", {
+                  n: formatQty(trQty),
+                  u: transferUnitName,
+                  b: formatQty(transferBase),
+                  base: transferProduct.unit,
+                })}
+              </p>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={doTransfer} disabled={busy}>{busy ? "..." : t("تحويل")}</Button>

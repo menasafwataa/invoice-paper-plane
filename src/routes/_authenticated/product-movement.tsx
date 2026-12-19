@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
-import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -238,7 +238,8 @@ function ProductMovementBody() {
               </div>
               <div className="text-end">
                 <p className="font-bold text-muted-foreground">
-                  {formatQty(row.move.transferQty ?? 0)} {selected.unit}
+                  {/* نفس الوحدة اللي كل شاشة بتعرض بيها: «٣ كرتونة» مش «٣٦ قطعة». */}
+                  {formatStockQty({ ...selected, qty: Number(row.move.transferQty ?? 0) })}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
