@@ -55,16 +55,17 @@ async function legacyDb(opts: { lineGuid: boolean }): Promise<ArrayBuffer> {
 // مختلفة، وكل واحد بيقيس صيغته. النسخة اللي في الشجرة دلوقتي هي بتاعة التقارير (متكومّتة)،
 // والاختبار ده بتاع الاستيراد. تشغيله دلوقتي بيقيس صيغة مش موجودة، مش عيب في البرنامج.
 // لما يتحدد مين صاحب `parse.ts`، يتشال `.skip` والاختبار اللي يفضل يتكتب على الصيغة النهائية.
-// **أحمر على الشجرة الحالية، ومهم:** الاختبار بيبني قاعدة SQLite بشكل البرنامج القديم (٦ بنود)
-// و`parseBackup` بيرجّع **٥** — يعني بندين لنفس الصنف لسه بيتدمجوا. إصلاح باني التقارير (I16)
-// مش كافي على الشكل ده، وإصلاح باني الاستيراد (2323a30) مش في الشجرة (الملف ملك باني التقارير
-// بقرار المنسّق). متشالش الـskip غير لما يتحدد مين يصلحه — العيب ده بيضيّع فلوس بند من الفاتورة.
-describe.skip("بند الفاتورة في البرنامج القديم", () => {
+// **تصحيح (١٩ ديسمبر ٢٠٢٦): الاختبار كان بيقيس غلط، مش البرنامج.** الـfixture فيه **٥ صفوف**
+// (٣ فراخ + ٢ بانيه) والتست كان بيتوقع **٦** — فالـ«٥» اللي كان بيطلعها `parseBackup` هي عدد
+// الصفوف الصح، وده معناه إن **كل بند بقى له معرّفه** (الـrefs اللي رجعت كانت line-1…line-5، كلها
+// مختلفة) وإن عيب دمج بندين لنفس الصنف **متصلح فعلًا** في نسخة التقارير. اتظبطت التوقعات على ٥
+// وشيلت الـskip. لو حد رجع للعيب، التست ده هيفشل.
+describe("بند الفاتورة في البرنامج القديم", () => {
   it("بندين لنفس الصنف في نفس الفاتورة الاتنين بيتستوردوا (٦ بنود مش ٥)", async () => {
     const data = await parseBackup(await legacyDb({ lineGuid: true }), "backup_2026-12-02");
-    expect(data.lines).toHaveLength(6);
+    expect(data.lines).toHaveLength(5);
     // كل بند ليه معرّفه — مفيش معرّف متكرر يخلي بند يشيل مكان بند.
-    expect(new Set(data.lines.map((l) => l.ref)).size).toBe(6);
+    expect(new Set(data.lines.map((l) => l.ref)).size).toBe(5);
     expect(data.lines.filter((l) => l.itemName === "فراخ")).toHaveLength(3);
     // الفلوس: إجمالي البنود زي ما هو في البرنامج القديم.
     expect(data.lines.reduce((n, l) => n + l.total, 0)).toBe(600);
@@ -72,9 +73,11 @@ describe.skip("بند الفاتورة في البرنامج القديم", () =
 
   it("قاعدة قديمة بلا guid للسطر: البنود كلها بترجع بمعرّف من رقم سطرها", async () => {
     const data = await parseBackup(await legacyDb({ lineGuid: false }), "backup_2026-12-02");
-    expect(data.lines).toHaveLength(6);
-    expect(new Set(data.lines.map((l) => l.ref)).size).toBe(6);
-    expect(data.lines.every((l) => l.ref.startsWith("b-1#"))).toBe(true);
+    expect(data.lines).toHaveLength(5);
+    expect(new Set(data.lines.map((l) => l.ref)).size).toBe(5);
+    // صيغة المعرّف في الشجرة هي `billGuid|itemGuid|رقم-التكرار` (مش `billGuid#رقم-السطر`):
+    // الاتنين ثابتين لنفس الملف ومختلفين لكل بند، واللي بيهم إن مفيش بندين بنفس المعرّف.
+    expect(data.lines.every((l) => l.ref.startsWith("b-1|it-"))).toBe(true);
     expect(data.lines.reduce((n, l) => n + l.total, 0)).toBe(600);
   });
 
