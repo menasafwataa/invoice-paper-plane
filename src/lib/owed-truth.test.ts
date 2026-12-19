@@ -37,14 +37,15 @@ const inv = (over: Partial<Invoice>): Invoice =>
 const invoices: Invoice[] = [
   inv({ id: "A1", invoice_type: "credit_sale", total: 1000, paid_amount: 300 }),
   inv({ id: "A2", invoice_type: "cash_sale", total: 500, paid_amount: 500 }),
-  // مرتجع كاش: ٢٠٠ رجعت للعميل، والدفعة السالبة اللي الداتابيز بتسجلها بتلغي أثره على المديونية.
+  // مرتجع كاش: ٢٠٠ رجعت للعميل. الكاش متسجل على **الفاتورة** (`refund_cash`)، ومفيش سند سالب
+  // بيتسجل معاه — لو اتسجل الاتنين كان الكاش اتخصم مرتين. أثر المرتجع الصافي على المديونية صفر:
+  // البضاعة رجعت (−٢٠٠) والكاش خرج (+٢٠٠). (تصحيح ٢٠ ديسمبر ٢٠٢٦.)
   inv({ id: "A3", invoice_type: "sale_return", total: 200, refund_kind: "cash", refund_cash: 200, ref_invoice_id: "A2" } as Partial<Invoice>),
   // إشعار دائن: بينقّص اللي عليه.
   inv({ id: "A4", invoice_type: "sale_return", total: 100, refund_kind: "account", ref_invoice_id: "A1" } as Partial<Invoice>),
 ];
 
 const payments: Payment[] = [
-  { id: "P0", company_id: "co", created_by: "u", created_at: AT, party_type: "customer", party_id: "cust-a", party_name: "عميل أ", amount: -200, method: "cash", direction: "in", notes: "إرجاع كاش مرتجع A3" } as unknown as Payment,
   { id: "P1", company_id: "co", created_by: "u", created_at: AT, party_type: "customer", party_id: "cust-a", party_name: "عميل أ", amount: 200, method: "cash", direction: "in", notes: "سند قبض" } as unknown as Payment,
 ];
 
