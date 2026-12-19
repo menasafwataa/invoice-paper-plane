@@ -35,7 +35,14 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
 import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
-import { clearInvoiceDraft, readInvoiceDraft, writeInvoiceDraft } from "@/lib/invoice-draft";
+import {
+  clearInvoiceDraft,
+  newInvoiceDraftKey,
+  readInvoiceDraft,
+  readNewInvoiceDraft,
+  writeInvoiceDraft,
+  type InvoiceDraft,
+} from "@/lib/invoice-draft";
 import {
   allStoredPurchasePrices,
   lastSupplierPurchasePrices,
@@ -174,7 +181,7 @@ import { askConfirm } from "@/components/app/ask-confirm";
 import { withServerBranch } from "@/lib/branch-pin";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
 import { stockText } from "@/components/app/BranchScope";
-import { activeBranchId } from "@/lib/scope";
+import { activeBranchId, activeCompanyId } from "@/lib/scope";
 import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
@@ -853,6 +860,19 @@ function NewInvoice() {
    * that gets past the question still costs nothing: reopening the invoice brings the edit back.
    */
   const [draftNotice, setDraftNotice] = useState(false);
+  /**
+   * الفاتورة الجديدة ملهاش معرّف، فمسودتها مفتاحها شركة+فرع (٢٠ ديسمبر ٢٠٢٦). بيع سريع (POS) أو
+   * نسخة من فاتورة أو عرض سعر مش شغل الشاشة دي لوحدها، فمش بياخدوا مسودة هنا.
+   */
+  const newDraftKey = useMemo(
+    () =>
+      !edit && !copy && !quote && pos !== "1"
+        ? newInvoiceDraftKey(activeCompanyId(), activeBranchId())
+        : null,
+    [edit, copy, quote, pos],
+  );
+  /** مسودة فاتورة جديدة موجودة وبتستنّى موافقته: مبنرجّعهاش من غير ما نقوله. */
+  const [offeredDraft, setOfferedDraft] = useState<InvoiceDraft | null>(null);
   const cleanSnapshot = useRef<string | null>(null);
   const leavingAfterSave = useRef(false);
   const savedOk = useRef(false);
@@ -898,6 +918,28 @@ function NewInvoice() {
     };
   }, []);
 
+  /** مسودة محفوظة بتتحط على الشاشة — نفس الخطوات للتعديل وللفاتورة الجديدة. */
+  const applyDraft = (kept: InvoiceDraft) => {
+    setItems(kept.items);
+    setPartyName(kept.partyName);
+    setPartyId(kept.partyId);
+    setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
+    setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
+    setMethod(kept.method as Method);
+    // مسودة محفوظة هي شغل بإيده: طريقتها وأجزائها هي اللي هتتكتب لو كمّل الحفظ.
+    setMethodTouched(true);
+    setPartsTouched(true);
+    setDiscount(kept.discount);
+    setDiscountPct(kept.discountPct);
+    setExtras(kept.extras);
+    setPaid(kept.paid);
+    setPaidSplit(kept.paidSplit);
+    setNotes(kept.notes);
+    if (kept.invDate) setInvDate(kept.invDate);
+    setWarehouseId(kept.warehouseId);
+    setNoParty(kept.noParty);
+  };
+
   // The invoice as it stands, then the kept edit laid over it — in that order, so the snapshot the
   // guard compares against is the invoice as saved and a restored edit still counts as unsaved work.
   const restoredRef = useRef(false);
@@ -907,37 +949,26 @@ function NewInvoice() {
     const settle = setTimeout(() => {
       cleanSnapshot.current = snapshotRef.current();
       const kept = edit ? readInvoiceDraft(edit) : null;
-      if (!kept) return;
-      setItems(kept.items);
-      setPartyName(kept.partyName);
-      setPartyId(kept.partyId);
-      setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
-      setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
-      setMethod(kept.method as Method);
-      // مسودة محفوظة هي شغل بإيده: طريقتها وأجزاؤها هي اللي هتتكتب لو كمّل الحفظ.
-      setMethodTouched(true);
-      setPartsTouched(true);
-      setDiscount(kept.discount);
-      setDiscountPct(kept.discountPct);
-      setExtras(kept.extras);
-      setPaid(kept.paid);
-      setPaidSplit(kept.paidSplit);
-      setNotes(kept.notes);
-      if (kept.invDate) setInvDate(kept.invDate);
-      setWarehouseId(kept.warehouseId);
-      setNoParty(kept.noParty);
+      if (!kept) {
+        // فاتورة جديدة: المسودة بتتعرض كسؤال، مش بتترجع لوحدها.
+        const offered = newDraftKey ? readNewInvoiceDraft(newDraftKey) : null;
+        if (offered) setOfferedDraft(offered);
+        return;
+      }
+      applyDraft(kept);
       setDraftNotice(true);
     }, 0);
     return () => clearTimeout(settle);
-  }, [edit]);
+  }, [edit, newDraftKey]);
 
   // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
   useEffect(() => {
-    if (!edit || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    const draftKey = edit ?? newDraftKey;
+    if (!draftKey || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
     const timer = setTimeout(() => {
       writeInvoiceDraft({
         version: 1,
-        invoiceId: edit,
+        invoiceId: draftKey,
         savedAt: Date.now(),
         items,
         partyName,
@@ -959,6 +990,7 @@ function NewInvoice() {
     return () => clearTimeout(timer);
   }, [
     edit,
+    newDraftKey,
     items,
     partyName,
     partyId,
@@ -982,6 +1014,8 @@ function NewInvoice() {
    */
   const beforeLeaveSaved = () => {
     if (edit) clearInvoiceDraft(edit);
+    // الفاتورة الجديدة اتحفظت (أو اتحفظت على الجهاز): مسودتها خلصت.
+    else if (newDraftKey) clearInvoiceDraft(newDraftKey);
     savedOk.current = true;
     leavingAfterSave.current = true;
   };
@@ -2684,6 +2718,7 @@ function NewInvoice() {
   /** «تجاهل التعديلات» in the question: throw the edit away and go where he was going. */
   const discardAndLeave = () => {
     if (edit) clearInvoiceDraft(edit);
+    else if (newDraftKey) clearInvoiceDraft(newDraftKey);
     setDraftNotice(false);
     leavingAfterSave.current = true;
     blocker.proceed?.();
@@ -2783,6 +2818,33 @@ function NewInvoice() {
         }
       />
 
+      {offeredDraft && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+          <span>{t("فيه فاتورة لسه مكتوبة على الجهاز — تكمّلها؟")}</span>
+          <span className="flex shrink-0 gap-1">
+            <button
+              type="button"
+              className="rounded-lg border border-warning/60 px-2 py-1"
+              onClick={() => {
+                applyDraft(offeredDraft);
+                setOfferedDraft(null);
+              }}
+            >
+              {t("كمّلها")}
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-warning/60 px-2 py-1"
+              onClick={() => {
+                if (newDraftKey) clearInvoiceDraft(newDraftKey);
+                setOfferedDraft(null);
+              }}
+            >
+              {t("ابدأ جديدة")}
+            </button>
+          </span>
+        </div>
+      )}
       {draftNotice && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
           <span>{t("رجّعنا التعديلات اللي كانت مفتوحة على الفاتورة دي — لسه ما اتحفظتش")}</span>
