@@ -1049,7 +1049,19 @@ export type ChainRow<L, M> =
 export function movementChain<
   L extends { created_at: string; applied_at?: string | null; qty_before: number; qty_after: number },
   M extends { date: string; inQty: number; outQty: number },
->(currentQty: number, log: L[], moves: M[]): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
+>(
+  currentQty: number,
+  log: L[],
+  moves: M[],
+  /**
+   * الافتتاحي المسجّل في السجل (`kind: "opening"`)، لو موجود (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * من غيره الافتتاحي = الرصيد الحالي − الحركات، فأي حركة الرصيد بيحسبها والقايمة ما شافتهاش
+   * (صف استيراد، حركة خارج الفترة، سطر الطابور) بتظهر كرقم افتتاحي مخترع. شاشة «فحص الأرصدة»
+   * بتقرا السطر المسجّل، فالشاشتين كانوا يقولوا ٢٠ و٢٣ لنفس الصنف.
+   */
+  recordedOpening?: number | null,
+): { rows: Array<ChainRow<L, M>>; opening: number; closing: number; broken: boolean } {
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
   // كل الأثر بوحدة الأساس: الرصيد اللي السلسلة بتمشي عليه بالوحدة الأساسية.
@@ -1057,7 +1069,10 @@ export function movementChain<
   const total =
     log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
     moves.reduce((sum, m) => sum + effect(m), 0);
-  const opening = round((Number(currentQty) || 0) - total);
+  const opening =
+    recordedOpening === undefined || recordedOpening === null
+      ? round((Number(currentQty) || 0) - total)
+      : round(Number(recordedOpening) || 0);
 
   const appliedOf = (l: { created_at: string; applied_at?: string | null }) => l.applied_at || l.created_at;
   const leftLog = [...log].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());

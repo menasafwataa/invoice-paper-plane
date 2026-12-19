@@ -118,10 +118,17 @@ function ProductMovementBody() {
     const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
-    const logRows = log.filter((r) => inWin(r.created_at));
+    // سطر «رصيد أول المدة» مش حركة: لما بنبدأ منه، ما بيتعدّش تاني في السلسلة (كان بيتحسب مرتين
+    // فالسلسلة تفصل والرصيد النهائي يطلع غلط — ٢٠ ديسمبر ٢٠٢٦).
+    const logRows = log.filter((r) => inWin(r.created_at) && r.kind !== "opening");
     // قائمة واحدة بسلسلة مظبوطة: كل سطر بيبدأ من الرصيد اللي اللي فوقه خلّفه، والجرد الأوفلاين
     // بياخد مكانه وقت ما اتطبق مش وقت ما اتكتب.
-    const chain = movementChain(Number(selected.qty), logRows, moves);
+    // الافتتاحي المسجّل في السجل (نفس اللي «فحص الأرصدة» بيقراه) — مش رقم مشتق من الحركات.
+    const openingRow = [...log]
+      .filter((r) => r.kind === "opening")
+      .sort((a, b) => new Date(a.applied_at || a.created_at).getTime() - new Date(b.applied_at || b.created_at).getTime())
+      .pop();
+    const chain = movementChain(Number(selected.qty), logRows, moves, openingRow ? Number(openingRow.qty_after) : null);
     const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
