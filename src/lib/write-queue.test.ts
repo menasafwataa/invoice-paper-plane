@@ -60,7 +60,7 @@ vi.mock("./offline-cache", async () => {
 });
 
 import { writeOfflineEntry } from "./offline-cache";
-import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, writeOrQueue, type QueuedWrite } from "./write-queue";
+import { dropQueuedProduct, dropWrite, flushWrites, readWrites, replaceQueuedProduct, retryWrite, writeOrQueue, type QueuedWrite } from "./write-queue";
 
 const pay = { op: "payment" as const, args: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 50, notes: null } };
 
@@ -90,6 +90,82 @@ describe("write queue", () => {
     expect(readWrites("u1")).toHaveLength(0);
     // Dropping something that is already gone is not an error.
     expect(dropWrite("u1", "W-nope")).toBe(false);
+  });
+
+  /**
+   * #17 (٢٠ ديسمبر ٢٠٢٦): أي رفض في المزامنة ⇒ الحركة تفضل في الطابور، والسبب عليها، والمستخدم
+   * يشوفها — ورفض دائم ما يعيدش المحاولة لوحده (دوامة تجميد)، لكن يبقى ليه «جرّب تاني».
+   */
+  describe("رفض المزامنة: الحركة تفضل، والرفض الدائم ما بيدورش لوحده", () => {
+    it("رفض دائم: الحركة تفضل بالسبب، وما بتتبعتش تاني لوحدها", async () => {
+      behaviour = "network";
+      expect(await writeOrQueue(pay)).toBe("queued");
+      behaviour = "refuse";
+      const first = await flushWrites("u1", () => true);
+      expect(first.remaining).toBe(1);
+      const kept = readWrites("u1")[0]!;
+      expect(kept.refused).toBeTruthy();
+      expect(kept.stuck).toBe(true);
+      expect(kept.lastError).toBeTruthy();
+      const attemptsAfterFirst = calls.length;
+
+      // دورة تانية بعد دقيقتين: مفيش محاولة جديدة (رفض دائم = مفيش إعادة محاولة تلقائية).
+      const now = Date.now();
+      const spy = vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
+      try {
+        await flushWrites("u1", () => true);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(calls.length).toBe(attemptsAfterFirst);
+      expect(readWrites("u1")).toHaveLength(1);
+    });
+
+    it("«جرّب تاني» بترجّع الحركة المرفوضة للطابور وبتتبعت", async () => {
+      behaviour = "network";
+      await writeOrQueue(pay);
+      behaviour = "refuse";
+      await flushWrites("u1", () => true);
+      const qid = readWrites("u1")[0]!.qid;
+      expect(readWrites("u1")[0]!.refused).toBeTruthy();
+
+      expect(retryWrite("u1", qid)).toBe(true);
+      expect(readWrites("u1")[0]!.refused).toBeUndefined();
+      expect(readWrites("u1")[0]!.attempts).toBe(0);
+
+      behaviour = "ok";
+      const r = await flushWrites("u1", () => true);
+      expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    });
+
+    it("رفض مؤقت (شبكة): الحركة تفضل وتتبعت لوحدها لما النت يرجع", async () => {
+      behaviour = "network";
+      await writeOrQueue(pay);
+      const r = await flushWrites("u1", () => true);
+      expect(r.remaining).toBe(1);
+      expect(readWrites("u1")[0]!.refused).toBeUndefined();
+
+      behaviour = "ok";
+      const now = Date.now();
+      const spy = vi.spyOn(Date, "now").mockReturnValue(now + 10 * 60_000);
+      let sent: Awaited<ReturnType<typeof flushWrites>>;
+      try {
+        sent = await flushWrites("u1", () => true);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(sent).toEqual({ sent: 1, failed: 0, remaining: 0 });
+      expect(readWrites("u1")).toHaveLength(0);
+    });
+
+    it("نجاح: الحركة بتتشال زي ما هي", async () => {
+      behaviour = "network";
+      await writeOrQueue(pay);
+      behaviour = "ok";
+      const r = await flushWrites("u1", () => true);
+      expect(r).toEqual({ sent: 1, failed: 0, remaining: 0 });
+      expect(readWrites("u1")).toHaveLength(0);
+    });
   });
 
   it("a cheque collected with no signal pays once, with the id made on the device", async () => {

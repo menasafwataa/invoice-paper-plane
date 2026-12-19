@@ -9,7 +9,7 @@ import { settingsQuery } from "@/lib/data";
 import { t } from "@/lib/i18n";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import { dropWrite, flushWrites, markLegacyScope, readWrites, type QueuedWrite } from "@/lib/write-queue";
+import { dropWrite, flushWrites, markLegacyScope, readWrites, retryWrite, type QueuedWrite } from "@/lib/write-queue";
 import { dropQueuedEdit, readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
 
 /**
@@ -69,6 +69,9 @@ export function PendingWritesDialog({
   /** كل المستندات الفاشلة تعيد المحاولة دلوقتي، من غير انتظار التأخير. */
   const retryAll = () => {
     for (const q of invoices) retryQueued(userId, q.localId);
+    // **الحركة المرفوضة رفضًا دائمًا ما بتتعادش لوحدها** — لازم حد يدوس. «جرّب الكل» بترجّعها
+    // للطابور الأول، وإلا الدوسة كانت بتعمل فلش وخلاص والحركة تقعد مكانها.
+    for (const w of readWrites(userId)) if (w.refused || w.stuck) retryWrite(userId, w.qid);
     window.dispatchEvent(new Event("oqueue-flush"));
     setInvoices(readQueue(userId));
     onChanged();
@@ -215,7 +218,32 @@ export function PendingWritesDialog({
                 {w.lastError && (
                   <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
+                {w.refused && (
+                  <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[10px] font-bold text-destructive">
+                    {t("السيرفر رفضها — محتاجة تدخّل منك. عدّل البيانات أو جرّب تاني.")}
+                  </p>
+                )}
                 <div className="mt-1.5 flex justify-end gap-2">
+                  {(w.refused || w.stuck) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={async () => {
+                        retryWrite(userId, w.qid);
+                        setBusy(true);
+                        try {
+                          await flushWrites(userId);
+                        } finally {
+                          setBusy(false);
+                          setRows(markLegacyScope(readWrites(userId)));
+                          onChanged();
+                        }
+                      }}
+                    >
+                      {t("جرّب تاني")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
