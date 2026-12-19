@@ -21,7 +21,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { lineTotalOf, pendingMovementRows, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import { lineTotalOf, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -98,13 +98,18 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
  * What one invoice does to its party's balance. The same rule the balance function and the statement
  * use, in one place, so the queued overlay cannot invent a fourth version of it.
  */
-export function invoiceEffect(inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">): { side: "customer" | "supplier"; amount: number } | null {
+export function invoiceEffect(
+  inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { refund_cash?: number | null },
+): { side: "customer" | "supplier"; amount: number } | null {
   const total = Number(inv.total) || 0;
   const paid = Number(inv.paid_amount) || 0;
   if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paid };
   if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paid };
-  if (inv.invoice_type === "sale_return") return { side: "customer", amount: -total };
-  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: -total };
+  // **المرتجع الكاش**: أثره الصافي صفر (البضاعة رجعت والكاش خرج). كانت هنا `-total` من غير
+  // `refund_cash`، فكل مرتجع كاش كان بينزّل رصيد العميل بقيمته كاملة على شاشة الجهاز — حتى بعد ما
+  // الفاتورة نفسها بقت بتحمل `refund_cash` (٢٠ ديسمبر ٢٠٢٦).
+  if (inv.invoice_type === "sale_return") return { side: "customer", amount: returnAccountEffect(inv) };
+  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: returnAccountEffect(inv) };
   return null;
 }
 
