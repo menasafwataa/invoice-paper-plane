@@ -128,6 +128,14 @@ export function returnTaxShare(input: {
    * ٠٫١٧ وهو رجّع الكمية كلها (١٩ ديسمبر ٢٠٢٦).
    */
   alreadyReturnedTax?: number;
+  /**
+   * إجمالي بنود المرتجعات السابقة على نفس المستند. مع `alreadyReturnedTax` بتخلي الحساب **تراكمي**:
+   * كل مرتجع بياخد `تقريب(الضريبة × المرتجع التراكمي ÷ الأصل) − اللي اتخصم خلاص`. من غيرها آخر
+   * مرتجع بياخد نصيبه المقرّب هو كمان، فالمجموع بيفضل ناقص قرش:
+   * أصل ٣ × ١٠٠ وضريبته ٣٧٫٨١ — تلات مرتجعات وحدة-وحدة = ١٢٫٦٠ × ٣ = ٣٧٫٨٠، والرصيد يفضل ٠٫٠١
+   * مش صفر (١٩ ديسمبر ٢٠٢٦). بالقاعدة دي: ١٢٫٦٠ · ١٢٫٦١ · ١٢٫٦٠ = ٣٧٫٨١ بالقرش.
+   */
+  alreadyReturnedSubtotal?: number;
 }): { name: string; amount: number } | null {
   const line = (input.lines ?? []).find((l) => isTaxLine(String(l?.name ?? "")));
   const amount = round2(Math.abs(Number(line?.amount) || 0));
@@ -137,6 +145,14 @@ export function returnTaxShare(input: {
   // **الباقي من الضريبة، مش سقف المستند في كل مرة**: آخر مرتجع بياخد اللي فضل بالظبط.
   const remaining = round2(Math.max(amount - Math.abs(Number(input.alreadyReturnedTax) || 0), 0));
   if (remaining <= 0) return null;
-  const share = orig > 0 ? round2((amount * sub) / orig) : amount;
-  return { name: String(line.name ?? "ضريبة"), amount: Math.min(share, remaining) };
+  // **تراكمي مش لكل مرتجع لوحده** (١٩ ديسمبر ٢٠٢٦): نصيب المرتجع = تقريب(الضريبة × النسبة
+  // التراكمية) ناقص اللي اتخصم خلاص. لما الكمية ترجع كلها، النسبة التراكمية = ١، فآخر مرتجع بياخد
+  // الفرق المتبقي بالقرش — ومجموع المرتجعات بيساوي ضريبة الأصل بالظبط، والرصيد بيقفل على صفر.
+  const alreadySub = Math.abs(Number(input.alreadyReturnedSubtotal) || 0);
+  const cumSub = orig > 0 ? Math.min(alreadySub + sub, orig) : alreadySub + sub;
+  const cumShare = orig > 0 ? round2((amount * cumSub) / orig) : amount;
+  const share = round2(cumShare - Math.abs(Number(input.alreadyReturnedTax) || 0));
+  const capped = Math.min(Math.max(share, 0), remaining);
+  if (capped <= 0) return null;
+  return { name: String(line.name ?? "ضريبة"), amount: capped };
 }

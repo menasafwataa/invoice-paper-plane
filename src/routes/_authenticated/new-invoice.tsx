@@ -813,12 +813,20 @@ function NewInvoice() {
     if (fixedTax) return fixedTax;
     if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
     // الضريبة اللي اتخصمت خلاص في المرتجعات السابقة على نفس المستند — عشان ما تتعدّاش.
-    const alreadyReturnedTax = returnsOfSource
-      .filter((r) => r.id !== editing?.id)
-      .reduce((sum, r) => sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((s2, e) => s2 + (Number(e.amount) || 0), 0), 0);
+    const earlierReturns = returnsOfSource.filter((r) => r.id !== editing?.id);
+    const alreadyReturnedTax = earlierReturns
+      .reduce((sum, r) => sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((s2) => s2 + (Number(e.amount) || 0), 0), 0);
+    // **والبضاعة اللي رجعت خلاص** (١٩ ديسمبر ٢٠٢٦): من غيرها كل مرتجع بياخد نصيبه المقرّب لوحده،
+    // فمجموع المرتجعات بيفضل ناقص قرش عن ضريبة الأصل (٣٧٫٨١ → ٣٧٫٨٠). بالتراكمي آخر مرتجع بياخد
+    // الفرق، والمجموع بيساوي الأصل بالقرش.
+    const alreadyReturnedSubtotal = earlierReturns.reduce(
+      (sum, r) => sum + Math.abs(Number(r.subtotal) || 0),
+      0,
+    );
     return returnTaxShare({
       lines: invoiceExtras(source),
       alreadyReturnedTax,
+      alreadyReturnedSubtotal,
       subtotal,
       origSubtotal:
         round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
