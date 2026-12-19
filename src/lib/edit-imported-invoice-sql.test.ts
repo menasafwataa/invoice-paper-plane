@@ -21,7 +21,21 @@ const LATEST_EDIT = readdirSync(resolve(process.cwd(), "supabase/migrations"))
     ),
   )
   .pop() as string;
-const SQL = readFileSync(resolve(process.cwd(), "supabase/migrations", LATEST_EDIT), "utf8");
+const FILE = readFileSync(resolve(process.cwd(), "supabase/migrations", LATEST_EDIT), "utf8");
+/**
+ * **دالة `update_invoice` لوحدها** (١٩ ديسمبر ٢٠٢٦). الحارس ده كان بيقرا الملف كله، والملف فيه
+ * أكتر من دالة: `_reverse_invoice_stock` جوّاه فيها `IF NOT v_old.stock_applied THEN RETURN` قبل
+ * `update_invoice` بآلاف الحروف. فالحارس كان بيقارن **موضع السطر ده** بموضع الكتابة، ويفشل على
+ * ملف سلوكه صح (اتأكد على PostgreSQL: تعديل فاتورة مستوردة ١٠←٨ ساب المخزون ١٠٠ زي ما هو).
+ * حارس بيقيس حاجة مش اللي بتهم = حارس بيكدب. من هنا الحارس بيشتغل على جسم الدالة بس.
+ */
+const SQL = (() => {
+  const start = FILE.search(/CREATE OR REPLACE FUNCTION public\.update_invoice\(/i);
+  expect(start, "update_invoice مش موجودة في الملف").toBeGreaterThan(-1);
+  const body = FILE.slice(start);
+  const end = body.search(/\n\$(\$|function\$);/);
+  return end === -1 ? body : body.slice(0, end);
+})();
 const DELETE_SQL = readFileSync(
   resolve(process.cwd(), "supabase/migrations/20261203240000_delete_invoice_fix.sql"),
   "utf8",
