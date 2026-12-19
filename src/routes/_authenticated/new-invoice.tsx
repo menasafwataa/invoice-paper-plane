@@ -790,6 +790,46 @@ function NewInvoice() {
     if (origDiscount <= 0 || origSubtotal <= 0) return null;
     return round2(Math.min(origDiscount * (subtotal / origSubtotal), subtotal));
   })();
+  /**
+   * **نصيب المرتجع من ضريبة الأصل** — نفس قاعدة الخصم بالحرف، بس تراكمي.
+   *
+   * سطر ضريبة الأصل كان بيتنسخ للمرتجع بمبلغه الكامل: مرتجع وحدة من ٣ كان بيرجّع ٣٧٫٨١ كلها
+   * والعميل بيتقيد زيادة. ولو اتقرّب كل مرتجع لوحده، ٣ مرتجعات ×١٢٫٦٠ = ٣٧٫٨٠ بدل ٣٧٫٨١.
+   * `returnTaxShare` بيحسب نصيب *كل* اللي اترجع من الضريبة ويطرح اللي رجع خلاص، فآخر مرتجع
+   * بياخد الباقي بالقرش (١٩ ديسمبر ٢٠٢٦).
+   */
+  const returnTax = (() => {
+    if (!(type === "sale_return" || type === "purchase_return") || !source || editing) return undefined;
+    const origSubtotal =
+      round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
+      Number(source.subtotal) ||
+      0;
+    // شاشة المرتجع الجديد مش تعديل: كل المرتجعات السابقة على الأصل بتتحسب.
+    const prior = returnsOfSource;
+    const alreadyReturnedSubtotal = round2(
+      prior.reduce(
+        (sum, r) =>
+          sum +
+          (Number(r.subtotal) ||
+            (r.invoice_items ?? []).reduce((x, it) => x + (Number(it.total) || 0), 0)),
+        0,
+      ),
+    );
+    const alreadyReturnedTax = round2(
+      prior.reduce(
+        (sum, r) =>
+          sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((x, e) => x + (Number(e.amount) || 0), 0),
+        0,
+      ),
+    );
+    return returnTaxShare({
+      lines: invoiceExtras(source),
+      subtotal,
+      origSubtotal,
+      alreadyReturnedSubtotal,
+      alreadyReturnedTax,
+    });
+  })();
   const discountValue = returnDiscountShare !== null
     ? returnDiscountShare
     : discountPct
@@ -800,53 +840,30 @@ function NewInvoice() {
     .filter((e) => e.amount > 0);
   // **مفيش حساب ضريبة.** فاتورة بتتعدّل وفيها سطر ضريبة: السطر بيفضل بمبلغه. غير كده مفيش سطر
   // ضريبة خالص — لا بنسبة محفوظة ولا بنسبة مفتكَرة.
-  /**
-   * **نصيب المرتجع من ضريبة الأصل** (١٩ ديسمبر ٢٠٢٦): المرتجع الكامل على فاتورة ٠١٠٠١ (بنود ٣٠٠ ·
-   * خصم ٣٠ · ضريبة ٣٧٫٨ · صافي ٣٠٧٫٨) كان بيتعمل بإجمالي **٢٧٠** — الضريبة مش موجودة — فرصيد العميل
-   * يطلع ١٧٠ له بدل ٢٠٧٫٨. العميل رجّع كل حاجة ودفع ٣٠٧٫٨، والبرنامج كان بيرجّعه ٢٧٠ بس.
-   *
-   * القاعدة: المرتجع بياخد **نصيبه** من سطر ضريبة الأصل بنسبة قيمته (زي `returnDiscountShare`
-   * بالحرف): مرتجع كامل = الضريبة كاملة، ونصي = نصيبه. والضريبة اتشالت من الفواتير الجديدة، فده
-   * بيخص المستندات القديمة اللي فيها فلوس ناس — ومستند قديم أرقامه ما بتتغيّرش.
-   */
-  const keptTax: { name: string; amount: number } | null = (() => {
-    if (fixedTax) return fixedTax;
-    if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
-    // الضريبة اللي اتخصمت خلاص في المرتجعات السابقة على نفس المستند — عشان ما تتعدّاش.
-    const earlierReturns = returnsOfSource.filter((r) => r.id !== editing?.id);
-    const alreadyReturnedTax = earlierReturns
-      .reduce((sum, r) => sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((s2) => s2 + (Number(e.amount) || 0), 0), 0);
-    // **والبضاعة اللي رجعت خلاص** (١٩ ديسمبر ٢٠٢٦): من غيرها كل مرتجع بياخد نصيبه المقرّب لوحده،
-    // فمجموع المرتجعات بيفضل ناقص قرش عن ضريبة الأصل (٣٧٫٨١ → ٣٧٫٨٠). بالتراكمي آخر مرتجع بياخد
-    // الفرق، والمجموع بيساوي الأصل بالقرش.
-    const alreadyReturnedSubtotal = earlierReturns.reduce(
-      (sum, r) => sum + Math.abs(Number(r.subtotal) || 0),
-      0,
-    );
-    return returnTaxShare({
-      lines: invoiceExtras(source),
-      alreadyReturnedTax,
-      alreadyReturnedSubtotal,
-      subtotal,
-      origSubtotal:
-        round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
-        Number(source.subtotal) ||
-        0,
+  // سطر الضريبة على المرتجع بيتحدّث مع الكمية: قلّل الكمية → نصيبه يقل، وآخر مرتجع ياخد الباقي.
+  useEffect(() => {
+    if (returnTax === undefined) return;
+    setExtras((l) => {
+      const rest = l.filter((e) => !isTaxLine(e.name));
+      if (!returnTax || returnTax.amount <= 0) return rest.length === l.length ? l : rest;
+      const existing = l.find((e) => isTaxLine(e.name));
+      if (existing && existing.name === returnTax.name && Math.abs(existing.amount - returnTax.amount) < 0.005) return l;
+      return [...rest, { name: returnTax.name, amount: returnTax.amount }];
     });
-  })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnTax?.name, returnTax?.amount]);
+
   useEffect(() => {
     setExtras((l) => {
       const rest = l.filter((e) => !isTaxLine(e.name));
-      if (!keptTax) return rest;
+      if (!fixedTax) return rest;
       const existing = l.find((e) => isTaxLine(e.name));
-      if (existing && existing.name === keptTax.name && existing.amount === keptTax.amount) return l;
-      return [...rest, keptTax];
+      if (existing && existing.name === fixedTax.name && existing.amount === fixedTax.amount) return l;
+      return [...rest, fixedTax];
     });
-  }, [keptTax?.name, keptTax?.amount]);
+  }, [fixedTax]);
 
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
-  // خانة «ردّ الكاش للعميل» — بتقرأ قبل حساب «الرصيد بعد الفاتورة» (١٩ ديسمبر ٢٠٢٦).
-  const [refundCash, setRefundCash] = useState(false);
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
   // الأرصدة بتيجي من السيرفر (party_balances) مش من تحميل كل فواتير الشركة على الجهاز.
@@ -867,13 +884,6 @@ function NewInvoice() {
     ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
-  /**
-   * **مفتاح المسودة**: الفاتورة المحفوظة بمفتاحها، **والفاتورة الجديدة بمفتاح ثابت لنوعها** —
-   * «جديدة:بيع» مشترك بين كل الفواتير الجديدة من نفس النوع، فآخر مسودة هي اللي بترجع.
-   * قبل كده الحفظ التلقائي كان بيشتغل للتعديل بس (`if (!edit …) return`)، فأي فاتورة جديدة — ودي
-   * ٩٩٪ من شغل المندوب — كانت تضيع بالكامل مع reload أو قفل الجهاز (١٩ ديسمبر ٢٠٢٦).
-   */
-  const draftKey = edit ?? `new:${type}`;
   const cashSale = isSale && saleKind === "cash";
   const cashPurchase = type === "purchase" && purchaseKind === "cash";
   const cashMode = cashSale || cashPurchase;
@@ -949,7 +959,7 @@ function NewInvoice() {
     restoredRef.current = true;
     const settle = setTimeout(() => {
       cleanSnapshot.current = snapshotRef.current();
-      const kept = readInvoiceDraft(draftKey);
+      const kept = edit ? readInvoiceDraft(edit) : null;
       if (!kept) return;
       setItems(kept.items);
       setPartyName(kept.partyName);
@@ -972,15 +982,15 @@ function NewInvoice() {
       setDraftNotice(true);
     }, 0);
     return () => clearTimeout(settle);
-  }, [draftKey]);
+  }, [edit]);
 
   // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
   useEffect(() => {
-    if (cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    if (!edit || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
     const timer = setTimeout(() => {
       writeInvoiceDraft({
         version: 1,
-        invoiceId: draftKey,
+        invoiceId: edit,
         savedAt: Date.now(),
         items,
         partyName,
@@ -1024,8 +1034,7 @@ function NewInvoice() {
    * kept edit left behind.
    */
   const beforeLeaveSaved = () => {
-    // الفاتورة اتكتبت: مسودتها بتتشال — سواء كانت محفوظة أو جديدة.
-    clearInvoiceDraft(draftKey);
+    if (edit) clearInvoiceDraft(edit);
     savedOk.current = true;
     leavingAfterSave.current = true;
   };
@@ -1072,25 +1081,10 @@ function NewInvoice() {
   // new one goes in; a new invoice only adds its own.
   // نفس الدالة في الحالتين: فاتورة جديدة = حالة مخزّنة صفرية. المعادلة المكتوبة هنا كانت نسخة
   // تانية من نفس القاعدة، وأي فرق بينهم = «الرصيد بعد الفاتورة» يخالف أثر الحفظ (مراجعة ١٨ ديسمبر).
-  // **الكاش اللي بيرجع من الخزنة مش بيقلّل رصيد العميل** (١٩ ديسمبر ٢٠٢٦): المعاينة كانت بتحسب
-  // المرتجع كله إشعار دائن، فمرتجع ١٠٠ «ردّ كاش» من فاتورة ٤٠٠ متحصّل منها ١٢٠ كان يقول ١٨٠
-  // والسيرفر بيسجّل ٢٨٠. بنحسب خطة الاسترداد هنا بنفس `refundPlan` اللي الحفظ بيستخدمها، فالمعاينة
-  // والقيود ما يختلفوش.
-  const refundCashNow =
-    isReturnType && source
-      ? refundPlan({
-          returnTotal: total,
-          paidOnSource: Number(source.paid_amount) || 0,
-          alreadyRefundedCash: returnsOfSource
-            .filter((r) => r.id !== editing?.id)
-            .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0),
-          wantsCash: refundCash,
-        }).cashAmount
-      : 0;
   const balanceAfter = balanceAfterEdit({
     balance,
     stored: editing ?? { invoice_type: null, total: 0, paid_amount: 0 },
-    next: { isReturn: isReturnType, total, paid: paidToSave, refundCash: refundCashNow },
+    next: { isReturn: isReturnType, total, paid: paidToSave },
   });
   /** What the change does to the party's balance: shown next to the choice, before it is saved. */
   const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
@@ -2724,7 +2718,7 @@ function NewInvoice() {
 
   /** «تجاهل التعديلات» in the question: throw the edit away and go where he was going. */
   const discardAndLeave = () => {
-    clearInvoiceDraft(draftKey);
+    if (edit) clearInvoiceDraft(edit);
     setDraftNotice(false);
     leavingAfterSave.current = true;
     blocker.proceed?.();
@@ -2732,15 +2726,8 @@ function NewInvoice() {
 
   /** «تجاهل التعديلات» on the bar: the invoice as saved, without the restored edit. */
   const discardKeptEdit = () => {
-    if (!edit) {
-      // فاتورة جديدة: المسودة بتتشال والشاشة تبدأ نضيفة من جديد.
-      clearInvoiceDraft(draftKey);
-      setDraftNotice(false);
-      beforeLeaveSaved();
-      window.location.assign(window.location.pathname + window.location.search);
-      return;
-    }
-    clearInvoiceDraft(draftKey);
+    if (!edit) return;
+    clearInvoiceDraft(edit);
     setDraftNotice(false);
     beforeLeaveSaved();
     navigate({ to: "/invoice/$id", params: { id: edit } });
@@ -2772,6 +2759,7 @@ function NewInvoice() {
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
   // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
+  const [refundCash, setRefundCash] = useState(false);
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });

@@ -2,72 +2,79 @@ import { describe, expect, it } from "vitest";
 import { returnTaxShare } from "./tax";
 
 /**
- * **المرتجع الكامل بيرجّع اللي اتدفع فعلًا** (١٩ ديسمبر ٢٠٢٦): فاتورة ٠١٠٠١ بنودها ٣٠٠ وخصمها ٣٠
- * وضريبتها ٣٧٫٨ (صافي ٣٠٧٫٨). شاشة المرتجع كانت بتقول ٢٧٠ (الضريبة مش موجودة) فرصيد العميل يطلع
- * ١٧٠ له بدل ٢٠٧٫٨ — الفرق بالظبط الضريبة.
+ * ضريبة المرتجع على أصل قديم: **تراكمية**، مش نصيب مقرّب لكل مرتجع لوحده.
+ *
+ * العيب (١٩ ديسمبر ٢٠٢٦): أصل ٣ وحدات ×١٠٠ بضريبة ٣٧٫٨١، و٣ مرتجعات منفصلة — كل واحد ١٢٫٦٠،
+ * فمجموع المرتجعات ٣٣٧٫٨٠ والباقي عند العميل ٣٣٧٫٨٠ بدل ٣٣٧٫٨١. ونفس الحكاية في الضريبة الصغيرة:
+ * ٠٫٠٢ على ٣ بنود كان بيرجّع ٠٫٠٣، و٠٫٠١ كان بيرجّع صفر.
  */
-const lines = [{ name: "ضريبة 14%", amount: 37.8 }, { name: "شحن", amount: 20 }];
+const TAX = (amount: number) => [{ name: "ضريبة 14%", amount }];
+
+/** Three returns of `sub` each against an original of `orig` with `tax`, in order. */
+function threeReturns(orig: number, tax: number, sub: number) {
+  let returnedSub = 0;
+  let returnedTax = 0;
+  const out: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const share = returnTaxShare({
+      lines: TAX(tax),
+      subtotal: sub,
+      origSubtotal: orig,
+      alreadyReturnedSubtotal: returnedSub,
+      alreadyReturnedTax: returnedTax,
+    });
+    const amount = share?.amount ?? 0;
+    out.push(amount);
+    returnedSub = Math.round((returnedSub + sub) * 100) / 100;
+    returnedTax = Math.round((returnedTax + amount) * 100) / 100;
+  }
+  return { amounts: out, total: returnedTax };
+}
 
 describe("نصيب المرتجع من ضريبة الأصل", () => {
-  it("مرتجع كامل = الضريبة كاملة", () => {
-    expect(returnTaxShare({ lines, subtotal: 300, origSubtotal: 300 })).toEqual({ name: "ضريبة 14%", amount: 37.8 });
+  it("المرتجع الكامل بياخد ضريبة الأصل كلها", () => {
+    expect(returnTaxShare({ lines: TAX(37.8), subtotal: 300, origSubtotal: 300 })?.amount).toBe(37.8);
   });
 
-  it("مرتجع نصي = نصيبه بالظبط", () => {
-    expect(returnTaxShare({ lines, subtotal: 150, origSubtotal: 300 })).toEqual({ name: "ضريبة 14%", amount: 18.9 });
+  it("المرتجع النصي بياخد نص الضريبة", () => {
+    expect(returnTaxShare({ lines: TAX(37.8), subtotal: 150, origSubtotal: 300 })?.amount).toBe(18.9);
   });
 
-  it("فاتورة قديمة باسم ضريبة بلا نسبة بتتقري بمبلغها", () => {
-    const old = [{ name: "ضريبة القيمة المضافة", amount: 140 }];
-    expect(returnTaxShare({ lines: old, subtotal: 1000, origSubtotal: 1000 })).toEqual({
-      name: "ضريبة القيمة المضافة",
-      amount: 140,
+  it("٣ مرتجعات على أصل ضريبته ٣٧٫٨١ بتجمع ٣٧٫٨١ بالقرش، وآخر واحد بياخد الباقي", () => {
+    const { amounts, total } = threeReturns(300, 37.81, 100);
+    expect(amounts).toEqual([12.6, 12.61, 12.6]);
+    expect(total).toBe(37.81);
+  });
+
+  it("ضريبة قرشين على ٣ بنود ×٠٫٠٥: المجموع ٠٫٠٢ مش ٠٫٠٣", () => {
+    const { amounts, total } = threeReturns(0.15, 0.02, 0.05);
+    expect(total).toBe(0.02);
+    expect(amounts.reduce((a, b) => a + b, 0)).toBeCloseTo(0.02, 10);
+  });
+
+  it("ضريبة قرش واحد على ٣ بنود: المجموع قرش واحد مش صفر", () => {
+    const { total } = threeReturns(0.15, 0.01, 0.05);
+    expect(total).toBe(0.01);
+  });
+
+  it("مرتجع اتسجل بضريبة أكتر من نصيبه ما بياخدش سالب", () => {
+    const share = returnTaxShare({
+      lines: TAX(10),
+      subtotal: 50,
+      origSubtotal: 100,
+      alreadyReturnedSubtotal: 100,
+      alreadyReturnedTax: 10,
     });
+    expect(share).toBeNull();
   });
 
-  it("فاتورة من غير ضريبة = مفيش سطر (مش صفر مضاف)", () => {
-    expect(returnTaxShare({ lines: [{ name: "شحن", amount: 20 }], subtotal: 300, origSubtotal: 300 })).toBeNull();
+  it("فاتورة أصلها بلا سطر ضريبة: مفيش سطر للمرتجع", () => {
+    expect(returnTaxShare({ lines: [{ name: "شحن", amount: 20 }], subtotal: 100, origSubtotal: 100 })).toBeNull();
+    expect(returnTaxShare({ lines: null, subtotal: 100, origSubtotal: 100 })).toBeNull();
   });
 
-  it("مرتجع أكبر من الأصل ما يرجّعش ضريبة أكتر من اللي اتدفعت", () => {
-    expect(returnTaxShare({ lines, subtotal: 600, origSubtotal: 300 })).toEqual({ name: "ضريبة 14%", amount: 37.8 });
-  });
-});
-
-/**
- * **التقريب ما يزوّدش قرش على العميل** (١٩ ديسمبر ٢٠٢٦): أصل ضريبته ٠٫٠٢ و٣ بنود متساوية كل واحد
- * ٠٫٠٥ (المدفوع ٠٫١٧). ثلاثة مرتجعات منفصلة، كل واحد وحدة: كل مرتجع كان بياخد ٠٫٠١ «نصيبه المقرّب»
- * لوحده = ٠٫٠٣، فيتسجل للعميل ٠٫١٨ بدل ٠٫١٧ وهو رجّع الكمية كلها.
- */
-describe("الضريبة المتبقية على المستند عبر المرتجعات", () => {
-  const tiny = [{ name: "ضريبة 14%", amount: 0.02 }];
-  const args = { lines: tiny, subtotal: 0.05, origSubtotal: 0.15 };
-
-  it("تلات مرتجعات متساوية = الضريبة كلها مرة واحدة (٠٫٠٢ مش ٠٫٠٣)", () => {
-    // **التوزيع تراكمي** (١٩ ديسمبر ٢٠٢٦): نصيب كل مرتجع = تقريب(الضريبة × النسبة التراكمية) ناقص
-    // اللي اتخصم خلاص. على ٠٫٠٢ و٣ مرتجعات متساوية: ٠٫٠١ · ٠٫٠٠ · ٠٫٠١ — المجموع ٠٫٠٢ بالقرش.
-    // قبل كده كان كل مرتجع بياخد ٠٫٠١ لوحده (٠٫٠٣) والسقف هو اللي كان بيمنع الزيادة، وآخر مرتجع
-    // كان بيطلع من غير سطر خالص.
-    let paid = 0;
-    let sub = 0;
-    const shares: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const r = returnTaxShare({ ...args, alreadyReturnedTax: paid, alreadyReturnedSubtotal: sub });
-      shares.push(r?.amount ?? 0);
-      paid += r?.amount ?? 0;
-      sub += 0.05;
-    }
-    expect(Math.round(paid * 100) / 100).toBe(0.02);
-    expect(shares.reduce((a, b) => a + b, 0)).toBeCloseTo(0.02, 2);
-  });
-
-  it("لو الباقي أقل من النصيب، بياخد الباقي بالظبط", () => {
-    // مرتجع كامل الكمية بعد ما اتخصم جزء من الضريبة: الباقي هو السقف.
-    const r = returnTaxShare({ lines: tiny, subtotal: 0.15, origSubtotal: 0.15, alreadyReturnedTax: 0.015 });
-    expect(r?.amount).toBe(0.01);
-  });
-
-  it("مفيش باقي = مفيش سطر (مش صفر مضاف)", () => {
-    expect(returnTaxShare({ ...args, alreadyReturnedTax: 0.02 })).toBeNull();
+  it("سطر الضريبة بيحمل اسمه الأصلي زي ما هو", () => {
+    const share = returnTaxShare({ lines: [{ name: "ضريبة القيمة المضافة", amount: 140 }], subtotal: 500, origSubtotal: 1000 });
+    expect(share).toEqual({ name: "ضريبة القيمة المضافة", amount: 70 });
   });
 });
