@@ -509,7 +509,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
   }
   if (skippedNoDate > 0) {
-    warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في ١٩٧٠`);
+    warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في 1970`);
   }
   const failed = recon.filter((r) => !r.ok);
 
