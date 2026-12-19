@@ -146,6 +146,7 @@ supabase/migrations/20261219200000_suppliers_owner_only.sql
 supabase/migrations/20261219210000_role_permissions.sql
 supabase/migrations/20261219220000_user_permissions.sql
 supabase/migrations/20261219230000_member_active.sql
+supabase/migrations/20261219240000_my_permissions.sql
 supabase/migrations/20261219240500_my_permissions.sql
 supabase/migrations/20261219240000_restore_document_branches.sql
 supabase/migrations/20261219250000_purchase_needs_suppliers.sql
@@ -155,3 +156,4 @@ supabase/migrations/20261219270000_paid_guard_type_change.sql
 supabase/migrations/20261219280000_delete_restores_cost.sql
 supabase/migrations/20261219290000_return_quantity_cap.sql
 supabase/migrations/20261219300000_invoice_edit_version.sql
+supabase/migrations/20261219310000_device_scope_and_stock_guards.sql
