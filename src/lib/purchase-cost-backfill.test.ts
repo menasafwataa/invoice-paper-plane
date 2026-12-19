@@ -29,6 +29,16 @@ describe("آخر سعر شراء لكل صنف", () => {
     expect(purchaseCostsFromLines([line("p1", 300, "2026-12-10T09:00:00Z", 12)]).get("p1")).toBe(25);
   });
 
+  it("خصم السطر جزء من التكلفة: ٦٠٠ بخصم ١٠٪ على كرتونة ١٢ = ٤٥ مش ٥٠", () => {
+    const costs = purchaseCostsFromLines([{ product_id: "p1", price: 600, unit_factor: 12, discount: 10, created_at: "2026-12-10T09:00:00Z" }]);
+    expect(costs.get("p1")).toBe(45);
+  });
+
+  it("خصم على بند بالقطعة: ١٠٠ بخصم ١٢٫٥٪ = ٨٧٫٥", () => {
+    const costs = purchaseCostsFromLines([{ product_id: "p1", price: 100, unit_factor: 1, discount: 12.5, created_at: "2026-12-10T09:00:00Z" }]);
+    expect(costs.get("p1")).toBe(87.5);
+  });
+
   it("بند بسعر صفر مش سعر", () => {
     expect(purchaseCostsFromLines([line("p1", 0, "2026-12-10T09:00:00Z")]).has("p1")).toBe(false);
   });

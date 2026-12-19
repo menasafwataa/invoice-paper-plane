@@ -39,11 +39,13 @@ export interface PurchaseCostDeps {
   markDone: () => void;
 }
 
-/** سطر فاتورة شراء كما بيقراه التصليح: الصنف، سعر البند، معامل الوحدة، وتاريخ الفاتورة. */
+/** سطر فاتورة شراء كما بيقراه التصليح: الصنف، سعر البند، معامل الوحدة، خصمه، وتاريخ الفاتورة. */
 export interface PurchaseLineForCost {
   product_id: string | null;
   price: number;
   unit_factor?: number | null;
+  /** خصم السطر بالنسبة المئوية — جزء من التكلفة، زي ما السيرفر بيحسبها. */
+  discount?: number | null;
   created_at: string;
 }
 
@@ -66,7 +68,7 @@ export async function purchaseLinesForProducts(ids: string[]): Promise<PurchaseL
       const slice = wanted.slice(start, start + chunk);
       for (let from = 0; ; from += pageSize) {
         const { data, error } = await fromAny("invoice_items")
-          .select("product_id, price, unit_factor, invoice:invoices(invoice_type, created_at)")
+          .select("product_id, price, unit_factor, discount, invoice:invoices(invoice_type, created_at)")
           .in("product_id", slice)
           .gt("price", 0)
           .order("id", { ascending: true })
@@ -81,6 +83,7 @@ export async function purchaseLinesForProducts(ids: string[]): Promise<PurchaseL
             product_id: (row["product_id"] as string | null) ?? null,
             price: Number(row["price"]) || 0,
             unit_factor: (row["unit_factor"] as number | null) ?? 1,
+            discount: (row["discount"] as number | null) ?? 0,
             created_at: String(head["created_at"] ?? ""),
           });
         }
@@ -121,7 +124,12 @@ export function purchaseCostsFromLines(lines: PurchaseLineForCost[]): Map<string
     const price = Number(l.price) || 0;
     if (!(price > 0)) continue;
     const factor = Number(l.unit_factor) || 1;
-    const cost = factor > 0 ? price / factor : price;
+    // **خصم السطر جزء من التكلفة**: السيرفر بيكتب `round(price * (1 - discount/100) / factor, 4)`.
+    // التصليح كان بياخد السعر الخام، فشراء ١٠ كراتين × ٦٠٠ بخصم ١٠٪ كان بيسجّل ٥٠ للقطعة بدل ٤٥ —
+    // وقيمة المخزون والربح على كل بيعة بعدها أعلى من الحقيقة (١٨ ديسمبر ٢٠٢٦).
+    const disc = Math.min(Math.max(Number(l.discount) || 0, 0), 100);
+    const net = price * (1 - disc / 100);
+    const cost = Math.round((factor > 0 ? net / factor : net) * 10000) / 10000;
     const at = String(l.created_at ?? "");
     const prev = newest.get(id);
     if (!prev || at >= prev.at) newest.set(id, { at, cost });
