@@ -116,7 +116,7 @@ function StatementError({ error, reset }: ErrorComponentProps) {
       <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning">
         {t("السند والفاتورة محفوظين على الجهاز — الكشف محتاج يفتح تاني.")}
       </p>
-      <RouteError error={error} reset={reset} />
+      <RouteError error={error} reset={reset} withNav={false} />
     </div>
   );
 }
@@ -256,15 +256,18 @@ function StatementBody() {
   const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`);
 
   const party = parties.find((p) => p.id === params.id);
-  if (!party) {
-    return (
-      <div>
-        <PageHeader back title={t("كشف حساب")} />
-        <EmptyState>{t("لم يتم العثور على الحساب")}</EmptyState>
-      </div>
-    );
-  }
-  const rows = statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to);
+  /**
+   * **الـhooks فوق الـ`return` الشرطي (١٩ ديسمبر ٢٠٢٦).**
+   *
+   * التلات `useMemo` اللي تحت كانوا بعد `if (!party) return …`: أول رندر قايمة العملاء لسه بتوصل
+   * من الجهاز فالشاشة بترجع بدري وما بتوصلش للـhooks؛ لما صف العميل يوصل، الشاشة بتعدّي الـreturn
+   * وتوصلهم ⇒ عدد الـhooks بيتغيّر بين الرندرين ⇒ React ترمي «Rendered more hooks than during the
+   * previous render» وكشف الحساب يقع — يعني كشف كل عميل. الصفوف بتتحسب بـ`party` أو فاضية،
+   * والحساب نفسه ما اتغيّرش: نفس الدالة ونفس المدخلات.
+   */
+  const rows = party
+    ? statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to)
+    : [];
   /**
    * المستندات اللي لسه على الجهاز: الرقم بيشملها (زي القايمة بالظبط)، والسطر بيقول كده صريح.
    *
@@ -299,6 +302,14 @@ function StatementBody() {
       }),
     [rows, pendingHere, pendingProblem],
   );
+  if (!party) {
+    return (
+      <div>
+        <PageHeader back title={t("كشف حساب")} />
+        <EmptyState>{t("لم يتم العثور على الحساب")}</EmptyState>
+      </div>
+    );
+  }
   // سندات مش متقريّة ⇒ `null`، والكشف بيقول «الرصيد غير متاح» بدل رقم ناقص السندات.
   // **آخر حركة مش آخر سطر**: «شيك تحت التحصيل» سطر ملاحظة في آخر القايمة ورصيده صفر، فالكشف كان
   // بيقول «الرصيد النهائي: ٠» لأي عميل عنده شيك تحت التحصيل (فاتورة ٥٠٠٠ + شيك ١٥٠٠ → ٠).

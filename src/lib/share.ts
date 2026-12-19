@@ -3,6 +3,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
+import { savedTaxNumber } from "./tax";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -307,20 +308,18 @@ export function accountLines(
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  // **المرتجع مابيتجمعش** (١٩ ديسمبر ٢٠٢٦): «الإجمالي = السابق + الفاتورة» صح على فاتورة، وغلط على
-  // مرتجع — المرتجع بينقص الرصيد والكاش اللي رجع بيزيده. ورقة مرتجع حقيقية (رصيد سابق ١٥٠، مرتجع ٩٥،
-  // كاش رجع ٧٠) كانت تطبع «الإجمالي ٢٤٥» وتحته «الباقي ١٢٥» — رقمين متناقضين على نفس الورقة.
-  // الصح: ١٥٠ − ٩٥ + ٧٠ = ١٢٥، فسطر «الإجمالي» بيتشال على المرتجع، والكاش اللي رجع بيتكتب بسطر
-  // بيوضّح منين الفرق.
-  if (hasParty && !isReturn) {
+  if (hasParty) {
+    // **المرتجع الكاش: أثر المرتجع مش إجماليه** (١٩ ديسمبر ٢٠٢٦). التطبيق بيحسب أثر المرتجع
+    // `−الإجمالي + الكاش اللي رجع` (`returnAccountEffect`)، وكشف الحساب (`invoiceBalance`) بيستخدم
+    // نفس الرقم. الورق كان بيجمع الإجمالي كامل، فمرتجع ٢٠٠ كاش على رصيد ٥٠٠ كان يطبع
+    // «الإجمالي ٧٠٠» وتحته «الباقي ٥٠٠» — رقمين متضادين على ورقة بتتسلّم لعميل.
+    const effectForTotal = isReturn
+      ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null })
+      : Number(invoice.total) || 0;
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
+      value: bal ? figure(round2(bal.previous + effectForTotal)) : unavailable,
     });
-  }
-  if (isReturn && hasParty) {
-    const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
-    if (cash > 0) out.push({ label: t("ردّ كاش"), value: money(cash) });
   }
   if (!isReturn) {
     // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
@@ -544,6 +543,8 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     .join("");
   const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  // الرقم الضريبي على الجهاز (قرار مينا ١٧ ديسمبر): بيطبع في هيدر الفاتورة لما يكون متسجل.
+  const taxNo = savedTaxNumber();
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -583,6 +584,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -781,6 +783,9 @@ function invoiceHtmlThermal(
   // under the name instead of being squeezed beside the logo one word per line.
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
   const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
+  // نفس الرقم الضريبي على ٨٠ مم — الورقة الصغيرة لازم تقول نفس اللي بتقوله الكبيرة.
+  const taxNo = savedTaxNumber();
+  const taxLine = taxNo ? `<div class="sub">${t("الرقم الضريبي:")} <span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(taxNo)}</span></div>` : "";
   const day = new Date(invoice.created_at);
   const isoDate = formatDate(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
@@ -873,7 +878,7 @@ function invoiceHtmlThermal(
   const cell = (label: string, value: string, full = false) => `<div class="c${full ? " full" : ""}"><span class="k">${label}</span><span class="v">${value}</span></div>`;
 
   return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci" dir="${getDir()}" lang="${getLang()}">
-    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
+    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}${taxLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
       ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}

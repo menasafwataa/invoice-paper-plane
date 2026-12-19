@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { lastAbortReason } from "./offline-errors";
+import { isCancellation, isOfflineNow, lastAbortReason } from "./offline-errors";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
@@ -199,6 +199,28 @@ export function isSlowLink(): boolean {
   if (c.saveData) return true;
   if (c.effectiveType === "slow-2g" || c.effectiveType === "2g") return true;
   return typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.5;
+}
+
+/**
+ * هل نمسح قايمة المفتاح ده من الكاش قبل ما الخطوة تنزّلها؟
+ *
+ * المسح (`removeQueries`) هو الطريقة اللي بنجبر بيها `ensureQueryData` إنه يسأل السيرفر بدل ما
+ * يرجّع الفاضي اللي في الكاش. بس **المسح بيلغي أي قراءة شغالة على نفس المفتاح من جوه react-query**
+ * — وعلى جهاز جديد التنزيل بيبدأ مع أول فتح، فالشاشة بتقرا نفس القايمة في نفس اللحظة، وقراءتها
+ * تتلغى بـ`AbortError`، والقراءة الملغية ترجع `[]` والشاشة تقول «لا توجد أصناف» والصنف موجود على
+ * السيرفر (١٩ ديسمبر ٢٠٢٦).
+ *
+ * فالشرط: **مافيش حد بيقرا المفتاح ده دلوقتي** — ولا شاشة معلّقة عليه، ولا قراءة في الهوا. ساعتها
+ * بس المسح آمن، والتنزيل بيمشي على حاله.
+ */
+export function dropBeforeDownload(qc: QueryClient, key: string): boolean {
+  const query = qc.getQueryCache().find({ queryKey: [key] });
+  if (!query) return false;
+  // شاشة معلّقة على القايمة: المسح كان بيرجّع الغلاف ينزّل التاريخ كله من جديد.
+  if (query.getObserversCount() > 0) return false;
+  // قراءة شغالة (الشاشة أو refetch): مسحها = إلغاؤها، والإلغاء هو العطل نفسه.
+  if (query.state.fetchStatus === "fetching") return false;
+  return isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key);
 }
 
 export interface WarmState {
@@ -472,6 +494,8 @@ export async function startWarmUp(
   let failed = 0;
   const failedLabels: string[] = [];
   const failedSteps: Array<{ n: number; label: string }> = [];
+  /** خطوات اتلغت (مش فشلت) — بتتعاد في الجولة الجاية، ومش بتتحسب فشل. */
+  let cancelled = 0;
   let lastError: string | undefined;
   const traces: StepTrace[] = [];
   const finishedLabels: string[] = [];
@@ -524,13 +548,9 @@ export async function startWarmUp(
     // entry is what makes this step a real download; the copy on the device is untouched, so a
     // failed read still falls back to it.
     for (const key of step.covers?.length ? step.covers : [step.key]) {
-      // ممنوع نمسح قايمة شاشة مفتوحة قدامه: المسح ده كان بيمسح invoices و invoice_items مع كل
-      // إعادة محاولة، فالغلاف (اللي كان معلّق على قائمة الفواتير) كان بيرجع ينزّل التاريخ كله.
-      const observed = qc.getQueryCache().find({ queryKey: [key] })?.getObserversCount() ?? 0;
-      if (observed === 0 && (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key))) {
-        qc.removeQueries({ queryKey: [key] });
-      }
+      if (dropBeforeDownload(qc, key)) qc.removeQueries({ queryKey: [key] });
     }
+    let cancelledStep = false;
     try {
       // A resumable step is bounded page by page instead: see the `resumable` note above.
       await (step.resumable
@@ -550,11 +570,11 @@ export async function startWarmUp(
       );
       // **خطوة ما بعتتش طلب أصلًا** (١٩ ديسمبر ٢٠٢٦): `ensureQueryData` بيرجّع اللي في الكاش من غير
       // ما يسأل السيرفر (زي ما هو مكتوب فوق بالحرف). فقايمة اتعلّمت «مش على الجهاز» — وده بيحصل في
-      // أول سطر من `withOfflineFallback` قبل الطلب — بتفضل معلّمة كده للأبد لو الشاشة مفتوحة
-      // (فما ينفعش نمسح الكويري)، والخطوة «تنجح» بصفر طلبات، والسجل يكدب: ٢٥ خطوة من ٢٨ `ok: true`
-      // و`requests: 0` على حساب جديد فاضي.
-      // القاعدة: لو الخطوة خلصت ومفيش أي طلب اتبعت فيها، بنعمل قراءة حقيقية مرة واحدة (refetch)
-      // وبعدها بنحكم. خطوة من غير طلب مش خطوة ناجحة ولا فاشلة — هي خطوة ما حصلتش.
+      // أول لحظة من `withOfflineFallback` قبل الطلب — بتفضل معلّمة كده للأبد لو الشاشة مفتوحة
+      // (فما ينفعش نمسح الكويري)، والخطوة تفشل كل مرة، و«جرّب تاني» ما بيفرقش حاجة. الشاشة نفسها
+      // بتقول «مفيش طلب اتبعت» — وده بالظبط اللي بيحصل.
+      // القاعدة الجديدة: لو الخطوة خلصت ومفيش أي طلب اتبعت فيها، بنعمل قراءة حقيقية مرة واحدة
+      // (refetch) وبعدها بنحكم. خطوة من غير طلب مش خطوة ناجحة ولا فاشلة — هي خطوة ما حصلتش.
       if (missed && downloadRequestCount() === requestsBefore) {
         for (const key of step.covers?.length ? step.covers : [step.key]) {
           await qc.refetchQueries({ queryKey: [key], exact: true }).catch(() => undefined);
@@ -571,40 +591,63 @@ export async function startWarmUp(
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
     } catch (e) {
-      failed += 1;
-      stepFailed = true;
-      failedLabels.push(step.label);
-      failedSteps.push({ n: i + 1, label: step.label });
-      const err = e as { message?: string; code?: string; status?: number; details?: string } | null;
-      const msg = [
-        err?.status ? `HTTP ${err.status}` : null,
-        err?.code ?? null,
-        err?.message ?? (e instanceof Error ? e.message : String(e ?? "unknown")),
-        err?.details ?? null,
-      ]
-        .filter(Boolean)
-        .join(" — ");
-      lastError = /cancel|abort/i.test(msg)
-        ? `${msg} (اتلغى من جوه التطبيق — المصدر: ${lastAbortReason() ?? "غير مسجّل"})`
-        : msg;
-      if (!resumeAt || i < resumeAt) resumeAt = i;
+      /**
+       * **خطوة اتلغت مش خطوة فشلت** (١٩ ديسمبر ٢٠٢٦).
+       *
+       * الإلغاء (تنقّل، أو قراءة قفلت الرابط) كان بيتحسب فشل: التنزيل يقول «٨ خطوات فشلت» وهو
+       * لسه ما حاولش، والخطوة تتسجل فاشلة في السجل اللي بيتبعت. الخطوة اللي اتلغت ما اتعملتش
+       * أصلًا — بتتحسب «اتلغت وهتتعاد» وتفضل في `resumeAt` عشان الجولة الجاية تبدأ منها.
+       */
+      if (isCancellation(e) || isOfflineNow(e)) {
+        cancelledStep = true;
+        cancelled += 1;
+        if (!resumeAt || i < resumeAt) resumeAt = i;
+      } else {
+        failed += 1;
+        stepFailed = true;
+        failedLabels.push(step.label);
+        failedSteps.push({ n: i + 1, label: step.label });
+        const err = e as { message?: string; code?: string; status?: number; details?: string } | null;
+        const msg = [
+          err?.status ? `HTTP ${err.status}` : null,
+          err?.code ?? null,
+          err?.message ?? (e instanceof Error ? e.message : String(e ?? "unknown")),
+          err?.details ?? null,
+        ]
+          .filter(Boolean)
+          .join(" — ");
+        lastError = /cancel|abort/i.test(msg)
+          ? `${msg} (اتلغى من جوه التطبيق — المصدر: ${lastAbortReason() ?? "غير مسجّل"})`
+          : msg;
+        if (!resumeAt || i < resumeAt) resumeAt = i;
+      }
     }
     if (step.heavy && !opts.force) heavyRunning = Math.max(0, heavyRunning - 1);
-    // **السجل ما يكدبش** (١٩ ديسمبر ٢٠٢٦): خطوة بصفر طلبات ما تتسجلش «تمت» إلا لو القايمة كانت
-    // متحمّلة فعلًا قبلها (زي `invoices_recent` اللي بتتغطى بخطوة الفواتير). غير كده تتسجل فاشلة —
-    // «نجحت من غير ما تبعت حاجة» هي أسوأ من الفشل، لأنها بتخلي الشاشة تقول «تم التنزيل» والجهاز فاضي.
-    const sentRequests = downloadRequestCount() - requestsBefore;
-    const provedLoaded = (step.covers ?? [step.key]).every((key) => !isNotLoaded(key));
+    /**
+     * **خطوة بصفر طلبات مش خطوة ناجحة** (١٩ ديسمبر ٢٠٢٦).
+     *
+     * السجل كان بيكتب `ok: true` على خطوة ما بعتتش ولا طلب (`products: ms=1, requests=0, ok=true`)
+     * — سجل بيكدب، وده اللي خلّى عيب التنزيل مستخبي: الخطوات كلها «ناجحة» والشاشات فاضية.
+     * دلوقتي: صفر طلبات ⇒ `ok: false` مع سبب مقروء، وأي خطأ HTTP بيتسجل بنصه في نفس السجل.
+     */
+    const stepRequests = downloadRequestCount() - requestsBefore;
     traces.push({
       key: step.key,
       label: step.label,
       ms: Date.now() - startedAt,
-      requests: sentRequests,
-      ok: !stepFailed && (sentRequests > 0 || provedLoaded),
+      requests: stepRequests,
+      // صفر طلبات = مش نجاح (سجل ما يكدبش)، وخطوة اتلغت = مش نجاح كمان: الاتنين ليهم سبب مكتوب.
+      ok: !stepFailed && stepRequests > 0 && !cancelledStep,
+      ...(cancelledStep
+        ? { note: "اتلغت — هتتعاد في الجولة الجاية" }
+        : stepRequests === 0
+          ? { note: "مفيش طلب اتبعت في الخطوة دي" }
+          : {}),
+      ...(lastError ? { error: lastError } : {}),
     });
-    if (!stepFailed) finishedLabels.push(step.label);
+    if (!stepFailed && !cancelledStep) finishedLabels.push(step.label);
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
-    const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key);
+    const usableNow = !state.usable && CORE_KEYS.has(step.key) && !isNotLoaded(step.key) && !cancelledStep;
     setState({ ...state, done: state.done + 1, usable: state.usable || usableNow, detail: "", finishedLabels: [...finishedLabels] });
   };
   try {
@@ -628,7 +671,7 @@ export async function startWarmUp(
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
   // and a fresh "last updated" line: the next start would never try again, and the copy on the
   // device sits at the hour of that run for good. Deferred counts, not only failed.
-  const complete = failed === 0 && deferred === 0;
+  const complete = failed === 0 && deferred === 0 && cancelled === 0;
   // الشريط بيتقفل هنا — قبل الحفظ على القرص.
   //
   // كان بيتقفل بعده: الحفظ الجماعي (flushOfflineCache) كان مستنًى قبل running: false، وهو
@@ -646,7 +689,8 @@ export async function startWarmUp(
   setLeftUndone(userId, !complete);
   // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
   void flushOfflineCache(qc, userId).catch(() => undefined);
-  if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  // نفس شرط `complete`: خطوة اتلغت معناها إن حاجة ما نزلتش، والرسالة ما تقولش «نزلت».
+  if (complete) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
     toast(

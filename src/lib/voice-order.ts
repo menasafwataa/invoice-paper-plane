@@ -97,15 +97,25 @@ const FILLER = new Set([
 
 /** الأرقام العربية والهندية والفارسية بتتحول لأرقام إنجليزية، والكلام بيتنضّف من الترقيم. */
 export function normalizeSpeech(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[.,!?؟،؛:;'"()[\]{}«»]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return (
+    text
+      .normalize("NFKC")
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      // **الفاصلة العشرية العربية** (٫) بتبقى نقطة، وفاصل الآلاف (٬) بيتشال — «١٫٥» كانت بتطلع ١
+      // لأن ٫ ما كانش في قايمة الترقيم اللي بتتشال ولا في قايمة الأرقام (١٩ ديسمبر ٢٠٢٦).
+      .replace(/\u066B/g, ".")
+      .replace(/\u066C/g, "")
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      // **النقطة بين رقمين بتتحفظ**: كانت الترقيم بيتشال كله، فـ«1.25» تبقى «1 25» = ٢٥ شاي بسعر
+      // ١٠٠ = ٢٥٠٠ بدل ١٢٥ (١٩ ديسمبر ٢٠٢٦). الحفظ بمُعلِّم مؤقت، وبيرجع نقطة بعد التنضيف.
+      .replace(/(\d)[.,](\d)/g, "$1\u0000$2")
+      .replace(/[.,!?؟،؛:;'"()[\]{}«»]/g, " ")
+      .replace(/\u0000/g, ".")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+  );
 }
 
 function tokensOf(text: string): string[] {

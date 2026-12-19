@@ -57,7 +57,17 @@ async function fetchPage(afterId: string | null): Promise<LineRow[]> {
     try {
       let query = supabase
         .from("invoice_items" as never)
-        .select("id, invoice_id, product_id, product_name, qty, price, discount, total, cost")
+        /**
+         * **`unit_cost` مش `cost`** (١٩ ديسمبر ٢٠٢٦): العمود `cost` مش موجود في `invoice_items`
+         * أصلًا، فالسيرفر كان بيرد `400 · 42703 · column invoice_items.cost does not exist`،
+         * والصفحة بتعيد ٣ مرات وتفشل ⇒ الخطوة «أصناف فواتير آخر سنة» مستحيل تنجح ⇒ الفاتورة
+         * المحفوظة بتتفتح أوفلاين من غير بنود والتقارير أوفلاين ناقصة.
+         *
+         * ونفس أعمدة `ITEM_DOWNLOAD_COLS` في `data.ts` بالحرف: من غير `unit_factor` كل كمية
+         * بترجع ١ (الكرتونة ١٢ تتحسب ١)، ومن غير `unit`/`promo_discount` السطر أوفلاين مش زي
+         * السطر أونلاين. مصدرين مختلفين لنفس الجدول = رقمين مختلفين على نفس الشاشة.
+         */
+        .select("id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,unit_factor")
         .order("id", { ascending: true })
         .limit(PAGE);
       if (afterId) query = query.gt("id", afterId);

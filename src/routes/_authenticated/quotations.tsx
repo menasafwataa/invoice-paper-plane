@@ -3,6 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDown, FilePlus2, MessageCircle, Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { useDenied } from "@/components/app/NotAllowed";
 import { quotationsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
@@ -40,7 +41,16 @@ export const Route = createFileRoute("/_authenticated/quotations")({
   component: Quotations,
 });
 
+/**
+ * البوابة: صلاحية «قوايم الأسعار» مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» (١٩ ديسمبر ٢٠٢٦).
+ */
 function Quotations() {
+  const denied = useDenied("price_lists", "عروض الأسعار");
+  if (denied) return denied;
+  return <QuotationsBody />;
+}
+
+function QuotationsBody() {
   // Including the ones deleted on the device, which leave the list in the same tap.
   const allQuotations = useQuotationsWithPending();
   // A quotation is one branch's work, like the invoice it becomes.

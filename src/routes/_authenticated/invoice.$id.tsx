@@ -63,7 +63,7 @@ export const Route = createFileRoute("/_authenticated/invoice/$id")({
 
 function InvoiceError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
-  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} />;
+  if (!(error instanceof InvoiceOfflineError)) return <RouteError error={error} reset={reset} withNav={false} />;
   return <InvoiceOfflineNotice error={error} onRetry={() => { void router.invalidate(); reset(); }} />;
 }
 
@@ -306,6 +306,26 @@ function InvoiceDetail() {
     return () => clearTimeout(timer);
   }, [id, invoice?.id, qc]);
 
+  /**
+   * **مرتجعات السيرفر + مرتجعات الطابور** — فوق كل `return` شرطي (١٩ ديسمبر ٢٠٢٦).
+   *
+   * كان مكانه بعد `if (!invoice) return …`، فلما الفاتورة المحفوظة توصل من الجهاز بعد أول رندر
+   * (والـquery لسه pending) الشاشة تعدّي الـreturns وتوصل لـ`useMemo` ده ⇒ React ترمي
+   * **«Rendered more hooks than during the previous render»** والشاشة تقع قبل ما تعرض الفاتورة.
+   * ترتيب الـhooks لازم يبقى واحد في كل الرندرات، فالـhook بيتحسب دايمًا — والشاشة اللي بتقع أسوأ
+   * من رقم مش ظاهر.
+   *
+   * المرتجع اللي لسه على الجهاز ما كانش بيتحسب، فالحذف بيعدي → الفاتورة تتمسح والمرتجع يفضل
+   * والمخزون يزيد من غير مستند.
+   */
+  const queuedReturns = useMemo(
+    () =>
+      pendingAsInvoices(queue).filter(
+        (i) => i.ref_invoice_id === id && (i.invoice_type === "sale_return" || i.invoice_type === "purchase_return"),
+      ),
+    [queue, writes, id],
+  );
+
   if (!isLocal && invoiceRead.isPending) {
     return (
       <div>
@@ -323,7 +343,7 @@ function InvoiceDetail() {
     if (e instanceof InvoiceOfflineError) {
       return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
     }
-    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} />;
+    if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
@@ -388,15 +408,6 @@ function InvoiceDetail() {
       }
     : undefined;
 
-  // **مرتجعات السيرفر + مرتجعات الطابور**: المرتجع اللي لسه على الجهاز ما كانش بيتحسب، فالحذف بيعدي
-  // → الفاتورة تتمسح والمرتجع يفضل والمخزون يزيد من غير مستند.
-  const queuedReturns = useMemo(
-    () =>
-      pendingAsInvoices(queue).filter(
-        (i) => i.ref_invoice_id === id && (i.invoice_type === "sale_return" || i.invoice_type === "purchase_return"),
-      ),
-    [queue, writes, id],
-  );
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);

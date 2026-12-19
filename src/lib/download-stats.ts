@@ -134,6 +134,10 @@ export interface StepTrace {
   ms: number;
   requests: number;
   ok: boolean;
+  /** ليه الخطوة مش ناجحة، لما السبب معروف (صفر طلبات، أو اتلغت وهتتعاد). */
+  note?: string;
+  /** نص الخطأ زي ما رجع: `HTTP 500 — ...`. السجل ده هو اللي بيخلّي التشخيص ممكن. */
+  error?: string;
 }
 
 const TRACE_KEY = "download-steps-v1";

@@ -178,6 +178,7 @@ import { activeBranchId } from "@/lib/scope";
 import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
+import { unitSwitchQty } from "@/lib/unit-switch";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -1571,19 +1572,29 @@ function NewInvoice() {
     setItems((cur) => {
       const next = [...cur];
       for (const li of full.invoice_items ?? []) {
+        // **الدمج بوحدة واحدة بس** (١٩ ديسمبر ٢٠٢٦): كان بيدمج بمجرد تطابق الصنف ويجمع العدد الخام،
+        // فسطر ١ قطعة + سطر ١ كرتونة (١٢) كانوا يبقوا «٢ قطعة / ٢٠ ج.م» بدل ١٣ قطعة مكافئة و١٣٠ ج.م،
+        // والـ١٢٠ المدفوعة تضيع. الأصح إن السطرين يفضلوا منفصلين لما الوحدة مختلفة.
+        const sameUnit = (it: { unit_factor?: unknown }) =>
+          (Number(it.unit_factor) || 1) === (Number(li.unit_factor) || 1);
         const ex = li.product_id
-          ? next.find((it) => it.product_id === li.product_id)
+          ? next.find((it) => it.product_id === li.product_id && sameUnit(it))
           : next.find(
               (it) =>
                 !it.product_id &&
-                it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase(),
+                it.product_name.trim().toLowerCase() === li.product_name.trim().toLowerCase() &&
+                sameUnit(it),
             );
         if (ex) {
           const i = next.indexOf(ex);
+          // **رقم واحد للكمية** (١٩ ديسمبر ٢٠٢٦): كان الكمية بتتحفظ `round2(...)` (٠٫٣٧٥ → ٠٫٣٨)
+          // والإجمالي بيتحسب من المجموع قبل التقريب (٣٧٫٥٠) — رقمين لنفس الكمية على نفس السطر.
+          // دلوقتي الكمية بتتخزن بـ٣ خانات والإجمالي بيتحسب من نفس القيمة دي بالحرف.
+          const qty = Math.round((Number(ex.qty) + Number(li.qty)) * 1000) / 1000;
           next[i] = {
             ...ex,
-            qty: round2(ex.qty + Number(li.qty)),
-            total: lineTotal(ex.qty + Number(li.qty), ex.price, Number(ex.discount) || 0),
+            qty,
+            total: lineTotal(qty, ex.price, Number(ex.discount) || 0),
           };
         } else {
           next.push({
@@ -1658,7 +1669,53 @@ function NewInvoice() {
       ),
     );
   /** Switches a line between the base unit and the second unit (carton), adjusting the price. */
+  /**
+   * السعر اللي الوحدة دي بتفرضه على السطر (سعر الكارت/سلسلة الشراء)، من غير أي تعديل يدوي.
+   * بيتقارن بسعر السطر عشان نعرف: المستخدم كتب السعر بنفسه ولا لأ.
+   */
+  const autoUnitPrice = (
+    prod: { id: string; unit2_factor?: number | null; unit2_price?: number | null } & Record<string, unknown>,
+    second: boolean,
+  ): number => {
+    if (!second) return round2(priceFor(prod as never));
+    const factor = Number(prod.unit2_factor) || 1;
+    if (isPurchase) return round2(priceFor(prod as never) * factor);
+    return Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod as never) * factor);
+  };
+  /**
+   * تبديل وحدة السطر. **مفيش تعديل صامت على رقم كتبه المستخدم** (١٩ ديسمبر ٢٠٢٦):
+   * - الضغط على الوحدة المفعّلة أصلًا ما بيعملش حاجة (كان بينادي نفس المعالج، فبيرجّع سعر الكارت
+   *   ويكتب فوق السعر اللي المستخدم كتبه بإيده: سطر ٢ قطعة عدّله لـ٨٠ = ١٦٠ ← ضغطة «قطعة» = ١٩٠).
+   * - لو السعر اتعدّل يدويًا، تبديل الوحدة بيسأل الأول.
+   * - الكمية بتتحوّل بوحدة الأساس من غير round-trip، ولو مش بتتقسم بدقة بنرفض بدل ما نقرّب.
+   */
   const setUnit = (idx: number, second: boolean) => {
+    const it = items[idx];
+    if (!it?.product_id) return;
+    const prod = products.find((p) => p.id === it.product_id);
+    if (!prod || !hasUnit2(prod)) return;
+    const fromFactor = Number(it.unit_factor) || 1;
+    const toFactor = second ? Number(prod.unit2_factor) || 1 : 1;
+    // **الوحدة المفعّلة أصلًا: مفيش أي تغيير.**
+    if (fromFactor === toFactor) return;
+    // الكمية: الحقيقة بوحدة الأساس، والقرار هنا — رفض بدل تقريب في السكوت.
+    const moved = unitSwitchQty({ qty: Number(it.qty) || 0, fromFactor, toFactor });
+    if (!moved.exact) {
+      toast.error(t("الكمية مش بتتقسم على الوحدة دي بالظبط — السطر فاضل بوحدته"));
+      return;
+    }
+    const apply = () => applyUnit(idx, second);
+    // السعر المكتوب بإيد المستخدم ما يتغيّرش من غير إذنه.
+    const auto = autoUnitPrice(prod as never, fromFactor > 1);
+    if (Math.abs((Number(it.price) || 0) - auto) >= 0.005) {
+      toast(t("السعر اتعدّل بإيدك — أغيّره لسعر الوحدة الجديدة؟"), {
+        action: { label: t("غيّر السعر"), onClick: apply },
+      });
+      return;
+    }
+    apply();
+  };
+  const applyUnit = (idx: number, second: boolean) => {
     const it = items[idx];
     if (!it?.product_id) return;
     const prod = products.find((p) => p.id === it.product_id);
@@ -1669,7 +1726,7 @@ function NewInvoice() {
     const from = Number(it.unit_factor) || 1;
     if (second) {
       const factor = Number(prod.unit2_factor) || 1;
-      const qty = Math.round(((Number(it.qty) || 0) * from) / factor * 1000) / 1000;
+      const qty = unitSwitchQty({ qty: Number(it.qty) || 0, fromFactor: from, toFactor: factor }).qty;
       // **التكلفة المجمّدة بتتحوّل مع الوحدة**: كانت بتفضل تكلفة الوحدة القديمة، والسيرفر بياخد
       // `unit_cost` من الموبايل زي ما هو — فبيع ٢ كرتونة (تكلفة ٥٤٠) والتحويل لعلبة كان يجمّد
       // ٥٤٠ على علبة، ومرتجع كامل يطلع «ربح» ١٢٬٧٢٠ بدل ٨٤٠ (١٨ ديسمبر ٢٠٢٦).
@@ -1699,7 +1756,7 @@ function NewInvoice() {
       );
     } else {
       const price = priceFor(prod);
-      const qty = Math.round(((Number(it.qty) || 0) * from) / 1 * 1000) / 1000;
+      const qty = unitSwitchQty({ qty: Number(it.qty) || 0, fromFactor: from, toFactor: 1 }).qty;
       // نفس التحويل في الاتجاه التاني: كرتونة ← علبة بتقسم التكلفة على المعامل.
       const unitCost2 = Number((it as { unit_cost?: number | null }).unit_cost) || 0;
       const cost2 = unitCost2 > 0 ? Math.round((unitCost2 / (from || 1)) * 10000) / 10000 : unitCost2;

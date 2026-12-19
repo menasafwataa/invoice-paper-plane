@@ -1,59 +1,115 @@
 import { describe, expect, it } from "vitest";
-import type { InvoiceBalance } from "./accounting";
-import { accountLines } from "./share";
-import type { Invoice } from "./types";
+import { invoiceHtml } from "./share";
+import type { Invoice, InvoiceItem } from "./types";
 
-const money = (n: number | string | null | undefined) =>
-  (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
-const noSide = () => "";
-
-const invoice = (over: Partial<Invoice> = {}) =>
+/**
+ * ورقة المرتجع (١٩ ديسمبر ٢٠٢٦) — من PDF حقيقي في مراجعة ١:
+ * رصيد سابق ١٥٠ · مرتجع ٩٥ · كاش رجع ٧٠ ← كشف الحساب بيقول ١٢٥.
+ * الورقة كانت تطبع «الإجمالي ٢٤٥» (١٥٠ + ٩٥) وتحته «الباقي ١٢٥» — رقمين متناقضين على ورقة
+ * بتتسلّم للعميل. والقاعدة: المرتجع بيأثر بالباقي (`−الإجمالي + الكاش`)، مش بإجماليه.
+ *
+ * والفوتر: «البضاعة المباعة لا تُرد ولا تُستبدل» على **إثبات رد** بتقول عكس المستند، والعميل
+ * بيقراها وهو مستلم فلوسه.
+ */
+const inv = (over: Partial<Invoice>): Invoice =>
   ({
-    id: "inv-1",
-    number: "RS-1",
-    invoice_type: "sale_return",
-    party_id: "c1",
-    party_name: "ابناء ابو المكارم المزروه",
-    subtotal: 95,
-    discount: 0,
-    total: 95,
-    paid_amount: 0,
-    notes: null,
-    stock_applied: true,
-    created_at: "2026-12-19T10:00:00Z",
-    ...over,
+    id: "r1", company_id: "co", user_id: "u", created_by: "u",
+    created_at: "2026-12-19T09:00:00.000Z", branch_id: null, stock_applied: true,
+    number: "RS-1", invoice_type: "sale_return", party_type: "customer", party_id: "cust-a",
+    party_name: "عميل أ", party_phone: null, subtotal: 95, discount: 0, extra_charges: [],
+    extra_total: 0, total: 95, paid_amount: 0, notes: null, ref_invoice_id: "a2",
+    warehouse_id: null, ...over,
   }) as unknown as Invoice;
 
-// ورقة المرتجع من مراجعة ١ (١٩ ديسمبر ٢٠٢٦): رصيد سابق ١٥٠ · مرتجع ٩٥ · كاش رجع ٧٠ ← الباقي ١٢٥
-const returnBalance: InvoiceBalance = { previous: 150, effect: -25, remaining: 0, current: 125 };
+const items = [{ id: "i1", company_id: "co", invoice_id: "r1", product_id: "p1", product_name: "صنف 1", qty: 1, price: 95, discount: 0, total: 95, unit_cost: 60, unit_factor: 1 }] as unknown as InvoiceItem[];
+const settings = { currency: "ج.م", store_name: "شركة الاختبار", phone: null, address: null, invoice_footer: null } as never;
 
-const labels = (lines: { label: string }[]) => lines.map((l) => l.label);
+/** قيمة سطر في بلوك الحساب (`<td class="k">label</td><td class="v">…`). */
+function lineOf(html: string, label: string): string | null {
+  const needle = `<td class="k">${label}</td><td class="v">`;
+  const at = html.indexOf(needle);
+  if (at < 0) return null;
+  const start = at + needle.length;
+  const end = html.indexOf("</td>", start);
+  const plain = html.slice(start, end).replace(/<[^>]*>/g, "");
+  const num = plain.match(/-?\d[\d,]*(?:\.\d+)?/);
+  return num ? num[0].replace(/,/g, "") : null;
+}
 
-describe("ورقة المرتجع: الأرقام مش بتتناقض", () => {
-  it("«الإجمالي» مش بيطلع على مرتجع — ١٥٠ + ٩٥ = ٢٤٥ كان بيكذّب «الباقي ١٢٥» على نفس الورقة", () => {
-    const lines = accountLines(invoice({ refund_cash: 70 }), returnBalance, money, noSide);
-    expect(labels(lines)).not.toContain("الإجمالي");
+describe("ورقة المرتجع: مفيش رقمين بيتناقضوا", () => {
+  it("سابق ١٥٠ · مرتجع ٩٥ · كاش رجع ٧٠: الإجمالي ١٢٥ زي «الباقي» بالحرف", () => {
+    const html = invoiceHtml(
+      inv({ refund_kind: "cash", refund_cash: 70 } as Partial<Invoice>),
+      items,
+      settings,
+      { previous: 150, effect: -25, remaining: 0, current: 125 },
+      "a4",
+    );
+    expect(lineOf(html, "الحساب السابق")).toBe("150");
+    expect(lineOf(html, "إجمالي الفاتورة")).toBe("95");
+    expect(lineOf(html, "الإجمالي")).toBe("125");
+    expect(lineOf(html, "الباقي")).toBe("125");
   });
 
-  it("سطور المرتجع: السابق ١٥٠ · المرتجع ٩٥ · كاش رجع ٧٠ · الباقي ١٢٥", () => {
-    const lines = accountLines(invoice({ refund_cash: 70 }), returnBalance, money, noSide);
-    expect(labels(lines)).toEqual(["الحساب السابق", "إجمالي الفاتورة", "ردّ كاش", "الباقي"]);
-    expect(lines.map((l) => l.value)).toEqual(["150", "95", "70", "125"]);
-    expect(lines[lines.length - 1].strong).toBe(true);
+  it("مرتجع إشعار دائن (من غير كاش): الإجمالي ٥٥ = ١٥٠ − ٩٥", () => {
+    const html = invoiceHtml(
+      inv({ refund_kind: "account" } as Partial<Invoice>),
+      items,
+      settings,
+      { previous: 150, effect: -95, remaining: 0, current: 55 },
+      "a4",
+    );
+    expect(lineOf(html, "الإجمالي")).toBe("55");
+    expect(lineOf(html, "الباقي")).toBe("55");
   });
 
-  it("مرتجع من غير كاش: مفيش سطر «كاش رجع» (٩٥ كلها على الحساب)", () => {
-    const bal: InvoiceBalance = { previous: 150, effect: -95, remaining: 0, current: 55 };
-    const lines = accountLines(invoice({ refund_cash: 0 }), bal, money, noSide);
-    expect(labels(lines)).not.toContain("ردّ كاش");
-    expect(lines[lines.length - 1]).toMatchObject({ label: "الباقي", value: "55" });
+  it("فاتورة بيع عادية زي ما هي: الإجمالي = السابق + الفاتورة", () => {
+    const html = invoiceHtml(
+      inv({ invoice_type: "credit_sale", total: 5000, subtotal: 5000 } as Partial<Invoice>),
+      items,
+      settings,
+      { previous: 10000, effect: 5000, remaining: 5000, current: 15000 },
+      "a4",
+    );
+    expect(lineOf(html, "الإجمالي")).toBe("15,000".replace(",", ""));
+  });
+});
+
+describe("فوتر المستند", () => {
+  it("المرتجع ما بيقولش «البضاعة المباعة لا تُرد ولا تُستبدل»", () => {
+    const html = invoiceHtml(
+      inv({ refund_kind: "account" } as Partial<Invoice>),
+      items,
+      settings,
+      { previous: 150, effect: -95, remaining: 0, current: 55 },
+      "a4",
+    );
+    expect(html).not.toContain("البضاعة المباعة لا تُرد ولا تُستبدل");
+    expect(html).toContain("إثبات رد بضاعة");
   });
 
-  it("الفاتورة العادية زي ما هي: «الإجمالي» = السابق + الفاتورة", () => {
-    const sale = invoice({ invoice_type: "credit_sale", total: 5000, subtotal: 5000 });
-    const bal: InvoiceBalance = { previous: 10000, effect: 5000, remaining: 0, current: 15000 };
-    const lines = accountLines(sale, bal, money, noSide);
-    expect(labels(lines)).toEqual(["الحساب السابق", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي"]);
-    expect(lines[2].value).toBe("15,000");
+  it("الفوتر المخصص بتاع الشركة ما بيتطبعش على المرتجع كمان", () => {
+    const custom = { ...(settings as object), invoice_footer: "البضاعة المباعة لا تُرد ولا تُستبدل — شكرًا" } as never;
+    const html = invoiceHtml(
+      inv({ refund_kind: "account" } as Partial<Invoice>),
+      items,
+      custom,
+      { previous: 150, effect: -95, remaining: 0, current: 55 },
+      "a4",
+    );
+    expect(html).not.toContain("شكرًا");
+    expect(html).toContain("إثبات رد بضاعة");
+  });
+
+  it("الفاتورة العادية بتحتفظ بالفوتر المخصص", () => {
+    const custom = { ...(settings as object), invoice_footer: "شكرًا لتعاملكم معنا" } as never;
+    const html = invoiceHtml(
+      inv({ invoice_type: "credit_sale", total: 5000, subtotal: 5000 } as Partial<Invoice>),
+      items,
+      custom,
+      { previous: 0, effect: 5000, remaining: 5000, current: 5000 },
+      "a4",
+    );
+    expect(html).toContain("شكرًا لتعاملكم معنا");
   });
 });
