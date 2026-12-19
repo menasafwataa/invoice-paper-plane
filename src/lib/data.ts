@@ -1107,6 +1107,10 @@ export interface PurchaseLineRow {
   product_name: string;
   product_id: string | null;
   price: number;
+  /** كام وحدة أساس في وحدة سطر الشراء (كرتونة ٢٠ ⇒ ٢٠). ١ لما مش معروف. */
+  unit_factor: number;
+  /** خصم سطر الشراء بالنسبة المئوية، ٠–١٠٠. */
+  discount: number;
   created_at: string;
   party_name: string | null;
 }
@@ -1130,7 +1134,11 @@ export async function fetchPurchaseLines(
   let q = supabase
     .from("invoice_items")
     .select(
-      "product_name, product_id, price, created_at, invoices!inner(invoice_type, party_name, created_at)",
+      // **`unit_factor` و`discount` لازم يكونوا هنا** (باني الفواتير، ١٩ ديسمبر ٢٠٢٦): سطر شراء
+      // سعره ٦٠٠ للكرتونة ومعاملها ٢٠ يعني ٣٠ للقطعة. من غير الحقلين، إصلاح «آخر سعر شراء بالوحدة
+      // الأساس» كان بيقسم على `undefined` ⇒ بيحسب ٦٠٠ للقطعة، وقيمة المخزون والربح على كل بيعة بعدها
+      // بتطلع غلط (١٠ كراتين = ١٢٠٬٠٠٠ بدل ٦٬٠٠٠). والخصم كان بيتجاهَل كمان.
+      "product_name, product_id, price, unit_factor, discount, created_at, invoices!inner(invoice_type, party_name, created_at)",
     )
     .eq("invoices.invoice_type", "purchase")
     .order("created_at", { ascending: false })
@@ -1146,6 +1154,8 @@ export async function fetchPurchaseLines(
       product_name: string | null;
       product_id: string | null;
       price: number | null;
+      unit_factor: number | null;
+      discount: number | null;
       created_at: string;
       invoices: { party_name: string | null; created_at: string } | null;
     };
@@ -1153,6 +1163,9 @@ export async function fetchPurchaseLines(
       product_name: row.product_name ?? "",
       product_id: row.product_id,
       price: Number(row.price) || 0,
+      // معامل ٠ أو مش موجود = ١، وأي خصم بيتقيّد بين ٠ و١٠٠.
+      unit_factor: Number(row.unit_factor) || 1,
+      discount: Math.min(Math.max(Number(row.discount) || 0, 0), 100),
       created_at: row.invoices?.created_at ?? row.created_at,
       party_name: row.invoices?.party_name ?? null,
     };

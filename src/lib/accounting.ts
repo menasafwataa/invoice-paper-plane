@@ -5,6 +5,7 @@ import { INVOICE_TYPE_LABELS } from "./types";
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { numberTail } from "./invoice-order";
+import { lineTotal } from "./line-total";
 import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
@@ -210,10 +211,10 @@ export function invoiceDiscountOf(inv: {
 export function lineTotalOf(it: { qty?: unknown; price?: unknown; discount?: unknown; total?: unknown }): number {
   const stored = Number(it.total);
   if (stored) return stored;
-  const qty = Math.round((Number(it.qty) || 0) * 1000) / 1000;
-  const price = Math.round((Number(it.price) || 0) * 100) / 100;
-  const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
-  return Math.round(qty * price * (1 - disc / 100) * 100) / 100;
+  // **معادلة تقريب واحدة.** دي كانت نسخة تانية من نفس الحساب بالـfloat، فطلعت ٤٧٦٫٤٢ على الشاشة
+  // و٤٧٦٫٤٣ على السيرفر (باني الفواتير، ١٩ ديسمبر ٢٠٢٦). `lineTotal` بتحسب بالقروش الصحيحة زي
+  // `round(numeric,2)` في القاعدة، فأي مكان بيحسب سطر بيناديها.
+  return lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0);
 }
 
 export interface PartyBalances {
