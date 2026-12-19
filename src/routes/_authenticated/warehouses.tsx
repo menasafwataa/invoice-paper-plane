@@ -174,6 +174,9 @@ function WarehousesPageBody() {
     const v = transferBase;
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
     if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
+    // **رصيد مش معروف ≠ صفر**: من غير ما الأرصدة تبقى على الجهاز، المقارنة كانت بتقول «المتاح ٠»
+    // وترفض تحويل صح. الشاشة تقول إنها مش عارفة بدل ما تخترع رقم (١٩ ديسمبر ٢٠٢٦).
+    if (stockMissing) return void toast.error(t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح."));
     if (v > availableBase) {
       const shown = transferProduct ? formatStockQty({ ...transferProduct, qty: availableBase }) : String(availableBase);
       return void toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر — المتاح {n}", { n: shown }));
@@ -344,7 +347,12 @@ function WarehousesPageBody() {
             </select>
             {transferProduct && (
               <p className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs">
-                {t("المتاح في المخزن المصدر:")} <b>{formatStockQty({ ...transferProduct, qty: availableBase })}</b>
+                {t("المتاح في المخزن المصدر:")} <b>{stockMissing ? "—" : formatStockQty({ ...transferProduct, qty: availableBase })}</b>
+              </p>
+            )}
+            {stockMissing && (
+              <p className="text-[11px] font-semibold text-warning">
+                {t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
               </p>
             )}
             {transferHasSecond && (
@@ -380,7 +388,7 @@ function WarehousesPageBody() {
             )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={doTransfer} disabled={busy}>{busy ? "..." : t("تحويل")}</Button>
+            <Button onClick={doTransfer} disabled={busy || stockMissing}>{busy ? "..." : t("تحويل")}</Button>
             <Button variant="outline" onClick={() => setTrOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
