@@ -55,6 +55,12 @@ const EXTRA_TABLES = [
   // with no branch to belong to. «companies» itself stays a reference table (see below), never restored.
   "branches",
   "company_settings",
+  // صلاحيات الأدوار والتخصيص لكل مستخدم (سلسلة شاشة الصلاحيات، ١٩ ديسمبر ٢٠٢٦): إعداد الشركة نفسه،
+  // زي `company_settings`. من غيرهم الاسترجاع بيرجّع الفواتير بإعدادات صلاحيات قديمة أو فاضية،
+  // ومينا يعيد ترتيب الصلاحيات بإيده بعد كل استرجاع. الاسترجاع بيعمله صاحب الشركة على شركته،
+  // فالملف ما بيمنحش حد صلاحية برّه.
+  "role_permissions",
+  "user_permissions",
 ] as const;
 
 /**
