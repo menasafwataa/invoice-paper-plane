@@ -88,6 +88,28 @@ export function writeInvoiceDraft(draft: InvoiceDraft): boolean {
   }
 }
 
+/**
+ * المفتاح اللي الفاتورة الجديدة بتستخدمه قبل ما يبقى لها معرّف (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * المسودة كانت للتعديل بس، لأن مفتاحها معرّف الفاتورة — والجديدة ملهاش معرّف. يعني الفاتورة اللي
+ * بيكتبها مندوب وتليفونه قتل البرنامج في نصّها كانت تروح خالص، بينما فاتورة بيعدّلها بتنجو. مفتاح
+ * واحد لكل شركة وفرع، ومسودة واحدة: مندوب بيفتح فاتورتين في نفس الوقت حالة نادرة، والسؤال قبل
+ * الاسترجاع بيغطيها (قرار ٢٠ ديسمبر ٢٠٢٦).
+ */
+export const newInvoiceDraftKey = (companyId: string | null, branchId: string | null): string =>
+  `new:${companyId || "none"}:${branchId || "none"}`;
+
+/** نصف يوم: مسودة أقدم من كده استرجاعها بيبقى مفاجأة مش مساعدة. */
+export const NEW_DRAFT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** مسودة فاتورة جديدة، أو `null` لو مفيش ولا فاتت الـ١٢ ساعة. */
+export function readNewInvoiceDraft(key: string, now: number = Date.now()): InvoiceDraft | null {
+  const draft = readInvoiceDraft(key);
+  if (!draft) return null;
+  if (!draft.savedAt || now - draft.savedAt > NEW_DRAFT_MAX_AGE_MS) return null;
+  return draft;
+}
+
 export function clearInvoiceDraft(invoiceId: string): void {
   if (!invoiceId) return;
   try {

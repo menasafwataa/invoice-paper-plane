@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  NEW_DRAFT_MAX_AGE_MS,
   clearInvoiceDraft,
   hasInvoiceDraft,
+  newInvoiceDraftKey,
   readInvoiceDraft,
+  readNewInvoiceDraft,
   writeInvoiceDraft,
   type InvoiceDraft,
 } from "./invoice-draft";
@@ -102,5 +105,45 @@ describe("an unsaved edit on the device", () => {
     } finally {
       Storage.prototype.setItem = set;
     }
+  });
+});
+
+/**
+ * A new invoice has no id, so it had no draft at all: the edit form kept one and the new form did
+ * not, and a phone that killed the app in the middle of a typed invoice lost it while an edit
+ * survived. The draft is now keyed by company and branch, offered with a question, and cleared the
+ * moment the invoice is saved (٢٠ ديسمبر ٢٠٢٦).
+ */
+describe("a new invoice keeps a draft too", () => {
+  const key = newInvoiceDraftKey("company-1", "branch-1");
+  afterEach(() => {
+    clearInvoiceDraft(key);
+    clearInvoiceDraft(newInvoiceDraftKey("company-1", "branch-2"));
+  });
+
+  it("reads back what was written under the company+branch key", () => {
+    writeInvoiceDraft(draft({ invoiceId: key, partyName: "أحمد" }));
+    expect(readNewInvoiceDraft(key)?.partyName).toBe("أحمد");
+    expect(readInvoiceDraft(key)?.items.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the newer draft when he starts again", () => {
+    writeInvoiceDraft(draft({ invoiceId: key, partyName: "أحمد", savedAt: Date.now() - 60_000 }));
+    writeInvoiceDraft(draft({ invoiceId: key, partyName: "سامي", savedAt: Date.now() - 1_000 }));
+    expect(readNewInvoiceDraft(key)?.partyName).toBe("سامي");
+  });
+
+  it("does not offer a draft older than half a day", () => {
+    writeInvoiceDraft(draft({ invoiceId: key, savedAt: Date.now() - NEW_DRAFT_MAX_AGE_MS - 1_000 }));
+    expect(readNewInvoiceDraft(key)).toBeNull();
+    // Still on the device: it is only not offered.
+    expect(readInvoiceDraft(key)).not.toBeNull();
+  });
+
+  it("is gone once the invoice is saved, and one branch never sees another's", () => {
+    writeInvoiceDraft(draft({ invoiceId: key, savedAt: Date.now() }));
+    clearInvoiceDraft(key);
+    expect(readNewInvoiceDraft(key)).toBeNull();
+    expect(newInvoiceDraftKey("company-1", "branch-2")).not.toBe(key);
   });
 });
