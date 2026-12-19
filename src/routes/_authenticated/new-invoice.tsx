@@ -2137,7 +2137,15 @@ function NewInvoice() {
     if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
       if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) return;
     }
-    if (isSale || type === "purchase_return") {
+    /**
+     * **عرض السعر مش بيحرّك مخزون** (١٩ ديسمبر ٢٠٢٦): `isSale` بتشمل `isQuote` (عشان التسعير)، فالفحص
+     * ده كان بيشتغل على عرض السعر كمان: عرض ٢٠ كرتونة والمخزون ٥ كان بيطلع حوار «الكمية أكبر من
+     * المتوفر — تكمل؟». ولو الحوار اتقفل، `save` بترجع **من غير أي رسالة** — الصفحة تفضل مكانها،
+     * مفيش توست، ومفيش عرض سعر على السيرفر ولا على الجهاز. ده فقد شغل مستخدم من غير تفسير.
+     *
+     * عرض السعر وعد بسعر، مش صرف من الرف — الفحص للبيع والمرتجع بس.
+     */
+    if ((isSale && !isQuote) || type === "purchase_return") {
       // Stock of the warehouse this invoice draws from, not the company total: a carton in the
       // main store is no help to a rep selling from a vehicle that has none.
       const wid = warehouseId || mainWarehouse?.id || "";
