@@ -144,7 +144,23 @@ export type QueuedWrite = WriteOp & {
   branchId?: string;
   /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
   companyId?: string;
+  /**
+   * **حركة قديمة من غير شركة مسجّلة** (١٩ ديسمبر ٢٠٢٦).
+   *
+   * الحركات اللي اتكتبت قبل ما `companyId` يتسجل مالهاش شركة، فبتتبعت على **الشركة النشطة وقت
+   * الإرسال**. ما ينفعش نوقفها (شغل الناس هيتعلّق)، وما ينفعش نسكت (رقم بيتغيّر من غير ما حد يعرف)،
+   * فبتتعلّم وتظهر بسطر واضح قبل ما تتبعت.
+   */
+  legacyScope?: boolean;
 };
+
+/**
+ * الحركات اللي مالهاش `companyId` بتتعلّم `legacyScope` قبل ما تتفرج عليها الشاشة أو تتبعت.
+ * دالة نقية: ما بتغيّرش اللي في التخزين، بترجّع قايمة جديدة.
+ */
+export function markLegacyScope(list: QueuedWrite[]): QueuedWrite[] {
+  return list.map((w) => (w.companyId ? w : { ...w, legacyScope: true }));
+}
 
 /** The first wait after a refusal, and the longest it grows to. Same rhythm as the invoice queue. */
 export const WRITE_RETRY_BASE_MS = 30_000;

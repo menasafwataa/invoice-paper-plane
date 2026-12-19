@@ -1899,6 +1899,7 @@
   "مفيش أصناف من غير تكلفة في الفترة دي": "No items without a cost in this period",
   "مفيش أقسام لسه": "No categories yet",
   "مفيش اتصال بالنت": "No internet connection",
+  "حركة قديمة من غير شركة مسجّلة — هتتبعت على الشركة الحالية": "An old movement with no company recorded — it will be sent to the current company",
   "ما اتحفظش — فيه صنف سعره صفر": "Not saved — a line has a price of zero",
   "ما اتحفظش — الكمية أكبر من المتوفر في المخزون": "Not saved — the quantity is more than the stock on hand",
   "ما اتحفظش — رصيد العميل مش معروف على الجهاز": "Not saved — the customer's balance is not known on this phone",

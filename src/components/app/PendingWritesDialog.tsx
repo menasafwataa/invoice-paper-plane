@@ -9,7 +9,7 @@ import { settingsQuery } from "@/lib/data";
 import { t } from "@/lib/i18n";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import { dropWrite, flushWrites, readWrites, type QueuedWrite } from "@/lib/write-queue";
+import { dropWrite, flushWrites, markLegacyScope, readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { dropQueuedEdit, readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
 
 /**
@@ -39,7 +39,7 @@ export function PendingWritesDialog({
   useEffect(() => {
     if (!open) return undefined;
     const read = () => {
-      setRows(readWrites(userId));
+      setRows(markLegacyScope(readWrites(userId)));
       setInvoices(readQueue(userId));
     };
     read();
@@ -79,7 +79,7 @@ export function PendingWritesDialog({
     try {
       await flushWrites(userId);
     } finally {
-      setRows(readWrites(userId));
+      setRows(markLegacyScope(readWrites(userId)));
       setBusy(false);
       onChanged();
     }
@@ -205,6 +205,13 @@ export function PendingWritesDialog({
                   {formatDateTime(new Date(w.createdAt).toISOString())}
                   {w.attempts > 0 ? ` · ${t("محاولات {n}", { n: w.attempts })}` : ""}
                 </p>
+                {/* **قبل الإرسال، مش بعده**: حركة من غير شركة مسجلة بتتبعت على الشركة النشطة،
+                    والرقم بيتغيّر من غير ما حد يعرف. ما بنوقفهاش — بنقولها. */}
+                {w.legacyScope && (
+                  <p className="mt-1 rounded bg-warning/10 px-1.5 py-1 text-[10px] font-bold text-warning">
+                    {t("حركة قديمة من غير شركة مسجّلة — هتتبعت على الشركة الحالية")}
+                  </p>
+                )}
                 {w.lastError && (
                   <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
@@ -215,7 +222,7 @@ export function PendingWritesDialog({
                     disabled={busy}
                     onClick={() => {
                       dropWrite(userId, w.qid);
-                      setRows(readWrites(userId));
+                      setRows(markLegacyScope(readWrites(userId)));
                       onChanged();
                     }}
                   >
