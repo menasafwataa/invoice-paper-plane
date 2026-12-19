@@ -445,7 +445,10 @@ function ReportsBody() {
             ] as [string, string],
             [t("صافي الربح (بعد المصروفات)"), moneyWithCurrency(r.netProfit, settings)] as [string, string],
             [t(isPurchaseReport ? "عدد مستندات الشراء" : "عدد فواتير البيع"), String(r.count)] as [string, string],
-          ]))
+          ])
+          // **الضريبة المحصّلة سطر لوحدها، مش دخل** (١٩ ديسمبر ٢٠٢٦): نفس الرقم كان بيدخل في
+          // «صافي البيع» ومستبعد من الربح — معنيين لرقم واحد. السطر ده بيقولها صريح.
+          .concat(Math.abs(r.tax) > 0.005 ? [[t("ضريبة محصّلة (مش دخل)"), moneyWithCurrency(r.tax, settings)] as [string, string]] : []))
       .concat(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), `${r.uncostedLines} — ${moneyWithCurrency(r.uncostedSales, settings)}`] as [string, string]] : [])
       .concat(scopeLine ? [[t("الفرع"), scopeLine.replace(/^الفرع: /, "")] as [string, string]] : [])
       .concat(incompleteNote ? [[t("تحذير"), incompleteNote] as [string, string]] : [])
