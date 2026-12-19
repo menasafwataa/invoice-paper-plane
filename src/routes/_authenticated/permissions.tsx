@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { formatDateTime } from "@/lib/format";
 import { isOfflineNow } from "@/lib/offline-cache";
+import { storedSession, storedUserId } from "@/lib/auth-session";
 import { shareText } from "@/lib/share";
 import {
   ROLE_LABEL,
@@ -400,8 +401,23 @@ function PermissionsBody({
   );
 }
 
+/**
+ * الاسم اللي بيتعرض للعضو.
+ *
+ * **المالك كان بيظهر بكود «4e8439 (انت)»** (١٩ ديسمبر ٢٠٢٦): صف العضوية بتاعه مالوش `display_name`
+ * ولا `rep_code`، فالكود كان بينزل لـ٦ حروف من `user_id`. اللي دخل بإيميله أول مرة الإيميل بتاعه هو
+ * اسمه المعروف — أوضح من حروف من معرّف مش بيشوفه في أي مكان تاني. والكود (لو موجود) بيتعرض جنبه.
+ */
 function nameOf(m: { display_name?: string | null; rep_code?: string | null; user_id: string }): string {
-  return String(m.display_name ?? "").trim() || String(m.rep_code ?? "").trim() || m.user_id.slice(0, 6);
+  const name = String(m.display_name ?? "").trim();
+  if (name) return name;
+  const code = String(m.rep_code ?? "").trim();
+  if (code) return code;
+  if (m.user_id === storedUserId()) {
+    const email = String(storedSession()?.user?.email ?? "").trim();
+    if (email) return email;
+  }
+  return m.user_id.slice(0, 6);
 }
 
 // ---------------------------------------------------------------- تاب الأدوار
