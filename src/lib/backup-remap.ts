@@ -138,6 +138,33 @@ export function remapIds(file: Record<string, unknown>): RemapResult {
     });
   }
 
+  /**
+   * **`branch_id` معاها** (١٩ ديسمبر ٢٠٢٦).
+   *
+   * `branches` بتتصدّر وبتترجع، فصفوفها بتاخد معرّفات جديدة زي أي صف. و`branch_id` كان مستثنى من
+   * الترقيم بقصد («بيقول مين صاحب الصف») — وده صح لـ`company_id`/`user_id`، **وغلط لـ`branch_id`**:
+   * الفرع صف في الملف نفسه. النتيجة: فواتير بمخزن وفرع مش موجودين، و`product_stock.branch_id` على
+   * فرع قديم ⇒ **المخزون يطلع صفر والفاتورة بلا فرع**، والاسترجاع يبان كأنه نجح.
+   *
+   * القاعدة هنا عامة بدل قايمة أعمدة: أي صف فيه `branch_id` والفرع ده موجود في الملف، بيتحوّل.
+   * القيمة اللي بتشاور على فرع مش في الملف بتفضل زي ما هي (زي كل مرجع تاني).
+   */
+  const branchMap = maps.get("branches");
+  if (branchMap && branchMap.size) {
+    for (const [table, value] of Object.entries(out)) {
+      if (!Array.isArray(value) || table === "branches") continue;
+      out[table] = value.map((row) => {
+        if (!isRow(row)) return row;
+        const branch = row["branch_id"];
+        if (typeof branch !== "string" || branch === "") return row;
+        const moved = branchMap.get(branch);
+        if (!moved) return row;
+        refs += 1;
+        return { ...row, branch_id: moved };
+      });
+    }
+  }
+
   return { data: out, rows, refs };
 }
 
