@@ -21,4 +21,7 @@ export default defineConfig({
     server: { entry: "server" },
     ...(apk ? { spa: { enabled: true } } : {}),
   },
+  // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
+  // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
+  ...(apk ? { vite: { define: { __APK_SPA__: "true" } } } : {}),
 });
