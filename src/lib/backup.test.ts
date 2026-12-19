@@ -301,7 +301,9 @@ describe("restore failure reason and duplicate names", () => {
     const { restoreFailureReason } = await import("./backup");
     expect(restoreFailureReason(new Error("only the owner or a manager can restore a backup"))).toContain("مالك");
     expect(restoreFailureReason(new Error('duplicate key value violates unique constraint "products_company_name_uidx"'))).toContain("اسم مكرر");
-    expect(restoreFailureReason(new Error("Failed to fetch"))).toContain("النت");
+    // **متصل ولا مقطوع؟** الرسالة بتفرق (١٩ ديسمبر ٢٠٢٦): متصل ⇒ «السيرفر ما ردّش»، أوفلاين ⇒
+    // «مفيش اتصال بالنت». اللي بيتأكد هنا إن السبب مكتوب مش «سبب غير معروف».
+    expect(restoreFailureReason(new Error("Failed to fetch"))).toMatch(/النت|السيرفر ما ردّش/);
   });
   it("folds a duplicate name into the one that has it and re-points what used it", async () => {
     const { mergeDuplicateNames } = await import("./backup");

@@ -1899,6 +1899,8 @@
   "مفيش أصناف من غير تكلفة في الفترة دي": "No items without a cost in this period",
   "مفيش أقسام لسه": "No categories yet",
   "مفيش اتصال بالنت": "No internet connection",
+  "البيانات لسه ما نزلتش على الموبايل": "The data hasn't downloaded to the phone yet",
+  "السيرفر ما ردّش — الشبكة موجودة والطلب فشل": "The server didn't answer — the network is there but the request failed",
   "مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.": "No lines with that name in {period} — try a shorter name or widen the period.",
   "مفيش بيع مسجّل على الجهاز": "No sales recorded on the phone",
   "مفيش تاريخ مسجّل": "No date recorded",

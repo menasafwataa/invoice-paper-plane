@@ -4,6 +4,7 @@ import { remapIds, rowsWithoutId } from "./backup-remap";
 import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
+import { isOnline } from "@/lib/offline-errors";
 import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
@@ -772,7 +773,10 @@ export function restoreFailureReason(e: unknown): string {
   else if (/only the owner or a manager/.test(m)) why = t("الاسترجاع للمالك أو المدير بس، والحساب ده مش كده");
   else if (/duplicate key|unique/.test(m)) why = t("في اسم مكرر في النسخة أو على الحساب");
   else if (/timeout|statement|canceling|timed out/.test(m)) why = t("النسخة كبيرة والسيرفر اتأخر");
-  else if (/failed to fetch|network|load failed|offline|abort/.test(m)) why = t("مفيش اتصال بالنت");
+  // نفس القاعدة: «فشل الطلب» مش دليل إن النت مقطوع. متصل ⇒ السيرفر ما ردّش.
+  else if (/failed to fetch|network|load failed|offline|abort/.test(m)) {
+    why = isOnline() ? t("السيرفر ما ردّش — الشبكة موجودة والطلب فشل") : t("مفيش اتصال بالنت");
+  }
   else if (/could not find the function|schema cache|does not exist|42883|pgrst202/.test(m)) why = t("الاسترجاع مش متجهز على قاعدة البيانات لسه");
   else why = t("سبب غير معروف");
   // A message this app wrote itself is already the sentence he needs; it must not be wrapped in

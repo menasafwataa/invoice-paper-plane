@@ -15,9 +15,16 @@ import { isNotLoaded } from "@/lib/offline-cache";
  * the truth and gives one way forward.
  */
 /** سبب الفشل بكلام مقروء، من غير أسماء تقنية. */
-function reasonOf(error: unknown): string {
+function reasonOf(error: unknown, online: boolean): string {
   const text = error instanceof Error ? error.message : String(error ?? "");
-  if (/needs connection|needs-connection/i.test(text)) return t("مفيش اتصال بالنت");
+  /**
+   * **«محتاجة نت» مش «مفيش نت»** (١٩ ديسمبر ٢٠٢٦): `NeedsConnectionError` بتتقال كمان لما الجهاز
+   * متصل والطلب ما ردّش — فالشاشة كانت بتقول للواحد إن النت مقطوع وهو متصل، فيروح يصلّح شبكة سليمة.
+   * متصل ⇒ «البيانات لسه ما نزلتش على الموبايل»، أوفلاين ⇒ «مفيش اتصال بالنت».
+   */
+  if (/needs connection|needs-connection/i.test(text)) {
+    return online ? t("البيانات لسه ما نزلتش على الموبايل") : t("مفيش اتصال بالنت");
+  }
   if (/timeout|deadline|aborted/i.test(text)) return t("السيرفر ما ردّش في الوقت — الشبكة بطيئة");
   if (/permission|denied|42501|403/i.test(text)) return t("السيرفر رفض القراءة (صلاحيات)");
   if (/relation|does not exist|42P01|404/i.test(text)) return t("الجدول مش موجود على السيرفر");
@@ -59,11 +66,11 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
       }
       const queries = qc.getQueryCache().findAll(queryKey ? { queryKey } : undefined);
       const failed = queries.find((q) => q.state.error);
-      if (failed) setReason(reasonOf(failed.state.error));
+      if (failed) setReason(reasonOf(failed.state.error, online));
       else if (queries.length === 0) setReason(t("مفيش طلب اتبعت — القايمة دي مش مربوطة بقراءة"));
       else if (queries.every((q) => q.state.data === undefined)) setReason(t("السيرفر رجّع قايمة فاضية"));
     } catch (e) {
-      setReason(reasonOf(e));
+      setReason(reasonOf(e, online));
     } finally {
       setBusy(false);
     }
