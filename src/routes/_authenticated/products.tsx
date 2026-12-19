@@ -43,6 +43,10 @@ import { narrowed } from "@/lib/branch-scope";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
 import { useAllowed, useDenied } from "@/components/app/NotAllowed";
+import { ListDownloading } from "@/components/app/ListDownloading";
+import { listPresence } from "@/lib/list-presence";
+import { storedUserId } from "@/lib/auth-session";
+import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -396,6 +400,14 @@ function ProductsPageBody() {
   // is worth. The printed list keeps the order on screen, so the paper matches the phone.
   const shown = sortProducts(list, sort);
 
+  /**
+   * الأصناف وهي لسه بتنزّل (٢٠ ديسمبر ٢٠٢٦): الشاشة كانت تقول «لا توجد أصناف — أضف أول صنف» وهي
+   * لسه بتنزّل، والفوتر بيقول «ما نزلش: الخطوة ٢ — الأصناف». اللي حفظ صنف دلوقتي كان يفتكر إنه ضاع.
+   */
+  const warm = useWarmState();
+  const downloading = warm.running || leftUndone(storedUserId() ?? "") || needsAnyDownload(storedUserId() ?? "");
+  const presence = listPresence({ rows: list.length, busy: listBusy, downloading });
+
   const togglePick = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const addCat = async () => {
@@ -638,11 +650,14 @@ function ProductsPageBody() {
             </div>
           );
         })}
-        {list.length === 0 && !listBusy && (notLoaded ? (
-          <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
-        ) : (
-          <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
-        ))}
+        {list.length === 0 &&
+          (notLoaded ? (
+            <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
+          ) : presence.downloading ? (
+            <ListDownloading what={t("الأصناف")} />
+          ) : (
+            <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
+          ))}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
