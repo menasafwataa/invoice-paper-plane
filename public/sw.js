@@ -9,7 +9,19 @@
  * Supabase API and auth requests are never intercepted.
  */
 const VERSION = "mandoub-v2";
+/**
+ * كاش لكل بناء: `runtime-mandoub-v2-<build>` (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * كان كاش واحد باسم ثابت، والبناء الجديد بيتكتب فوق القديم. لو التطبيق اتقفل أو النت قطع في نص
+ * التنزيل، بيبقى عندك shell جديد وملفات ناقصة — وده اللي بيفسّر أعراض «كود قديم شغال» وأخطاء
+ * زي #310. بقى: البناء الجديد بيتنزّل **كامل** في كاش لوحده، وبيتعلن عنه (`COMPLETE`) بس لما
+ * ينزل كله، والقديم بيتشال بعده. مفيش لحظة فيها خليط.
+ */
 const RUNTIME = `runtime-${VERSION}`;
+/** علامة إن الكاش ده اتنزّل كامل. الكاش من غير العلامة مش بيتخدم. */
+const COMPLETE = "/complete";
+/** الكاش اللي بيتخدم دلوقتي؛ بيتحدد من الأقراص أول مرة. */
+let activeName = null;
 const FONTS = `fonts-${VERSION}`;
 /** Where the last shell we saved lives, so a missing page still has something to boot. */
 const SHELL_KEY = "/";
@@ -41,8 +53,23 @@ self.addEventListener("activate", (event) => {
  */
 self.addEventListener("message", (event) => {
   if (!event.data || event.data.type !== "precache") return;
-  event.waitUntil(precacheShell());
+  event.waitUntil(precacheShell(typeof event.data.build === "string" ? event.data.build : undefined));
 });
+
+/** أحدث كاش بناء **مكتمل**، والكاش القديم لو مفيش ولا واحد مكتمل. */
+async function activeCache() {
+  if (activeName) return caches.open(activeName);
+  const names = (await caches.keys()).filter((k) => k.startsWith(RUNTIME));
+  for (const name of names) {
+    const cache = await caches.open(name);
+    if (await cache.match(COMPLETE)) {
+      activeName = name;
+      return cache;
+    }
+  }
+  activeName = RUNTIME;
+  return caches.open(activeName);
+}
 
 /**
  * Saves the page and every build file it references.
@@ -50,8 +77,9 @@ self.addEventListener("message", (event) => {
  * The page is fetched with the phone's own session, so a signed-in rep gets the shell the app would
  * actually render. One file failing must not fail the install: half a shell still beats none.
  */
-async function precacheShell() {
-  const cache = await caches.open(RUNTIME);
+async function precacheShell(build) {
+  const name = build ? `${RUNTIME}-${build}` : RUNTIME;
+  const cache = await caches.open(name);
   let html;
   try {
     const res = await fetch(SHELL_KEY, { cache: "reload", credentials: "same-origin" });
@@ -96,6 +124,7 @@ async function precacheShell() {
   // الـentry بيعمل import لملفات تانية بشكل غير مباشر (jspdf، html2canvas، ملفات اللغات): بنقرا
   // الـchunks اللي نزلت فعلًا من الكاش ونلمّ اللي بتشاور عليه، لحد ما مفيش جديد (٣ موجات بالكتير).
   const scanned = new Set([entry]);
+  let failed = 0;
   for (let wave = 0; wave < 3; wave++) {
     const fresh = [];
     for (const url of [...urls]) {
@@ -116,10 +145,19 @@ async function precacheShell() {
           const res = await fetch(url, { cache: "reload", credentials: "same-origin" });
           if (res.ok) await cache.put(url, res);
         } catch {
-          // chunk مش موجود دلوقتي: بيتخزن عند أول استخدام.
+          // ملف من البناء الجديد ما نزلش: البناء ده مش كامل، ومش بيتعلن عنه.
+          failed++;
         }
       }),
     );
+  }
+
+  // ملف ناقص = بناء ناقص. البناء القديم بيفضل هو اللي بيتخدم، والمحاولة بتتكرر في الفتح الجاي.
+  // أهم ملف هو اللي الصفحة بتفتح بيه: من غيره الصفحة المحفوظة بتفتح على ملف مش موجود.
+  if (!entry || !(await cache.match(entry))) failed++;
+  if (failed > 0) {
+    await caches.delete(name);
+    return;
   }
 
   // الكاش بيكبر مع كل نشر (٢٫٣ ميجا في النشر، و١٧٫٥ ميجا بعد أسبوع في القياس): امسح ملفات
@@ -133,6 +171,20 @@ async function precacheShell() {
     }
   } catch {
     // فشل التنظيف ما يمنعش التركيب.
+  }
+  // البناء ده كامل: بيتعلن عنه، وبعدها بس بيتمسح اللي قبله.
+  try {
+    await cache.put(COMPLETE, new Response(build || "1"));
+  } catch {
+    return;
+  }
+  activeName = name;
+  try {
+    for (const other of await caches.keys()) {
+      if (other.startsWith(RUNTIME) && other !== name) await caches.delete(other);
+    }
+  } catch {
+    // كاش قديم فاضل: مش بيخدم (من غير علامة) وبيتشال في الفرصة الجاية.
   }
 }
 
@@ -165,7 +217,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 async function cacheFirst(req, cacheName) {
-  const cache = await caches.open(cacheName);
+  const cache = cacheName === RUNTIME ? await activeCache() : await caches.open(cacheName);
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
@@ -174,7 +226,7 @@ async function cacheFirst(req, cacheName) {
 }
 
 async function staleWhileRevalidate(req) {
-  const cache = await caches.open(RUNTIME);
+  const cache = await activeCache();
   const hit = await cache.match(req);
   const fetched = fetch(req)
     .then((res) => {
@@ -186,7 +238,7 @@ async function staleWhileRevalidate(req) {
 }
 
 async function networkFirstPage(req) {
-  const cache = await caches.open(RUNTIME);
+  const cache = await activeCache();
   const cached = await cache.match(req);
 
   // مفيش نسخة محفوظة: الشبكة هي الطريق الوحيد.
