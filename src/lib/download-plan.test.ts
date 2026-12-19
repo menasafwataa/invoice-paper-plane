@@ -44,7 +44,11 @@ describe("أعمدة التنزيل", () => {
     expect((DATA.match(/invoice_items\(\$\{ITEM_DOWNLOAD_COLS\}\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(DATA).toContain("const pageSize = downloadPageSize();");
     expect(DATA).toContain('fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS');
-    expect(DATA).toContain("fetchAllRows<Product>(\"products\", PRODUCT_DOWNLOAD_COLS");
+    // أعمدة المنتجات بقت متغيّر `cols` مش الثابت نفسه: سلسلة الصلاحيات بتشيل `cost_price` لغير
+    // المسموح له قبل التنزيل (مش نسخة مخبّية تتقري بعدين). اللي مهم إن القايمة هي
+    // `PRODUCT_DOWNLOAD_COLS` نفسها، وإن اللي بيتشال هو `cost_price` بس.
+    expect(DATA).toContain('fetchAllRows<Product>("products", cols, "name", true, signal)');
+    expect(DATA).toContain('filter((c) => c !== "cost_price")');
   });
 });
 

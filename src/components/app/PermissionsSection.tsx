@@ -145,7 +145,7 @@ export function PermissionsSection() {
         <p className="text-[11px] text-muted-foreground">
           {t("آخر تنزيل للصلاحيات:")}{" "}
           {readPermissionCache(userId)?.at
-            ? new Date(readPermissionCache(userId)!.at).toLocaleString("ar-EG")
+            ? new Date(readPermissionCache(userId)!.at).toLocaleString("ar-EG-u-nu-latn")
             : t("لسه ما نزلتش")}
         </p>
       </section>
