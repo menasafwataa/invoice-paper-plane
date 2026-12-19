@@ -7,10 +7,13 @@ const lines = DATA.slice(DATA.indexOf("async function fetchInvoicesWithLines"), 
 const warm = DATA.slice(DATA.indexOf("export async function warmLinesMirror"), DATA.indexOf("export const invoiceQuery"));
 
 describe("بنود الفواتير: صفحة بصفحة، والاستكمال من آخر صفحة", () => {
-  it("كل صفحة بتتحفظ قبل ما تتطلب اللي بعدها", () => {
-    expect(lines).toContain("if (onPage && rows.length) await onPage(rows);");
-    // The save has to happen BEFORE the next page is requested: the loop body ends after it.
-    expect(lines.indexOf("await onPage(rows)")).toBeLessThan(lines.indexOf("if (rows.length < pageSize) break;"));
+  it("الصفحات بتتحفظ بالترتيب قبل ما الدفعة اللي بعدها تتطلب", () => {
+    // ٢٠ ديسمبر ٢٠٢٦: التنزيل بقى ٤ صفحات مع بعض وكتابة كل ٥ صفحات (كان صفحة واحدة متسلسلة،
+    // ١٩٠ طلب على ٣٨ ألف فاتورة). الشرط اللي لازم يفضل: اللي وصل بيتحفظ **قبل** ما نطلب اللي بعده،
+    // وبالترتيب (الأحدث الأول)، فاللي بيتقطع ما بيضيعش.
+    expect(lines).toContain("const flush = async () => {");
+    expect(lines).toContain("for (const page of pendingPages) if (page.length && onPage) await onPage(page);");
+    expect(lines).toContain("const batch = await Promise.all(");
     expect(warm).toContain("const savePage = async (page: Invoice[]) => {");
     expect(warm).toContain("await fetchInvoicesWithLines(from, savePage, resumeBefore);");
   });

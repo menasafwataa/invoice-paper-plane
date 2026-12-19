@@ -1422,11 +1422,16 @@ async function fetchInvoicesWithLines(
   /** Continue strictly before this (time, id): the rows already on the device are not asked again. */
   before?: { at: string; id: string } | null,
 ): Promise<Invoice[]> {
-  // A page of a thousand invoices carries about five thousand lines - over a megabyte of JSON, which
-  // is minutes on a weak link and past any deadline. The download page size is the one that fits.
-  const pageSize = downloadPageSize();
+  // **البنود كانت بتنزل ٢٠٠ فاتورة في الطلب، طلب ورا طلب**: عند مينا (٣٨ ألف فاتورة) ده ١٩٠ طلب
+  // متسلسل على ٦ كيلو/ث — ٣ دقايق قبل ما الشاشة تبقى صالحة (٢٠ ديسمبر ٢٠٢٦).
+  // دلوقتي: صفحة أكبر بكتير، و٤ صفحات في نفس الوقت على نت محترم، والكتابة على الجهاز كل ٥ صفحات
+  // بدل كل صفحة. الصفحة ما تتعداش الحد اللي الطلب الواحد يقدر يرجع في مهلة معقولة: ١٠٠٠ فاتورة
+  // ببنودها ≈ ٢ ميجا، وعلى ٦ كيلو/ث الطلب الواحد ده بيقعد دقايق فنقصناها على النت البطيء.
+  const pageSize = isSlowNetwork() ? 250 : 1000;
+  const inFlight = isSlowNetwork() ? 1 : 4;
+  const saveEveryPages = 5;
   const out: Invoice[] = [];
-  for (let from = 0; ; from += pageSize) {
+  const fetchPage = async (from: number): Promise<Invoice[]> => {
     let q = supabase
       .from("invoices")
       .select(`${INVOICE_DOWNLOAD_COLS}, invoice_items(${ITEM_DOWNLOAD_COLS})`)
@@ -1440,13 +1445,35 @@ async function fetchInvoicesWithLines(
     if (error) throw error;
     const rows = (data ?? []) as unknown as Invoice[];
     noteDownloadBytes(JSON.stringify(rows).length);
-    out.push(...rows);
-    // Pages come newest first, so stopping here cuts the OLDEST lines, and the date of the last row
-    // in hand is what gets written down as the window the phone really holds.
-    // On the disk before the next page is asked for.
-    if (onPage && rows.length) await onPage(rows);
-    if (overDownloadCap()) break;
-    if (rows.length < pageSize) break;
+    return rows;
+  };
+  let pendingPages: Invoice[][] = [];
+  let unsaved = 0;
+  const flush = async () => {
+    for (const page of pendingPages) if (page.length && onPage) await onPage(page);
+    pendingPages = [];
+    unsaved = 0;
+  };
+  for (let from = 0; ; from += inFlight * pageSize) {
+    const batch = await Promise.all(Array.from({ length: inFlight }, (_, k) => fetchPage(from + k * pageSize)));
+    let done = false;
+    for (const rows of batch) {
+      // Pages come newest first, so stopping here cuts the OLDEST lines, and the date of the last
+      // row in hand is what gets written down as the window the phone really holds.
+      if (rows.length === 0) {
+        done = true;
+        break;
+      }
+      out.push(...rows);
+      pendingPages.push(rows);
+      unsaved += 1;
+      if (rows.length < pageSize || overDownloadCap()) {
+        done = true;
+        break;
+      }
+    }
+    if (done || unsaved >= saveEveryPages) await flush();
+    if (done) break;
   }
   return out;
 }
