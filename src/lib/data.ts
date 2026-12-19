@@ -34,6 +34,9 @@ import { isOnline,
   isNetworkFailure,
   withDeadline,
 } from "./offline-errors";
+
+/** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
+const MISSING_LINES = "بنود الفواتير لسه ما نزلتش على الموبايل — دوس «نزّل» والنت شغال.";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
@@ -1481,7 +1484,10 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
     if (isOfflineNow()) {
       const rows = await fromDevice();
       if (rows) return rows;
-      throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+      // **باسم اللي ناقص، مش نص عام** (٢٠ ديسمبر ٢٠٢٦): الشاشة كانت تقول «الصفحة دي محتاجة نت»
+      // واللي ناقص فعلًا بنود الفواتير. الاسم بيمكّن مينا يعرف ينزّل إيه بدل ما يفتكر إن البرنامج
+      // عايز شبكة.
+      throw new NeedsConnectionError(MISSING_LINES);
     }
     try {
       const uidForToken = storedUserId();
@@ -1496,7 +1502,7 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
       // نفس القاعدة: اللي على الجهاز أولى من رسالة «محتاجة نت».
       const fallback = await fromDevice();
       if (fallback) return fallback;
-      throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
+      throw new NeedsConnectionError(MISSING_LINES);
     } catch (e) {
       const rows = await fromDevice();
       if (rows) return rows;
