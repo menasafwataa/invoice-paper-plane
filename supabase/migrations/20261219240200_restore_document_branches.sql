@@ -1,4 +1,4 @@
--- 20261219240000_restore_document_branches.sql
+-- 20261219240200_restore_document_branches.sql
 -- ١٩ ديسمبر ٢٠٢٦ — الاسترجاع كان بيضيّع فرع كل مستند.
 --
 -- `restore_backup_v2` بتكتب الفواتير والسندات من غير `branch_id`، فالعمود بياخد `my_branch_id()` —
