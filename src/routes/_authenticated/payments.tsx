@@ -6,6 +6,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
+import { useDenied } from "@/components/app/NotAllowed";
 import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
@@ -105,7 +106,17 @@ const voucherView = (parts: Payment[]): Payment => {
 const paperParts = (parts: Payment[]) =>
   parts.length > 1 ? parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) : undefined;
 
+/**
+ * البوابة: صلاحية «التحصيلات» مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * السندات هي نفسها التحصيلات اللي المالك بيقفلها من شاشة الصلاحيات — مفيش مفتاح جديد (١٩ ديسمبر ٢٠٢٦).
+ */
 function PaymentsPage() {
+  const denied = useDenied("collections", "سندات القبض والصرف");
+  if (denied) return denied;
+  return <PaymentsPageBody />;
+}
+
+function PaymentsPageBody() {
   const { side: sideParam, from: fromParam, to: toParam } = Route.useSearch();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
   const allPayments = usePaymentsWithPending();
