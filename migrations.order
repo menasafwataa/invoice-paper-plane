@@ -154,3 +154,4 @@ supabase/migrations/20261219260000_party_balances_restore_fixes.sql
 supabase/migrations/20261219270000_paid_guard_type_change.sql
 supabase/migrations/20261219280000_delete_restores_cost.sql
 supabase/migrations/20261219290000_return_quantity_cap.sql
+supabase/migrations/20261219300000_invoice_edit_version.sql

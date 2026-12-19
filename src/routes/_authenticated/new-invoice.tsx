@@ -68,6 +68,7 @@ import {
   stockQuery,
   teamQuery,
   updateInvoice,
+  StaleEditError,
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
@@ -391,6 +392,8 @@ function NewInvoice() {
     enabled: !!return_of,
   });
   const editing = edit ? (editTarget ?? null) : null;
+  // الفاتورة اللي اتعدلت على جهاز تاني: بنعرض رسالة وزرار يفتح النسخة الجديدة بدل ما نقول «اتحفظت».
+  const [staleId, setStaleId] = useState<string | null>(null);
   const source = return_of ? (returnTarget ?? null) : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
   const copying = copy ? (copyTarget ?? null) : null;
@@ -2381,7 +2384,14 @@ function NewInvoice() {
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
       if (editing) editAttempt.current = { payload, items: savedItems };
       const inv = editing
-        ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
+        ? await withSaveDeadline(
+            updateInvoice(
+              editing.id,
+              payload,
+              savedItems,
+              (editing as { updated_at?: string | null }).updated_at ?? null,
+            ),
+          )
         : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
@@ -2502,6 +2512,12 @@ function NewInvoice() {
       // The type change is the one step that stops the save: nothing else was written, the invoice is
       // still as it was, and saying so is the difference between a save that failed and a save that
       // silently kept the old due.
+      if (e instanceof StaleEditError) {
+        // مفيش كتابة ومفيش طابور: التعديل ده مبني على نسخة قديمة، وتنفيذه بيمسح شغل الجهاز التاني.
+        // مفيش «جرّب تاني» — اللي ينفع هو النسخة الجديدة.
+        setStaleId(editing?.id ?? null);
+        return;
+      }
       if (e instanceof KindSwitchError) {
         toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
         return;
@@ -3500,6 +3516,36 @@ function NewInvoice() {
           onApply={applyVoice}
         />
       )}
+
+      {/* الفاتورة اتعدلت على جهاز تاني — القرار: رفض واضح وزرار يفتح النسخة الجديدة. */}
+      <Dialog open={staleId !== null} onOpenChange={(v) => !v && setStaleId(null)}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[24rem] gap-3 rounded-2xl p-4">
+          <DialogTitle className="text-start text-base font-bold">
+            {t("الفاتورة اتعدلت على جهاز تاني")}
+          </DialogTitle>
+          <p className="text-start text-sm leading-6 text-muted-foreground">
+            {t(
+              "الفاتورة دي اتعدلت على جهاز تاني بعد ما فتحتها. افتحها من جديد وشوف آخر نسخة قبل ما تعدل.",
+            )}
+          </p>
+          <p className="text-start text-xs text-muted-foreground">
+            {t("التعديل اللي عملته ما اتحفظش، والفاتورة على السيرفر زي ما هي.")}
+          </p>
+          <Button
+            className="gbtn h-11 w-full"
+            onClick={() => {
+              const id = staleId;
+              setStaleId(null);
+              if (id) navigate({ to: "/invoice/$id", params: { id } });
+            }}
+          >
+            {t("افتح النسخة الجديدة")}
+          </Button>
+          <Button variant="ghost" className="h-10 w-full" onClick={() => setStaleId(null)}>
+            {t("أعدّل هنا")}
+          </Button>
+        </DialogContent>
+      </Dialog>
 
       {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>

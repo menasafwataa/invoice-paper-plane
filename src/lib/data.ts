@@ -2831,6 +2831,24 @@ export class KindSwitchError extends Error {
   }
 }
 
+/** نص رفض السيرفر للتعديل المبني على نسخة قديمة (migration 20261219300000). */
+const STALE_EDIT_RE = /اتعدلت على جهاز تاني/;
+
+/**
+ * الفاتورة اتعدلت على جهاز تاني بعد ما الشاشة دي فتحتها.
+ *
+ * القرار (المنسّق، ١٩ ديسمبر ٢٠٢٦): **رفض واضح، مش دمج**. التعديل مبني على نسخة قديمة، فتنفيذه
+ * بيمسح شغل الجهاز التاني في صمت — والشاشتين بتقولوا «اتحفظت». السيرفر بيرفض قبل أي كتابة،
+ * والتطبيق بيقول السبب ويفتح النسخة الجديدة.
+ */
+export class StaleEditError extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "StaleEditError";
+    this.cause = cause;
+  }
+}
+
 /**
  * Edits an invoice (number and date stay). Stock is corrected by the database.
  *
@@ -2849,6 +2867,7 @@ export async function updateInvoice(
   id: string,
   invoice: Partial<NewInvoice>,
   items: InvoiceItem[],
+  expectedUpdatedAt?: string | null,
 ): Promise<Invoice> {
   const wanted = invoice.invoice_type;
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
@@ -2875,12 +2894,22 @@ export async function updateInvoice(
       }
     }
   }
-  const { data, error } = await supabase.rpc("update_invoice", {
+  // النسخة اللي الشاشة فتحتها هي `updated_at` بتاع الفاتورة، والقاعدة بتقارنها بالصف زي ما هو
+  // دلوقتي قبل أي كتابة. `null` = نداء معندوش نسخة يقارنها (تعديل خارج من الطابور أوفلاين)،
+  // والقاعدة بتعدّيه — الأوفلاين ما بيضيعش شغل بسببه.
+  const { data, error } = await supabase.rpc("update_invoice_v2", {
     p_id: id,
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
+    p_expected: expectedUpdatedAt ?? null,
   });
-  if (error) throw error;
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001") {
+      throw new StaleEditError(String(error.message ?? "stale edit"), error);
+    }
+    throw error;
+  }
   return data as unknown as Invoice;
 }
 
