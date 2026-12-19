@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
+import { useAllowed } from "@/components/app/NotAllowed";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { InvoiceOfflineError, isNetworkFailure, isOnline, NEEDS_CONNECTION, shownSendProblem } from "@/lib/offline-errors";
@@ -284,6 +285,19 @@ function InvoiceDetail() {
   // "rendered more hooks than during the previous render" (#310), which is why the error page's
   // «إعادة المحاولة» then opened the same invoice perfectly.
   const partyInvoicesMissing = useNotLoaded("invoices");
+
+  /**
+   * **الصلاحية بتخفي الجزء، مش بس تقفل الشاشة** (١٩ ديسمبر ٢٠٢٦).
+   *
+   * «أرصدة العملاء» مقفولة والشاشة مرفوضة صح — بس كارت «حساب العميل» جوه تفاصيل الفاتورة كان لسه
+   * بيعرض الافتتاحي والرصيد بعد الفاتورة من نسخة الجهاز، و«تعديل وحذف الفواتير» مقفولة وزرّي
+   * التعديل والحذف لسه ظاهرين. **زر ظاهر ومش شغال أسوأ من زر مش موجود**: بيوهم المندوب إنه يقدر.
+   *
+   * `null` (لسه مش معروف) بيتعامل كمسموح — نفس قاعدة `useAllowed` في باقي الشاشات، وحماية
+   * السيرفر مكانها لوحدها.
+   */
+  const canEditDelete = useAllowed("invoice_edit_delete") !== false;
+  const canSeeBalances = useAllowed("party_balances") !== false;
 
   // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
   // the number, date and customer is the first thing he sees, even when the screen he came from was
@@ -742,7 +756,7 @@ function InvoiceDetail() {
         )}
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
       </div>
-      {bal ? (
+      {canSeeBalances && (bal ? (
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
@@ -777,7 +791,7 @@ function InvoiceDetail() {
           </p>
           {balanceGap && <DownloadNowButton />}
         </div>
-      )}
+      ))}
 
       {queuedEdit && (
         <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
@@ -843,7 +857,7 @@ function InvoiceDetail() {
       <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
         {/* Money on the account is taken where money is written: the party's statement, with the
             receipt open. Only when there is a balance to pay against. */}
-        {invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
+        {canSeeBalances && invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
           <Button
             variant="outline"
             onClick={() =>
@@ -857,7 +871,7 @@ function InvoiceDetail() {
             {t("دفع")}
           </Button>
         )}
-        {!hasReturns && (
+        {canEditDelete && !hasReturns && (
           <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
             {t("تعديل الفاتورة")}
           </Button>
@@ -873,7 +887,7 @@ function InvoiceDetail() {
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
-        <div className="mx-auto grid max-w-lg grid-cols-5 gap-2">
+        <div className={`mx-auto grid max-w-lg gap-2 ${canEditDelete ? "grid-cols-5" : "grid-cols-4"}`}>
           <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
@@ -886,9 +900,11 @@ function InvoiceDetail() {
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
             <FileDown />  {t("مشاركة PDF")}
           </Button>
-          <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy || isLocal}>
-            <Trash2 />  {t("حذف")}
-          </Button>
+          {canEditDelete && (
+            <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy || isLocal}>
+              <Trash2 />  {t("حذف")}
+            </Button>
+          )}
         </div>
       </div>
 
