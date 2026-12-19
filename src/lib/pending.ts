@@ -12,6 +12,8 @@ import { readPaymentSync } from "./local-payments";
 import {
   invoiceStockMovements,
   productDeltas,
+  pendingCountQuantities,
+  queuedCountMovements,
   queuedDeleteMovements,
   queuedTransferMovements,
   transferStockMovements,
@@ -426,19 +428,24 @@ export function applyPendingStock(products: Product[], pending: PendingInvoice[]
     ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ...queuedDeleteMovements(writes),
   ];
+  // **الجرد المعدود هو الكمية، مش فرق عليها**: الشاشة بتاعة الجرد بتحط الرقم المعدود على الصنف
+  // لحظة الاعتماد، فلو اتضاف الفرق هنا كمان الجرد بيتخصم مرتين (١٩ ديسمبر ٢٠٢٦).
+  const counted = pendingCountQuantities(writes);
   // فاتورة الشراء المعلّقة بتغيّر الكمية **وسعر الشراء** على الكارت: الاتنين في نفس اللحظة اللي
   // الفاتورة بتتحفظ فيها، أوفلاين كمان. قبل كده كان الكمية بس، فالصنف يفضل بسعره القديم بعد فاتورة
   // شراء لحد ما ليستة الأصناف تترجع من السيرفر (مينا، ١٦ ديسمبر ٢٠٢٦).
   const costs = pendingPurchaseCosts(pending);
-  if (movements.length === 0 && costs.size === 0) return products;
+  if (movements.length === 0 && costs.size === 0 && counted.size === 0) return products;
   const delta = productDeltas(movements);
   return products.map((p) => {
     const change = delta.get(p.id);
     const cost = costs.get(p.id);
-    if (change === undefined && cost === undefined) return p;
+    const count = counted.get(p.id);
+    if (change === undefined && cost === undefined && count === undefined) return p;
     return {
       ...p,
-      ...(change === undefined ? {} : { qty: Number(p.qty) + change }),
+      // العدد المعدود بيكسب: الفواتير اللي قبله محسوبة فيه، واللي بعده بتتضاف على الأصناف التانية.
+      ...(count !== undefined ? { qty: count } : change === undefined ? {} : { qty: Number(p.qty) + change }),
       ...(cost === undefined ? {} : { cost_price: cost }),
     };
   });
@@ -1484,7 +1491,7 @@ export function useStockWithPending(): ProductStock[] {
   const { data } = useSuspenseQuery(stockQuery());
   const writes = usePendingWrites();
   return useMemo(
-    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes)]),
+    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes), ...queuedCountMovements(writes)]),
     [data, writes],
   );
 }
