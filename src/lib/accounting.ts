@@ -493,8 +493,14 @@ export type RangeWindow = { from: string; to: string };
 // تظهر في ٣٠ يونيو، وشاشة حركة الصنف تقول ٠ حركة والختامي ١٠٠ (١٨ ديسمبر ٢٠٢٦).
 export const dayStart = (day: string) => new Date(cairoInstant(day, "00:00"));
 
-/** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
-export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/**
+ * YYYY-MM-DD of a date **بتوقيت القاهرة** — مش توقيت الجهاز.
+ *
+ * كانت بتاخد `getFullYear/getMonth/getDate`، يعني يوم **الموبايل**: جهاز مضبوط على توقيت تاني
+ * (أو ساعته غلط ساعتين) كان بيدّي نفس الحركة يوم غير اللي القاعدة والتقارير بيحسبوا عليه. القاعدة
+ * واحدة في البرنامج: `cairoDay`.
+ */
+export const dayKey = (d: Date) => cairoDay(d);
 
 /** The window a report is asked for: a day, a week, a month, or any two dates. */
 export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts: { day?: string; from?: string; to?: string; month?: string } = {}): RangeWindow | null {
