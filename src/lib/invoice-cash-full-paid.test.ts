@@ -29,7 +29,7 @@ describe("فاتورة نقدي بعد إضافة صنف: مدفوعة بالك�
     expect(balanceAfterEdit({ balance: 0, stored: storedCash, next: { isReturn: false, total: 1380, paid } })).toBe(0);
   });
 
-  it("الورق بيقول نفس الأرقام: المدفوع = الإجمالي، والحساب الحالي = ٠", () => {
+  it("الورق بيقول نفس الأرقام: المدفوع = الإجمالي، والباقي = ٠", () => {
     const invoice = {
       id: "inv-1",
       invoice_type: "cash_sale",
@@ -44,7 +44,7 @@ describe("فاتورة نقدي بعد إضافة صنف: مدفوعة بالك�
     const byLabel = new Map(accountLines(invoice, bal, money, noSide).map((row) => [row.label, row.value]));
     expect(byLabel.get("إجمالي الفاتورة")).toBe("1,380");
     expect(byLabel.get("المدفوع")).toBe("1,380");
-    expect(byLabel.get("الحساب الحالي")).toBe("0");
+    expect(byLabel.get("الباقي")).toBe("0");
   });
 
   it("مدفوع أعلى من الإجمالي قبل التعديل يفضل زي ما هو (فلوس اتحركت)", () => {

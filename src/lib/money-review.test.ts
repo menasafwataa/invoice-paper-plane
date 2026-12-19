@@ -95,7 +95,8 @@ describe("١) المرتجع ما بياخدش خصم الفاتورة الأص�
 });
 
 describe("٢) نسبة ضريبة المرتجع بتيجي من الفاتورة الأصلية (0% ⇒ 140 لسه على العميل)", () => {
-  it("شاشة الفاتورة بتقرا النسبة من سطر ضريبة الأصل، مش من ذاكرة الجهاز", () => {
+  // **ملغي بقرار مينا:** الضريبة اتشالت، فمفيش نسبة تتقرا ولا ذاكرة نسبة. السطر القديم بيفضل بمبلغه.
+  it.skip("شاشة الفاتورة بتقرا النسبة من سطر ضريبة الأصل، مش من ذاكرة الجهاز", () => {
     const screen = read("src/routes/_authenticated/new-invoice.tsx");
     const init = screen.slice(screen.indexOf("const [taxRate, setTaxRate]"), screen.indexOf("const [paid, setPaid]"));
     expect(init).toContain("source");

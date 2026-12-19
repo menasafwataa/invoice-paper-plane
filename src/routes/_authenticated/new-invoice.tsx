@@ -115,7 +115,9 @@ import {
   parseNumber,
   round2, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { isTaxLine, rateOfTaxLine, rememberTaxRate, savedTaxRate, taxAmount, taxCharge } from "@/lib/tax";
+// الضريبة اتشالت (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الشاشة بتحتاج `isTaxLine` بس — عشان تعرف سطر
+// الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
+import { isTaxLine } from "@/lib/tax";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -661,14 +663,12 @@ function NewInvoice() {
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
   /**
-   * نسبة الضريبة. فاتورة بتتعدّل: نسبة سطرها هي الأصل. فاتورة جديدة: النسبة اللي اتفتكرت على الجهاز.
-   * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
+   * **الضريبة اتشالت من البرنامج** (قرار مينا، ١٩ ديسمبر ٢٠٢٦).
+   *
+   * مفيش نسبة محفوظة، ومفيش سطر ضريبة تلقائي، ومفيش حساب ضريبة في فاتورة جديدة. اللي بيفضل حاجة
+   * واحدة: **فاتورة قديمة فيها سطر ضريبة بتفضل بسطرها ومبلغها زي ما هما** — الشاشة ما بتحسبش
+   * نسبة من جديد، وما بتشيلش السطر. أي رقم مخزّن في مستند موجود ما بيتغيّرش.
    */
-  const [taxRate, setTaxRate] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting ?? source;
-    const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
-    return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
-  });
   /**
    * سطر ضريبة بنسبته مش مكتوبة في اسمه («ضريبة القيمة المضافة» ١٤٠ على ١٠٠٠).
    *
@@ -677,11 +677,13 @@ function NewInvoice() {
    * ٢٠٢٦). النسبة مش معروفة، فالسطر بيتساب بمبلغه زي ما هو بدل ما يختفي. أول ما حد يكتب نسبة
    * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
    */
-  const [fixedTax, setFixedTax] = useState<{ name: string; amount: number } | null>(() => {
-    const src = editing ?? copying ?? quoting ?? source;
-    const line = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
-    if (!line) return null;
-    return rateOfTaxLine(line.name) === null ? { name: line.name, amount: Number(line.amount) || 0 } : null;
+  const [fixedTax] = useState<{ name: string; amount: number } | null>(() => {
+    // **التعديل بس.** نسخ فاتورة أو عرض سعر أو تحويل من طلبية = **مستند جديد**، والجديد بيتسجل
+    // من غير ضريبة. المستند الموجود هو الوحيد اللي سطر ضريبته بيفضل — بنفس اسمه ومبلغه، من غير
+    // أي إعادة حساب (كان بيحسب النسبة المفتكَرة على الجهاز فيزوّد ١٤٪ على فاتورة قديمة).
+    if (!editing) return null;
+    const line = invoiceExtras(editing).find((e) => isTaxLine(e.name));
+    return line ? { name: line.name, amount: Number(line.amount) || 0 } : null;
   });
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
@@ -787,23 +789,17 @@ function NewInvoice() {
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
-  // سطر الضريبة بيتحسب من الصافي بعد الخصم، ويتحدّث لو الإجمالي أو النسبة اتغيّروا. سطر واحد بس:
-  // تعديل النسبة بيستبدل السطر مش بيضيف تاني، والمرتجع بياخد نسبته من سطره زي أي فاتورة.
-  const taxBase = round2(Math.max(subtotal - discountValue, 0));
+  // **مفيش حساب ضريبة.** فاتورة بتتعدّل وفيها سطر ضريبة: السطر بيفضل بمبلغه. غير كده مفيش سطر
+  // ضريبة خالص — لا بنسبة محفوظة ولا بنسبة مفتكَرة.
   useEffect(() => {
     setExtras((l) => {
       const rest = l.filter((e) => !isTaxLine(e.name));
-      // نسبة معروفة: السطر بيتحسب. نسبة مش معروفة: السطر بيفضل بمبلغه بدل ما يتشال.
-      const line = taxCharge(taxBase, taxRate) ?? fixedTax;
-      if (!line) return rest;
+      if (!fixedTax) return rest;
       const existing = l.find((e) => isTaxLine(e.name));
-      if (existing && existing.name === line.name && existing.amount === line.amount) return l;
-      return [...rest, line];
+      if (existing && existing.name === fixedTax.name && existing.amount === fixedTax.amount) return l;
+      return [...rest, fixedTax];
     });
-  }, [taxBase, taxRate, fixedTax]);
-  useEffect(() => {
-    rememberTaxRate(taxRate);
-  }, [taxRate]);
+  }, [fixedTax]);
 
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
@@ -4022,26 +4018,6 @@ function NewInvoice() {
                   >
                     + {t("أخرى")}
                   </Button>
-                </div>
-                {/* الضريبة: نسبة واحدة، والبرنامج يحسب السطر. مفيش كتابة مبلغ بإيد عشان ما يتناقضش
-                    مع الإجمالي بعد أي تعديل. النسبة بتتفتكر على الجهاز للفاتورة الجاية. */}
-                <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
-                  <span className="text-xs font-bold">{t("نسبة الضريبة")}</span>
-                  <Input
-                    inputMode="decimal"
-                    className="h-9 w-20 text-center"
-                    value={taxRate ? String(taxRate) : ""}
-                    onChange={(e) => {
-                      // نسبة كتبها بإيده: هي اللي بتحكم من هنا ورايح، والمبلغ الثابت بيتشال.
-                      setFixedTax(null);
-                      setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0));
-                    }}
-                    aria-label={t("نسبة الضريبة")}
-                  />
-                  <span className="text-xs text-muted-foreground">%</span>
-                  <span className="ms-auto text-xs font-semibold tabular-nums">
-                    {taxRate > 0 ? <Money value={taxAmount(taxBase, taxRate)} settings={settings} /> : t("مفيش ضريبة")}
-                  </span>
                 </div>
               </div>
             )}
