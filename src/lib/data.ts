@@ -13,6 +13,8 @@ import {
   copyIsFromAnotherEpoch,
   copyWasStaleAtStart,
   downloadModeOn,
+  markNotLoaded,
+  setDownloadMode,
   storedDataEpoch,
   isOfflineNow,
   markListLive,
@@ -788,6 +790,37 @@ async function countOfTable(table: string): Promise<number> {
   return count ?? 0;
 }
 
+/**
+ * قايمة الفواتير في الخلفية، من غير ما أي شاشة تستنى.
+ *
+ * أول فتح على جهاز فاضي (أو بعد مسح الكاش) كان بيقف على شاشة تحميل لحد ما التاريخ كله ينزل —
+ * ٣ دقايق على نت مينا (٢٠ ديسمبر ٢٠٢٦). القاعدة: الشاشة بترسم فورًا من اللي على الجهاز (ولو فاضي)،
+ * والقايمة بتنزل هنا وبتتكتب على الجهاز صفحة صفحة، وأول ما تخلص الشاشات بتقراها.
+ */
+let invoicesBackground: Promise<void> | null = null;
+
+export function downloadInvoicesInBackground(uid: string): Promise<void> {
+  if (invoicesBackground) return invoicesBackground;
+  invoicesBackground = (async () => {
+    const wasDownloading = downloadModeOn();
+    setDownloadMode(true);
+    try {
+      const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false);
+      markListComplete("invoices", rows.length);
+      void confirmStoredCopy("invoices", rows.length);
+      if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
+      markListLive("invoices");
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("invoices-downloaded"));
+    } catch {
+      /* اللي نزل اتحفظ على الجهاز، والمحاولة الجاية بتكمّل من آخر صفحة */
+    } finally {
+      if (!wasDownloading) setDownloadMode(false);
+      invoicesBackground = null;
+    }
+  })();
+  return invoicesBackground;
+}
+
 export const invoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices", scopeKey()],
@@ -822,6 +855,14 @@ export const invoicesQuery = () =>
           markListLive("invoices");
           return filterRowsForRep(delta.rows, await repScopeNow());
         }
+      }
+      // **مفيش نسخة على الجهاز خالص**: ما نستناش التنزيل. بنرسم فاضي («بتنزّل») والقايمة بتنزل
+      // في الخلفية. لما تخلص بتبعت `invoices-downloaded` والشاشات بتقراها.
+      const storedCopy = uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined;
+      if (uid && !storedCopy && !downloadModeOn()) {
+        markNotLoaded("invoices");
+        void downloadInvoicesInBackground(uid);
+        return [] as Invoice[];
       }
       const rows = await withOfflineFallback(
         "invoices",

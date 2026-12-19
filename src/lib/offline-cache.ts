@@ -1622,7 +1622,7 @@ export function subscribeNotLoaded(listener: () => void): () => void {
   };
 }
 
-function markNotLoaded(key: string): void {
+export function markNotLoaded(key: string): void {
   if (notLoaded.has(key)) return;
   notLoaded.add(key);
   notLoadedVersion += 1;

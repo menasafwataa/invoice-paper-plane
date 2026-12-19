@@ -498,9 +498,16 @@ function AppLayout() {
       if (document.visibilityState === "visible") scheduleWarmUp(qc, user.id);
     };
     document.addEventListener("visibilitychange", onVisible);
+    // القايمة نزلت في الخلفية: الشاشات تقراها من غير ما حد يدوس حاجة.
+    const onInvoices = () => {
+      void qc.invalidateQueries({ queryKey: ["invoices"] });
+      refreshBalancesNow(qc);
+    };
+    window.addEventListener("invoices-downloaded", onInvoices);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("invoices-downloaded", onInvoices);
     };
   }, [qc, router, user.id]);
 

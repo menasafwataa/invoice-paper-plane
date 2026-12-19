@@ -3,7 +3,6 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { isOnline } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
-import { deviceWorkedBefore } from "@/lib/device-history";
 
 /**
  * الشاشة اللي بتظهر والصفحة لسه بتحمّل.
@@ -21,17 +20,6 @@ export function PendingScreen() {
   // المسار جزء من الحالة: التنقل بين صفحتين بيعيد العدّ من الأول، فما تبقاش شاشة قديمة شغالة.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [waited, setWaited] = useState(false);
-  /**
-   * `deviceWorkedBefore()` بيقرا من الجهاز — وعلى السيرفر مفيش جهاز. كان بيتنادى وقت الرسم،
-   * فالسيرفر بيرسم السبينر والمتصفح بيرسم الهيكل العظمي: HTML مش متطابق، وReact بيعيد رسم
-   * الشجرة كلها من الأول (خطأ #418 في كل صفحة، وده «وميض» أول فتحة).
-   * الحل: أول رسم زي السيرفر بالحرف، وبعد التركيب بنقرا الجهاز ونبدّل.
-   */
-  const [workedBefore, setWorkedBefore] = useState(false);
-  useEffect(() => {
-    setWorkedBefore(deviceWorkedBefore());
-  }, []);
-
   useEffect(() => {
     setWaited(false);
     const timer = setTimeout(() => setWaited(true), 7000);
@@ -46,8 +34,11 @@ export function PendingScreen() {
    * على الموبايل)؛ غير كده الشاشة بتفضل شغالة والتحميل بيكمّل في الخلفية، والسطر الصغير اللي
    * بيقول إن فيه حاجة لسه بتنزل مكانه شريط WarmProgress فوق الشاشة.
    */
-  if (workedBefore) {
-    return (
+  // **الشاشة الكاملة اللي بتمنع الدخول اتشالت** (٢٠ ديسمبر ٢٠٢٦). أول فتح على جهاز فاضي كان
+  // بيقف على سبينر كبير لحد ما التاريخ كله ينزل — ٣ دقايق على نت مينا. القاعدة: البرنامج بيفتح
+  // فورًا باللي على الجهاز (ولو فاضي)، والتنزيل بيبان في شريط صغير (`WarmProgress`) والشاشة
+  // اللي بياناتها لسه ما نزلتش بتقول «نزّل». فالهيكل العظمي هو الحالة الوحيدة هنا.
+  return (
       <div aria-busy="true" className="space-y-2 px-4 py-4">
         <div className="h-6 w-40 animate-pulse rounded-md bg-muted" />
         <div className="h-24 animate-pulse rounded-xl bg-muted" />
@@ -68,33 +59,5 @@ export function PendingScreen() {
           </p>
         )}
       </div>
-    );
-  }
-
-  return (
-    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
-      <div className="max-w-sm">
-        <div
-          className="mx-auto size-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary"
-          aria-label={t("جارٍ التحميل")}
-        />
-        <p className="mt-3 text-sm text-muted-foreground">{t("بنجيب البيانات…")}</p>
-        {waited && (
-          <>
-            <p className="mt-2 text-xs text-muted-foreground">
-              {isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}
-            </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="outline" onClick={() => void router.invalidate()}>
-                {t("إعادة المحاولة")}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => void router.navigate({ to: "/" })}>
-                {t("الرئيسية")}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
   );
 }

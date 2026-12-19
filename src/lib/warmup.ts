@@ -6,6 +6,7 @@ import {
   expensesQuery,
   chequesQuery,
   invoicesFirstPageQuery,
+  downloadInvoicesInBackground,
   invoicesQuery,
   ordersQuery,
   priceListsQuery,
@@ -152,7 +153,12 @@ export const WARM_STEPS: WarmStep[] = [
   // while the lines are still arriving (Mena, 14 December 2026).
   // resumable: السقف ١٨٠ ثانية كان بيقطع القايمة الكبيرة في النص على شبكة الموبايل. الاستكمال
   // بيخلّي السقف لكل جزء (٥٠٠ صف، ٣ محاولات) بدل سقف واحد للجدول كله.
-  { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: (qc) => qc.ensureQueryData(invoicesQuery()) },
+  // الشاشة ما بتستناش القايمة (بترسم فاضي وبتنزّل في الخلفية)، فالخطوة دي بتستنى التنزيل نفسه
+  // عشان الشريط يقول الحقيقة، والشاشات تقراها أول ما تخلص.
+  { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: async (qc, userId) => {
+    await downloadInvoicesInBackground(userId);
+    await qc.invalidateQueries({ queryKey: ["invoices"] });
+  } },
   // Server-side aggregates last: the device counts balances and aging from the invoice rows now, so
   // these are a cross-check, not the source. They used to run before the invoices and delayed the
   // numbers he actually reads.

@@ -78,13 +78,13 @@ describe("a screen waiting on the download is never silent", () => {
   const pending = read("src/components/app/PendingScreen.tsx");
 
   it("the skeleton of a phone that worked before gets the quiet line and a retry", () => {
-    // P74: القراءة من الجهاز اتنقلت لـuseEffect (عشان الـhydration)، فالفرع بقى بيقرا الحالة `workedBefore`.
-    const at = pending.indexOf("if (workedBefore) {");
-    expect(at).toBeGreaterThan(-1);
-    const block = pending.slice(at, pending.indexOf("return (\n    <div className=\"grid min-h-[50vh]", at));
-    expect(block).toContain("waited &&");
-    expect(block).toContain('{t("إعادة المحاولة")}');
-    expect(block).toContain("void router.invalidate()");
+    // ٢٠ ديسمبر ٢٠٢٦: الشاشة الكاملة اللي بتمنع الدخول اتشالت (أول فتح كان بيقف ٣ دقايق على التنزيل)،
+    // فالهيكل العظمي بقى الحالة الوحيدة — ولسه فيه السطر الهادي وزرار المحاولة بعد ٧ ثواني.
+    expect(pending).not.toContain("if (workedBefore) {");
+    expect(pending).toContain('aria-busy="true"');
+    expect(pending).toContain("waited &&");
+    expect(pending).toContain('{t("إعادة المحاولة")}');
+    expect(pending).toContain("void router.invalidate()");
   });
 
   it("the first-install screen keeps its own line and retry", () => {
