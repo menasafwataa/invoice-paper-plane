@@ -35,6 +35,23 @@ import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { BranchBadge, BranchChoiceChips, BranchNote } from "@/components/app/BranchScope";
 
+/**
+ * نص البحث لكل فاتورة — محسوب مرة واحدة لكل قايمة، وبس لما حد يبحث فعلاً.
+ *
+ * كان بيتحسب مع أول رسم للقايمة على كل فاتورة على الجهاز: ٣٨ ألف فاتورة × ٧ تعبيرات عربية =
+ * كتلة ٢٩٥ مللي في الانتقال للقايمة، من غير ما حد يكتب حرف في خانة البحث (٢٠ ديسمبر ٢٠٢٦).
+ * الفهرس محفوظ بمفتاح القايمة نفسها، فأول بحث بيدفعه مرة واحدة بس.
+ */
+const searchTextCache = new WeakMap<Invoice[], Map<string, string>>();
+function searchTextOf(invoices: Invoice[]): Map<string, string> {
+  const hit = searchTextCache.get(invoices);
+  if (hit) return hit;
+  const map = new Map<string, string>();
+  for (const inv of invoices) map.set(inv.id, normalizeArabicName(searchTextFor(inv)));
+  searchTextCache.set(invoices, map);
+  return map;
+}
+
 export const Route = createFileRoute("/_authenticated/invoices")({
   // Arriving from a number elsewhere in the app: the invoice types it was built from, and the days.
   validateSearch: (
@@ -221,11 +238,9 @@ function InvoicesPage() {
   // It used to be rebuilt for every invoice on every keystroke, with three Intl formatters per
   // row: on 13k invoices that is ~1.5s of blocked main thread per character on a laptop, several
   // seconds on a phone, so the field looked like it was not accepting typing at all.
-  const searchText = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const inv of invoices) map.set(inv.id, normalizeArabicName(searchTextFor(inv)));
-    return map;
-  }, [invoices]);
+  const searchText = useMemo(() => (s ? searchTextOf(invoices) : null), [invoices, s]);
+  // الحاجة اللي بندوّر عليها بتتطبع مرة واحدة، مش مرة لكل فاتورة.
+  const needle = useMemo(() => (s ? normalizeArabicName(s) : ""), [s]);
 
   const filtered = useMemo(
     () =>
@@ -249,9 +264,9 @@ function InvoicesPage() {
         if (payKind === "cash" && !cashRow) return false;
         if (payKind === "credit" && cashRow) return false;
         if (!s) return true;
-        return (searchText.get(inv.id) ?? "").includes(normalizeArabicName(s));
+        return (searchText?.get(inv.id) ?? "").includes(needle);
       }),
-    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam],
+    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam, needle],
   );
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
