@@ -335,6 +335,18 @@ export const PARTY_DOWNLOAD_COLS =
 /** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
 export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
 
+/**
+ * أعمدة `customers` و`suppliers` مش زي بعض: `credit_limit` موجود على العملاء بس.
+ * طلبه للموردين بيرجّع `42703` كل مرة، والقراءة بتتعافى بعدها — يعني طلب فاشل في كل تنزيل.
+ * (١٩ ديسمبر ٢٠٢٦)
+ */
+export function partyColumns(kind: "customers" | "suppliers"): string {
+  if (kind === "customers") return PARTY_DOWNLOAD_COLS;
+  return PARTY_DOWNLOAD_COLS.split(",")
+    .filter((c) => c !== "credit_limit")
+    .join(",");
+}
+
 /** خطأ عمود مش موجود (PostgREST): الجدول مش عليه العمود ده، مش الشبكة. */
 function isMissingColumn(e: unknown): boolean {
   const err = e as { code?: string; message?: string } | null;
@@ -358,12 +370,18 @@ export const partiesQuery = (kind: PartyKind) =>
       withOfflineFallback(
         kind,
         async (signal) => {
+          // **`credit_limit` على العملاء بس** (١٩ ديسمبر ٢٠٢٦): الجدول `suppliers` ما فيهوش العمود،
+          // والقايمة كانت بتطلبه للاتنين — فكل قراءة موردين بتروح في طلب فاشل (`42703`) وبعدها
+          // تعافى بـ`PARTY_BASE_COLS`. طلب فاشل كل مرة، و`select` تاني صريح بنفس العمود هيبقى ٤٠٠
+          // صامت. دلوقتي الأعمدة بتتبني حسب النوع: العملاء بكل الأعمدة، والموردين من غير
+          // `credit_limit` — وهو فعلًا مش موجود ومش مستخدم في أي حساب مورد.
+          const partyCols = partyColumns(kind);
           // القايمة دي صغيرة (٢٠٥ عميل و١٠ موردين في حساب مينا) وبتفتح في الشارع: لو التنزيل
           // الكامل بطيء، بنجيبها بقراءة واحدة خفيفة بدل ما الشاشة تفضل «لسه مش متحمّلة» ورا
           // تنزيل الفواتير. اللي بييجي بالقراءة دي بيتحفظ كنسخة ناقصة (windowed) فما بيمنحش
           // ثقة في الأرصدة — بيخلي الشاشة تفتح بس.
           const light = async (): Promise<Party[] | null> => {
-            for (const cols of [PARTY_DOWNLOAD_COLS, PARTY_BASE_COLS]) {
+            for (const cols of [partyCols, PARTY_BASE_COLS]) {
               const { data, error } = await supabase
                 .from(kind)
                 .select(cols)
@@ -376,7 +394,7 @@ export const partiesQuery = (kind: PartyKind) =>
           };
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal)
+            fetchAllRows<Party>(kind, partyCols, "name", true, signal)
               .catch(async (e) => {
                 // عمود مش موجود في الجدول ده (الموردين مش زي العملاء): بنقرا الأساسيات بدل ما
                 // الخطوة تفشل كلها. ده اللي كان بيخلّي «الموردين» هي الخطوة الوحيدة الفاشلة.
