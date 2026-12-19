@@ -16,10 +16,17 @@ vi.mock("./data", async (importOriginal) => {
  * عميل استعلام وهمي: بعد باتش المزامنة التفاضلية بقى `runStep` بيسأل `getQueryCache()` قبل ما يمسح
  * قايمة، فالموك لازم يوفّرها — من غيرها الشاشة كانت هتقع في التست مش في البرنامج.
  */
+/**
+ * كاش فيه سجل للقايمة (من غير شاشة معلّقة ومن غير قراءة شغالة) — زي جهاز جديد قرا القايمة
+ * بلا نت فاتحط فيها `[]`. من غير السجل ده `dropBeforeDownload` بترجّع false واختبار المسح
+ * بيقيس حاجة مش موجودة (٢٠ ديسمبر ٢٠٢٦).
+ */
+const idleQuery = { getObserversCount: () => 0, state: { fetchStatus: "idle" } };
+
 function mockClient(over: Record<string, unknown>): QueryClient {
   return {
     ...over,
-    getQueryCache: () => ({ find: () => undefined }),
+    getQueryCache: () => ({ find: () => idleQuery }),
     setQueryData: () => undefined,
     getQueryData: () => undefined,
     invalidateQueries: async () => undefined,
