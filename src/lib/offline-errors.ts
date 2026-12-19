@@ -112,10 +112,21 @@ export function isNetworkFailure(e: unknown): boolean {
   // الإلغاء مش دليل على إن الرابط ساقط: لو الجهاز نفسه بيقول إنه أوفلاين، أيوه؛ غير كده لأ.
   if (isCancellation(e)) return !isOnline();
   if (!isOnline()) return true;
-  const err = e as { code?: string | null; message?: string } | null;
+  const err = e as { code?: string | number | null; message?: string } | null;
+  /**
+   * **كود `DOMException` مش رد من السيرفر** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * `AbortError` بيحمل `code = 20` للتوافق القديم، و`!err.code` كانت بتقراه كأنه كود PostgREST
+   * فترجّع «مش انقطاع». ومع إن `isCancellation` بقت تعرف «connection lost» من الرسالة، النتيجة
+   * كانت لسه الحالة التالتة: لا إلغاء ولا انقطاع ⇒ «حدث خطأ» على شاشة كان المفروض تقول نت.
+   * الحالة دي هي بالظبط اللي بيحصلها الرابط لما يفصل والتليفون لسه بيقول إنه متصل (واي فاي من غير
+   * إنترنت)، و`navigator.onLine` ساعتها `true` فالفحص اللي فوق مش بينقذها.
+   */
+  const rawCode = err?.code;
+  const abortCode = rawCode === 20 || rawCode === "20" || rawCode === "ABORT_ERR";
   return (
-    !err?.code &&
-    /fetch|network|timeout|load failed|offline|connection|reset|refused|unreachable/i.test(
+    (rawCode === undefined || rawCode === null || rawCode === "" || abortCode) &&
+    /fetch|network|timeout|load failed|offline|connection|reset|refused|unreachable|lost/i.test(
       String(err?.message ?? e),
     )
   );
