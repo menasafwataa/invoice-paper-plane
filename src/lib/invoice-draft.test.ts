@@ -10,10 +10,16 @@ import {
   type InvoiceDraft,
 } from "./invoice-draft";
 
+/** وقت واحد لكل المسودات في التست: `Date.now()` في كل نداء بيفرّق ملّي ثانية. */
+const NOW = Date.now();
+
 const draft = (over: Partial<InvoiceDraft> = {}): InvoiceDraft => ({
   version: 1,
   invoiceId: "inv-1",
-  savedAt: 1_700_000_000_000,
+  // **`Date.now()` مش تاريخ ثابت** (٢٠ ديسمبر ٢٠٢٦): كان `1_700_000_000_000` (نوفمبر ٢٠٢٣)،
+  // و`readNewInvoiceDraft` بيرفض أي مسودة أقدم من ١٢ ساعة — فالتست كان بيقول «بيقراها» وهي مش
+  // بتترجع، والفاتورة الجديدة فعليًا بتترجع. التاريخ الثابت هو اللي كان غلط.
+  savedAt: NOW,
   items: [
     {
       product_id: "p1",
