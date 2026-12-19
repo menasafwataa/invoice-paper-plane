@@ -1239,6 +1239,8 @@
   "حذف قسم": "Category delete",
   "حذف مخزن": "Warehouse delete",
   "حذف مصروف": "Expense delete",
+  "هتتشال المسودة من جهازك — الفاتورة دي ما اتبعتتش ولا ليها رقم.": "The draft will be removed from your device — this invoice was never sent and has no number.",
+  "امسح المسودة": "Delete draft",
   "حذف هذه الفاتورة قبل إرسالها؟": "Delete this invoice before it's sent?",
   "حركات الأصناف": "Item Transactions",
   "حركات الصنف": "Item movements",

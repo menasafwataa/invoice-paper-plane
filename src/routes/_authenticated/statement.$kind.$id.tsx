@@ -169,6 +169,12 @@ function StatementBody() {
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
   // بيتغيّر مع أول ما «الفواتير» تبقى ناقصة، وكشف الحساب يقع.
+  /**
+   * **قايمة الأطراف نفسها مش على الجهاز** (١٩ ديسمبر ٢٠٢٦): الشاشة كانت بتقول «لم يتم العثور على
+   * الحساب» لعميل موجود — يعني بترفض تعرض بدل ما تقول الناقص. مينا بيرجع للكشف ده يتأكد اتحاسب على
+   * إيه، ورفض العرض أسوأ من رقم ناقص. الفرق: القايمة **مش متحمّلة** ≠ الطرف **مش موجود**.
+   */
+  const partyListMissing = useNotLoaded(kind);
   const invoicesNotLoaded = useNotLoaded("invoices");
   const paymentsNotLoaded = useNotLoaded("payments");
   const invoicesMissing = invoicesNotLoaded || paymentsNotLoaded;
@@ -303,6 +309,25 @@ function StatementBody() {
     [rows, pendingHere, pendingProblem],
   );
   if (!party) {
+    // القايمة مش على الموبايل: ما نقولش «مش موجود» — نقول الحقيقة، والزرار ينزّلها.
+    if (partyListMissing) {
+      return (
+        <div>
+          <PageHeader back title={t("كشف حساب")} />
+          <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground shadow-card">
+            <p className="font-semibold text-foreground">
+              {t("بيانات {list} لسه ما نزلتش على الموبايل", {
+                list: isSupplier ? t("الموردين") : t("العملاء"),
+              })}
+            </p>
+            <p className="mt-1">
+              {t("الكشف ده بيقرا من نسخة الجهاز، والقايمة لسه ما نزلتش. هنزّلها أول ما الشبكة ترجع، وبعدها الكشف يفتح عادي.")}
+            </p>
+            <div className="mt-3 flex justify-center"><DownloadNowButton /></div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div>
         <PageHeader back title={t("كشف حساب")} />
