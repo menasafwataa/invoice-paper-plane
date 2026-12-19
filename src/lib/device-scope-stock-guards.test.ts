@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * (PGlite) مع الـRLS شغالة. الملف ده بيحرس الشكل: الميجريشن في الترتيب، والحراس في مكانهم،
  * والجهاز بيعرّف نفسه في كل طلب. لو حد شال سطر من دول، الاختبار بيفشل قبل ما يوصل لمينا.
  */
-const MIGRATION = "supabase/migrations/20261219310000_device_scope_and_stock_guards.sql";
+const MIGRATION = "supabase/migrations/20261219310100_device_scope_and_stock_guards.sql";
 const sql = readFileSync(resolve(process.cwd(), MIGRATION), "utf8");
 const client = readFileSync(resolve(process.cwd(), "src/integrations/supabase/client.ts"), "utf8");
 
