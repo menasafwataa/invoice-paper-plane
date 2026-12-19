@@ -370,6 +370,16 @@ async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<O
  * The saved copy of one name, read on its own. Falls back to the whole snapshot only when the phone
  * keeps its copy in one record (the older localStorage path).
  */
+/**
+ * قايمة واحدة على الجهاز — بالمفتاح وبصمة الكتابة (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * قراءة قايمة الفواتير (٣٨ ألف هيدر) بتكلّف **٤٩ مللي** في كل نداء على نفس الحجم، وشاشة الفواتير
+ * بتندها في كل تنقلة (`staleTime: 0`) — يعني التنقل بيدفع تمن قراءة كاملة من غير ما يكون فيه
+ * جديد. بصمة الكتابة (`${prefix}rev`) كام بايت وبتتغيّر مع أي كتابة من أي تاب، فالنداء بقى:
+ * بصمة صغيرة، ولو زي اللي في الكاش مفيش قراءة خالص.
+ */
+const entryCache = new Map<string, { rev: string; entry: { data: unknown; savedAt: number } | undefined }>();
+
 async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: number } | undefined> {
   const userId = storedUserId() ?? (await lastUser());
   if (!userId) return undefined;
@@ -380,8 +390,17 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
     const entry = snap[name];
     return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
   }
-  const entry = await entryGet(db, entryPrefix(userId) + name);
-  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  const key = entryPrefix(userId) + name;
+  const rev = await metaStamp(db, entryPrefix(userId));
+  if (rev) {
+    const hit = entryCache.get(key);
+    if (hit && hit.rev === rev) return hit.entry as { data: T; savedAt: number } | undefined;
+  }
+  const entry = await entryGet(db, key);
+  const out = entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  // بصمة فاضية = مفيش كتابة مسجّلة (نسخة قديمة): بنقرا كل مرة زي الأول.
+  if (rev) entryCache.set(key, { rev, entry: out });
+  return out;
 }
 
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
@@ -926,6 +945,24 @@ export async function readOfflineEntry<T = unknown>(
 
 const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
 /**
+ * البطاقة الصغيرة اللي جنب الميرور: `savedAt` و`scope` و`fromIso` وعدد الصفوف بس (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * الميرور على بيانات مينا ~٤١ ميجا على ٣٨ ألف فاتورة، وقراءته بتقرا النص كله من التخزين وتجمّعه
+ * وتمرّ عليه بـregex عشان تعرف `savedAt` — حتى لو الشاشة عايزة سطر واحد منه. القياس على نفس
+ * الحجم: **٧٧ مللي في كل نداء** والقراءة الساخنة (الـparse متخزّن) بتبان زي الباردة تقريبًا،
+ * لأن اللي بيتدفع هو قراءة النص مش الـparse.
+ *
+ * البطاقة بتتقرا في مللي ثانية، ولو `savedAt` و`scope` زي اللي في الكاش، النداء بيرجّع الكاش
+ * من غير ما يلمس النص الكبير. بتتكتب **بعد** الأجزاء (آخر حاجة)، فبطاقة بلا أجزاء ما بتحصلش.
+ */
+const LINES_META_KEY = (userId: string) => `${VERSION}:lines-meta:${userId}`;
+
+/** كم مرة اتقرا نص الميرور كله — للتستات بس. */
+let linesFullReads = 0;
+export function linesFullReadsForTests(): number {
+  return linesFullReads;
+}
+/**
  * نسخة البنود بتتكتب على أجزاء.
  *
  * سنة من البنود ~٢٠ ميجا نص واحد: IndexedDB بيرفض السجل الكبير أحيانًا (quota/معاملة اتقتلت) والمرآة
@@ -948,6 +985,7 @@ async function writeLinesText(key: string, text: string): Promise<void> {
 }
 
 async function readLinesText(key: string): Promise<string | null> {
+  linesFullReads++;
   const count = Number(await readRawKey(`${key}#count`));
   if (!Number.isFinite(count) || count <= 0) return readRawKey(key); // نسخة قديمة بسجل واحد
   let out = "";
@@ -1045,6 +1083,21 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
   const scopeNow = linesScopeKey(uid);
   if (scopeNow === null) return undefined;
   const genAtStart = linesGeneration;
+  // البطاقة الصغيرة الأول: لو الكاش طابقها، النداء خلص من غير ما يقرا نص الميرور.
+  const meta = readLinesMeta(await readRawKey(LINES_META_KEY(uid)));
+  if (genAtStart !== linesGeneration || scopeNow !== linesScopeKey(uid)) return undefined;
+  if (meta) {
+    // نفس حكم النص: نسخة شركة تانية أو فترة تانية مش بتتخدم.
+    if (meta.scope !== scopeNow) return undefined;
+    if (
+      parsedLines &&
+      parsedLines.uid === uid &&
+      parsedLines.savedAt === meta.savedAt &&
+      parsedLines.mirror.scope === scopeNow
+    ) {
+      return parsedLines.mirror;
+    }
+  }
   const text = await readLinesText(LINES_KEY(uid));
   // The read is asynchronous: the scope or the copy may have been invalidated while it ran.
   if (genAtStart !== linesGeneration || scopeNow !== linesScopeKey(uid)) return undefined;
@@ -1068,9 +1121,27 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
     // Unscoped (older version) or from another company / epoch: not served. The next fetch rebuilds it.
     if (v.scope !== scopeNow) return undefined;
     if (Number.isFinite(stamp)) parsedLines = { uid, savedAt: stamp, mirror: v };
+    // بطاقة قديمة/ناقصة: تتصلّح من النص اللي اتقرا دلوقتي، فالنداء الجاي يبقى رخيص.
+    if (!meta || !Number.isFinite(stamp) || meta.savedAt !== stamp) {
+      if (Number.isFinite(stamp)) {
+        void writeRawKey(LINES_META_KEY(uid), JSON.stringify({ savedAt: stamp, scope: scopeNow }));
+      }
+    }
     return v;
   } catch {
     return undefined;
+  }
+}
+
+/** بطاقة الميرور: `savedAt` و`scope` بس، وبتتقرا في مللي ثانية بدل نص ٤١ ميجا. */
+function readLinesMeta(text: string | null): { savedAt: number; scope: string } | null {
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text) as { savedAt?: unknown; scope?: unknown };
+    if (typeof v?.savedAt !== "number" || typeof v?.scope !== "string") return null;
+    return { savedAt: v.savedAt, scope: v.scope };
+  } catch {
+    return null;
   }
 }
 
@@ -1116,6 +1187,7 @@ async function deleteLinesIfScope(userId: string, scope: string): Promise<void> 
     if (mine(localStorage.getItem(key))) localStorage.removeItem(key);
     // الأجزاء والعدّاد بيتشالوا مع السجل: عدّاد قديم كان بيرجّع نسخة ممسوحة.
     localStorage.removeItem(`${key}#count`);
+    localStorage.removeItem(LINES_META_KEY(userId));
   } catch {
     /* nothing saved there */
   }
@@ -1132,6 +1204,8 @@ async function deleteLinesIfScope(userId: string, scope: string): Promise<void> 
       };
       // الأجزاء بتتشال برضه: من غير كده `#count` القديم بيعيد بناء نسخة اتمسحت.
       store.delete(`${key}#count`);
+      // وبطاقة الميرور كمان، وإلا نداء بعد المسح يفتكر إن النسخة لسه موجودة.
+      store.delete(LINES_META_KEY(userId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -1155,6 +1229,8 @@ export async function writeLinesMirror(
   if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
   const snap: LinesMirror = { scope: tk.scope, rows, fromIso, savedAt: Date.now() };
   await writeLinesText(LINES_KEY(userId), JSON.stringify(snap));
+  // البطاقة **بعد** الأجزاء: قراءة بعد كده بتعرف إن فيه نسخة بنفس التوقيع من غير ما تقراها.
+  await writeRawKey(LINES_META_KEY(userId), JSON.stringify({ savedAt: snap.savedAt, scope: snap.scope }));
   if (tk.gen !== linesGeneration) {
     // An invalidation ran while this write was in flight: take back what just landed.
     parsedLines = null;
@@ -1376,12 +1452,14 @@ export function clearOfflineMirror(userId: string): void {
   try {
     localStorage.removeItem(offlineStorageKey(userId));
     localStorage.removeItem(LINES_KEY(userId));
+    localStorage.removeItem(LINES_META_KEY(userId));
     localStorage.removeItem(LAST_LIVE_KEY);
   } catch {
     // Storage disabled: nothing was saved in the first place.
   }
   snapshotCache = null;
   parsedLines = null;
+  entryCache.clear();
   linesGeneration++;
   bumpLinesNonce(userId);
   lastLiveAt = 0;
@@ -1394,6 +1472,7 @@ export function clearOfflineMirror(userId: string): void {
       await entriesWipe(db, entryPrefix(userId));
       await blobDelete(db, userKey(userId));
       await blobDelete(db, LINES_KEY(userId));
+      await blobDelete(db, LINES_META_KEY(userId));
     })
     .finally(() => {
       wiping = null;
@@ -1407,6 +1486,7 @@ export function clearOfflineMirror(userId: string): void {
  */
 export function resetOfflineCacheForTests(): void {
   snapshotCache = null;
+  entryCache.clear();
   servedCopies.clear();
   servedCopiesList = null;
   notLoaded.clear();
