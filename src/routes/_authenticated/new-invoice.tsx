@@ -2419,17 +2419,23 @@ function NewInvoice() {
         ref_invoice_id: source?.id ?? null,
         // المرتجع بيقول فلوسه رجعت إزاي. السيرفر بيحسب الكاش بنفسه (ما يعدّيش اللي اتدفع)،
         // ولو الدالة القديمة لسه على القاعدة المفتاح ده بيتجاهل — يعني نفس السلوك القديم بالحرف.
-        ...(isReturnType && source
+        // **المرتجع من غير فاتورة أصلية كان بيسيب العلامة على الأرض** (٢٠ ديسمبر ٢٠٢٦): الشرط كان
+        // `isReturnType && source`، فمرتجع اتكتب من غير ربط بيتحفظ إشعار دائن عادي حتى لو المستخدم
+        // علّم «ردّ الكاش للعميل» — الرصيد ينقص والكاش اللي خرج مش مسجل. بقى الشرط `isReturnType`،
+        // ومن غير فاتورة أصلية السقف هو إجمالي المرتجع نفسه (مفيش مدفوع أصلي نحسب عليه).
+        ...(isReturnType
           ? (() => {
               const plan = refundPlan({
                 returnTotal: total,
-                paidOnSource: Number(source.paid_amount) || 0,
+                paidOnSource: source ? Number(source.paid_amount) || 0 : total,
                 // كل كاش اترد قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح — نفس القاعدة اللي
                 // في السيرفر (`20261212120000_return_refund_kind.sql:177-182`). من غيرها الجهاز بيحسب
                 // كاش أكبر من اللي اترد فعلاً، ورصيد العميل على الجهاز يبقى غلط لحد ما المزامنة توصل.
-                alreadyRefundedCash: returnsOfSource
-                  .filter((r) => r.id !== editing?.id)
-                  .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0),
+                alreadyRefundedCash: source
+                  ? returnsOfSource
+                      .filter((r) => r.id !== editing?.id)
+                      .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0)
+                  : 0,
                 wantsCash: refundCash,
               });
               // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
