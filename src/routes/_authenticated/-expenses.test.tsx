@@ -23,14 +23,17 @@ vi.mock("@/lib/write-queue", () => ({
 
 vi.mock("@/lib/pending", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/pending")>();
-  const { useSuspenseQuery } = await import("@tanstack/react-query");
-  const { expensesQuery } = await import("@/lib/data");
+  const { useQueryClient } = await import("@tanstack/react-query");
   // The real composition: the rows the screen holds, plus what is still queued here.
+  //
+  // الرقم بيتقري من كاش الاستعلام مش من `@/lib/data`: الاستيراد جوه المصنع ده كان بيعمل دايرة
+  // (pending → data → … → pending) وكل مصنع مستني `importOriginal` بتاع التاني، فالملف كان
+  // بيعلّق في مرحلة التحميل و`npm test` ما بيخلصش خالص.
   return {
     ...real,
     usePendingWrites: () => [...queued],
     useExpensesWithPending: () => {
-      const { data } = useSuspenseQuery(expensesQuery());
+      const data = (useQueryClient().getQueryData(["expenses"]) as Parameters<typeof real.applyQueuedExpenseWrites>[0]) ?? [];
       return real.applyQueuedExpenseWrites(data, [...queued]);
     },
   };
@@ -50,6 +53,12 @@ vi.mock("@/lib/data", async (importOriginal) => {
 
 // Which branch the screen is narrowed to: the page asks the team first, and this test is about the
 // expense row itself.
+// الشاشة محجوبة ببوابة صلاحيات على الجهاز، والتست ده عن سطر المصروف نفسه مش عن الصلاحيات.
+vi.mock("@/components/app/NotAllowed", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/app/NotAllowed")>();
+  return { ...real, useDenied: () => null, useAllowed: () => true };
+});
+
 vi.mock("@/lib/branch-view", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/branch-view")>();
   return { ...real, useBranchView: () => "all" };
@@ -59,8 +68,18 @@ vi.mock("@/lib/branch-view", async (importOriginal) => {
 // answers with none.
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const real = await importOriginal<typeof import("@tanstack/react-router")>();
+  const React = await import("react");
+  // الصفحة نفسها مابتستعملش راوتر، بس الكروت اللي جواها بترسم `Link` وبتسأل `useRouter` — من غير
+  // راوتر حقيقي في التست دي بتقع (`reading 'isServer'`)، فبتترسم هنا كوصلة عادية.
+  const Link = (props: { to?: unknown; children?: React.ReactNode } & Record<string, unknown>) => {
+    const { to, children, ...rest } = props;
+    return React.createElement("a", { href: String(to ?? "#"), ...rest }, children as React.ReactNode);
+  };
   return {
     ...real,
+    Link,
+    useRouter: () => ({ navigate: () => {}, state: { location: { pathname: "/expenses", search: {} } } }),
+    useNavigate: () => () => {},
     createFileRoute: () => (opts: Record<string, unknown>) => ({ ...opts, useSearch: () => ({}) }),
   };
 });
