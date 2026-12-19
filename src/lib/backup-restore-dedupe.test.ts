@@ -213,7 +213,9 @@ const voucher = (id: string, amount: number, day: number, notes = "تحصيل"):
   created_at: new Date(T0 + day * DAY).toISOString(),
 });
 
-const balance = () => (tbl("payments") ?? []).reduce((n, p) => n - Number(p["amount"] ?? 0), 0);
+// الرصيد = مجموع مبالغ السندات زي ما هي: سند الصرف بيتخزن بالسالب (−١٠٠)، فالمجموع −٥٠٠.
+// (`n - amount` كان بيرجّع +٥٠٠ على نفس الـfixture، والتست بيقارن بـ−٥٠٠.)
+const balance = () => tbl("payments").reduce((n, p) => n + Number(p["amount"] ?? 0), 0);
 
 describe("استرجاع نسخة فوق داتا موجودة", () => {
   beforeEach(reset);
