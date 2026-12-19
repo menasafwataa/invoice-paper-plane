@@ -14,7 +14,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatQty, moneyWithCurrency } from "@/lib/format";
 import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
-import { stockValue, warehouseLoad } from "@/lib/warehouse-stock";
+import { stockAllocation, stockValue, transferAvailable, warehouseLoad } from "@/lib/warehouse-stock";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -120,6 +120,21 @@ function WarehousesPageBody() {
   }, [stock, products]);
 
   /**
+   * الفرق بين صفوف المخازن والكمية الحقيقية (`products.qty`).
+   *
+   * الجرد بيحفظ الفرق من غير مخزن، فالمخازن كانت بتجمع ١٠٠ والمخزون يقول ٩٠ من غير أي سطر يفسّر
+   * الفرق. الرقم اللي بيتعرض دلوقتي = الحقيقة، والفرق في سطر لوحده.
+   */
+  const allocation = useMemo(() => stockAllocation(products, stock), [products, stock]);
+  const allocationLines = useMemo(
+    () =>
+      allocation.lines
+        .map((l) => ({ ...l, product: products.find((p) => p.id === l.product_id) }))
+        .sort((a, b) => Math.abs(b.qty) - Math.abs(a.qty)),
+    [allocation, products],
+  );
+
+  /**
    * The transfer starts inside the branch on screen. An owner working in one branch should not have
    * to notice that the form opened on another branch's warehouse, and a rep's target must be in his
    * own branch or the database refuses the move after he has already typed the quantity.
@@ -169,7 +184,13 @@ function WarehousesPageBody() {
   const transferUnitName = trUnit === "second" ? (transferProduct?.unit2_name ?? transferProduct?.unit ?? "") : (transferProduct?.unit ?? "");
   // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
   // before this one. It is always in base units — the same units the database stores.
-  const availableBase = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
+  // **المتاح من الحقيقة مش من صف المخزن**: صف المخزن بيفضل على رقمه القديم بعد جرد بيخفّض
+  // `products.qty`، فالمندوب كان يقدر يحوّل أكتر من اللي موجود فعلًا (٢٠ ديسمبر ٢٠٢٦).
+  const availableBase = transferAvailable(
+    transferProduct?.qty,
+    stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty,
+    stock.reduce((sum, s) => (s.product_id === trProduct && s.warehouse_id !== trFrom ? sum + (Number(s.qty) || 0) : sum), 0),
+  );
   // اللي اتكتب في الخانة → وحدة أساسية قبل أي مقارنة أو حفظ، زي الجرد بالظبط.
   const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
 
@@ -289,6 +310,38 @@ function WarehousesPageBody() {
         })}
         {warehouses.length === 0 && (warehousesMissing ? <NotLoadedState what={t("المخازن")} queryKey={["warehouses"]} /> : <EmptyState>{t("لا توجد مخازن بعد")}</EmptyState>)}
       </div>
+
+      {!stockMissing && allocationLines.length > 0 && (
+        <div className="mt-3 rounded-xl border border-dashed border-warning/60 bg-warning/5 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 font-bold">
+              <WarehouseIcon className="size-4 text-warning" />
+              {allocation.over ? t("المخازن أكبر من المخزون") : t("غير مخصّص لمخزن")}
+            </p>
+            <span className="text-xs font-semibold text-muted-foreground">
+              {moneyWithCurrency(Math.abs(allocation.value), settings)}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {allocation.over
+              ? t("الجرد نزّل كمية الصنف والصفوف لسه على الرقم القديم — المجموع اللي فوق أكبر من المخزون الحقيقي بالسطر ده.")
+              : t("الجرد بيتحفظ على مستوى الشركة، فالفريق مش تابع لمخزن. المجموع فوق + السطر ده = المخزون الحقيقي.")}
+          </p>
+          <ul className="mt-2 divide-y divide-border text-sm">
+            {allocationLines.slice(0, 8).map((l) => (
+              <li key={l.product_id} className="flex items-center justify-between py-1">
+                <span>{l.product?.name ?? "—"}</span>
+                <b>
+                  {l.product ? formatStockQty({ ...l.product, qty: l.qty }) : formatQty(l.qty)}
+                </b>
+              </li>
+            ))}
+            {allocationLines.length > 8 && (
+              <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: allocationLines.length - 8 })}</li>
+            )}
+          </ul>
+        </div>
+      )}
 
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("آخر التحويلات")}</h2>
       <div className="space-y-2">
