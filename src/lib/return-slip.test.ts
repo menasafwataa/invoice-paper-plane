@@ -52,8 +52,10 @@ describe("ورقة المرتجع: مفيش رقمين بيتناقضوا", () =
     expect(lineOf(html, "إجمالي الفاتورة")).toBe("95");
     expect(lineOf(html, "ردّ كاش")).toBe("70");
     expect(lineOf(html, "الباقي")).toBe("125");
-    // السابق ١٥٠ − المرتجع ٩٥ + الكاش ٧٠ = ١٢٥، ومفيش سطر «الإجمالي» يقول رقم تالت.
-    expect(lineOf(html, "الإجمالي")).toBeNull();
+    // قاعدة مينا (٢٠ ديسمبر ٢٠٢٦): الخمس سطور. السابق ١٥٠ − نصيب المرتجع (٩٥ − ٧٠) = ١٢٥،
+    // وهو نفسه «الباقي» — الرقمين متسقين مش متضادين.
+    expect(lineOf(html, "الإجمالي")).toBe("55");
+    expect(lineOf(html, "المدفوع")).toBe("0");
   });
 
   it("مرتجع إشعار دائن (من غير كاش): الإجمالي ٥٥ = ١٥٠ − ٩٥", () => {
@@ -64,7 +66,8 @@ describe("ورقة المرتجع: مفيش رقمين بيتناقضوا", () =
       { previous: 150, effect: -95, remaining: 0, current: 55 },
       "a4",
     );
-    expect(lineOf(html, "الإجمالي")).toBeNull();
+    expect(lineOf(html, "الإجمالي")).toBe("55");
+    expect(lineOf(html, "المدفوع")).toBe("0");
     expect(lineOf(html, "ردّ كاش")).toBeNull();
     expect(lineOf(html, "الباقي")).toBe("55");
   });

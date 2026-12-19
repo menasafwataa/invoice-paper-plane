@@ -43,15 +43,16 @@ describe("ورقة المرتجع الكاش", () => {
     expect(lineOf(html, "إجمالي الفاتورة")).toBe("200");
     expect(lineOf(html, "ردّ كاش")).toBe("200");
     expect(lineOf(html, "الباقي")).toBe("500");
-    // سطر «الإجمالي» اتشال من المرتجع: كان بيطبع نفس رقم «الباقي» مرتين (١٩ ديسمبر ٢٠٢٦).
-    expect(lineOf(html, "الإجمالي")).toBeNull();
+    // قاعدة مينا (٢٠ ديسمبر ٢٠٢٦): الخمس سطور في كل مخرج. مرتجع رجّع كاشه كله: الإجمالي = السابق.
+    expect(lineOf(html, "الإجمالي")).toBe("300");
   });
 
   it("مرتجع بإشعار دائن (من غير كاش): الباقي ٣٠٠ والأثر كامل", () => {
     const html = invoiceHtml(inv({ refund_kind: "account" } as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
     expect(lineOf(html, "ردّ كاش")).toBeNull();
     expect(lineOf(html, "الباقي")).toBe("300");
-    expect(lineOf(html, "الإجمالي")).toBeNull();
+    // إشعار دائن: الإجمالي = السابق − نصيب المرتجع = ٥٠٠ − ٢٠٠.
+    expect(lineOf(html, "الإجمالي")).toBe("300");
   });
 
   it("فاتورة بيع عادية: الإجمالي = السابق + إجمالي الفاتورة زي ما كان", () => {

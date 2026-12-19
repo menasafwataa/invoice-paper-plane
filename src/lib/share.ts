@@ -312,22 +312,30 @@ export function accountLines(
   // «الباقي ١٢٥». وحتى بعد ما اتحوّل لإجمالي الأثر، السطر بقى **مكرر** لـ«الباقي» (١٢٥ = ١٢٥) وبيعيد
   // نفس الرقم مرتين من غير ما يقول إن ٧٠ رجعت كاش — العميل بيطرح ١٥٠ − ٩٥ = ٥٥ ومش لاقي تفسير
   // للـ١٢٥. الصح: السابق · المرتجع · **ردّ كاش** · الباقي = ١٥٠ − ٩٥ + ٧٠ = ١٢٥.
-  if (hasParty && !isReturn) {
+  // **سطر «الإجمالي» في كل مخرج، لكل مستند** (قاعدة مينا، ٢٠ ديسمبر ٢٠٢٦): الحساب السابق ·
+  // إجمالي الفاتورة · الإجمالي · المدفوع · الباقي. كان بيتشال من المرتجع عشان ما يكررش «الباقي»،
+  // والقاعدة بتقول إن الخمس سطور تفضل — والمرتجع بيتحسب باثره الحقيقي (`−الإجمالي + الكاش`) مش
+  // بالجمع الأعمى، فالإجمالي بيطلع مساوي «الباقي» لما مفيش مدفوع ومتسق مع كشف الحساب.
+  if (hasParty) {
+    // المرتجع: الإجمالي = السابق **− قيمة المرتجع** (قاعدة مينا، ٢٠ ديسمبر ٢٠٢٦). «الباقي» تحتيه
+    // بيفضل على الرصيد الحقيقي (اللي بيرجّع الكاش بيقلّ عنه بقيمة الكاش)، و«ردّ كاش» سطر إضافي
+    // بيشرح الفرق — فالورقة بتقول السطور الخمسة كلها وكل رقم له تفسير.
+    const shown = isReturn ? -(Number(invoice.total) || 0) : Number(invoice.total) || 0;
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
+      value: bal ? figure(round2(bal.previous + shown)) : unavailable,
     });
   }
   if (isReturn && hasParty) {
     const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
     if (cash > 0) out.push({ label: t("ردّ كاش"), value: money(cash) });
   }
-  if (!isReturn) {
-    // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
-    // `paid_amount` بس، فسند قبض مربوط بـ٧٬٠٠٠ كان الورق يقول «مدفوع ٠».
-    const paidShown = bal ? round2((Number(invoice.total) || 0) - bal.effect) : Number(invoice.paid_amount) || 0;
-    out.push({ label: t("المدفوع"), value: money(paidShown) });
-  }
+  // «المدفوع» في كل مستند (قاعدة مينا، ٢٠ ديسمبر ٢٠٢٦): على المرتجع مفيش فلوس اتحصّلت، فالسطر
+  // بيظهر بـ«٠» — غيابه كان بيخلي ورقة المرتجع ٣ أو ٤ سطور بدل الخمسة.
+  // على الفاتورة: اللي اتحسب فعلًا = مدفوعها + أي سند مربوط بيها (مش `paid_amount` لوحده).
+  const paidShown = isReturn ? 0 : bal ? round2((Number(invoice.total) || 0) - bal.effect) : Number(invoice.paid_amount) || 0;
+  // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
+  if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: money(paidShown) });
   if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;

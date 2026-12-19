@@ -252,7 +252,8 @@ describe("thermal invoice layout", () => {
     expect(typedHtml).not.toContain("الرصيد غير متاح");
     expect(invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "a4")).toContain("الرصيد غير متاح");
     const ret = { ...credit, invoice_type: "sale_return" } as unknown as Invoice;
-    expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).not.toContain("المدفوع");
+    // قاعدة مينا (٢٠ ديسمبر ٢٠٢٦): المرتجع بيطبع الخمس سطور، و«المدفوع» فيه ٠.
+    expect(invoiceHtml(ret, ret.invoice_items ?? [], settings, undefined, "thermal58")).toContain("المدفوع");
   });
   it("keeps the header as real lines and fixes the number columns for 58mm", () => {
     const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, "thermal58");
