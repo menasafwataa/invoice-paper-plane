@@ -152,6 +152,7 @@ function InventoryBody() {
       if (d && Object.keys(d.counts).length > 0) {
         setCounts(d.counts);
         setBases(d.bases);
+        setUnits(d.units ?? {});
         setStocktake(true);
       }
     });
@@ -161,8 +162,8 @@ function InventoryBody() {
   }, []);
   useEffect(() => {
     if (!draftUser || !stocktake) return;
-    saveStocktakeDraft(draftUser, counts, bases);
-  }, [draftUser, stocktake, counts, bases]);
+    saveStocktakeDraft(draftUser, counts, bases, units);
+  }, [draftUser, stocktake, counts, bases, units]);
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) { setStocktake(false); return; }
