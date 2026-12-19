@@ -201,6 +201,28 @@ export function isSlowLink(): boolean {
   return typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.5;
 }
 
+/**
+ * هل نمسح قايمة المفتاح ده من الكاش قبل ما الخطوة تنزّلها؟
+ *
+ * المسح (`removeQueries`) هو الطريقة اللي بنجبر بيها `ensureQueryData` إنه يسأل السيرفر بدل ما
+ * يرجّع الفاضي اللي في الكاش. بس **المسح بيلغي أي قراءة شغالة على نفس المفتاح من جوه react-query**
+ * — وعلى جهاز جديد التنزيل بيبدأ مع أول فتح، فالشاشة بتقرا نفس القايمة في نفس اللحظة، وقراءتها
+ * تتلغى بـ`AbortError`، والقراءة الملغية ترجع `[]` والشاشة تقول «لا توجد أصناف» والصنف موجود على
+ * السيرفر (١٩ ديسمبر ٢٠٢٦).
+ *
+ * فالشرط: **مافيش حد بيقرا المفتاح ده دلوقتي** — ولا شاشة معلّقة عليه، ولا قراءة في الهوا. ساعتها
+ * بس المسح آمن، والتنزيل بيمشي على حاله.
+ */
+export function dropBeforeDownload(qc: QueryClient, key: string): boolean {
+  const query = qc.getQueryCache().find({ queryKey: [key] });
+  if (!query) return false;
+  // شاشة معلّقة على القايمة: المسح كان بيرجّع الغلاف ينزّل التاريخ كله من جديد.
+  if (query.getObserversCount() > 0) return false;
+  // قراءة شغالة (الشاشة أو refetch): مسحها = إلغاؤها، والإلغاء هو العطل نفسه.
+  if (query.state.fetchStatus === "fetching") return false;
+  return isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key);
+}
+
 export interface WarmState {
   running: boolean;
   done: number;
@@ -526,12 +548,7 @@ export async function startWarmUp(
     // entry is what makes this step a real download; the copy on the device is untouched, so a
     // failed read still falls back to it.
     for (const key of step.covers?.length ? step.covers : [step.key]) {
-      // ممنوع نمسح قايمة شاشة مفتوحة قدامه: المسح ده كان بيمسح invoices و invoice_items مع كل
-      // إعادة محاولة، فالغلاف (اللي كان معلّق على قائمة الفواتير) كان بيرجع ينزّل التاريخ كله.
-      const observed = qc.getQueryCache().find({ queryKey: [key] })?.getObserversCount() ?? 0;
-      if (observed === 0 && (isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key))) {
-        qc.removeQueries({ queryKey: [key] });
-      }
+      if (dropBeforeDownload(qc, key)) qc.removeQueries({ queryKey: [key] });
     }
     let cancelledStep = false;
     try {
