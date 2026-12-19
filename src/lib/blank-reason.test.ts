@@ -30,6 +30,24 @@ describe("blankReason", () => {
     expect(blankReason({ code: "23505", message: "duplicate key" }, true)).toBe("other");
     expect(blankReason(new Error("Cannot read properties of undefined"), true)).toBe("other");
   });
+
+  /**
+   * «connection lost» is the most common drop there is, and it was the one message this function
+   * did not know: the words list had no `connection` and no `lost`, and the `!err.code` guard read
+   * `AbortError`'s legacy `code = 20` as a PostgREST refusal. So a real drop was reported as a code
+   * failure — «حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية» — even with the phone plainly offline.
+   */
+  it("knows a lost connection, online and offline", () => {
+    const lost = new DOMException("connection lost", "AbortError");
+    expect(blankReason(lost, true)).toBe("not-on-device");
+    expect(blankReason(lost, false)).toBe("offline");
+    expect(blankReason(new DOMException("The network connection was lost.", "AbortError"), false)).toBe(
+      "offline",
+    );
+    expect(blankReason(new Error("connection lost"), true)).toBe("not-on-device");
+    expect(blankReason(new Error("connection lost"), false)).toBe("offline");
+    expect(blankReason(new Error("socket reset by peer"), false)).toBe("offline");
+  });
 });
 
 describe("errorDetail", () => {

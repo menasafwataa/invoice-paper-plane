@@ -46,6 +46,18 @@ export class OfflineNowError extends Error {
   }
 }
 
+/**
+ * هل الكود ده رد من السيرفر، ولا رقم `DOMException` القديم؟
+ *
+ * `AbortError` بيحمل `code = 20` للتوافق القديم، وPostgREST بيرمي `code` نصّي زي `23505`/`42501`.
+ * حارس مكتوب `!err.code` بيقرا العشرين كأنه رد سيرفر، فالانقطاع الحقيقي بيخرج من التصنيفين — لا
+ * إلغاء ولا انقطاع — والشاشة تقول «حدث خطأ» بدل «الصفحة دي محتاجة نت» (٢٠ ديسمبر ٢٠٢٦).
+ */
+function isServerCode(code: unknown): boolean {
+  if (code === undefined || code === null || code === "") return false;
+  return !(code === 20 || code === "20" || code === "ABORT_ERR");
+}
+
 export function isOfflineNow(e: unknown): boolean {
   return e instanceof OfflineNowError;
 }
@@ -122,10 +134,8 @@ export function isNetworkFailure(e: unknown): boolean {
    * الحالة دي هي بالظبط اللي بيحصلها الرابط لما يفصل والتليفون لسه بيقول إنه متصل (واي فاي من غير
    * إنترنت)، و`navigator.onLine` ساعتها `true` فالفحص اللي فوق مش بينقذها.
    */
-  const rawCode = err?.code;
-  const abortCode = rawCode === 20 || rawCode === "20" || rawCode === "ABORT_ERR";
   return (
-    (rawCode === undefined || rawCode === null || rawCode === "" || abortCode) &&
+    !isServerCode(err?.code) &&
     /fetch|network|timeout|load failed|offline|connection|reset|refused|unreachable|lost/i.test(
       String(err?.message ?? e),
     )
@@ -239,10 +249,19 @@ export type BlankReason = "loading" | "offline" | "not-on-device" | "other";
 export function blankReason(e: unknown, online: boolean = isOnline()): BlankReason {
   // A suspension is not a failure: it is a screen still fetching. Anything else keeps its meaning.
   if (isThenable(e)) return "loading";
-  const err = e as { code?: string | null; message?: string } | null;
+  const err = e as { code?: string | number | null; message?: string } | null;
+  /**
+   * **نفس دليل الرابط، مش نسخة تانية منه** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * الحارس هنا كان `!err.code` كمان، والregex كان ناقص `connection` و`lost` — يعني أشهر رسالة
+   * انقطاع في الدنيا («connection lost») ما كانتش بتتحسب رابط أصلًا: الشاشة تقول «حدث خطأ. حاول
+   * مرة أخرى» بدل «الصفحة دي محتاجة نت»، وحتى والتليفون أوفلاين فعلًا.
+   */
   const looksNetworky =
-    !err?.code &&
-    /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e));
+    !isServerCode(err?.code) &&
+    /fetch|network|timeout|load failed|abort|offline|connection|lost|reset|refused|unreachable/i.test(
+      String(err?.message ?? e),
+    );
   // A screen that says it needs the connection has to mean it. Being offline used to be enough on
   // its own, so every thrown error on a phone with no signal wore the connection words — a code
   // bug was reported as a network problem and the person was sent to fix a network that was fine.
