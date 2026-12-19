@@ -78,13 +78,35 @@ export function cancelWhenOffline<T>(p: Promise<T>, online: () => boolean = isOn
   });
 }
 
+/**
+ * هل ده التطبيق بيلغي طلبه بنفسه، ولا الرابط ساقط؟
+ *
+ * **الإلغاء مش انقطاع** (١٩ ديسمبر ٢٠٢٦). `AbortError` مالوش `code`، ورسالته فيها «aborted» —
+ * فكان بيتصنّف «الشبكة ساقطة»: قراءة اتلغت (تنقّل، أو قراءة تانية قفلت الرابط) كانت بتقفل
+ * الرابط ٢٠ ثانية وتلغي القراءات التانية، وكل واحدة منهم تلغي اللي بعدها. على شاشة الأصناف ده
+ * كان بيخلي القايمة ترجع `[]` والشاشة تقول «لا توجد أصناف» والصنف موجود على السيرفر.
+ */
+export function isCancellation(e: unknown): boolean {
+  // `OfflineNowError` معناه إن الجهاز أوفلاين فعلًا: ده حال الرابط، مش إلغاء.
+  if (e instanceof OfflineNowError) return false;
+  const err = e as { name?: string; code?: string | number | null; message?: string } | null;
+  if (!err) return false;
+  if (err.name === "AbortError" || err.name === "CancelledError") return true;
+  // DOMException.ABORT_ERR
+  if (err.code === 20 || err.code === "20" || err.code === "ABORT_ERR") return true;
+  return !err.code && /abort|cancel/i.test(`${err.name ?? ""} ${String(err.message ?? "")}`);
+}
+
 /** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */
 export function isNetworkFailure(e: unknown): boolean {
   if (e instanceof NeedsConnectionError) return true;
+  if (isOfflineNow(e)) return true;
+  // الإلغاء مش دليل على إن الرابط ساقط: لو الجهاز نفسه بيقول إنه أوفلاين، أيوه؛ غير كده لأ.
+  if (isCancellation(e)) return !isOnline();
   if (!isOnline()) return true;
   const err = e as { code?: string | null; message?: string } | null;
   return (
-    !err?.code && /fetch|network|timeout|load failed|abort|offline/i.test(String(err?.message ?? e))
+    !err?.code && /fetch|network|timeout|load failed|offline/i.test(String(err?.message ?? e))
   );
 }
 

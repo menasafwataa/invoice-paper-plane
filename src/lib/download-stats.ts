@@ -134,6 +134,8 @@ export interface StepTrace {
   ms: number;
   requests: number;
   ok: boolean;
+  /** سطر واحد يقول ليه الخطوة ما تمّتش (اتلغت / اتعادت) بدل ما تبان فاشلة. */
+  note?: string;
 }
 
 const TRACE_KEY = "download-steps-v1";
