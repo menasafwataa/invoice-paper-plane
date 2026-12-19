@@ -717,7 +717,18 @@ export interface Report {
    */
   purchaseReturns: number;
   cashIn: number;
-  /** Cash sales on their own: the cash_sale invoices of the period, nothing added to them. */
+  /**
+   * كاش رجع للعملاء في الفترة (مرتجعات اتردّ كاشها) — بالإشارة الموجبة، و`cashIn` ناقصه.
+   * سطر لوحده في التقارير: «رد كاش لعميل» (قرار مينا، ٢٠ ديسمبر ٢٠٢٦).
+   */
+  refundCash: number;
+  /**
+   * Cash sales on their own: **إجمالي** فواتير البيع النقدي في الفترة.
+   *
+   * كانت `paid_amount`، وفاتورة نقدي ١٠٠٠ اتدفع فيها ١٢٠٠ كانت بتطلع «البيع النقدي ١٢٠٠» وهي
+   * بيع ١٠٠٠ — الزيادة رصيد دائن للعميل مش بيع. قرار مينا: «الفاتورة النقدي بتساوي قيمة الفاتورة
+   * كاملة» (٢٠ ديسمبر ٢٠٢٦). المحصّل (`cashIn`) هو اللي بيمشي على المدفوع.
+   */
   cashSales: number;
   /** Credit sales on their own, at their full totals — what was sold on credit, not what was paid. */
   creditSales: number;
@@ -858,7 +869,7 @@ export function buildReport(
    */
   refInvoices: Invoice[] = [],
 ): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
@@ -885,7 +896,8 @@ export function buildReport(
       r.count++;
       if (inv.invoice_type === "cash_sale") {
         r.cashIn += Number(inv.paid_amount) || total;
-        r.cashSales += Number(inv.paid_amount) || total;
+        // البيع النقدي بقيمة الفاتورة كاملة، مش المدفوع.
+        r.cashSales += total;
       } else {
         r.cashIn += Number(inv.paid_amount) || 0;
         // What was sold on credit, whole — not the part that was paid. «آجل مستحق» is the rest.
@@ -899,6 +911,12 @@ export function buildReport(
       r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
+      // **الكاش اللي رجع للعميل**: المحصّل بينزل بقيمته، وبيبان في سطر لوحده («رد كاش لعميل»).
+      const cashBack = Number(inv.refund_cash) || 0;
+      if (cashBack > 0) {
+        r.refundCash += cashBack;
+        r.cashIn -= cashBack;
+      }
       // ضريبة المرتجع بتقلّل الضريبة المحصّلة (الفلوس رجعت للعميل).
       r.tax -= taxOnInvoice(inv);
       const orig = inv.ref_invoice_id

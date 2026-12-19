@@ -431,6 +431,8 @@ function ReportsBody() {
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
+    // كاش رجع للعملاء في الفترة — سطر لوحده، والمحصّل فوق ناقصه.
+    { label: t("رد كاش لعميل"), value: r.refundCash, icon: Undo2, cls: "text-warning", hint: t("مرتجعات اتردّ كاشها — مخصومة من المحصّل") },
     { label: t("مدفوعات للموردين"), value: supplierMoney.paid, icon: Landmark, cls: "text-info", link: vouchers("out") },
   ];
 
