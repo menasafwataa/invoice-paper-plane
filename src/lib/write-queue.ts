@@ -528,6 +528,15 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 
 /** هل الصف اللي السجل ده بيمثله موجود فعلًا على السيرفر؟ */
 async function rowExists(entry: QueuedWrite): Promise<boolean> {
+  // **الطرف بيتأكد باسمه** (١٩ ديسمبر ٢٠٢٦): قيد التكرار على الاسم (`customers_company_name_uidx`)
+  // معناه إن نفس العميل موجود خلاص في نفس الشركة — الحركة وصلت، والهدف اتحقق. من غير الفحص ده
+  // الحركة كانت تفضل في الطابور تعيد المحاولة للأبد وتطلع رسالة قاعدة بيانات إنجليزي على أي شاشة.
+  if (entry.op === "party") {
+    const name = String((entry.args as { payload?: { name?: string } }).payload?.name ?? "").trim();
+    if (!name) return false;
+    const { data } = await fromAny(entry.args.kind).select("id").ilike("name", name).limit(1);
+    return Array.isArray(data) && data.length > 0;
+  }
   if (entry.op !== "payment" && entry.op !== "expense" && entry.op !== "advance" && entry.op !== "quotation") return true;
   const table = entry.op === "payment" ? "payments" : entry.op === "expense" ? "expenses" : entry.op === "advance" ? "advances" : "quotations";
   const { data } = await fromAny(table).select("id").eq("id", entry.clientId).limit(1);
@@ -535,6 +544,14 @@ async function rowExists(entry: QueuedWrite): Promise<boolean> {
 }
 
 const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
+/**
+ * **قيد تكرار على اسم طرف**: الاسم موجود في نفس الشركة. مش رفض حقيقي — السجل المطلوب موجود، بس
+ * لازم نتأكد الأول (`rowExists`). الرسالة الخام بالإنجليزي ما توصلش للمستخدم في أي حال.
+ */
+const isPartyNameConflict = (e: unknown, entry: QueuedWrite) =>
+  entry.op === "party" &&
+  (e as { code?: string } | null)?.code === "23505" &&
+  /_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
 
 /**
  * Saves now when online. When the connection is down (or drops mid-save) the write waits on the
@@ -775,7 +792,7 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       // The link went down in the middle of this document (P56): it was never tried, so it is not a
       // refusal and not an attempt. It keeps its place and its wait, and the next cycle sends it.
       if (isOfflineNow(e)) break;
-      if (alreadyThere(e)) {
+      if (alreadyThere(e) || isPartyNameConflict(e, entry)) {
         // «مرفوض لأنه متسجل قبل كده» مش دليل إنه متسجل: لازم نتأكد إن الصف موجود فعلًا قبل ما
         // نشيل السجل من الطابور. من غير التأكد ده، سند كان بيتمسح من البرنامج بسبب تصادم مفتاح
         // وهو مش موجود على السيرفر.
@@ -784,6 +801,10 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
           change((list) => list.filter((x) => x.qid !== entry.qid));
           sent++;
           continue;
+        }
+        // الاسم مكرر فعلًا وسجل مختلف: رسالة عربي مفهومة بدل نص قاعدة البيانات.
+        if (isPartyNameConflict(e, entry)) {
+          throw new Error("الاسم موجود بالفعل — افتح السجل الموجود وعدّله، أو اختار اسم تاني");
         }
       }
       // فشل الشبكة (أو جلسة محتاجة تسجيل دخول) **مش** رفض للسند: ما بيعدّش محاولة فاشلة، وما
