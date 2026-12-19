@@ -198,6 +198,21 @@ const main = async () => {
       return { queued: rows.length, key };
     })()`);
 
+    // ٣هـ. نستنى الشاشة تهدى: مفيش طلبات ولا long task — عشان القياس يبقى على نفس الحالة كل مرة.
+    const settled = await evaluate(`(async () => {
+      let last = performance.now();
+      const mark = () => { last = performance.now(); };
+      const obs = new PerformanceObserver(() => mark());
+      try { obs.observe({ entryTypes: ["longtask"] }); } catch {}
+      const t0 = performance.now();
+      while (performance.now() - t0 < 20000) {
+        await new Promise((r) => setTimeout(r, 250));
+        if (performance.now() - last > 1200) break;
+      }
+      obs.disconnect();
+      return { waitedMs: Math.round(performance.now() - t0) };
+    })()`);
+
     // ٤. تركيب أدوات القياس جوه الصفحة
     await evaluate(`(() => {
       window.__perf = { long: [], events: [], queue: 0, startedAt: performance.now() };
@@ -317,6 +332,7 @@ const main = async () => {
       queueEvents: perf.queue,
       dismissed,
       seeded,
+      settled,
       diag,
       storm,
       restCalls: Object.fromEntries([...requests.entries()].filter(([k]) => k.includes("/rest/v1/"))),
