@@ -257,7 +257,15 @@ export const productsQuery = () =>
       // وعلى شركة المستدعي. اللي مش مسموح له ما بيطلبش العمود أصلًا، فبيقرا من `products` عادي.
       return withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>(allowed ? "products_with_cost" : "products", cols, "name", true, signal),
+        (signal) =>
+          fetchAllRows<Product>(
+            // الـview مش في الأنواع المولّدة (اتعملت في ميجريشن)، والقراءة منه بنفس شكل الجدول.
+            (allowed ? "products_with_cost" : "products") as unknown as TableName,
+            cols,
+            "name",
+            true,
+            signal,
+          ),
         [] as Product[],
       );
     },

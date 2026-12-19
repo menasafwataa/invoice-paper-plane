@@ -29,20 +29,20 @@ const invoice = {
 
 describe("الضريبة في تقرير المبيعات", () => {
   it("sales زي ما هو، والضريبة في خانة لوحدها", () => {
-    const r = buildReport([invoice], [], [product], { kind: "all" }, now);
+    const r = buildReport([invoice], [], [product], "all", now);
     expect(r.sales).toBe(307.8);
     expect(r.tax).toBe(37.8);
   });
 
   it("الربح الإجمالي مش بيحسب الضريبة دخل (٣٠٠ − ٣٠ − ١٨٠)", () => {
-    const r = buildReport([invoice], [], [product], { kind: "all" }, now);
+    const r = buildReport([invoice], [], [product], "all", now);
     // البنود ٣٠٠ − خصم ٣٠ − تكلفة ٣×٦٠ = ٩٠.
     expect(r.grossProfit).toBe(90);
   });
 
   it("فاتورة من غير ضريبة = صفر، مش رقم مخترع", () => {
     const plain = { ...invoice, id: "i2", extra_total: 0, extra_charges: [], total: 270, paid_amount: 270 } as unknown as Invoice;
-    const r = buildReport([plain], [], [product], { kind: "all" }, now);
+    const r = buildReport([plain], [], [product], "all", now);
     expect(r.tax).toBe(0);
     expect(r.sales).toBe(270);
   });
