@@ -627,7 +627,8 @@ function StatementBody() {
   const balCls = balanceTone(balance ?? 0, isSupplier ? "supplier" : "customer");
 
   return (
-    <div className="pb-20">
+    // pb-44: مساحة لشريط الرصيد الثابت + الشريط السفلي للبرنامج تحته (١٩ ديسمبر ٢٠٢٦).
+    <div className="pb-44">
       <PageHeader
         back
         title={party.name}
@@ -780,7 +781,13 @@ function StatementBody() {
       </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3 shadow-float safe-bottom">
+      {/*
+        **الشريط فوق شريط التنقل، مش فوقه بالغلط** (١٩ ديسمبر ٢٠٢٦).
+        الاتنين كانوا `fixed bottom-0 z-30` بنفس المستوى، فشريط «الرصيد النهائي» كان **بيغطي شريط
+        التنقل بالكامل**: على كشف الحساب مفيش طريقة تروح لأي شاشة تانية غير زرار الرجوع. ولأن
+        المساحة تحت الصفحة كانت ٨٠ بكسل بس، آخر الحركات كانت تحت الشريطين.
+      */}
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-card px-4 py-3 shadow-float">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <span className="font-semibold">{t("الرصيد النهائي")}</span>
           {balance === null ? (
