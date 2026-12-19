@@ -13,6 +13,7 @@
  *     «اتعمل» وهو ما اتعملش هو أسوأ من رسالة صريحة.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { featureUnlocked } from "./license";
 import { storedUserId } from "./auth-session";
 import {
   PERMISSION_KEYS,
@@ -331,4 +332,22 @@ export async function applyInvite(
 export function keysForScreen(rows: PermissionKeyRow[] | undefined): Array<{ key: string; label: string }> {
   const list = rows && rows.length ? rows : PERMISSION_KEYS.map((k) => ({ key: k.key, label: k.label, sort: k.sort }));
   return list.map((r) => ({ key: String(r.key), label: String(r.label) }));
+}
+
+/**
+ * **هل صاحب الشركة يقدر يضيف مستخدمين ويوزّع أكواد انضمام؟**
+ *
+ * «تعدد المستخدمين والمناديب» ميزة مدفوعة (٥٠ ج/شهر)، والقفل بيتحقق على الجهاز أوفلاين
+ * (`license.ts` — كود موقّع مربوط بالجهاز، والخمس حالات بتمنع التزوير). القرار هنا في مكان واحد
+ * عشان **كل مسارات الميزة** تسأل نفس السؤال.
+ *
+ * السبب (١٩ ديسمبر ٢٠٢٦): القفل كان موجود على `TeamSection` بس، و`permissions.tsx` كان مسار تاني
+ * لنفس الميزة مفتوح على طول — المالك على حساب مجاني كان بيضيف مستخدم ويطلّع كود انضمام، والفريق
+ * كله بيتجهّز بكود مش هيتقبل بعدين. **«الشاشة مقفولة» مش حماية لو فيه طريق تاني.**
+ *
+ * واللي مش بيتغيّر: **المندوب المدعو مش محتاج ترخيص على جهازه** — الدفع على صاحب الشركة، والميزة
+ * بتشتغل أوفلاين زي باقي البرنامج.
+ */
+export function canManageTeam(): boolean {
+  return featureUnlocked("multiUser");
 }

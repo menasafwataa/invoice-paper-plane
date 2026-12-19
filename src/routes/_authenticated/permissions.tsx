@@ -25,8 +25,10 @@ import {
   type PermissionKey,
   type PermissionMap,
 } from "@/lib/permissions";
+import { LockedFeature } from "@/components/app/LockedFeature";
 import {
   addInvite,
+  canManageTeam,
   applyInvite,
   changedKeys,
   inviteMatchesMember,
@@ -123,6 +125,14 @@ function PermissionsBody({
   joinManager: string | null;
 }) {
   const qc = useQueryClient();
+  /**
+   * **بوابة «تعدد المستخدمين والمناديب»** (١٩ ديسمبر ٢٠٢٦): ميزة مدفوعة (٥٠ ج/شهر)، والقفل
+   * بيتحقق على الجهاز أوفلاين. القرار من `canManageTeam()` — مكان واحد لكل مسارات الميزة.
+   *
+   * كانت مقفولة على `TeamSection` بس، والشاشة دي (مسار تاني لنفس الميزة) مفتوحة على طول: المالك
+   * على حساب مجاني بيضيف مستخدم ويطلّع كود انضمام، والفريق كله بيتجهّز بكود مش هيتقبل بعدين.
+   */
+  const teamAllowed = canManageTeam();
   const [view, setView] = useState<View>({ k: "roles" });
   const [busy, setBusy] = useState(false);
   const [toStop, setToStop] = useState<MemberRow | null>(null);
@@ -181,6 +191,14 @@ function PermissionsBody({
   };
 
   if (view.k === "add" || view.k === "add-perms") {
+    // مسار الحفظ كمان، مش الزر بس: لو الشاشة وصلت للحالة دي بأي طريقة، الإضافة ما بتتمشيش.
+    if (!teamAllowed) {
+      return (
+        <section className="space-y-3">
+          <LockedFeature feature="multiUser" />
+        </section>
+      );
+    }
     return (
       <AddUser
         view={view.k}
@@ -192,6 +210,10 @@ function PermissionsBody({
         joinManager={joinManager}
         busy={busy}
         onSave={async (draft) => {
+          if (!canManageTeam()) {
+            toast.error(t("إضافة مستخدمين ميزة مدفوعة (٥٠ ج/شهر) — فعّل النسخة المدفوعة الأول."));
+            return;
+          }
           const ok = await run(async () => {
             setInvites(
               addInvite(companyId, {
@@ -295,9 +317,13 @@ function PermissionsBody({
         </TabsContent>
 
         <TabsContent value="users" className="mt-3 space-y-3">
-          <Button className="w-full" onClick={() => setView({ k: "add" })}>
-            <UserPlus className="size-4" /> {t("إضافة مستخدم")}
-          </Button>
+          {teamAllowed ? (
+            <Button className="w-full" onClick={() => setView({ k: "add" })}>
+              <UserPlus className="size-4" /> {t("إضافة مستخدم")}
+            </Button>
+          ) : (
+            <LockedFeature feature="multiUser" />
+          )}
 
           <div className="space-y-2">
             {staff.map((m) => (
@@ -338,7 +364,8 @@ function PermissionsBody({
                         setInvites(removeInvite(companyId, inv.id));
                       }}>{t("حذف")}</Button>
                     </div>
-                    <div className="mt-2 flex items-center gap-2 rounded-lg bg-secondary p-2">
+                    {/* الكود مش بيتعرض من غير تفعيل — والكود القديم على السيرفر ما بيتمسحش. */}
+                    {teamAllowed && <div className="mt-2 flex items-center gap-2 rounded-lg bg-secondary p-2">
                       <span className="text-[11px] font-bold">{t("كود الانضمام")}</span>
                       <b dir="ltr" className="min-w-0 flex-1 select-all truncate font-mono text-xs">
                         {(inv.role === "manager" ? joinManager : joinRep) ?? "—"}
@@ -356,7 +383,7 @@ function PermissionsBody({
                       >
                         <Copy className="size-4" />
                       </Button>
-                    </div>
+                    </div>}
                     {match && (
                       <Button
                         size="sm"
