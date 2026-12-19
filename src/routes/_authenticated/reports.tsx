@@ -1,3 +1,4 @@
+import { totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -414,16 +415,18 @@ function ReportsBody() {
       label: t("آجل مستحق"),
       // **مفيش بوابة بتمنع رقم**: الرقم بيتحسب من اللي على الموبايل وبيتعرض دايمًا، والناقص
       // بيتقال في السطر تحته. «غير متاح» على شاشة كلها أرقام كانت بتخلي التقرير يبان معطّل.
-      value: owedNow.net,
+      // **الصافي بموجب وكلمة، مش سالب** (٢٠ ديسمبر ٢٠٢٦): «−١٠» بيتقرا «يعني إيه سالب». الرقم
+      // بيتعرض موجب ومعاه «لهم/علينا/لنا» زي كارت الرئيسية بالحرف.
+      value: Math.abs(owedNow.net),
       icon: Hourglass,
       cls: "text-warning",
       link: { to: "/collections" },
       hint: owedListsMissing
         ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
-        : t("إجمالي {owed} · أرصدة دائنة {credit} · الصافي {net} — كل الفروع، زي شاشة التحصيلات", {
+        : t("{side} · إجمالي {owed} · أرصدة دائنة {credit} — كل الفروع، زي شاشة التحصيلات", {
+            side: totalSideWord(owedNow.net, "customer"),
             owed: owedNow.owed.toLocaleString("en-US"),
             credit: owedNow.credit.toLocaleString("en-US"),
-            net: owedNow.net.toLocaleString("en-US"),
           }),
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
