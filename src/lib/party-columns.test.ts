@@ -17,10 +17,14 @@ describe("partyColumns", () => {
     );
   });
 
-  it("supplier columns are a subset of the base columns the app can always read", () => {
-    const base = PARTY_BASE_COLS.split(",");
-    for (const c of partyColumns("suppliers").split(",")) {
-      expect(base).toContain(c);
+  it("أعمدة الموردين بتفضل كل حاجة ما عدا credit_limit، وقايمة الأساس جواها", () => {
+    // الموردين ليهم `price_list_id` و`active` زي العملاء — اللي مش موجود عندهم هو `credit_limit`
+    // بس. وقايمة الأساس (`PARTY_BASE_COLS`) لازم تبقى **جزء** من أعمدة الموردين، عشان قراءة
+    // التعافي ترجّع نفس الأعمدة اللي الشاشة متوقعاها.
+    const supplierCols = partyColumns("suppliers").split(",");
+    for (const c of PARTY_BASE_COLS.split(",")) {
+      expect(supplierCols).toContain(c);
     }
+    expect(supplierCols).toEqual(PARTY_DOWNLOAD_COLS.split(",").filter((c) => c !== "credit_limit"));
   });
 });

@@ -47,7 +47,8 @@ describe("أعمدة التنزيل", () => {
     // أعمدة المنتجات بقت متغيّر `cols` مش الثابت نفسه: سلسلة الصلاحيات بتشيل `cost_price` لغير
     // المسموح له قبل التنزيل (مش نسخة مخبّية تتقري بعدين). اللي مهم إن القايمة هي
     // `PRODUCT_DOWNLOAD_COLS` نفسها، وإن اللي بيتشال هو `cost_price` بس.
-    expect(DATA).toContain('fetchAllRows<Product>("products", cols, "name", true, signal)');
+    // التكلفة بتتقرا من الـview للمالك/المدير، ومن `products` لغيرهم (١٩ ديسمبر ٢٠٢٦).
+    expect(DATA).toContain('(allowed ? "products_with_cost" : "products") as unknown as TableName');
     expect(DATA).toContain('filter((c) => c !== "cost_price")');
   });
 });

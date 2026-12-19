@@ -63,7 +63,8 @@ describe("قراءة الموردين لما عمود مش موجود", () => {
     const rows = (await partiesQuery("suppliers").queryFn!({} as never)) as { name: string }[];
     expect(rows.map((r) => r.name)).toEqual(["مورد أول"]);
     const asked = h.selects.map((s) => s.cols);
-    expect(asked).toContain(PARTY_DOWNLOAD_COLS);
+    // الموردين بيطلبوا قايمتهم هم (من غير `credit_limit`)، ولما عمود ينقص بيرجعوا للأساسيات.
+    expect(asked.some((c) => c.includes("price_list_id"))).toBe(true);
     expect(asked).toContain(PARTY_BASE_COLS);
   });
 
@@ -72,7 +73,8 @@ describe("قراءة الموردين لما عمود مش موجود", () => {
     h.failMissing = false;
     await partiesQuery("suppliers").queryFn!({} as never);
     const supplierSelects = h.selects.filter((s) => s.table === "suppliers").map((s) => s.cols);
-    expect(supplierSelects).toContain(PARTY_DOWNLOAD_COLS);
+    expect(supplierSelects.some((c) => c.includes("price_list_id"))).toBe(true);
+    expect(supplierSelects.every((c) => !c.includes("credit_limit"))).toBe(true);
     expect(supplierSelects).not.toContain(PARTY_BASE_COLS);
   });
 

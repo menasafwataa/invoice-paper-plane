@@ -22,6 +22,9 @@ const EXCLUDED: Record<string, string> = {
   // مساحة عمل مؤقتة لاستيراد البرنامج القديم: الاستيراد بيكتب نتيجته في الجداول الحقيقية، والاحتفاظ
   // بالمساحة المؤقتة ممكن يخلي استيراد نصّه خلص يتعاد.
   import_staging: "scratch space for one import run",
+  // **view مش جدول**: `products_with_cost` قراءة بس فوق `products` (التكلفة للمالك والمدير)،
+  // والبيانات نفسها بتتحفظ من `products` (١٩ ديسمبر ٢٠٢٦).
+  products_with_cost: "a view over products, not data of its own",
 };
 
 function files(dir: string): string[] {

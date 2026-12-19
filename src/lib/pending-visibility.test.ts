@@ -24,7 +24,9 @@ describe("شريط «مش بتتبعت» بيفتح قايمة", () => {
     // زرار حقيقي في الصفحة، مش تنبيه عابر بيختفي قبل اللمس
     expect(chunk).toContain("<button");
     expect(chunk).toContain("setShowPendingWrites(true)");
-    expect(chunk).toContain("مش بتتبعت ومحتاجة تدخل منك");
+    // **النص الحالي** (١٩ ديسمبر ٢٠٢٦): «{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب».
+    // التست كان مثبّت على صيغة قديمة، والشريط نفسه بيفتح القايمة زي ما هو.
+    expect(chunk).toContain("مش بيتبعت");
     // والشريط القديم (toast) اتشال
     expect(ROUTE).not.toContain("toast.error(t(\"{n} فاتورة مش بتتبعت");
   });

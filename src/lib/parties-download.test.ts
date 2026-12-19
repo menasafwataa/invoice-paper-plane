@@ -26,7 +26,10 @@ describe("قايمة العملاء في التنزيل", () => {
       expect(cols).toContain(keep);
     }
     for (const drop of ["company_id", "created_by", "user_id"]) expect(cols).not.toContain(drop);
-    expect(DATA).toContain('fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal)');
+    // **أعمدة الموردين مش زي العملاء** (١٩ ديسمبر ٢٠٢٦): `credit_limit` مش موجود على `suppliers`،
+    // فالقايمة بتتبني بـ`partyColumns(kind)` بدل ما تطلب عمود مش موجود في كل تنزيل.
+    expect(DATA).toContain("const partyCols = partyColumns(kind);");
+    expect(DATA).toContain('fetchAllRows<Party>(kind, partyCols, "name", true, signal)');
   });
 
   it("الخطوة موجودة في التنزيل باسمها", () => {
