@@ -1299,11 +1299,29 @@ export function useLocalPendingPayments(): Payment[] {
     read();
     if (typeof window === "undefined") return undefined;
     window.addEventListener("payments-local-change", read);
-    window.addEventListener("oqueue-change", read);
+    /**
+     * حدث الطابور ما يعيدش قراءة نسخة السندات كلها.
+     *
+     * `oqueue-change` بيطلع مع كل دورة مزامنة (وأكتر لما مستند يرجع يترفض)، وكان كل حدث بيعمل
+     * JSON parse لنسخة كل السندات — ٣٨٧٥ سند عند مينا — عشان يعرف السندات اللي لسه ما اترفعتش.
+     * الحاجة اللي بتغيّر القايمة دي هي حفظ سند أو إرساله، والاتنين بيمروا على `payments-local-change`
+     * اللي لسه فوري. الحدث هنا بقى مؤجل ٨٠٠ مللي (مرة واحدة)، فالرصيد ما يتأخرش أكتر من كده.
+     * (٢٠ ديسمبر ٢٠٢٦ — ٢٧–٢٩ مللي في البروفايل)
+     */
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onQueueChange = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        read();
+      }, 800);
+    };
+    window.addEventListener("oqueue-change", onQueueChange);
     return () => {
       alive = false;
+      if (timer) clearTimeout(timer);
       window.removeEventListener("payments-local-change", read);
-      window.removeEventListener("oqueue-change", read);
+      window.removeEventListener("oqueue-change", onQueueChange);
     };
   }, []);
   return rows;

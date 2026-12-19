@@ -125,6 +125,22 @@ const main = async () => {
       return r.result?.value;
     };
 
+    // ٠. عدّاد مستمعي `oqueue-change`: بيتزرع قبل ما التطبيق يشتغل عشان يشوف كل تسجيل.
+    await S("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const orig = EventTarget.prototype.addEventListener;
+        window.__oq = { registered: 0, calls: 0 };
+        EventTarget.prototype.addEventListener = function (type, fn, opts) {
+          if (type === "oqueue-change" && typeof fn === "function") {
+            window.__oq.registered += 1;
+            const wrapped = function (...a) { window.__oq.calls += 1; return fn.apply(this, a); };
+            return orig.call(this, type, wrapped, opts);
+          }
+          return orig.call(this, type, fn, opts);
+        };
+      })();`,
+    });
+
     // ١. الصفحة الأولى + الجلسة المحلية (زي هارنس measure.mjs)
     await S("Page.navigate", { url: `http://127.0.0.1:${SERVE_PORT}/` });
     await sleep(2500);
@@ -335,6 +351,7 @@ const main = async () => {
       settled,
       diag,
       storm,
+      listeners: await evaluate(`({ registered: window.__oq.registered, calls: window.__oq.calls })`),
       restCalls: Object.fromEntries([...requests.entries()].filter(([k]) => k.includes("/rest/v1/"))),
       actions,
       totalActionMs: actions.reduce((s, a) => s + a.totalMs, 0),
