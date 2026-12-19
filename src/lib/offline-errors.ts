@@ -91,10 +91,16 @@ export function isCancellation(e: unknown): boolean {
   if (e instanceof OfflineNowError) return false;
   const err = e as { name?: string; code?: string | number | null; message?: string } | null;
   if (!err) return false;
-  if (err.name === "AbortError" || err.name === "CancelledError") return true;
-  // DOMException.ABORT_ERR
   if (err.code === 20 || err.code === "20" || err.code === "ABORT_ERR") return true;
-  return !err.code && /abort|cancel/i.test(`${err.name ?? ""} ${String(err.message ?? "")}`);
+  if (err.name !== "AbortError" && err.name !== "CancelledError") return false;
+  /**
+   * الاسم لوحده مش كفاية: `fetch` بيرمي `TypeError: Network connection aborted` عند انقطاع حقيقي،
+   * وفيه كلمة «aborted». لو اتاخد إلغاء، الانقطاع الحقيقي يتصنّف إلغاء والبرنامج يعيد للأبد بدل ما
+   * ياخد نسخة الجهاز. أي دليل صريح على الشبكة بيقدّم على الاسم.
+   */
+  const message = String(err.message ?? "");
+  if (/network|connection|fetch|timeout|offline|lost/i.test(message)) return false;
+  return true;
 }
 
 /** A failure of the connection, not a refusal by the server: PostgREST errors carry a code. */

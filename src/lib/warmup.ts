@@ -643,7 +643,8 @@ export async function startWarmUp(
   setLeftUndone(userId, !complete);
   // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
   void flushOfflineCache(qc, userId).catch(() => undefined);
-  if (failed === 0 && deferred === 0) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  // نفس شرط `complete`: خطوة اتلغت معناها إن حاجة ما نزلتش، والرسالة ما تقولش «نزلت».
+  if (complete) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
     toast(

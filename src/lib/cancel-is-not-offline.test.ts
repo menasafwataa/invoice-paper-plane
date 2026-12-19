@@ -43,6 +43,15 @@ describe("تصنيف الإلغاء", () => {
     expect(isCancellation(new OfflineNowError())).toBe(false);
   });
 
+  it("«Network connection aborted» انقطاع حقيقي، مش إلغاء", () => {
+    const dropped = new TypeError("Network connection aborted");
+    expect(isCancellation(dropped)).toBe(false);
+    expect(isNetworkFailure(dropped)).toBe(true);
+    const lost = new Error("connection lost");
+    lost.name = "AbortError";
+    expect(isCancellation(lost)).toBe(false);
+  });
+
   it("رفض السيرفر (بكود) مش انقطاع", () => {
     const refusal = Object.assign(new Error("duplicate key value"), { code: "23505" });
     expect(isNetworkFailure(refusal)).toBe(false);
