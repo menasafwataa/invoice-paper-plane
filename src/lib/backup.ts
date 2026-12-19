@@ -331,6 +331,12 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
+    /**
+     * **الحساب اللي طلّع الملف** (١٩ ديسمبر ٢٠٢٦). الـ`id`s عالمية على القاعدة، فصفوف لسه موجودة في
+     * الحساب القديم كانت بتخلّي الحساب الجديد «يتخطى» كل حاجة ويقول «كان موجود عندك بالفعل» —
+     * والحساب فاضي. المفتاح ده هو اللي بيخلّي الاسترجاع يعرف إنه في حساب تاني فيعيد الترقيم.
+     */
+    account_id: await currentAccountId(),
     lines,
     skipped,
     device,
@@ -767,7 +773,8 @@ export function restoreFailureReason(e: unknown): string {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
   const m = raw.toLowerCase();
   let why: string;
-  if (/restore wrote nothing/.test(m)) why = t("مفيش حاجة اتكتبت في الحساب — البيانات اللي في الملف مسجلة بالفعل على حساب تاني بنفس المعرّفات، أو الحساب مش بيقبل الكتابة. مفيش حاجة اتغيرت.");
+  if (/foreign backup restored nothing/.test(m)) why = t("النسخة دي لحساب تاني — ومعرفتش أرجّع صفوفها. جرّبها على الحساب اللي طلّعتها منه.");
+  else if (/restore wrote nothing/.test(m)) why = t("مفيش حاجة اتكتبت في الحساب — البيانات اللي في الملف مسجلة بالفعل على حساب تاني بنفس المعرّفات، أو الحساب مش بيقبل الكتابة. مفيش حاجة اتغيرت.");
   else if (/invalid backup file|invalid backup|unexpected token|json/.test(m)) why = t("الملف مش نسخة احتياطية صالحة");
   else if (/not authenticated|not signed in|jwt/.test(m)) why = t("لازم تسجل دخول الأول");
   else if (/only the owner or a manager/.test(m)) why = t("الاسترجاع للمالك أو المدير بس، والحساب ده مش كده");
@@ -1260,12 +1267,42 @@ function withAlreadyThere(result: RestoreResult): RestoreResult {
   return { ...result, warning: result.warning ?? "النسخة دي موجودة على الحساب بالفعل — مفيش حاجة جديدة اتكتبت." };
 }
 
+/**
+ * الحساب اللي الملف طلّع منه، من `_meta`، أو `null` لملف قديم مالوش المفتاح.
+ */
+export function backupAccountId(file: Record<string, unknown>): string | null {
+  const meta = file["_meta"] as { account_id?: unknown } | undefined;
+  const id = typeof meta?.account_id === "string" ? meta.account_id.trim() : "";
+  return id || null;
+}
+
+/** ملف طالع من حساب تاني: `id`sـه بتتصادم مع صفوف لسه موجودة في الحساب القديم. */
+export function isForeignBackup(fileAccount: string | null, currentAccount: string | null): boolean {
+  return !!fileAccount && !!currentAccount && fileAccount !== currentAccount;
+}
+
+async function currentAccountId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
   await refuseMissingIds(file as Record<string, unknown>);
+  /**
+   * **نسخة من حساب تاني مش «موجودة عندك بالفعل»** (١٩ ديسمبر ٢٠٢٦): الـ`id`s عالمية، فصفوف لسه في
+   * الحساب القديم بتخلّي الحساب الجديد يتخطى كل حاجة. والكود كان بيرجع بدري على `alreadyThere`
+   * **قبل** الترقيم، فالملف ما كانش بيترجع أبدًا والحساب يفضل فاضي والرسالة تقول «اتخطى … كان
+   * موجود عندك». دلوقتي: ملف من حساب تاني بيتخطى الاختصار ده ويروح للترقيم على طول.
+   */
+  const foreign = isForeignBackup(backupAccountId(file as Record<string, unknown>), await currentAccountId());
   const first = await restoreOnce(file, onProgress);
   // الدفتر كله موجود بالفعل: مفيش ترقيم جديد. الترقيم هنا كان بيكتب سندات النسخة فوق سندات
   // الحساب، لأن الفاتورة بتتصادم برقمها والسند مالوش رقم.
-  if (first.result.alreadyThere) return withAlreadyThere(first.result);
+  if (first.result.alreadyThere && !foreign) return withAlreadyThere(first.result);
   if (!first.wroteNothing) return withAlreadyThere(first.result);
   // A file that was renumbered into this account once must not be renumbered again: the second run
   // would insert a second copy of everything, because the original ids still clash with the account
@@ -1275,7 +1312,10 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
   const fresh = remapIds(file as Record<string, unknown>);
   if (fresh.rows === 0) throw new Error("restore wrote nothing");
   const second = await restoreOnce(fresh.data, onProgress);
-  if (second.wroteNothing) throw new Error("restore wrote nothing");
+  if (second.wroteNothing) {
+    // ملف من حساب تاني ما اترجعش: السبب مختلف عن «الحساب فيه البيانات بالفعل»، والرسالة تقوله.
+    throw new Error(foreign ? "foreign backup restored nothing" : "restore wrote nothing");
+  }
   // البصمة بتمنع استرجاع نفس الملف مرتين. لو ما اتسجلتش، الاسترجاع التاني هيكرّر المستندات —
   // فبنقولها في النتيجة، والشاشة بتحذّر بدل ما تسيب المستخدم يكتشف التكرار بعدين.
   const marked = print ? writeRemappedMark(print) : true;
