@@ -9,15 +9,22 @@
  *
  * Nothing is changed on the database for this: it is the same set_active_scope call the switcher uses.
  */
-import { activeBranchId, activeCompanyId, setServerBranch } from "./scope";
+import { activeBranchId, activeCompanyId, setServerBranch, setServerCompany } from "./scope";
 
 export interface PinDeps {
   company: () => string | null;
   active: () => string | null;
   set: (company: string, branch: string) => Promise<void>;
+  /** تثبيت الشركة من غير فرع — للحركات اللي اتعملت والجهاز مالوش فرع نشط. */
+  setCompany?: (company: string) => Promise<void>;
 }
 
-const REAL: PinDeps = { company: activeCompanyId, active: activeBranchId, set: setServerBranch };
+const REAL: PinDeps = {
+  company: activeCompanyId,
+  active: activeBranchId,
+  set: setServerBranch,
+  setCompany: setServerCompany,
+};
 
 let chain: Promise<unknown> = Promise.resolve();
 /** What this session last told the server. null = not known, so the next write tells it again. */
@@ -45,8 +52,23 @@ export function withServerBranch<T>(
   companyId?: string | null,
 ): Promise<T> {
   const run = async (): Promise<T> => {
-    const company = companyId ?? deps.company();
+    const current = deps.company();
+    const company = companyId ?? current;
     const pin = branchId && company ? branchId : null;
+    /**
+     * **شركة بس، من غير فرع** (١٩ ديسمبر ٢٠٢٦): الحركة اللي اتعملت والجهاز مالوش فرع نشط كانت
+     * بتخرج من غير أي تثبيت، فالسيرفر بياخد الشركة النشطة وقت الإرسال. لو شركة الحركة غير الشركة
+     * النشطة، بنثبّت الشركة قبل ما تتبعت.
+     */
+    if (!pin && companyId && company && company !== current && deps.setCompany) {
+      try {
+        await deps.setCompany(company);
+      } catch (e) {
+        told = null;
+        throw e;
+      }
+      told = null;
+    }
     if (pin && company && told !== pin) {
       try {
         await deps.set(company, pin);

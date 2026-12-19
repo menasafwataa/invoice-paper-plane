@@ -251,6 +251,20 @@ export async function setServerBranch(companyId: string, branchId: string): Prom
 }
 
 /**
+ * **الشركة بس، من غير فرع** (١٩ ديسمبر ٢٠٢٦).
+ *
+ * حركة في الطابور اتعملت والجهاز مالوش فرع نشط (مستخدم جديد، أو شركة واحدة من غير فروع، أو جهاز
+ * لسه ما ظبطش فرع) كانت بتتبعت من غير أي تثبيت، فالسيرفر بياخد الشركة من `user_scope` **وقت
+ * الإرسال** — يعني الشركة النشطة ساعتها. شغل شركة «أ» كان يروح لـ«ب».
+ *
+ * `set_active_scope` بياخد `p_branch` nullable أصلًا، فده مش توقيع جديد للسيرفر — بس باب من الكود
+ * للتثبيت من غير فرع.
+ */
+export async function setServerCompany(companyId: string): Promise<void> {
+  await switchOnServer(companyId, null);
+}
+
+/**
  * فرع جديد في الشركة اللي الكارت بتاعها — مش الشركة النشطة.
  *
  * `companyId` كان بيتوه: الشاشة بتنادي `addBranch(companyId)` والنداء بيتبعت للـRPC من غير
