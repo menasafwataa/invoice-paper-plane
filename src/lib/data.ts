@@ -248,9 +248,12 @@ export const productsQuery = () =>
         : PRODUCT_DOWNLOAD_COLS.split(",")
             .filter((c) => c !== "cost_price")
             .join(",")) as typeof PRODUCT_DOWNLOAD_COLS;
+      // **التكلفة بتتقرا من `products_with_cost`** (١٩ ديسمبر ٢٠٢٦): عمود `products.cost_price` مسحوب
+      // من المستخدمين (`20261219450000`)، والـview هي الباب الوحيد — وبتفلتر جوه على المالك/المدير
+      // وعلى شركة المستدعي. اللي مش مسموح له ما بيطلبش العمود أصلًا، فبيقرا من `products` عادي.
       return withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>("products", cols, "name", true, signal),
+        (signal) => fetchAllRows<Product>(allowed ? "products_with_cost" : "products", cols, "name", true, signal),
         [] as Product[],
       );
     },
