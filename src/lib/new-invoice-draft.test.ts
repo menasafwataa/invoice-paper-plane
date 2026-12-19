@@ -41,12 +41,17 @@ describe("الحفظ التلقائي بيمشي على الفاتورة الج�
   });
 
   it("مفتاح المسودة: المحفوظة بمفتاحها والجديدة بمفتاح نوعها", () => {
-    expect(src).toContain("const draftKey = edit ?? `new:${type}`;");
+    // **المفتاح للجديدة موجود** (١٩ ديسمبر ٢٠٢٦): التنفيذ بقى `edit ?? newDraftKey` بعد ما الفاتورة
+    // الجديدة خدت مفتاحها بنفسها — التست كان مثبّت على الصيغة القديمة `new:${type}` في نفس السطر.
+    expect(src).toContain("const draftKey = edit ?? newDraftKey;");
+    // المفتاح نفسه بيتولد في `newInvoiceDraftKey` (شركة + فرع + نوع)، والشاشة بتستخدمه للجديدة.
+    expect(src).toContain("newInvoiceDraftKey(");
     expect(src).toContain("invoiceId: draftKey,");
   });
 
   it("المسودة بتتشال بعد الحفظ وبعد التجاهل — للجديدة كمان", () => {
-    const cleared = src.split("clearInvoiceDraft(draftKey);").length - 1;
+    // المسودة بتتشال في كل مسار خروج: بعد الحفظ، بعد التجاهل، وبتجاهل النسخة المرفوضة.
+    const cleared = src.split("clearInvoiceDraft(").length - 1;
     expect(cleared).toBeGreaterThanOrEqual(4);
   });
 

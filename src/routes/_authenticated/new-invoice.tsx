@@ -694,6 +694,7 @@ function NewInvoice() {
    * ٢٠٢٦). النسبة مش معروفة، فالسطر بيتساب بمبلغه زي ما هو بدل ما يختفي. أول ما حد يكتب نسبة
    * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
    */
+
   const [fixedTax] = useState<{ name: string; amount: number } | null>(() => {
     // **التعديل بس.** نسخ فاتورة أو عرض سعر أو تحويل من طلبية = **مستند جديد**، والجديد بيتسجل
     // من غير ضريبة. المستند الموجود هو الوحيد اللي سطر ضريبته بيفضل — بنفس اسمه ومبلغه، من غير
@@ -788,6 +789,33 @@ function NewInvoice() {
   }, [items, promos, promoUnits, isSale, editing, today]);
 
   const subtotal = round2(items.reduce((s, it) => s + it.total, 0));
+
+  /**
+   * **نصيب المرتجع من ضريبة الأصل** (١٩ ديسمبر ٢٠٢٦): سطر ضريبة الأصل كان بيتنسخ للمرتجع بمبلغه
+   * الكامل، أو بيتشال خالص — والاتنين غلط. المرتجع بياخد نصيبه بنسبة قيمته، **تراكمي**: نصيب كل
+   * اللي اترجع (السابق + الحالي) ناقص اللي رجع خلاص، فآخر مرتجع بياخد الباقي بالقرش.
+   * أصل ٣ × ١٠٠ بضريبة ٣٧٫٨١ و٣ مرتجعات وحدة-وحدة = ١٢٫٦٠ · ١٢٫٦١ · ١٢٫٦٠ = ٣٧٫٨١.
+   */
+  const returnTax = (() => {
+    if (!(type === "sale_return" || type === "purchase_return") || !source || editing) return undefined;
+    const origSubtotal =
+      round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
+      Number(source.subtotal) ||
+      0;
+    const alreadyReturnedSubtotal = round2(
+      returnsOfSource.reduce(
+        (sum, r) => sum + (Number(r.subtotal) || (r.invoice_items ?? []).reduce((x, it) => x + (Number(it.total) || 0), 0)),
+        0,
+      ),
+    );
+    const alreadyReturnedTax = round2(
+      returnsOfSource.reduce(
+        (sum, r) => sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((x, e) => x + (Number(e.amount) || 0), 0),
+        0,
+      ),
+    );
+    return returnTaxShare({ lines: invoiceExtras(source), subtotal, origSubtotal, alreadyReturnedSubtotal, alreadyReturnedTax });
+  })();
   // **نصيب المرتجع من خصم الأصل** بنسبة قيمته: مرتجع كامل = الخصم كامل، ونصي = نصيبه بالظبط —
   // نفس اللي `documentProfit` بيعمله (`accounting.ts:676-682`). من غيره المرتجع الكامل كان
   // بياخد صفر (العميل بيتقيد ١٠٠ زيادة) والنصي كان بياخد الخصم كله (بيتقيد ٥٠ ناقص).
@@ -797,46 +825,6 @@ function NewInvoice() {
     const origSubtotal = round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) || Number(source.subtotal) || 0;
     if (origDiscount <= 0 || origSubtotal <= 0) return null;
     return round2(Math.min(origDiscount * (subtotal / origSubtotal), subtotal));
-  })();
-  /**
-   * **نصيب المرتجع من ضريبة الأصل** — نفس قاعدة الخصم بالحرف، بس تراكمي.
-   *
-   * سطر ضريبة الأصل كان بيتنسخ للمرتجع بمبلغه الكامل: مرتجع وحدة من ٣ كان بيرجّع ٣٧٫٨١ كلها
-   * والعميل بيتقيد زيادة. ولو اتقرّب كل مرتجع لوحده، ٣ مرتجعات ×١٢٫٦٠ = ٣٧٫٨٠ بدل ٣٧٫٨١.
-   * `returnTaxShare` بيحسب نصيب *كل* اللي اترجع من الضريبة ويطرح اللي رجع خلاص، فآخر مرتجع
-   * بياخد الباقي بالقرش (١٩ ديسمبر ٢٠٢٦).
-   */
-  const returnTax = (() => {
-    if (!(type === "sale_return" || type === "purchase_return") || !source || editing) return undefined;
-    const origSubtotal =
-      round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
-      Number(source.subtotal) ||
-      0;
-    // شاشة المرتجع الجديد مش تعديل: كل المرتجعات السابقة على الأصل بتتحسب.
-    const prior = returnsOfSource;
-    const alreadyReturnedSubtotal = round2(
-      prior.reduce(
-        (sum, r) =>
-          sum +
-          (Number(r.subtotal) ||
-            (r.invoice_items ?? []).reduce((x, it) => x + (Number(it.total) || 0), 0)),
-        0,
-      ),
-    );
-    const alreadyReturnedTax = round2(
-      prior.reduce(
-        (sum, r) =>
-          sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((x, e) => x + (Number(e.amount) || 0), 0),
-        0,
-      ),
-    );
-    return returnTaxShare({
-      lines: invoiceExtras(source),
-      subtotal,
-      origSubtotal,
-      alreadyReturnedSubtotal,
-      alreadyReturnedTax,
-    });
   })();
   const discountValue = returnDiscountShare !== null
     ? returnDiscountShare
@@ -848,10 +836,9 @@ function NewInvoice() {
     .filter((e) => e.amount > 0);
   // **مفيش حساب ضريبة.** فاتورة بتتعدّل وفيها سطر ضريبة: السطر بيفضل بمبلغه. غير كده مفيش سطر
   // ضريبة خالص — لا بنسبة محفوظة ولا بنسبة مفتكَرة.
-  // سطر الضريبة على المرتجع بيتحدّث مع الكمية: قلّل الكمية → نصيبه يقل، وآخر مرتجع ياخد الباقي.
-  // **effect واحد بس** (١٩ ديسمبر ٢٠٢٦): كان في اتنين — واحد بيحسب نصيب المرتجع وواحد بيشيل أي
-  // سطر ضريبة لما `fixedTax` فاضي — والثاني كان بيمسح اللي الأول أضافه، فضريبة الأصل ما كانتش
-  // بترجع للعميل على المرتجع. `reconcileTaxLine` هي اللي بتقرر، والاتنين بقوا واحد.
+  // **effect واحد لسطر الضريبة** (١٩ ديسمبر ٢٠٢٦): كان في اتنين — واحد بيحسب نصيب المرتجع وواحد
+  // بيشيل أي سطر ضريبة لما `fixedTax` فاضي — والاتنين بيشتغلوا بعد أول رسم بالترتيب، فالتاني كان
+  // بيمسح اللي الأول أضافه: مرتجع على ٣٣٧٫٨١ كان بيرجّع ٣٠٠، والضريبة تضيع من حق العميل.
   useEffect(() => {
     setExtras((l) =>
       reconcileTaxLine(l, {
